@@ -1,0 +1,63 @@
+name: Release
+
+# A tag like v1.1.0-rc.1 (on stage) publishes a pre-release; v1.1.0 (on main) publishes a release.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+
+      - name: Tag matches the app version
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}".TrimStart("v")
+          $base = $tag.Split("-")[0]
+          $ver = (Select-String -Path pomona/__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
+          if ($base -ne $ver) { throw "tag $tag does not match __version__ $ver" }
+          "APP_VERSION=$base" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - run: python -m pip install -r requirements.txt -r requirements-dev.txt pyinstaller
+      - run: python tools/privacy_scan.py
+      - run: python -m pytest -q
+        env: { POMONA_DATA: "${{ runner.temp }}/pomona-data" }
+
+      - name: Build the app
+        run: >
+          pyinstaller --noconfirm --windowed --name Pomona --icon pomona/ui/pomona.ico
+          --paths pomona/core
+          --add-data "pomona/ui;pomona/ui" --add-data "pomona/default_rules.json;pomona"
+          --collect-all pymobiledevice3 --collect-all webview
+          --hidden-import plan --hidden-import atcsync --hidden-import grappa --hidden-import ipodsession
+          --hidden-import tagclean --hidden-import tagwriteback --hidden-import albumcheck --hidden-import catalog
+          --hidden-import cover --hidden-import lyricscheck --hidden-import mp3info
+          Pomona.pyw
+
+      - name: Smoke test the build
+        shell: pwsh
+        env: { POMONA_DATA: "${{ runner.temp }}/pomona-smoke" }
+        run: |
+          $p = Start-Process -FilePath dist/Pomona/Pomona.exe -ArgumentList "--help" -PassThru -Wait -NoNewWindow
+          if (!(Test-Path dist/Pomona/_internal/pomona/ui/index.html)) { throw "the UI files are missing from the build" }
+
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress; }
+          & $iscc /DAppVersion=$env:APP_VERSION /DSourceDir=..\dist\Pomona installer\pomona.iss
+          if (!(Test-Path dist/Pomona-Setup.exe)) { throw "no installer was built" }
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/Pomona-Setup.exe
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          generate_release_notes: true

@@ -1,0 +1,199 @@
+"""The desktop window: the local API plus a native WebView2 window (pywebview). Folders and files dragged in from
+Explorer arrive with their real paths. A second launch (e.g. a folder dropped on the shortcut) hands its paths to
+the running window. Without pywebview the same UI opens in an Edge app window."""
+import json, logging, os, shutil, subprocess, sys, time, urllib.request
+from pathlib import Path
+
+from . import config
+from .server import App, serve
+
+log = logging.getLogger("pomona")
+
+
+def _running_instance():
+    f = config.DATA / "app.port"
+    try:
+        info = json.loads(f.read_text())
+        req = urllib.request.Request(f"http://127.0.0.1:{info['port']}/api/status", headers={"X-Token": info["token"]})
+        urllib.request.urlopen(req, timeout=1.5).read()
+        return info
+    except Exception:
+        return None
+
+
+def _hand_over(info, paths):
+    data = json.dumps({"paths": paths}).encode()
+    req = urllib.request.Request(f"http://127.0.0.1:{info['port']}/api/open", data=data, method="POST",
+                                 headers={"X-Token": info["token"], "Content-Type": "application/json"})
+    urllib.request.urlopen(req, timeout=3).read()
+
+
+def run(paths=None, fake=False, port=0):
+    logging.basicConfig(filename=str(config.DATA / "app.log"), level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    paths = [str(Path(p)) for p in (paths or [])]
+    info = _running_instance()
+    if info:
+        if paths: _hand_over(info, paths)
+        log.info("handed %s to the running window", paths); return
+    if os.name == "nt":   # its own taskbar identity, so Windows shows Pomona's icon rather than Python's
+        try:
+            import ctypes; ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
+        except Exception:
+            pass
+    app = App(fake=fake)
+    httpd = serve(app, port)
+    url = f"http://127.0.0.1:{httpd.server_address[1]}/"
+    app.pending.extend(paths)
+    log.info("serving %s (fake=%s)", url, fake)
+    try:
+        import webview
+        from webview.dom import DOMEventHandler
+    except Exception as e:
+        log.warning("pywebview not available (%s); opening an Edge app window", e)
+        return _fallback(url)
+    theme = config.settings().get("theme", "midnight")
+    window = webview.create_window("Pomona", url, width=1320, height=860, min_size=(1000, 640),
+                                   background_color=theme_colors(theme)[0])
+    app.window = window
+
+    def on_closing():
+        busy = [j for j in app.jobs.jobs.values() if j.device and j.state == "running"]
+        if busy:
+            return window.create_confirmation_dialog("Pomona is syncing",
+                                                     "A sync with the iPod is running. Closing now can leave it unfinished. Quit anyway?")
+        return True
+
+    def bind(w):
+        def noop(e): pass
+        def on_drop(e):
+            files = (e.get("dataTransfer") or {}).get("files") or []
+            got = [f.get("pywebviewFullPath") for f in files if f.get("pywebviewFullPath")]
+            if got: w.evaluate_js(f"window.pomonaDropped && window.pomonaDropped({json.dumps(got)})")
+        doc = w.dom.document
+        doc.events.dragenter += DOMEventHandler(noop, True, False)
+        doc.events.dragover += DOMEventHandler(noop, True, False, debounce=500)
+        doc.events.drop += DOMEventHandler(on_drop, True, False)
+
+    def set_icon():
+        """Title-bar and taskbar icon (pywebview's own icon option is GTK/Qt only, so this goes through Win32)."""
+        if os.name != "nt": return
+        try:
+            import ctypes
+            ico = str(Path(__file__).resolve().parent / "ui" / "pomona.ico")
+            u = ctypes.windll.user32
+            u.LoadImageW.restype = ctypes.c_void_p; u.FindWindowW.restype = ctypes.c_void_p
+            hwnd = None
+            for _ in range(40):
+                hwnd = u.FindWindowW(None, "Pomona")
+                if hwnd: break
+                time.sleep(0.1)
+            if not hwnd: return
+            big = u.LoadImageW(None, ico, 1, 256, 256, 0x10)       # IMAGE_ICON, LR_LOADFROMFILE
+            small = u.LoadImageW(None, ico, 1, 16, 16, 0x10)
+            u.SendMessageW(ctypes.c_void_p(hwnd), 0x80, 1, ctypes.c_void_p(big))    # WM_SETICON, ICON_BIG
+            u.SendMessageW(ctypes.c_void_p(hwnd), 0x80, 0, ctypes.c_void_p(small))  # ICON_SMALL
+        except Exception as e:
+            log.warning("icon not set: %s", e); return
+        try:
+            _taskbar_identity(hwnd, ico)
+        except Exception as e:
+            log.warning("taskbar identity not set: %s", e)
+        app.hwnd = hwnd
+        app.on_theme = lambda t: set_title_bar(hwnd, t)
+        set_title_bar(hwnd, config.settings().get("theme", "midnight"))
+
+    window.events.closing += on_closing
+    window.events.shown += set_icon
+    webview.start(bind, window, private_mode=False, storage_path=str(config.DATA / "webview"))
+
+
+APP_ID = "Pomona.MusicSync"
+
+
+def theme_colors(theme):
+    """(chrome colour, text colour, is_dark) for a theme, read from the themes in app.css so there is one source."""
+    import re
+    css = (Path(__file__).resolve().parent / "ui" / "app.css").read_text(encoding="utf-8")
+    m = re.search(r'\[data-theme="%s"\]\s*\{([^}]*)\}' % re.escape(theme), css) or re.search(r'\[data-theme="midnight"\]\s*\{([^}]*)\}', css)
+    block = m.group(1) if m else ""
+    def var(n, d):
+        v = re.search(r"--%s:\s*(#[0-9A-Fa-f]{6})" % n, block); return v.group(1) if v else d
+    bg, fg = var("side", "#0E2033"), var("text", "#E8EFF6")
+    r, g, b = (int(bg[i:i + 2], 16) for i in (1, 3, 5))
+    return bg, fg, (0.2126 * r + 0.7152 * g + 0.0722 * b) < 128
+
+
+def set_title_bar(hwnd, theme):
+    """Colour the window's title bar to match the theme: caption and text colours on Windows 11, dark or light
+    title bar on Windows 10. Harmless where Windows doesn't support it."""
+    if os.name != "nt" or not hwnd: return
+    import ctypes
+    bg, fg, dark = theme_colors(theme)
+    dwm = ctypes.windll.dwmapi
+    def setattr_(attr, value):
+        v = ctypes.c_int(value)
+        return dwm.DwmSetWindowAttribute(ctypes.c_void_p(hwnd), attr, ctypes.byref(v), ctypes.sizeof(v))
+    def colorref(h): return int(h[5:7], 16) << 16 | int(h[3:5], 16) << 8 | int(h[1:3], 16)    # 0x00BBGGRR
+    if setattr_(20, int(dark)) != 0: setattr_(19, int(dark))     # DWMWA_USE_IMMERSIVE_DARK_MODE (19 before 20H1)
+    setattr_(35, colorref(bg))                                    # DWMWA_CAPTION_COLOR (Windows 11)
+    setattr_(36, colorref(fg))                                    # DWMWA_TEXT_COLOR
+    setattr_(34, colorref(bg))                                    # DWMWA_BORDER_COLOR
+
+
+def _taskbar_identity(hwnd, ico):
+    """Tell Windows what a taskbar pin of this window should be: our app id, icon, name and a relaunch command
+    (pythonw + Pomona.pyw), instead of the bare python.exe it would otherwise pin."""
+    import ctypes, uuid
+    from ctypes import POINTER, Structure, byref, c_ubyte, c_ulong, c_ushort, c_void_p
+
+    class GUID(Structure):
+        _fields_ = [("Data1", ctypes.c_uint32), ("Data2", c_ushort), ("Data3", c_ushort), ("Data4", c_ubyte * 8)]
+
+    def guid(s):
+        u = uuid.UUID(s); g = GUID(u.time_low, u.time_mid, u.time_hi_version)
+        for i, b in enumerate(u.bytes[8:]): g.Data4[i] = b
+        return g
+
+    class PROPERTYKEY(Structure):
+        _fields_ = [("fmtid", GUID), ("pid", ctypes.c_uint32)]
+
+    class PROPVARIANT(Structure):            # vt + 3 reserved words + a 2-pointer union (24 bytes on x64)
+        _fields_ = [("vt", c_ushort), ("r1", c_ushort), ("r2", c_ushort), ("r3", c_ushort), ("p", c_void_p), ("p2", c_void_p)]
+
+    fmt = "{9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3}"                # PKEY_AppUserModel_*
+    exe = Path(sys.executable)
+    if exe.name.lower() == "python.exe" and (exe.parent / "pythonw.exe").is_file(): exe = exe.parent / "pythonw.exe"
+    launcher = Path(__file__).resolve().parent.parent / "Pomona.pyw"
+    command = f'"{sys.executable}"' if getattr(sys, "frozen", False) else f'"{exe}" "{launcher}"'   # installed build: the exe itself
+    values = [(5, APP_ID), (3, f"{ico},0"), (2, command), (4, "Pomona")]   # ID, icon, command, name
+
+    ps = c_void_p()
+    hr = ctypes.windll.shell32.SHGetPropertyStoreForWindow(c_void_p(hwnd), byref(guid("{886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99}")), byref(ps))
+    if hr != 0 or not ps: raise OSError(f"SHGetPropertyStoreForWindow failed ({hr & 0xFFFFFFFF:#x})")
+    vtbl = ctypes.cast(ctypes.cast(ps, POINTER(c_void_p))[0], POINTER(c_void_p))
+    SetValue = ctypes.WINFUNCTYPE(ctypes.c_long, c_void_p, POINTER(PROPERTYKEY), POINTER(PROPVARIANT))(vtbl[6])
+    Commit = ctypes.WINFUNCTYPE(ctypes.c_long, c_void_p)(vtbl[7])
+    Release = ctypes.WINFUNCTYPE(c_ulong, c_void_p)(vtbl[2])
+    try:
+        keep = []
+        for pid, text in values:
+            buf = ctypes.create_unicode_buffer(text); keep.append(buf)
+            pv = PROPVARIANT(31, 0, 0, 0, ctypes.cast(buf, c_void_p), None)    # VT_LPWSTR; SetValue copies it
+            hr = SetValue(ps, byref(PROPERTYKEY(guid(fmt), pid)), byref(pv))
+            if hr != 0: raise OSError(f"SetValue {pid} failed ({hr & 0xFFFFFFFF:#x})")
+        hr = Commit(ps)
+        if hr != 0: raise OSError(f"Commit failed ({hr & 0xFFFFFFFF:#x})")
+    finally:
+        Release(ps)
+
+
+def _fallback(url):
+    edge = [Path(os.environ.get(v, "")) / r"Microsoft\Edge\Application\msedge.exe" for v in ("ProgramFiles(x86)", "ProgramFiles")]
+    exe = next((str(p) for p in edge if p.is_file()), None) or shutil.which("msedge")
+    if exe:
+        subprocess.Popen([exe, f"--app={url}", f"--user-data-dir={config.DATA / 'edge'}"])
+    else:
+        import webbrowser; webbrowser.open(url)
+    print(f"Pomona is running at {url} (close this window to stop it)", flush=True)
+    while True:
+        time.sleep(3600)

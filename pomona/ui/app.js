@@ -1,0 +1,482 @@
+/* Pomona UI: talks only to the local API (token-protected). No framework, no build step. */
+"use strict";
+const T = window.POMONA_TOKEN;
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const mmss = ms => { const s = Math.round((ms || 0) / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+const hrs = ms => { const m = Math.round((ms || 0) / 60000); return m >= 60 ? `${Math.floor(m / 60)} hr ${m % 60} min` : `${m} min`; };
+const gb = b => (b / 1e9).toFixed(b > 1e10 ? 0 : 1) + " GB";
+const day = iso => iso ? new Date(iso).toLocaleDateString(undefined, {day: "numeric", month: "short", year: "numeric"}) : "";
+
+const ICONS = {
+  album: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>',
+  note: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>',
+  clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17v.5"/></svg>',
+  pulse: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>',
+  refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>',
+  search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
+  swap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 8h13l-3-3M20 16H7l3 3"/></svg>',
+  back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 5 8 12l7 7"/></svg>',
+  folder: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>',
+  gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+  device: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>',
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+};
+function icons(root = document) { $$("i[data-i]", root).forEach(i => { if (!i.innerHTML) i.innerHTML = ICONS[i.dataset.i] || ""; }); }
+
+async function api(path, body) {
+  const r = await fetch("/api/" + path, body === undefined ? {headers: {"X-Token": T}} :
+    {method: "POST", headers: {"X-Token": T, "Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+const S = {view: "albums", album: null, lib: {songs: [], albums: []}, byAlbum: new Map(), status: null, jobs: [],
+           q: "", sort: "artist", songSort: {k: "album", dir: 1}, sel: new Set(), previews: [], watching: new Set(),
+           lastDropTarget: null, seenDone: new Set(), libTaken: null, settings: {}};
+
+/* ---------- data ---------- */
+async function loadLibrary() {
+  const lib = await api("library");
+  S.lib = lib; S.libTaken = lib.taken; S.byAlbum = new Map();
+  for (const s of lib.songs) { if (!S.byAlbum.has(s.album_id)) S.byAlbum.set(s.album_id, []); S.byAlbum.get(s.album_id).push(s); }
+  for (const v of S.byAlbum.values()) v.sort((a, b) => (a.disc - b.disc) || (a.track - b.track));
+  $("#c-albums").textContent = lib.albums.length || ""; $("#c-songs").textContent = lib.songs.length ? lib.songs.length.toLocaleString() : "";
+  const att = lib.albums.filter(a => a.missing_art || (a.duplicate_numbers || []).length).length;
+  $("#c-att").textContent = att || "";
+  render();
+}
+const artUrl = tok => tok ? `/api/art/${encodeURIComponent(tok)}?t=${encodeURIComponent(T)}` : "";
+const badge = s => s.explicit ? '<span class="e" title="Explicit">E</span>' : s.clean ? '<span class="cl" title="Clean version">C</span>' : "";
+function coverHtml(tok, label, extra = "") {
+  const ph = `<div class="ph">${esc((label || "?").trim().charAt(0).toUpperCase())}</div>`;
+  return `<div class="cover">${ph}${tok ? `<img loading="lazy" src="${artUrl(tok)}" onerror="this.remove()" alt="">` : ""}${extra}</div>`;
+}
+
+/* ---------- status / device ---------- */
+async function poll() {
+  try {
+    const st = await api("status"); S.status = st; renderDevice(); renderActBadge(st.active || []);
+    if (st.pending_paths && st.pending_paths.length) handlePaths(st.pending_paths);
+    if (st.active.length || S.watching.size || S.view === "activity") {
+      S.jobs = await api("jobs");
+      for (const j of S.jobs) if (["done", "failed", "cancelled"].includes(j.state) && S.watching.has(j.id)) { S.watching.delete(j.id); finished(j); }
+      if (S.view === "activity") renderActivity();
+    }
+    if (st.snapshot && st.snapshot.taken && st.snapshot.taken !== S.libTaken) await loadLibrary();
+  } catch (e) { console.warn(e); }
+}
+/* Activity in the sidebar: a spinner while anything runs, and the number of songs the running and queued jobs cover */
+function renderActBadge(active) {
+  const el = $("#c-act"); if (!el) return;
+  if (!active.length) { el.innerHTML = ""; el.className = "cnt"; el.title = ""; return; }
+  const songs = active.reduce((n, j) => n + (j.tracks || 0), 0);
+  const running = active.filter(j => j.state === "running").length, held = active.filter(j => j.state === "waiting").length;
+  const queued = active.length - running - held;
+  el.className = "cnt " + (running ? "run" : "held");
+  el.innerHTML = `${running ? '<span class="spin sm"></span>' : '<span class="pausemark"></span>'}${songs ? songs.toLocaleString() : ""}`;
+  el.title = [running ? `${running} job${running > 1 ? "s" : ""} running` : "", queued ? `${queued} queued` : "",
+              held ? `${held} waiting for the iPod` : "", songs ? `${songs.toLocaleString()} song${songs > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ");
+}
+function renderDevice() {
+  const st = S.status; if (!st) return;
+  const d = st.device || {}, snap = st.snapshot || {}, sp = snap.space || {}, dev = snap.device || {};
+  const name = dev.DeviceName || d.name || "iPod";
+  let warn = "";
+  if (st.itunes_running) warn = `<div class="warnline"><i data-i="alert"></i>iTunes is open: quit it before sending.</div>`;
+  else if (d.error) warn = `<div class="warnline"><i data-i="alert"></i>${esc(d.error)}</div>`;
+  const used = sp.total ? Math.round(100 * (sp.total - sp.free) / sp.total) : null;
+  $("#device").innerHTML = `
+    <div class="row"><span class="dot ${d.connected ? (st.itunes_running ? "warn" : "on") : ""}"></span><b>${esc(name)}</b></div>
+    <div class="meta">${d.connected ? "Connected by USB" : "Not connected"}${dev.ProductVersion ? " · iOS " + esc(dev.ProductVersion) : ""}${st.fake ? " · test mode" : ""}</div>
+    ${used !== null ? `<div class="bar"><span style="width:${used}%"></span></div><div class="meta">${gb(sp.free)} free of ${gb(sp.total)}</div>` : ""}
+    ${warn}${unplugLine(st, d)}`;
+  icons($("#device"));
+  $("#snapinfo").textContent = snap.taken ? `Library read ${new Date(snap.taken).toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"})}` : "Library not read yet";
+}
+function unplugLine(st, d) {
+  const act = st.active || [], running = act.some(j => j.state === "running" && j.kind !== "preview"), held = act.filter(j => j.state === "waiting").length;
+  if (running) return `<div class="unplug busy"><span class="spin sm"></span>Syncing: keep the iPod plugged in</div>`;
+  if (!d.connected) return held ? `<div class="unplug held"><span class="pausemark"></span>${held} job${held > 1 ? "s" : ""} waiting for the iPod</div>` : "";
+  return `<div class="unplug ok"><i data-i="check"></i>Safe to unplug${held ? ` · ${held} waiting` : ""}</div>`;
+}
+const canSend = () => S.status && S.status.device && S.status.device.connected && !S.status.itunes_running;
+
+/* ---------- views ---------- */
+function setView(v, album) {
+  S.view = v; S.album = album || null; S.sel.clear();
+  $$("#nav a").forEach(a => a.classList.toggle("on", a.dataset.view === v || (v === "album" && a.dataset.view === "albums")));
+  $("#sort").classList.toggle("hidden", !["albums", "recent"].includes(v));
+  render();
+}
+function render() {
+  const v = S.view, el = $("#view");
+  const titles = {albums: "Albums", songs: "Songs", recent: "Recently Added", attention: "Needs Attention", activity: "Activity"};
+  $("#title").textContent = v === "album" ? "" : titles[v];
+  if (!S.lib.albums.length && !["activity"].includes(v)) {
+    el.innerHTML = `<div class="empty"><i data-i="device" style="width:44px;height:44px"></i><b>No library yet</b>
+      <span>Plug in the iPod (iTunes closed). The app reads its library automatically, or press "Read iPod again".</span></div>`;
+    return icons(el);
+  }
+  if (v === "albums" || v === "recent") return renderAlbums(el, v === "recent");
+  if (v === "album") return renderAlbum(el);
+  if (v === "songs") return renderSongs(el);
+  if (v === "attention") return renderAttention(el);
+  if (v === "activity") return renderActivity();
+}
+function matches(a) {
+  if (!S.q) return true;
+  const q = S.q.toLowerCase();
+  if ((a.album + " " + a.album_artist + " " + a.genre).toLowerCase().includes(q)) return true;
+  return (S.byAlbum.get(a.id) || []).some(s => (s.title + " " + s.artist).toLowerCase().includes(q));
+}
+function renderAlbums(el, recent) {
+  let rows = S.lib.albums.filter(matches);
+  const k = recent ? "added" : S.sort;
+  const cmp = {artist: (a, b) => a.album_artist.localeCompare(b.album_artist) || a.album.localeCompare(b.album),
+               album: (a, b) => a.album.localeCompare(b.album), added: (a, b) => (b.added || "").localeCompare(a.added || ""),
+               plays: (a, b) => b.plays - a.plays}[k];
+  rows = rows.slice().sort(cmp);
+  if (recent) rows = rows.slice(0, 60);
+  el.innerHTML = rows.length ? `<div class="grid">${rows.map(a => `
+    <div class="alb" data-id="${esc(a.id)}">${coverHtml(a.art, a.album, a.missing_art ? `<span class="badge">${a.missing_art} without cover</span>` : "")}
+      <div class="t" title="${esc(a.album)}"><span>${esc(a.album)}</span>${a.explicit ? '<span class="e" title="Has explicit songs">E</span>' : ""}</div><div class="a">${esc(a.album_artist)}${recent && a.added ? " · " + day(a.added) : ""}</div></div>`).join("")}</div>`
+    : `<div class="empty"><b>Nothing matches "${esc(S.q)}"</b></div>`;
+  $$(".alb", el).forEach(n => n.onclick = () => setView("album", n.dataset.id));
+}
+function renderAlbum(el) {
+  const a = S.lib.albums.find(x => x.id === S.album);
+  if (!a) return setView("albums");
+  const ts = S.byAlbum.get(a.id) || [];
+  el.innerHTML = `
+    <button class="ghost" id="back" style="margin:-8px 0 12px -8px"><i data-i="back"></i>Albums</button>
+    <div class="hero">${coverHtml(a.art, a.album)}
+      <div><div class="kick">Album on the iPod</div><h2>${esc(a.album)}${a.explicit ? ' <span class="e" title="Has explicit songs">E</span>' : ""}</h2><div class="by">${esc(a.album_artist)}</div>
+        <div class="facts">${[a.genre, a.year, `${a.tracks} songs`, hrs(a.ms), gb(a.size), a.added ? "added " + day(a.added) : ""].filter(Boolean).map(esc).join(" · ")}</div>
+        <div class="sum">${a.missing_art ? `<span class="chip amber">${a.missing_art} without cover</span>` : ""}
+          ${(a.duplicate_numbers || []).length ? `<span class="chip red">duplicate track numbers ${a.duplicate_numbers.join(", ")}</span>` : ""}</div>
+        <div class="actions"><button id="upd"><i data-i="folder"></i>Update from folder</button>
+          <button id="setcov" title="Use an image file as the cover of the selected songs, or of the whole album"><i data-i="album"></i>Set cover</button>
+          <button id="delsel" class="danger" disabled><i data-i="trash"></i>Remove selected</button>
+          <button id="delall" class="danger"><i data-i="trash"></i>Remove album</button></div></div></div>
+    <table class="tracks"><thead><tr><th style="width:28px"><input type="checkbox" id="all"></th><th>#</th><th>Title</th><th>Artist</th>${showPlays() ? "<th>Plays</th>" : ""}<th style="text-align:right">Time</th><th></th></tr></thead>
+    <tbody>${ts.map(s => `<tr data-id="${esc(s.id)}"><td><input type="checkbox" class="ck"></td><td class="n">${s.track || ""}</td>
+      <td><span class="tcell"><span class="tt">${esc(s.title)}</span>${badge(s)}${s.art ? "" : '<span class="chip amber" style="margin-left:8px">no cover</span>'}</span></td><td class="muted">${esc(s.artist)}</td>
+      ${showPlays() ? `<td class="dim">${s.plays || ""}</td>` : ""}<td class="time">${mmss(s.ms)}</td>
+      <td style="text-align:right;white-space:nowrap"><button class="rowbtn rep" title="Replace with another file"><i data-i="swap"></i>Replace</button>
+      <button class="rowbtn danger del" title="Remove from the iPod"><i data-i="trash"></i></button></td></tr>`).join("")}</tbody></table>`;
+  icons(el);
+  $("#back").onclick = () => setView("albums");
+  $("#upd").onclick = async () => { const p = await pick("folder"); if (p) startPreview(p); };
+  $("#setcov").onclick = async () => {
+    const ids = S.sel.size ? ts.filter(s => S.sel.has(s.id)).map(s => s.id) : ts.map(s => s.id);
+    const img = await pick("image"); if (img) confirmCover(ids, img, S.sel.size ? null : a.album);
+  };
+  const upd = () => { $("#delsel").disabled = !S.sel.size; $$("tr[data-id]", el).forEach(r => r.classList.toggle("sel", S.sel.has(r.dataset.id))); };
+  $$("tr[data-id]", el).forEach(r => {
+    const id = r.dataset.id, ck = $(".ck", r);
+    ck.onchange = () => { ck.checked ? S.sel.add(id) : S.sel.delete(id); upd(); };
+    $(".rep", r).onclick = async () => { const p = await pick("file"); if (p) confirmReplace(id, p); };
+    $(".del", r).onclick = () => confirmRemove([id]);
+    r.addEventListener("drop", () => { S.lastDropTarget = id; }, true);
+  });
+  $("#all").onchange = e => { ts.forEach(s => e.target.checked ? S.sel.add(s.id) : S.sel.delete(s.id)); $$(".ck", el).forEach(c => c.checked = e.target.checked); upd(); };
+  $("#delsel").onclick = () => confirmRemove([...S.sel]);
+  $("#delall").onclick = () => confirmRemove(ts.map(s => s.id), `the whole album "${a.album}"`);
+}
+/* songs: virtual list */
+function renderSongs(el) {
+  const cols = [["", "", "40px"], ["title", "Title", "2.2fr"], ["track", "#", "34px"], ["artist", "Artist", "1.5fr"], ["album", "Album", "1.8fr"], ["ms", "Time", "58px"],
+    ["genre", "Genre", "1fr"], ["year", "Year", "52px"], ...(showPlays() ? [["plays", "Plays", "52px"]] : []), ["added", "Added", "96px"]];
+  const grid = cols.map(c => c[2]).join(" ");
+  const q = S.q.toLowerCase();
+  let rows = q ? S.lib.songs.filter(s => (s.title + " " + s.artist + " " + s.album).toLowerCase().includes(q)) : S.lib.songs.slice();
+  const {k, dir} = S.songSort;
+  rows.sort((a, b) => {
+    let x = a[k], y = b[k];
+    if (k === "album") return dir * (a.album.localeCompare(b.album) || a.track - b.track);
+    if (k === "track") return dir * ((a.track || 0) - (b.track || 0)) || a.album.localeCompare(b.album);
+    if (typeof x === "number" || typeof y === "number") return dir * ((x || 0) - (y || 0));
+    return dir * String(x || "").localeCompare(String(y || ""));
+  });
+  el.innerHTML = `<div class="selbar"><span class="muted" id="nsongs">${rows.length.toLocaleString()} songs</span>
+      <button class="danger" id="sdel" disabled><i data-i="trash"></i>Remove selected</button></div>
+    <div id="songs-wrap"><div class="vt" style="--vt-cols:${grid}"><div class="vt-head">${cols.map(([c, l]) => `<span data-k="${c}" class="${c === k ? "on" : ""}">${l}${c === k ? (dir > 0 ? " ▲" : " ▼") : ""}</span>`).join("")}</div>
+    <div class="vt-body"><div class="vt-pad"></div></div></div></div>`;
+  icons(el);
+  const body = $(".vt-body", el), pad = $(".vt-pad", el), H = 40;
+  pad.style.height = rows.length * H + "px"; pad.style.position = "relative";
+  const draw = () => {
+    const top = body.scrollTop, n0 = Math.max(0, Math.floor(top / H) - 8), n1 = Math.min(rows.length, Math.ceil((top + body.clientHeight) / H) + 8);
+    pad.innerHTML = rows.slice(n0, n1).map((s, i) => `<div class="vt-row${S.sel.has(s.id) ? " sel" : ""}" data-id="${esc(s.id)}" style="top:${(n0 + i) * H}px">
+      <span class="sc">${s.art ? `<img src="${artUrl(s.art)}&s=64" loading="lazy" decoding="async" alt="" onerror="this.remove()">` : '<b class="noart" title="No cover">!</b>'}</span><span class="tcell"><span class="tt">${esc(s.title)}</span>${badge(s)}</span><span class="dim num">${s.track || ""}</span><span class="muted">${esc(s.artist)}</span><span class="muted">${esc(s.album)}</span>
+      <span class="dim">${mmss(s.ms)}</span><span class="dim">${esc(s.genre)}</span><span class="dim">${s.year || ""}</span>${showPlays() ? `<span class="dim">${s.plays || ""}</span>` : ""}
+      <span class="dim">${day(s.added)}</span></div>`).join("");
+  };
+  let last = null;
+  pad.onclick = e => {
+    const r = e.target.closest(".vt-row"); if (!r) return;
+    const id = r.dataset.id, idx = rows.findIndex(s => s.id === id);
+    if (e.shiftKey && last !== null) { const [a, b] = [Math.min(last, idx), Math.max(last, idx)]; for (let i = a; i <= b; i++) S.sel.add(rows[i].id); }
+    else if (e.ctrlKey || e.metaKey) { S.sel.has(id) ? S.sel.delete(id) : S.sel.add(id); last = idx; }
+    else { S.sel.clear(); S.sel.add(id); last = idx; }
+    $("#sdel").disabled = !S.sel.size; $("#nsongs").textContent = S.sel.size > 1 ? `${S.sel.size} selected` : `${rows.length.toLocaleString()} songs`; draw();
+  };
+  pad.ondblclick = e => { const r = e.target.closest(".vt-row"); if (r) { const s = rows.find(x => x.id === r.dataset.id); if (s) setView("album", s.album_id); } };
+  const head = $(".vt-head", el);
+  const gutter = () => { head.style.paddingRight = (12 + body.offsetWidth - body.clientWidth) + "px"; };
+  body.onscroll = () => requestAnimationFrame(draw); draw(); gutter();
+  if (window.ResizeObserver) new ResizeObserver(gutter).observe(body);
+  $$(".vt-head span[data-k]", el).forEach(h => h.onclick = () => { const kk = h.dataset.k; if (!kk) return;
+    S.songSort = {k: kk, dir: S.songSort.k === kk ? -S.songSort.dir : 1}; renderSongs(el);
+    api("settings", {settings: {song_sort: S.songSort}}).catch(() => {}); });
+  $("#sdel").onclick = () => confirmRemove([...S.sel]);
+}
+function renderAttention(el) {
+  const st = S.lib.stats || {};
+  const noArt = S.lib.albums.filter(a => a.missing_art).sort((a, b) => b.missing_art - a.missing_art);
+  const dupCopies = S.lib.albums.filter(a => (a.dupes || []).length);
+  const dupNums = S.lib.albums.filter(a => (a.duplicate_numbers || []).length && !(a.dupes || []).length);
+  const flagIds = S.lib.songs.filter(s => s.flag).map(s => s.id);
+  const li = (a, n) => `<div class="li" data-id="${esc(a.id)}"><div class="mini">${a.art ? `<img loading="lazy" src="${artUrl(a.art)}" onerror="this.remove()">` : ""}</div>
+    <div style="min-width:0"><div>${esc(a.album)}</div><div class="small muted">${esc(a.album_artist)}</div></div><span class="cnt warn">${n}</span></div>`;
+  const dis = canSend() ? "" : "disabled";
+  el.innerHTML = `<div class="cards">
+    <div class="card"><h3>Explicit flags on the iPod</h3><p>${flagIds.length ? `${flagIds.length} song${flagIds.length > 1 ? "s say" : " says"} EXPLICIT or CLEAN in the title but the iPod's own flag isn't set, so the Music app shows no E.` : "Every EXPLICIT / CLEAN song is flagged on the iPod."}</p>
+      ${flagIds.length ? `<button class="primary" id="fx-flag" ${dis}>Flag them on the iPod</button>` : ""}</div>
+    <div class="card"><h3>Songs without a cover</h3><p>iTunes re-sends these on every sync. The fix looks for the same song elsewhere on the iPod, then Apple's cover for the album or single.</p>
+      ${noArt.length ? `<button class="primary" id="fx-art" ${dis}>Find covers for ${noArt.reduce((n, a) => n + a.missing_art, 0)} songs</button>` : ""}
+      <div class="list">${noArt.map(a => li(a, a.missing_art)).join("") || '<p class="dim">None.</p>'}</div></div>
+    <div class="card"><h3>Duplicate copies</h3><p>The same song twice in one album (same title, length and file size). The copy with the most plays stays.</p>
+      ${dupCopies.length ? `<button class="danger" id="fx-dup" ${dis}><i data-i="trash"></i>Remove ${dupCopies.reduce((n, a) => n + a.dupes.length, 0)} extra copies</button>` : ""}
+      <div class="list">${dupCopies.map(a => li(a, a.dupes.length)).join("") || '<p class="dim">None.</p>'}</div></div>
+    <div class="card"><h3>Duplicate track numbers</h3><p>Two different songs share a number: usually a bonus disc that restarts at 1, or an edited version beside the original. Fix the numbers in the album's folder, then Update from folder.</p>
+      <div class="list">${dupNums.slice(0, 80).map(a => li(a, a.duplicate_numbers.length)).join("") || '<p class="dim">None.</p>'}</div></div>
+    <div class="card"><h3>Leftover album records</h3><p>${(st.empty_album_records || 0).toLocaleString()} empty album records, left by years of copy-delete-copy. The sync protocol has no way to delete an album record; the iPod drops them on its own terms. They are invisible in the Music app.</p></div>
+  </div>`;
+  icons(el);
+  $$(".li", el).forEach(n => n.onclick = () => setView("album", n.dataset.id));
+  $("#fx-flag") && ($("#fx-flag").onclick = async () => { const j = await api("flag_explicit", {}); S.watching.add(j.id); toast(j.title + "…"); poll(); });
+  $("#fx-art") && ($("#fx-art").onclick = async () => { const j = await api("fix_covers", {}); S.watching.add(j.id); toast(j.title + "…"); setView("activity"); poll(); });
+  $("#fx-dup") && ($("#fx-dup").onclick = () => confirmRemove(dupCopies.flatMap(a => a.dupes), `${dupCopies.reduce((n, a) => n + a.dupes.length, 0)} extra copies`));
+}
+function renderActivity() {
+  if (S.view !== "activity") return;
+  const el = $("#view");
+  const jobs = S.jobs;
+  el.innerHTML = jobs.length ? jobs.map(j => `<div class="job"><div class="hd">${j.state === "running" ? '<span class="spin"></span>' : ""}
+      <b>${esc(j.title)}</b>${j.tracks ? `<span class="dim small">${j.tracks} song${j.tracks > 1 ? "s" : ""}</span>` : ""}<span class="chip ${j.state === "failed" ? "red" : j.verdict === "PASS" ? "green" : j.verdict === "CHECK" || j.state === "waiting" ? "amber" : j.state === "cancelled" ? "" : "teal"}">${esc(j.verdict || j.state)}</span>
+      <span class="dim small" style="margin-left:auto">${new Date(j.created * 1000).toLocaleTimeString()}</span>
+      ${["queued", "waiting"].includes(j.state) ? `<button class="rowbtn cancel" data-id="${j.id}" style="opacity:1">Cancel</button>` : ""}</div>
+      ${j.error ? `<div class="note red">${esc(j.error)}</div>` : ""}${(j.log || []).length ? `<pre>${esc(j.log.join("\n"))}</pre>` : `<div class="dim small" style="padding:2px 2px 4px">Waiting its turn.</div>`}</div>`).join("")
+    : `<div class="empty"><b>Nothing yet</b><span>Jobs you start appear here with their full log.</span></div>`;
+  $$("pre", el).forEach(p => p.scrollTop = p.scrollHeight);
+  $$(".cancel", el).forEach(b => b.onclick = async () => { await api("cancel", {id: +b.dataset.id}); toast("Cancelled; nothing was sent."); poll(); });
+}
+
+/* ---------- picking, dropping ---------- */
+async function pick(kind) {
+  if (window.pywebview) { const r = await api("pick", {kind}); return r.path; }
+  const one = await promptPath(kind === "folder" ? "Album folder path" : kind === "image" ? "Image file path (.jpg or .png)" : "MP3 file path");
+  return kind === "files" ? (one ? [one] : null) : one;
+}
+function promptPath(label) {
+  return new Promise(res => modal(`<h3>${esc(label)}</h3><p>Paste the full path (in the desktop window you can browse or drag instead).</p>
+    <input type="text" id="mp" placeholder="C:\\Users\\you\\Music\\..."><div class="btns"><button id="mc">Cancel</button><button class="primary" id="mo">OK</button></div>`,
+    m => { $("#mc", m).onclick = () => { closeModal(); res(null); }; $("#mo", m).onclick = () => { const v = $("#mp", m).value.trim(); closeModal(); res(v || null); }; $("#mp", m).focus(); }));
+}
+let dragDepth = 0;
+window.addEventListener("dragenter", e => { e.preventDefault(); dragDepth++; $("#drop").classList.add("on"); }, true);
+window.addEventListener("dragleave", e => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) $("#drop").classList.remove("on"); }, true);
+window.addEventListener("dragover", e => e.preventDefault(), true);
+window.addEventListener("drop", async e => {
+  e.preventDefault(); dragDepth = 0; $("#drop").classList.remove("on");
+  const row = e.target.closest && e.target.closest("tr[data-id], .vt-row"); S.lastDropTarget = row ? row.dataset.id : null;
+  if (window.pywebview) return;               // the desktop shell delivers full paths via pomonaDropped
+  const names = [...(e.dataTransfer.files || [])].map(f => f.name);
+  if (!names.length) return;
+  const found = await api("resolve", {names});
+  const ok = found.filter(f => f.path).map(f => f.path);
+  if (found.some(f => !f.path)) toast(`Couldn't locate ${found.filter(f => !f.path).map(f => f.name).join(", ")} under your music folders. In the desktop window drops work from anywhere.`, "bad");
+  if (ok.length) handlePaths(ok);
+}, true);
+window.pomonaDropped = paths => handlePaths(paths, S.lastDropTarget);
+function handlePaths(paths, target) {
+  const mp3s = paths.filter(p => /\.mp3$/i.test(p)), dirs = paths.filter(p => !/\.[a-z0-9]{2,4}$/i.test(p));
+  if (target && mp3s.length === 1 && !dirs.length) return confirmReplace(target, mp3s[0]);
+  // songs (rather than folders): grouped by the folder they sit in, one check per folder, only those songs
+  const groups = new Map();
+  mp3s.forEach(p => { const i = Math.max(p.lastIndexOf("\\"), p.lastIndexOf("/")); const d = p.slice(0, i), f = p.slice(i + 1);
+    if (!groups.has(d)) groups.set(d, []); groups.get(d).push(f); });
+  groups.forEach((files, d) => startPreview(d, {files}));
+  dirs.forEach(d => startPreview(d));
+}
+
+/* ---------- preview, review, send ---------- */
+async function startPreview(folder, opts = {}) {
+  const j = await api("preview", {folder, ...opts});
+  S.watching.add(j.id); toast(`Checking ${opts.files ? opts.files.length + " song" + (opts.files.length > 1 ? "s" : "") + " from " : ""}${folder.split(/[\\/]/).pop()}…`); poll();
+}
+async function finished(j) {
+  const full = await api("jobs/" + j.id);
+  if (full.kind === "preview") {
+    if (full.state === "done") openSheet(full.result); else toast(`Check failed: ${full.error}`, "bad");
+    return;
+  }
+  toast(`${full.title}: ${full.state === "failed" ? full.error : full.verdict}`, full.state === "failed" || full.verdict === "CHECK" ? "bad" : "ok");
+  await loadLibrary();
+}
+const sheetQueue = [];
+function openSheet(r) {
+  if (!$("#sheet-wrap").classList.contains("hidden")) { sheetQueue.push(r); toast(`${r.album} is checked and waiting for review.`); return; }
+  const p = r.plan, c = p.counts || {}, isNew = p.mode === "new";
+  const order = ["add", "replace", "update", "remove", "keep", "same"];
+  const label = {add: "Add", replace: "Replace", update: "Fix tags", remove: "Remove", keep: "Not in folder", same: "Unchanged"};
+  const acts = p.actions.slice().sort((a, b) => order.indexOf(a.action) - order.indexOf(b.action) || a.n - b.n);
+  const visible = acts.filter(a => a.action !== "same" && !(r.files && r.files.length && a.action === "keep")), same = acts.filter(a => a.action === "same");
+  const part = !!(r.files && r.files.length);
+  const keep = part ? [] : acts.filter(a => a.action === "keep");
+  const others = part ? acts.filter(a => a.action === "keep").length : 0;
+  const checks = r.checks || {};
+  const chips = isNew ? `<span class="chip green">New album · ${r.tracks.length} songs</span>`
+    : order.filter(k => c[k] && !(r.files && r.files.length && k === "keep")).map(k => `<span class="chip ${({add: "green", replace: "amber", update: "teal", remove: "red", keep: "", same: ""})[k]}">${c[k]} ${label[k].toLowerCase()}</span>`).join("");
+  const changes = r.tracks.filter(t => t.changes.length);
+  $("#sheet").innerHTML = `
+    <div class="sh-top">${r.cover ? `<div class="cover"><img src="${r.cover}"></div>` : coverHtml(null, r.album)}
+      <div style="min-width:0"><div class="kick" style="color:var(--amber);font-size:11.5px;letter-spacing:.12em;font-weight:700">${isNew ? "NEW ON THE IPOD" : "ALREADY ON THE IPOD"}</div>
+        <h2>${esc(r.album)}</h2><div class="by">${esc(r.album_artist)} · ${esc(r.genre || "")} ${r.year && r.year !== "mixed" ? "· " + esc(r.year) : ""}</div>
+        <div class="sum">${chips}</div><div class="dim small" style="margin-top:6px;word-break:break-all">${part ? `${r.files.length} selected song${r.files.length > 1 ? "s" : ""} from ` : ""}${esc(r.folder)}</div></div></div>
+    <div class="sh-body">
+      ${!isNew && p.split_on_ipod ? `<div class="note amber">This album is split into several albums on the iPod (an old iTunes first pass). Sending rebuilds it as one album in one go, keeping dates and plays.</div>` : ""}
+      ${(checks.flags || []).map(f => `<div class="note amber">${esc(f)}</div>`).join("")}
+      ${(checks.notes || []).map(f => `<div class="note">${esc(f)}</div>`).join("")}
+      ${r.catalog ? `<div class="note">Apple's catalogue: ${esc(r.catalog.name)} (${esc(r.catalog.genre || "")}, ${esc(r.catalog.year || "")})</div>` : ""}
+      <div class="plan">${(isNew ? acts : visible).map(a => `<div class="pl"><b class="tag-${a.action}">${label[a.action]}</b><span class="dim">${String(a.n).padStart(2, "0")}</span>
+          <div>${esc(a.title)}${a.plays ? ` <span class="dim small">· ${a.plays} plays kept</span>` : ""}</div>
+          ${(a.reasons || []).length && a.action !== "add" ? `<div class="why">${esc(a.reasons.join("; "))}</div>` : ""}</div>`).join("")}
+        ${!isNew && same.length ? `<div class="dim" style="padding:10px 6px">${same.length} song${same.length > 1 ? "s" : ""} already match the folder.</div>` : ""}
+        ${others ? `<div class="dim" style="padding:4px 6px 10px">The album's other ${others} song${others > 1 ? "s" : ""} on the iPod stay as they are.</div>` : ""}</div>
+      ${keep.length ? `<label class="opt"><input type="checkbox" id="o-rm"><span>Also remove the ${keep.length} song${keep.length > 1 ? "s" : ""} on the iPod that aren't in this folder<small>${keep.map(k => esc(k.title)).join(", ")}</small></span></label>` : ""}
+      ${changes.length ? `<details><summary>Tag changes in your files (${changes.length} songs, written back after a successful send)</summary>
+        ${changes.map(t => `<div class="pl"><span class="dim">file</span><span class="dim">${String(t.n).padStart(2, "0")}</span><div>${esc(t.title)}<div class="why">${esc(t.changes.join("; "))}</div></div></div>`).join("")}</details>` : ""}
+    </div>
+    <div class="sh-foot"><span class="grow" id="sh-why"></span><button id="sh-x">Close</button><button class="primary" id="sh-go"><i data-i="device"></i>${isNew ? "Send to iPod" : "Update the iPod"}</button></div>`;
+  icons($("#sheet"));
+  const go = $("#sh-go"), why = $("#sh-why");
+  const nothing = !isNew && !visible.filter(a => a.action !== "keep").length;
+  const refresh = () => {
+    const rm = $("#o-rm") && $("#o-rm").checked;
+    const ready = canSend(), work = !nothing || rm;
+    go.disabled = !ready || !work;
+    why.textContent = !work ? "Nothing to send: the iPod already matches." : !S.status?.device?.connected ? "Plug in the iPod to send." : S.status.itunes_running ? "Quit iTunes to send." : "One sync session; the iPod's database is backed up first.";
+  };
+  refresh(); const t = setInterval(refresh, 1500);
+  $("#o-rm") && ($("#o-rm").onchange = refresh);
+  $("#sh-x").onclick = () => { clearInterval(t); closeSheet(); };
+  go.onclick = async () => {
+    clearInterval(t);
+    const j = await api("send", {folder: r.folder, files: r.files || undefined, remove_missing: !part && !!($("#o-rm") && $("#o-rm").checked), rebuild: !part && !!p.split_on_ipod});
+    S.watching.add(j.id); closeSheet(); toast(`Sending ${r.album}…`); setView("activity"); poll();
+  };
+  $("#sheet-wrap").classList.remove("hidden");
+}
+function closeSheet() { $("#sheet-wrap").classList.add("hidden"); const n = sheetQueue.shift(); if (n) setTimeout(() => openSheet(n), 250); }
+
+function confirmRemove(ids, what) {
+  const songs = ids.map(id => S.lib.songs.find(s => s.id === id)).filter(Boolean);
+  modal(`<h3>Remove ${what ? esc(what) : songs.length === 1 ? `"${esc(songs[0].title)}"` : songs.length + " songs"} from the iPod?</h3>
+    <p>${songs.length} song${songs.length > 1 ? "s" : ""} and their audio files are removed from the iPod. Your files on this PC are not touched, and the iPod's database is backed up first.</p>
+    <div class="btns"><button id="mc">Cancel</button><button class="primary" id="mo" ${canSend() ? "" : "disabled"}>Remove</button></div>
+    ${canSend() ? "" : `<p class="dim small">${S.status?.itunes_running ? "Quit iTunes first." : "Plug in the iPod first."}</p>`}`, m => {
+    $("#mc", m).onclick = closeModal;
+    $("#mo", m).onclick = async () => { closeModal(); const j = await api("remove", {ids}); S.watching.add(j.id); toast(j.title + "…"); poll(); };
+  });
+}
+function confirmCover(ids, img, album) {
+  const name = img.split(/[\\/]/).pop();
+  modal(`<h3>Set the cover from ${esc(name)}?</h3>
+    <p>${album ? `All ${ids.length} songs of <b>${esc(album)}</b>` : `${ids.length} selected song${ids.length > 1 ? "s" : ""}`} get this image as their cover on the iPod (shrunk to 600 x 600 if larger). No audio is re-sent, and the iPod's database is backed up first.</p>
+    <div class="btns"><button id="mc">Cancel</button><button class="primary" id="mo" ${canSend() ? "" : "disabled"}>Set cover</button></div>
+    ${canSend() ? "" : `<p class="dim small">${S.status?.itunes_running ? "Quit iTunes first." : "Plug in the iPod first."}</p>`}`, m => {
+    $("#mc", m).onclick = closeModal;
+    $("#mo", m).onclick = async () => { closeModal(); const images = Object.fromEntries(ids.map(i => [i, img]));
+      const j = await api("fix_covers", {images}); S.watching.add(j.id); toast(j.title + "…"); poll(); };
+  });
+}
+function confirmReplace(id, file) {
+  const s = S.lib.songs.find(x => x.id === id); if (!s) return;
+  modal(`<h3>Replace this song on the iPod?</h3><p><b>${esc(s.album)} #${s.track}</b>: ${esc(s.title)} (${mmss(s.ms)}, ${s.plays || 0} plays)</p>
+    <p>with <b>${esc(file.split(/[\\/]/).pop())}</b>. It takes the same slot in the same album, keeps the date added and plays, and gets its cover. Its tags are cleaned to match the album and written back to the file.</p>
+    <div class="btns"><button id="mc">Cancel</button><button class="primary" id="mo" ${canSend() ? "" : "disabled"}>Replace</button></div>`, m => {
+    $("#mc", m).onclick = closeModal;
+    $("#mo", m).onclick = async () => { closeModal(); const j = await api("replace", {id, file}); S.watching.add(j.id); toast("Replacing…"); poll(); };
+  });
+}
+
+/* ---------- settings ---------- */
+const THEMES = [["midnight", "Midnight", "#102A43", "#E8A33D"], ["graphite", "Graphite", "#222226", "#0A84FF"], ["daylight", "Daylight", "#FFFFFF", "#FA2D48"],
+                ["aurora", "Aurora", "#1E1633", "#C084FC"], ["forest", "Forest", "#15241F", "#34D399"]];
+async function openSettings() {
+  const cur = await api("settings");
+  const st = cur.settings, ru = cur.rules;
+  const sw = THEMES.map(([k, n, bg, ac]) => `<div class="sw ${st.theme === k ? "on" : ""}" data-k="${k}"><i style="background:linear-gradient(135deg,${bg} 0 62%,${ac} 62%)"></i>${n}</div>`).join("");
+  const tog = (k, label, help) => `<label class="set-row"><span>${label}<small>${help}</small></span><input type="checkbox" data-r="${k}" ${ru[k] ? "checked" : ""}></label>`;
+  modal(`<h3>Settings</h3>
+    <p>Theme</p><div class="themes">${sw}</div>
+    <div class="set-row"><span>Check the iPod for changes<small>Re-reads the library only when the iPod's database changed (songs deleted or played on the iPod).</small></span>
+      <select id="s-ar">${[[0, "Off"], [1, "Every minute"], [5, "Every 5 minutes"], [15, "Every 15 minutes"]].map(([v, l]) => `<option value="${v}" ${+st.auto_refresh_minutes === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+    <label class="set-row"><span>Show play counts<small>A Plays column in albums and songs, and "Most played" sorting.</small></span><input type="checkbox" id="s-plays" ${st.show_plays ? "checked" : ""}></label>
+    ${tog("write_back", "Write cleaned tags back to my files", "After a verified send; the old tags are kept for an exact restore.")}
+    ${tog("catalog", "Check albums against Apple's catalogue", "Official titles, explicit flags, missing tracks.")}
+    ${tog("fetch_cover", "Use Apple's cover when an album has none", "Exact album matches only.")}
+    ${tog("lyrics", "Screen published lyrics for explicit words", "Counts only; lyrics are never stored or shown.")}
+    <div class="btns"><button class="primary" id="s-done">Done</button></div>`, m => {
+    m.classList.add("wide");
+    $$(".sw", m).forEach(x => x.onclick = async () => { $$(".sw", m).forEach(y => y.classList.remove("on")); x.classList.add("on");
+      document.documentElement.dataset.theme = x.dataset.k; await api("settings", {settings: {theme: x.dataset.k}}); });
+    $("#s-ar", m).onchange = e => api("settings", {settings: {auto_refresh_minutes: +e.target.value}});
+    $("#s-plays", m).onchange = async e => { S.settings.show_plays = e.target.checked; await api("settings", {settings: {show_plays: e.target.checked}}); syncSortOptions(); render(); };
+    $$("input[data-r]", m).forEach(x => x.onchange = () => api("settings", {rules: {[x.dataset.r]: x.checked}}));
+    $("#s-done", m).onclick = () => { m.classList.remove("wide"); closeModal(); };
+  });
+}
+
+/* ---------- modal, toast ---------- */
+function modal(html, bind) { const m = $("#modal"); m.innerHTML = html; $("#modal-wrap").classList.remove("hidden"); icons(m); bind && bind(m); }
+function closeModal() { $("#modal-wrap").classList.add("hidden"); }
+function toast(msg, kind = "") {
+  const t = document.createElement("div"); t.className = "toast " + kind; t.textContent = msg; $("#toasts").appendChild(t);
+  setTimeout(() => t.remove(), kind === "bad" ? 9000 : 5000);
+}
+
+/* ---------- wiring ---------- */
+$$("#nav a").forEach(a => a.onclick = () => setView(a.dataset.view));
+$("#q").oninput = e => { S.q = e.target.value.trim(); clearTimeout(window._qt); window._qt = setTimeout(render, 120); };
+$("#sort").onchange = e => { S.sort = e.target.value; render(); api("settings", {settings: {album_sort: S.sort}}).catch(() => {}); };
+$("#btn-add").onclick = e => { e.stopPropagation(); $("#imp-menu").classList.toggle("hidden"); };
+document.addEventListener("click", () => $("#imp-menu").classList.add("hidden"));
+$("#imp-folder").onclick = async () => { $("#imp-menu").classList.add("hidden"); const p = await pick("folder"); if (p) startPreview(p); };
+$("#imp-files").onclick = async () => { $("#imp-menu").classList.add("hidden"); const ps = await pick("files"); if (ps && ps.length) handlePaths(ps); };
+$("#btn-settings").onclick = openSettings;
+$("#btn-refresh").onclick = async () => { if (!canSend()) return toast(S.status?.itunes_running ? "Quit iTunes first." : "Plug in the iPod first.", "bad");
+  const j = await api("refresh", {}); S.watching.add(j.id); toast("Reading the iPod's library…"); poll(); };
+document.addEventListener("keydown", e => { if (e.key === "Escape") { closeModal(); closeSheet(); } if (e.key === "/" && document.activeElement.tagName !== "INPUT") { e.preventDefault(); $("#q").focus(); } });
+function showPlays() { return !!(S.settings && S.settings.show_plays); }
+function syncSortOptions() {
+  const o = $('#sort option[value="plays"]'); if (o) o.hidden = !showPlays();
+  if (!showPlays() && S.sort === "plays") { S.sort = "artist"; $("#sort").value = "artist"; }
+}
+icons();
+api("settings").then(r => {
+  S.settings = r.settings || {};
+  const ss = S.settings.song_sort; if (ss && ss.k) S.songSort = {k: ss.k, dir: ss.dir < 0 ? -1 : 1};
+  if (S.settings.album_sort && $(`#sort option[value="${S.settings.album_sort}"]`)) { S.sort = S.settings.album_sort; $("#sort").value = S.sort; }
+  syncSortOptions(); render();
+}).catch(() => {});
+loadLibrary().catch(() => render());
+poll(); setInterval(poll, 1500);

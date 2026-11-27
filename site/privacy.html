@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy: Pomona Music Sync</title>
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap bar">
+    <a class="brand" href="./"><img src="assets/icon-256.png" alt="" width="34" height="34"><span>Pomona</span></a>
+    <nav><a href="./#features">Features</a><a href="./#faq">FAQ</a><a href="https://github.com/gmglaze/pomona-sync">GitHub</a></nav>
+  </div>
+</header>
+<main class="wrap page">
+  <h1>Privacy</h1>
+  <p><b>Pomona 1.0 sends nothing about you or your music to the Pomona project.</b> There are no accounts, no ads and no tracking. This website sets no cookies.</p>
+  <h2>What leaves your computer</h2>
+  <table>
+    <tr><th>Where it goes</th><th>What is sent</th><th>Why</th><th>Switch in Settings</th></tr>
+    <tr><td>Apple's public iTunes Search API</td><td>artist, album and song names</td><td>official titles, explicit flags, genre, a missing cover</td><td>"Check albums against Apple's catalogue"</td></tr>
+    <tr><td>lrclib.net</td><td>artist, song and album name, song length</td><td>counting strong words in the published lyrics; the lyrics are never stored or shown</td><td>"Screen published lyrics for explicit words"</td></tr>
+  </table>
+  <p>Your device's library, your files and your folder names stay on your computer. Device database backups, reports and caches live in <code>%LOCALAPPDATA%\Pomona</code>.</p>
+  <h2>Planned: usage counts and error reports</h2>
+  <p>A later version will send anonymous usage counts (a random install id, the app and Windows version, how many albums were checked or sent, and how many songs were added, replaced or fixed) and error reports with file paths, titles, artists, albums and folder names removed. It will be on by default, with a notice on first run and an off switch in Settings, and this page will be updated before that version ships. It will never send anything about your music, your files or your device's library, and no IP addresses will be stored.</p>
+  <p class="small">Questions: <a href="https://github.com/gmglaze/pomona-sync/issues">open an issue on GitHub</a>.</p>
+</main>
+<footer><div class="wrap"><p class="small">Pomona is an independent project, not affiliated with, endorsed by or sponsored by Apple Inc. iPod, iPod touch, iPhone, iTunes and Apple are trademarks of Apple Inc.</p></div></footer>
+</body>
+</html>

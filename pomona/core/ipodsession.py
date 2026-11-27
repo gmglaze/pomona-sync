@@ -1,0 +1,66 @@
+"""Shared iPod connection for Pomona (upload, replace, remove):
+find the one USB iPod, back up its music database, check the sync anchor against iTunes' copy, and hand out
+signed sync sessions that never move the anchor."""
+import asyncio, contextlib, os, shutil, socket, struct, tempfile
+from pathlib import Path
+
+import plan
+from atcsync import AtcSession, SyncError, itunescdb_info, library_id_from_prefs
+
+FILES = ["iTunes_Control/iTunes/MediaLibrary.sqlitedb", "iTunes_Control/iTunes/MediaLibrary.sqlitedb-wal",
+         "iTunes_Control/iTunes/MediaLibrary.sqlitedb-shm", "iTunes_Control/iTunes/iTunesCDB",
+         "iTunes_Control/iTunes/iTunesPrefs", "iTunes_Control/iTunes/iTunesPrefs.plist", "iTunes_Control/Artwork/ArtworkDB"]
+
+
+async def pull(afc, d: Path):
+    d.mkdir(parents=True, exist_ok=True)
+    for f in FILES: (d / Path(f).name).write_bytes(await afc.get_file_contents(f))
+
+
+class Ipod:
+    """async with Ipod(backup_dir, log) as ip: ip.db, ip.bdir, ip.session(), await ip.reread()"""
+    def __init__(self, backup_dir: Path, log=print):
+        self.bdir, self.log = Path(backup_dir), log
+
+    async def __aenter__(self):
+        from pymobiledevice3 import usbmux
+        from pymobiledevice3.lockdown import create_using_usbmux
+        from pymobiledevice3.services.afc import AfcService
+        try:
+            devs = await usbmux.list_devices()
+        except Exception as e:
+            raise SyncError("can't reach Apple's device service (Apple Mobile Device Service, installed with iTunes). "
+                            f"Restart Windows or start the service, then try again. ({type(e).__name__}: {e})")
+        usb = [x for x in devs if str(x.connection_type).upper().startswith("USB")]
+        if len(usb) != 1: raise SyncError(f"expected one USB device, found {len(usb)}")
+        self.ld = await create_using_usbmux(serial=usb[0].serial, autopair=False)
+        self.device = {k: self.ld.all_values.get(k) for k in ("DeviceName", "ProductType", "ProductVersion")}
+        self._stack = contextlib.AsyncExitStack()
+        self.afc = await self._stack.enter_async_context(AfcService(self.ld))
+        await pull(self.afc, self.bdir); self.log(f"backup saved to {self.bdir.name}")
+        self.db = plan.read_db(self.bdir); cdb = itunescdb_info((self.bdir / "iTunesCDB").read_bytes())
+        self.libid = library_id_from_prefs((self.bdir / "iTunesPrefs").read_bytes())
+        self.artdb_next = struct.unpack_from("<I", (self.bdir / "ArtworkDB").read_bytes(), 0x1c)[0]
+        self.log(f"iPod {self.device['DeviceName']}: anchor {self.db['anchor']} / iTunes copy {cdb['anchors']['Media']}")
+        if str(cdb["anchors"]["Media"]) != self.db["anchor"]:
+            raise SyncError("iPod and iTunes' copy disagree on the anchor; stopping before any write")
+        self.anchor = self.db["anchor"]
+        return self
+
+    async def __aexit__(self, *exc):
+        await self._stack.aclose()
+
+    def session(self):
+        return AtcSession(self.ld, self.afc, library_id=self.libid, anchor=self.anchor, keep_anchor=self.anchor, log=self.log,
+                          host_name=os.environ.get("POMONA_HOST_NAME") or socket.gethostname().lower(), host_version="12.13.12.3")
+
+    async def run(self, ops, assets):
+        async with self.session() as s:
+            return await s.run(ops, assets, revision=int(self.anchor) + 1)
+
+    async def reread(self, settle: float = 4.0) -> Path:
+        """Pull a fresh copy of the database after a session; returns its folder (caller removes it)."""
+        await asyncio.sleep(settle)
+        d = Path(tempfile.mkdtemp(prefix="pomona_"))
+        await pull(self.afc, d)
+        return d

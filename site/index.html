@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pomona Music Sync: your MP3 albums onto your iPod touch, without iTunes</title>
+<meta name="description" content="Pomona loads MP3 albums straight into the iPod touch's own Music app, in one pass, with every album's tags cleaned first. Free and open source for Windows.">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" type="image/png" href="assets/favicon-32.png">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap bar">
+    <a class="brand" href="./"><img src="assets/icon-256.png" alt="" width="34" height="34"><span>Pomona</span></a>
+    <nav><a href="#features">Features</a><a href="#how">How it works</a><a href="#faq">FAQ</a><a href="https://github.com/gmglaze/pomona-sync">GitHub</a></nav>
+  </div>
+</header>
+
+<main>
+<section class="hero">
+  <div class="wrap hero-grid">
+    <div>
+      <p class="eyebrow" id="channel">Free and open source for Windows</p>
+      <h1>Your MP3 albums onto your iPod touch. <em>No iTunes.</em></h1>
+      <p class="lede">Drop an album in. Pomona cleans its tags, shows you exactly what will change, and loads it into the
+        iPod's own Music app in one pass: one album, with its cover, track numbers and explicit flags right.</p>
+      <div class="cta">
+        <a class="btn primary" id="download" href="https://github.com/gmglaze/pomona-sync/releases/latest">Download for Windows</a>
+        <a class="btn ghost" href="https://github.com/gmglaze/pomona-sync#install">Run from source</a>
+      </div>
+      <p class="small" id="dl-note">Windows 10 or 11. Needs Apple's device driver, which comes with iTunes or the Apple Devices app.</p>
+    </div>
+    <div class="mock" aria-hidden="true">
+      <div class="mock-win">
+        <div class="mock-title"><span></span><span></span><span></span><b>Review: 12 songs</b></div>
+        <div class="row"><i class="chip add">Add</i><b>01</b> Opening Track</div>
+        <div class="row"><i class="chip fix">Fix tags</i><b>02</b> Second Song (feat. Guest)</div>
+        <div class="row"><i class="chip rep">Replace</i><b>03</b> Third Song CLEAN</div>
+        <div class="row"><i class="chip same">Same</i><b>04</b> Fourth Song</div>
+        <div class="row dim"><i class="chip rm">Removed</i>disc number, compilation flag, 9 tracker tags</div>
+        <div class="mock-send">Send to iPod</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="features" class="wrap">
+  <h2>Everything iTunes made you do by hand</h2>
+  <div class="grid">
+    <article><h3>One album, first time</h3><p>No copy, sync, delete, copy again. An album that old iTunes passes split into pieces is rebuilt as one.</p></article>
+    <article><h3>One tag policy</h3><p>Title, artists, album, zero-padded track numbers, 4-digit year, genre, BPM and one 600x600 cover, always. Tracker junk, disc numbers, compilation flags and grouping, always gone.</p></article>
+    <article><h3>Explicit and clean</h3><p>EXPLICIT or CLEAN in the title and filename, the iPod's E badge to match, and a clean edit replaces the explicit original as a real audio swap.</p></article>
+    <article><h3>Fix in place</h3><p>Same audio with better tags is fixed on the device without re-sending. A replaced song keeps its date added and play count.</p></article>
+    <article><h3>Checked first</h3><p>Official titles and explicit flags from Apple's public catalogue, missing covers fetched, and an optional lyrics screen that only counts strong words.</p></article>
+    <article><h3>Safe by default</h3><p>A backup of the device's music database before every write, a read-back check after, and a queue that waits for the iPod if it isn't plugged in.</p></article>
+  </div>
+</section>
+
+<section id="how" class="band">
+  <div class="wrap">
+    <h2>How it works</h2>
+    <ol class="steps">
+      <li><b>Drop</b><span>Drag an album folder, or a few songs, into the window. Or right-click a folder and Send to Pomona.</span></li>
+      <li><b>Review</b><span>See, song by song, what will be added, fixed, replaced or left alone, and which tags will be cleaned.</span></li>
+      <li><b>Send</b><span>One pass. Pomona verifies the result on the device and writes the cleaned tags back into your files.</span></li>
+    </ol>
+    <p class="small">Prefer a terminal? <code>pomona preview "My Album"</code>, <code>pomona send "My Album" --yes</code>, <code>pomona audit . --recursive</code>.</p>
+  </div>
+</section>
+
+<section id="faq" class="wrap faq">
+  <h2>Questions</h2>
+  <details><summary>Do I still need iTunes?</summary><p>Only its driver. Windows talks to the iPod through Apple Mobile Device Service, which is installed with iTunes or the Apple Devices app. The device needs to have been synced by one of them once. Quit iTunes while Pomona sends.</p></details>
+  <details><summary>Which devices does it support?</summary><p>It's tested on the iPod touch (7th generation) on iOS 15. iPhone uses the same sync protocol, but hasn't been tested yet; reports are welcome on GitHub.</p></details>
+  <details><summary>Is it safe for my library?</summary><p>Every write starts with a backup of the device's music database (the newest 10 are kept) and ends with a read-back check. Nothing is removed unless you ask. Your original files only get their cleaned tags, with the old tags saved for an exact restore.</p></details>
+  <details><summary>Does it collect anything?</summary><p>Version 1.0 sends nothing about you to the project. It looks names up in Apple's public catalogue and in lrclib.net, and you can switch both off. See the <a href="privacy.html">privacy page</a>.</p></details>
+  <details><summary>Is it free?</summary><p>Yes. Pomona is open source under the GNU GPL v3.0. The sync session is a Python port of <a href="https://github.com/fbiba/rustunes">rustunes</a> (MIT).</p></details>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p><a href="https://github.com/gmglaze/pomona-sync">Source code</a> · <a href="https://github.com/gmglaze/pomona-sync/releases">All releases</a> · <a href="privacy.html">Privacy</a> · <a href="https://github.com/gmglaze/pomona-sync/issues">Report a problem</a></p>
+    <p class="small">Pomona is an independent project, not affiliated with, endorsed by or sponsored by Apple Inc. iPod, iPod touch, iPhone, iTunes and Apple are trademarks of Apple Inc., registered in the U.S. and other countries.</p>
+  </div>
+</footer>
+<script src="download.js"></script>
+</body>
+</html>

@@ -1,0 +1,105 @@
+"""Where things live.
+
+Everything belongs to the user's data folder, %LOCALAPPDATA%\\Pomona (or POMONA_DATA), never the install folder:
+  rules.json      your tag rules: only what differs from pomona/default_rules.json (written by Settings)
+  settings.json   window settings (theme, sorting)
+  state.json      the cover-id high-water mark (never reused, even after a song is removed)
+  backups\\        iPod database backups taken before every write (about 40 MB each, newest kept)
+  reports\\        one JSON report per job, and the old tags of every file written back
+  work\\, cache\\, art\\, snapshot\\   working copies, catalogue cache, cover cache, the latest library snapshot
+"""
+import copy, json, os, shutil, threading
+from pathlib import Path
+
+PKG_DIR = Path(__file__).resolve().parent
+DEFAULT_RULES = PKG_DIR / "default_rules.json"
+DATA = Path(os.environ.get("POMONA_DATA") or Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "Pomona")
+BACKUPS, WORK, CACHE, ART, SNAP = DATA / "backups", DATA / "work", DATA / "cache", DATA / "art", DATA / "snapshot"
+REPORTS = DATA / "reports"
+RULES = DATA / "rules.json"
+STATE = DATA / "state.json"
+SETTINGS = DATA / "settings.json"
+KEEP_BACKUPS = 10
+
+for d in (DATA, BACKUPS, WORK, CACHE, ART, SNAP, REPORTS):
+    d.mkdir(parents=True, exist_ok=True)
+
+
+def _merge(base: dict, over: dict) -> dict:
+    out = copy.deepcopy(base)
+    for k, v in (over or {}).items():
+        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def default_rules() -> dict:
+    return json.loads(DEFAULT_RULES.read_text(encoding="utf-8"))
+
+
+def user_rules() -> dict:
+    try:
+        return json.loads(RULES.read_text(encoding="utf-8")) if RULES.exists() else {}
+    except Exception:
+        return {}
+
+
+def rules() -> dict:
+    """The defaults with the user's own rules laid over them (the user's values win, key by key)."""
+    return _merge(default_rules(), user_rules())
+
+
+def _save_user_rules(r: dict):
+    RULES.write_text(json.dumps(r, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def state_file() -> Path:
+    """The cover-id high-water mark, kept in the data folder."""
+    return STATE
+
+
+def share_state():
+    """Kept for callers; there is only one state file now."""
+    return None
+
+
+def prune_backups():
+    olds = sorted((p for p in BACKUPS.iterdir() if p.is_dir()), key=lambda p: p.name, reverse=True)[KEEP_BACKUPS:]
+    for p in olds:
+        shutil.rmtree(p, ignore_errors=True)
+
+
+DEFAULTS = {"theme": "midnight", "auto_refresh_minutes": 5, "show_plays": False,
+            "song_sort": {"k": "album", "dir": 1}, "album_sort": "artist"}
+
+
+def settings() -> dict:
+    try:
+        return {**DEFAULTS, **json.loads(SETTINGS.read_text(encoding="utf-8"))}
+    except Exception:
+        return dict(DEFAULTS)
+
+
+_SETTINGS_LOCK = threading.Lock()
+
+
+def save_settings(changes: dict) -> dict:
+    with _SETTINGS_LOCK:
+        s = settings(); s.update({k: v for k, v in changes.items() if k in DEFAULTS})
+        SETTINGS.write_text(json.dumps(s, indent=1), encoding="utf-8")
+        return s
+
+
+def rule_switches() -> dict:
+    r = rules()
+    return {"write_back": r.get("write_back_to_source", True), "catalog": r.get("catalog", {}).get("enabled", True),
+            "lyrics": r.get("lyrics_check", {}).get("enabled", True), "fetch_cover": r.get("catalog", {}).get("fetch_missing_cover", True)}
+
+
+def save_rule_switches(ch: dict):
+    """Settings switches go into the user's rules file only; the defaults file is never edited."""
+    r = user_rules()
+    if "write_back" in ch: r["write_back_to_source"] = bool(ch["write_back"])
+    if "catalog" in ch: r.setdefault("catalog", {})["enabled"] = bool(ch["catalog"])
+    if "fetch_cover" in ch: r.setdefault("catalog", {})["fetch_missing_cover"] = bool(ch["fetch_cover"])
+    if "lyrics" in ch: r.setdefault("lyrics_check", {})["enabled"] = bool(ch["lyrics"])
+    _save_user_rules(r)

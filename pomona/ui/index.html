@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pomona</title>
+<link rel="stylesheet" href="/static/app.css">
+<script>window.POMONA_TOKEN = "{{TOKEN}}";</script>
+</head>
+<body>
+<div id="app">
+  <aside id="side">
+    <div class="brand"><span class="logo"></span><div><b>Pomona</b><small>no iTunes needed</small></div></div>
+    <div id="device" class="device"></div>
+    <nav id="nav">
+      <a data-view="albums" class="on"><i data-i="album"></i>Albums<span class="cnt" id="c-albums"></span></a>
+      <a data-view="songs"><i data-i="note"></i>Songs<span class="cnt" id="c-songs"></span></a>
+      <a data-view="recent"><i data-i="clock"></i>Recently Added</a>
+      <a data-view="attention"><i data-i="alert"></i>Needs Attention<span class="cnt warn" id="c-att"></span></a>
+      <a data-view="activity"><i data-i="pulse"></i>Activity<span class="cnt" id="c-act"></span></a>
+    </nav>
+    <div class="side-foot">
+      <div class="row2"><button class="ghost" id="btn-refresh"><i data-i="refresh"></i>Read iPod again</button>
+        <button class="ghost" id="btn-settings" title="Settings" style="flex:0 0 auto"><i data-i="gear"></i></button></div>
+      <div class="muted small" id="snapinfo"></div>
+    </div>
+  </aside>
+  <main id="main">
+    <header id="top">
+      <h1 id="title">Albums</h1>
+      <div class="search"><i data-i="search"></i><input id="q" placeholder="Search albums, artists, songs" autocomplete="off"></div>
+      <select id="sort" title="Sort">
+        <option value="artist">Artist</option><option value="album">Album</option>
+        <option value="added">Recently added</option><option value="plays">Most played</option>
+      </select>
+      <div class="imp"><button class="primary" id="btn-add" title="Add or update albums: pick songs or an album folder, or drag either onto the window"><i data-i="plus"></i>Import</button>
+        <div class="imp-menu hidden" id="imp-menu"><button id="imp-files"><i data-i="note"></i>Songs...<small>one or more MP3s</small></button>
+          <button id="imp-folder"><i data-i="folder"></i>Album folder...<small>the whole album</small></button></div></div>
+    </header>
+    <section id="view"></section>
+  </main>
+</div>
+<div id="drop"><div><i data-i="plus"></i><b>Drop album folders here</b><span>Each one is checked first: tags, Apple's catalogue, explicit lyrics, and what changes on the iPod.</span></div></div>
+<div id="sheet-wrap" class="hidden"><div id="sheet"></div></div>
+<div id="modal-wrap" class="hidden"><div id="modal"></div></div>
+<div id="toasts"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

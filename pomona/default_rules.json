@@ -1,0 +1,57 @@
+{
+ "note": "Pomona's default tag rules. Don't edit this file: your own changes go in rules.json in your data folder (%LOCALAPPDATA%\\Pomona), and only the keys you set there override these.",
+ "write_back_to_source": true,
+ "feat_in_title": true,
+ "feat_separators": [
+  ";"
+ ],
+ "guest_out_of_artist": true,
+ "kpop": {
+  "note": "'Asian Music' becomes K-Pop only for Korean acts: any Hangul in the tags, or an artist listed here.",
+  "from_genres": [
+   "Asian Music",
+   "Música asiática"
+  ],
+  "artists": [
+   "aespa", "LE SSERAFIM", "ILLIT", "NewJeans", "BLACKPINK", "TWICE", "IVE", "ITZY", "NMIXX", "BTS", "Stray Kids",
+   "SEVENTEEN", "BABYMONSTER", "(G)I-DLE", "i-dle", "Red Velvet", "Girls' Generation", "EXO", "NCT", "TXT", "ENHYPEN",
+   "ATEEZ", "G-DRAGON", "BIGBANG", "j-hope", "Jennie", "LISA", "ROSÉ", "JISOO"
+  ]
+ },
+ "catalog": {
+  "note": "Apple catalogue lookup on every album: official titles ('(feat. X)', straight quotes), explicit flags, genre, missing tracks, a missing cover. Folders whose album artist is listed in per_track_album_artists are looked up track by track.",
+  "enabled": true,
+  "country": "us",
+  "apply_titles": true,
+  "fetch_missing_cover": true,
+  "per_track_album_artists": [
+   "Various Artists"
+  ],
+  "skip_remixes_in_batches": true
+ },
+ "lyrics_check": {
+  "note": "Lyrics-first explicit screen (lrclib.net): counts strong and mild words only; lyrics are never stored or shown.",
+  "enabled": true
+ },
+ "library_roots": [],
+ "explicit_filename": {
+  "note": "EXPLICIT / CLEAN goes into the filename too, except for album artists starting with one of these prefixes (title tag only).",
+  "skip_album_artist_prefixes": []
+ },
+ "tag_policy": {
+  "note": "An allowlist. Every album keeps only title, artist, album, album artist, track number, year, genre, BPM, one front cover and the EXPLICIT/CLEAN flag, plus the optional fields listed here when a file has them. Everything else is removed. Options: lyrics, composer, sort.",
+  "version": 2,
+  "keep_when_present": [
+   "lyrics",
+   "composer",
+   "sort"
+  ],
+  "bpm_detect": {
+   "note": "Detect BPM when missing, only for these album artists.",
+   "album_artists": [
+    "Various Artists"
+   ],
+   "album_artist_prefixes": []
+  }
+ }
+}

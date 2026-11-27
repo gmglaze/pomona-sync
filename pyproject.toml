@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pomona-sync"
+dynamic = ["version"]
+description = "Pomona Music Sync: load MP3 albums onto an iPod touch's own Music app without iTunes, in one pass, with your tags cleaned first."
+readme = "README.md"
+license = "GPL-3.0-only"
+requires-python = ">=3.10"
+dependencies = [
+  "pymobiledevice3>=4.14",
+  "mutagen>=1.47",
+  "Pillow>=10.0",
+  "cryptography>=42",
+  "pywebview>=5.0; sys_platform == 'win32'",
+]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Operating System :: Microsoft :: Windows",
+  "Topic :: Multimedia :: Sound/Audio",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+pomona = "pomona.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/gmglaze/pomona-sync"
+Issues = "https://github.com/gmglaze/pomona-sync/issues"
+
+[tool.setuptools.dynamic]
+version = {attr = "pomona.__version__"}
+
+[tool.setuptools.packages.find]
+include = ["pomona*"]
+
+[tool.setuptools.package-data]
+pomona = ["default_rules.json", "ui/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

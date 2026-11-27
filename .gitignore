@@ -1,0 +1,45 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+
+# Never commit a user's data: device database backups, reports, state, rules, settings, music
+backups/
+reports/
+out/
+snapshot/
+work/
+*.sqlitedb
+*.sqlitedb-wal
+*.sqlitedb-shm
+iTunesCDB
+iTunesPrefs*
+ArtworkDB
+*.tagbak
+state.json
+rules.json
+settings.json
+queue.json
+app.port
+app.log
+*.mp3
+!tests/fixtures/silence.mp3
+*.m4a
+*.flac
+*.wav
+
+# Secrets
+*.pem
+*.key
+*token*.txt
+.env
+
+# OS
+Thumbs.db
+desktop.ini
+.DS_Store
