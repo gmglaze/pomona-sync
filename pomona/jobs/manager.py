@@ -245,17 +245,6 @@ class Manager:
             return FakeIpod(d, job.say)
         return jobs.Ipod(d, job.say)
 
-    async def _job_refresh(self, job):
-        async with self._ipod(job, backup=False) as ip:
-            st = await pipeline.snapshot(self, ip.bdir, ip)
-            job.say(
-                f"library: {st['songs']} songs in {st['albums']} albums; {st['missing_art']} without a cover; "
-                f"{st['empty_album_records']} empty album records"
-            )
-            job.verdict = "PASS"
-            self.db_stamp = await pipeline.db_stamp(ip.afc)
-        return {"stats": st}
-
     def light_check(self):
         """Every few minutes when idle: re-read the library only if the iPod's database changed (e.g. songs
         deleted or played on the iPod itself)."""
