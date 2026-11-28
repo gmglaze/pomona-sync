@@ -85,6 +85,14 @@ def rules() -> dict:
     return _merge(default_rules(), user_rules())
 
 
+def library_roots() -> list:
+    """The music folders the API may use without asking (rules.json "library_roots"; your Music folder when none
+    are set). Anything else needs picking or dropping in the window first (see server.App.allowed)."""
+    given = rules().get("library_roots")
+    roots = [Path(r).expanduser() for r in (given if isinstance(given, list) else []) if isinstance(r, str) and r.strip()]
+    return roots or [Path.home() / "Music"]
+
+
 def _save_user_rules(r: dict):
     fsutil.atomic_write_json(RULES, r)
 

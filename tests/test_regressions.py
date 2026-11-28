@@ -78,6 +78,14 @@ def test_defect_2_foreign_host_is_refused(api):
     assert code in (403, 421), code
 
 
+def test_defect_2_the_token_is_in_no_served_page(api):
+    """The window gets the token in its URL fragment (contract C6); no page or file the server sends contains it."""
+    app, port, req = api
+    for path in ("/", "/index.html", "/static/index.html", "/static/app.js"):
+        code, _, body = req(path)
+        assert code == 200 and app.token not in body, path
+
+
 def test_defect_2_foreign_origin_cannot_post(api):
     app, port, req = api
     code, _, _ = req("/api/refresh", data=b"{}", headers={"X-Token": app.token, "Content-Type": "application/json",
@@ -144,7 +152,8 @@ def test_defect_7_security_headers(api):
         _, h, _ = req(path, headers=hdr)
         h = {k.lower(): v for k, v in h.items()}
         assert h.get("x-content-type-options") == "nosniff", path
-        assert "frame-ancestors 'none'" in h.get("content-security-policy", ""), path
+        csp = h.get("content-security-policy", "")
+        assert "frame-ancestors 'none'" in csp and "default-src 'self'" in csp and "script-src" not in csp, path
         assert h.get("referrer-policy") == "no-referrer", path
 
 

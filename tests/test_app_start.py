@@ -1,8 +1,13 @@
 """Start the desktop window code with a stand-in for pywebview, so a broken start-up (such as a missing function)
-fails here rather than on someone's PC."""
-import sys, types
+fails here rather than on someone's PC. Also: how the window gets the API token (in the URL fragment, never in a
+page or the log), and that a path dropped on the window or handed over by a second launch may be used this run."""
+import json, logging, sys, types
+from logging.handlers import RotatingFileHandler
+
+import pytest
 
 from pomona import app as appmod
+from pomona import config
 
 
 class _Event:
@@ -17,15 +22,18 @@ class _Element:
 
 class _Window:
     def __init__(self, title, url, **kw):
-        self.title, self.url = title, url
+        self.title, self.url, self.js = title, url, []
         self.events = types.SimpleNamespace(closing=_Event(), shown=_Event(), loaded=_Event())
-        self.dom = types.SimpleNamespace(get_element=lambda sel: _Element())
-    def evaluate_js(self, js): return None
+        self.drop_target = _Element()
+        self.dom = types.SimpleNamespace(get_element=lambda sel: self.drop_target)
+    def evaluate_js(self, js): self.js.append(js); return None
     def create_confirmation_dialog(self, title, message):   # asked when a device job is still running at close
         self.asked = (title, message); return True
 
 
-def test_window_starts_and_closes(monkeypatch):
+@pytest.fixture
+def desktop(monkeypatch):
+    """Run app.run() against the stand-in pywebview; returns what it started (window, app) once it 'closed'."""
     started = {}
     fake = types.ModuleType("webview"); fake_dom = types.ModuleType("webview.dom")
     fake_dom.DOMEventHandler = lambda cb, *a, **k: cb
@@ -38,7 +46,71 @@ def test_window_starts_and_closes(monkeypatch):
     fake.create_window, fake.start, fake.dom = create_window, start, fake_dom
     monkeypatch.setitem(sys.modules, "webview", fake); monkeypatch.setitem(sys.modules, "webview.dom", fake_dom)
     monkeypatch.setattr(appmod, "_running_instance", lambda: None)
+
+    class Recorded(appmod.App):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k); started["app"] = self
+    monkeypatch.setattr(appmod, "App", Recorded)
     exits = []
     monkeypatch.setattr(appmod.os, "_exit", lambda code: exits.append(code))
+    started["exits"] = exits
+    return started
+
+
+def test_window_starts_and_closes(desktop):
     appmod.run([], fake=True, port=0)
-    assert started["window"].title == "Pomona" and started["closing_ok"] and exits == [0]
+    assert desktop["window"].title == "Pomona" and desktop["closing_ok"] and desktop["exits"] == [0]
+
+
+def test_the_window_gets_the_token_in_the_url_fragment_only(desktop):
+    appmod.run([], fake=True, port=0)
+    app, info = desktop["app"], json.loads((config.DATA / "app.port").read_text())
+    assert desktop["window"].url == f"http://127.0.0.1:{info['port']}/#t={app.token}"
+    logs = [h.baseFilename for h in logging.getLogger().handlers if isinstance(h, RotatingFileHandler)]
+    assert logs and all(app.token not in open(f, encoding="utf-8").read() for f in logs), "the token must not be logged"
+
+
+def test_the_browser_fallback_gets_the_token_in_the_url_fragment(monkeypatch):
+    monkeypatch.setitem(sys.modules, "webview", None)       # no pywebview: the Edge (or browser) window instead
+    monkeypatch.setattr(appmod, "_running_instance", lambda: None)
+    opened = []
+    monkeypatch.setattr(appmod, "_fallback", lambda url: opened.append(url))
+    appmod.run([], fake=True, port=0)
+    info = json.loads((config.DATA / "app.port").read_text())
+    assert opened == [f"http://127.0.0.1:{info['port']}/#t={info['token']}"]
+
+
+def test_a_drop_on_the_window_is_handed_to_the_page_and_allowed(desktop, tmp_path):
+    folder, song = tmp_path / "Elsewhere" / "Album Two", tmp_path / "Other" / "01 Intro.mp3"
+    appmod.run([], fake=True, port=0)
+    app, w = desktop["app"], desktop["window"]
+    assert not app.allowed(str(folder)) and not app.allowed(str(song))
+    [on_drop] = w.drop_target.events.drop.handlers
+    on_drop({"dataTransfer": {"files": [{"pywebviewFullPath": str(folder)}, {"pywebviewFullPath": str(song)}, {"name": "x"}]}})
+    assert app.allowed(str(folder)) and app.allowed(str(folder / "01 Intro.mp3")) and app.allowed(str(song))
+    assert not app.allowed(str(song.parent / "02 Other.mp3"))
+    assert w.js[-1] == f"window.pomonaDropped && window.pomonaDropped({json.dumps([str(folder), str(song)])})"
+
+
+def test_paths_given_at_start_up_are_allowed_and_shown(desktop, tmp_path):
+    folder = tmp_path / "Elsewhere" / "Album Two"
+    appmod.run([str(folder)], fake=True, port=0)
+    app = desktop["app"]
+    assert app.allowed(str(folder)) and app.status()["pending_paths"] == [str(folder)]
+
+
+def test_a_relative_path_at_start_up_is_made_absolute(desktop, tmp_path, monkeypatch):
+    (tmp_path / "Album Two").mkdir()
+    monkeypatch.chdir(tmp_path)
+    appmod.run(["Album Two"], fake=True, port=0)
+    app = desktop["app"]
+    assert app.status()["pending_paths"] == [str(tmp_path / "Album Two")] and app.allowed(str(tmp_path / "Album Two"))
+
+
+def test_a_second_launch_hands_its_paths_to_the_running_window(api, monkeypatch, tmp_path):
+    app, port, req = api
+    folder = tmp_path / "Elsewhere" / "Album Two"
+    monkeypatch.setattr(appmod, "_running_instance", lambda: {"port": port, "token": app.token})
+    monkeypatch.setattr(appmod, "_setup_logging", lambda: None)
+    appmod.run([str(folder)], fake=True)
+    assert app.allowed(str(folder)) and app.status()["pending_paths"] == [str(folder)]

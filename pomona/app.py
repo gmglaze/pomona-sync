@@ -1,6 +1,10 @@
 """The desktop window: the local API plus a native WebView2 window (pywebview). Folders and files dragged in from
 Explorer arrive with their real paths. A second launch (e.g. a folder dropped on the shortcut) hands its paths to
-the running window. Without pywebview the same UI opens in an Edge app window."""
+the running window. Without pywebview the same UI opens in an Edge app window.
+
+The window gets the API token in its URL fragment (http://127.0.0.1:<port>/#t=<token>): a fragment is never sent
+to the server or in a Referer, the page reads it and clears it from the address, and the token is never in a page
+or the log. Paths dropped on the window or given to a launch are allowed for this run (server.App.allow)."""
 import json, logging, os, shutil, subprocess, sys, time, urllib.request
 from pathlib import Path
 
@@ -75,7 +79,7 @@ def _own_window(title: str):
 
 def run(paths=None, fake=False, port=0):
     _setup_logging()
-    paths = [str(Path(p)) for p in (paths or [])]
+    paths = [os.path.abspath(p) for p in (paths or [])]      # as this launch sees them (a second one has its own folder)
     info = _running_instance()
     if info:
         if paths: _hand_over(info, paths)
@@ -101,16 +105,17 @@ def run(paths=None, fake=False, port=0):
     if not fake: app.updater.start()
     httpd = serve(app, port)
     url = f"http://127.0.0.1:{httpd.server_address[1]}/"
-    app.pending.extend(paths)
-    log.info("serving %s (fake=%s)", url, fake)
+    window_url = f"{url}#t={app.token}"         # the token travels only in the fragment (contract C6)
+    app.hand_in(paths)
+    log.info("serving %s (fake=%s)", url, fake)   # never the token
     try:
         import webview
         from webview.dom import DOMEventHandler
     except Exception as e:
         log.warning("pywebview not available (%s); opening an Edge app window", e)
-        return _fallback(url)
+        return _fallback(window_url)
     theme = config.settings().get("theme", "midnight")
-    window = webview.create_window("Pomona", url, width=1320, height=860, min_size=(1000, 640),
+    window = webview.create_window("Pomona", window_url, width=1320, height=860, min_size=(1000, 640),
                                    background_color=theme_colors(theme)[0])
     app.window = window
 
@@ -127,7 +132,7 @@ def run(paths=None, fake=False, port=0):
             w.events.loaded.wait(60)
             def on_drop(e):
                 files = (e.get("dataTransfer") or {}).get("files") or []
-                got = [f.get("pywebviewFullPath") for f in files if f.get("pywebviewFullPath")]
+                got = app.allow([f.get("pywebviewFullPath") for f in files if f.get("pywebviewFullPath")])
                 log.info("dropped %d item(s)", len(got))
                 if got: w.evaluate_js(f"window.pomonaDropped && window.pomonaDropped({json.dumps(got)})")
             w.dom.get_element("#drop").events.drop += DOMEventHandler(on_drop, True, False)
@@ -256,6 +261,8 @@ def _taskbar_identity(hwnd, ico):
 
 
 def _fallback(url):
+    """No pywebview: the same page in an Edge app window (or the default browser). url carries the token in its
+    fragment; it's printed so the page can be opened again from this console, and never logged."""
     edge = [Path(os.environ.get(v, "")) / r"Microsoft\Edge\Application\msedge.exe" for v in ("ProgramFiles(x86)", "ProgramFiles")]
     exe = next((str(p) for p in edge if p.is_file()), None) or shutil.which("msedge")
     if exe:
