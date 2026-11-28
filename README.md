@@ -56,6 +56,11 @@ Everything Pomona keeps lives in `%LOCALAPPDATA%\Pomona`: your rule overrides (`
 backups (newest 10), job reports and caches. Defaults are in [`pomona/default_rules.json`](pomona/default_rules.json);
 your `rules.json` only needs the keys you want to change.
 
+**Your music folders.** Pomona works with files inside the folders listed as `library_roots` in `rules.json`
+(your Music folder if none are set), plus anything you pick, drop on the window or drop on the shortcut while it's
+open. To send from another folder by name or from a script, add it to the list, for example
+`"library_roots": ["D:\\Music", "C:\\Users\\you\\Music"]`.
+
 Pomona looks up artist, album and title names in Apple's public iTunes Search API (catalogue titles, explicit flags,
 covers) and in [lrclib.net](https://lrclib.net) (the word-count screen). Both can be switched off in Settings. Nothing
 else leaves your computer. See [PRIVACY.md](PRIVACY.md).

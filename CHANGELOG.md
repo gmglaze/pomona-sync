@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The window gets the API token in its address fragment (#t=), which is never sent to the server; the token is in
+  no page or log any more (defect 2). Every response sends a strict Content-Security-Policy: scripts only from the
+  app's own files, no inline script, event handlers or eval, images only from the app or data: URLs, no framing
+  (defect 7). Inline style attributes are still allowed (the song list positions its rows with them).
+- The API uses files and folders only inside your music folders (`library_roots` in rules.json, or your Music
+  folder), or ones you picked, dropped on the window or on the shortcut in this run. Anything else is refused with
+  a message naming the folder.
 - An MP3 whose stray bytes before the audio happen to look like a frame header is now read correctly: the reader
   only locks on where a second frame follows. Before, such a file could reach the iPod with the wrong format,
   sample rate and channel count.
