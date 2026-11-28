@@ -91,6 +91,10 @@ python tools/privacy_scan.py
 set POMONA_FAKE=1 & python -m pomona ui     # test mode: imitates a device from your latest backup, sends nothing
 ```
 
+`pip install pre-commit` and `pre-commit install`, once, make every commit run ruff, ruff format and the privacy
+scan first, as CI does. The code was reformatted in one commit, which `git blame` skips after
+`git config blame.ignoreRevsFile .git-blame-ignore-revs` (GitHub's blame view skips it already).
+
 Branches: work happens on a session branch, merges into `stage` (the staging site and pre-releases), and `stage`
 is promoted to `main` (production). See [docs/RELEASING.md](docs/RELEASING.md).
 
