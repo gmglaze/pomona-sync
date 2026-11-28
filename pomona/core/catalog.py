@@ -130,100 +130,128 @@ def lookup_album(album_artist: str, album: str, local: list, cache_dir: Path, co
     "unmatched": [...], "missing": [...]}"""
     res = {"ok": False, "reason": None}
     try:
-        cands = {}
-        for term in (f"{album_artist} {album_key(album) or album}", album):
-            q = urllib.parse.urlencode({"term": term, "entity": "album", "country": country, "limit": 50})
-            for c in get_json(f"{API}/search?{q}", cache_dir).get("results", []):
-                if c.get("wrapperType") == "collection" and artist_ok(album_artist, c.get("artistName", "")):
-                    cands[c["collectionId"]] = c
-            if cands:
-                break
+        cands = _search_albums(album_artist, album, cache_dir, country)
         if not cands:
             res["reason"] = "album not found in Apple's catalogue"
             return res
-        # search can hide explicit editions; the artist's own album list carries every edition
-        for aid in {c.get("artistId") for c in cands.values() if c.get("artistId")}:
-            q = urllib.parse.urlencode({"id": aid, "entity": "album", "country": country, "limit": 200})
-            for c in get_json(f"{API}/lookup?{q}", cache_dir).get("results", []):
-                if c.get("wrapperType") == "collection" and artist_ok(album_artist, c.get("artistName", "")):
-                    cands.setdefault(c["collectionId"], c)
-        ak = album_key(album)
-        scored = []
-        for c in cands.values():
-            sim = SequenceMatcher(None, ak, album_key(c.get("collectionName", ""))).ratio()
-            if sim < 0.6:
-                continue
-            exact = _key(album) == _key(c.get("collectionName", ""))
-            pref = {"explicit": 0.002, "notExplicit": 0.001}.get(
-                c.get("collectionExplicitness"), 0
-            )  # tie: explicit edition first
-            scored.append((sim + 0.15 * exact - 0.005 * abs(c.get("trackCount", 0) - len(local)) + pref, c))
+        _add_artist_albums(cands, album_artist, cache_dir, country)
+        scored = _score_albums(cands, album, len(local))
         if not scored:
             res["reason"] = "no catalogue album close enough to the album name"
             return res
-        scored.sort(key=lambda x: -x[0])
-        best = None
-        for s, c in scored[:3]:
-            q = urllib.parse.urlencode({"id": c["collectionId"], "entity": "song", "country": country})
-            songs = [
-                x
-                for x in get_json(f"{API}/lookup?{q}", cache_dir).get("results", [])
-                if x.get("wrapperType") == "track" and x.get("kind") == "song"
-            ]
-            m = match_tracks(local, songs)
-            rank = (len(m), s)
-            if best is None or rank > best[0]:
-                best = (rank, c, songs, m)
-            if len(m) == len(local):
-                break  # every track matched the closest album: done
-        (_, _), c, songs, m = best
+        c, songs, m = _best_album(scored, local, cache_dir, country)
         if len(m) < max(1, round(0.6 * len(local))):
             res["reason"] = (
                 f"only {len(m)} of {len(local)} tracks matched the closest catalogue album ({c.get('collectionName')})"
             )
             return res
-        same = [
-            x for _, x in scored if album_key(x.get("collectionName", "")) == album_key(c.get("collectionName", ""))
-        ]
-        kinds = {x.get("collectionExplicitness") for x in same} | {
-            "cleaned" for a in songs if a.get("trackExplicitness") == "cleaned"
-        }
-        res.update(
-            ok=True,
-            collection={
-                "id": c["collectionId"],
-                "name": c.get("collectionName"),
-                "artist": c.get("artistName"),
-                "genre": c.get("primaryGenreName"),
-                "year": (c.get("releaseDate") or "")[:4] or None,
-                "explicitness": c.get("collectionExplicitness"),
-                "songs": len(songs),
-                "url": c.get("collectionViewUrl"),
-                "artwork600": art600(c.get("artworkUrl100")),
-            },
-            editions={"explicit": "explicit" in kinds, "clean": "cleaned" in kinds},
-            tracks={
-                n: {
-                    "apple_number": a.get("trackNumber"),
-                    "apple_title": a.get("trackName"),
-                    "title": house_title(a.get("trackName", "")),
-                    "explicit": a.get("trackExplicitness"),
-                    "explicit_original": a.get("trackExplicitness") in ("explicit", "cleaned"),
-                    "duration": round(a.get("trackTimeMillis", 0) / 1000, 1),
-                }
-                for n, a in m.items()
-            },
-            unmatched=[lt["n"] for lt in local if lt["n"] not in m],
-            missing=[
-                f"{a.get('trackNumber'):02d}. {house_title(a.get('trackName', ''))}"
-                for a in songs
-                if a not in m.values()
-            ],
-        )
+        res.update(ok=True, **_album_result(c, songs, m, scored, local))
         return res
     except Exception as e:
         res["reason"] = f"catalogue lookup unavailable ({type(e).__name__}: {e})"
         return res
+
+
+def _albums_of(results: list, album_artist: str) -> list:
+    """The albums (collections) in an answer that are by this artist."""
+    return [
+        c for c in results if c.get("wrapperType") == "collection" and artist_ok(album_artist, c.get("artistName", ""))
+    ]
+
+
+def _search_albums(album_artist: str, album: str, cache_dir: Path, country: str) -> dict:
+    """collectionId -> album: a search for the artist and the album's name without its edition, else for the name."""
+    cands = {}
+    for term in (f"{album_artist} {album_key(album) or album}", album):
+        q = urllib.parse.urlencode({"term": term, "entity": "album", "country": country, "limit": 50})
+        for c in _albums_of(get_json(f"{API}/search?{q}", cache_dir).get("results", []), album_artist):
+            cands[c["collectionId"]] = c
+        if cands:
+            break
+    return cands
+
+
+def _add_artist_albums(cands: dict, album_artist: str, cache_dir: Path, country: str):
+    """Search can hide explicit editions; the artist's own album list carries every edition: add those."""
+    for aid in {c.get("artistId") for c in cands.values() if c.get("artistId")}:
+        q = urllib.parse.urlencode({"id": aid, "entity": "album", "country": country, "limit": 200})
+        for c in _albums_of(get_json(f"{API}/lookup?{q}", cache_dir).get("results", []), album_artist):
+            cands.setdefault(c["collectionId"], c)
+
+
+def _score_albums(cands: dict, album: str, n_local: int) -> list:
+    """[(score, album)], best first: names at least 0.6 alike, an exact name ahead, then the closest track count; on
+    a tie the explicit edition first."""
+    ak = album_key(album)
+    scored = []
+    for c in cands.values():
+        sim = SequenceMatcher(None, ak, album_key(c.get("collectionName", ""))).ratio()
+        if sim < 0.6:
+            continue
+        exact = _key(album) == _key(c.get("collectionName", ""))
+        pref = {"explicit": 0.002, "notExplicit": 0.001}.get(c.get("collectionExplicitness"), 0)
+        scored.append((sim + 0.15 * exact - 0.005 * abs(c.get("trackCount", 0) - n_local) + pref, c))
+    scored.sort(key=lambda x: -x[0])
+    return scored
+
+
+def _best_album(scored: list, local: list, cache_dir: Path, country: str):
+    """(album, its songs, {local n: song}) for the best of the top three: the most tracks matched, then the best
+    score. Stops at the first that matches every track."""
+    best = None
+    for s, c in scored[:3]:
+        q = urllib.parse.urlencode({"id": c["collectionId"], "entity": "song", "country": country})
+        songs = [
+            x
+            for x in get_json(f"{API}/lookup?{q}", cache_dir).get("results", [])
+            if x.get("wrapperType") == "track" and x.get("kind") == "song"
+        ]
+        m = match_tracks(local, songs)
+        rank = (len(m), s)
+        if best is None or rank > best[0]:
+            best = (rank, c, songs, m)
+        if len(m) == len(local):
+            break  # every track matched the closest album: done
+    (_, _), c, songs, m = best
+    return c, songs, m
+
+
+def _album_result(c: dict, songs: list, m: dict, scored: list, local: list) -> dict:
+    """The matched album as lookup_album returns it. Apple sells a clean edition too when another album of the same
+    name is, or a song of this one is, "cleaned"."""
+    same = [x for _, x in scored if album_key(x.get("collectionName", "")) == album_key(c.get("collectionName", ""))]
+    kinds = {x.get("collectionExplicitness") for x in same} | {
+        "cleaned" for a in songs if a.get("trackExplicitness") == "cleaned"
+    }
+    return {
+        "collection": {
+            "id": c["collectionId"],
+            "name": c.get("collectionName"),
+            "artist": c.get("artistName"),
+            "genre": c.get("primaryGenreName"),
+            "year": (c.get("releaseDate") or "")[:4] or None,
+            "explicitness": c.get("collectionExplicitness"),
+            "songs": len(songs),
+            "url": c.get("collectionViewUrl"),
+            "artwork600": art600(c.get("artworkUrl100")),
+        },
+        "editions": {"explicit": "explicit" in kinds, "clean": "cleaned" in kinds},
+        "tracks": {
+            n: {
+                "apple_number": a.get("trackNumber"),
+                "apple_title": a.get("trackName"),
+                "title": house_title(a.get("trackName", "")),
+                "explicit": a.get("trackExplicitness"),
+                "explicit_original": a.get("trackExplicitness") in ("explicit", "cleaned"),
+                "duration": round(a.get("trackTimeMillis", 0) / 1000, 1),
+            }
+            for n, a in m.items()
+        },
+        "unmatched": [lt["n"] for lt in local if lt["n"] not in m],
+        "missing": [
+            f"{a.get('trackNumber'):02d}. {house_title(a.get('trackName', ''))}" for a in songs if a not in m.values()
+        ],
+    }
 
 
 def lookup_tracks(local: list, cache_dir: Path, country: str = "us") -> dict:
