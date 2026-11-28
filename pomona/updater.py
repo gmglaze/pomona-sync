@@ -6,7 +6,10 @@
 - A newer installer is downloaded in the background (at most MAX_DOWNLOAD bytes) and checked twice: against the
   SHA-256 the release build publishes, and against its minisign signature, made with the maintainer's release key
   in a GitHub environment that needs the maintainer's approval. Only the public half of that key is in the app
-  (PUBLIC_KEY), so a release published by anyone else, even with the repo's own token, is never run.
+  (PUBLIC_KEY), so a release published by anyone else, even with the repo's own token, is never run. Release
+  candidates may instead be signed automatically with a second, staging key (STAGING_KEY), which only a copy on the
+  staging channel trusts, and only for a release candidate's tag: a leaked staging key never reaches a production
+  copy and can't sign a production release.
 - The signature is checked again right before the installer runs, so an installer swapped in the updates folder is
   refused (and the folder removed) at the next start-up.
 - It is installed silently (no wizard): at the next start-up, before the window opens, or when the user clicks the
@@ -51,6 +54,10 @@ MAX_LIST = 8 * 1024 * 1024
 # version is on the Releases page. Changing this key locks out every installed copy until it is reinstalled by hand.
 NO_KEY = "NO-RELEASE-SIGNING-KEY-YET"
 PUBLIC_KEY = "RWRaK0SrlI6td/pRTwIC3/D4iY2aQYGWxQbrL0OfkMQICwWcwF/FhLyU"
+# The staging key: signs release candidates with no approval (the staging-signing environment). Trusted only by a copy
+# on the staging channel and only for a tag with a pre-release part (v1.2.0-rc.1). NO_KEY: release candidates need
+# the release key too.
+STAGING_KEY = NO_KEY
 
 
 class SignatureError(ValueError):
@@ -174,13 +181,39 @@ def read_signature(text: str) -> dict:
     }
 
 
-def verify_file(path, signature_text: str, tag: str) -> str:
-    """Check that the release key signed this file as `Pomona-Setup.exe` of release `tag`. Returns the trusted comment;
-    raises SignatureError otherwise (also when this build has no release key)."""
-    key_id, key = public_key()
+def is_candidate(tag: str) -> bool:
+    """A release candidate's tag has a pre-release part: v1.2.0-rc.1."""
+    return "-" in (tag or "")
+
+
+def current_channel() -> str:
+    return "staging" if config.settings().get("update_channel") == "staging" else "production"
+
+
+def trusted_keys(tag: str, channel: str | None = None) -> dict:
+    """key id -> Ed25519PublicKey for the keys that may sign release `tag` on this channel: the release key always,
+    the staging key only for a release candidate on the staging channel. Raises SignatureError without a release key."""
+    key_id, key = public_key(PUBLIC_KEY)
+    keys = {key_id: key}
+    if STAGING_KEY != NO_KEY and is_candidate(tag) and (channel or current_channel()) == "staging":
+        staging_id, staging = public_key(STAGING_KEY)
+        keys[staging_id] = staging
+    return keys
+
+
+def verify_file(path, signature_text: str, tag: str, channel: str | None = None) -> str:
+    """Check that a key this copy trusts for `tag` (trusted_keys) signed this file as `Pomona-Setup.exe` of release
+    `tag`. Returns the trusted comment; raises SignatureError otherwise (also when this build has no release key)."""
+    keys = trusted_keys(tag, channel)
     s = read_signature(signature_text)
-    if s["key_id"] != key_id:
-        raise SignatureError("it was signed with another key, not the Pomona release key")
+    if s["key_id"] not in keys:
+        staging = STAGING_KEY != NO_KEY and s["key_id"] == public_key(STAGING_KEY)[0]
+        raise SignatureError(
+            "it was signed with the staging key, which counts only for a release candidate on the staging channel"
+            if staging
+            else "it was signed with another key, not the Pomona release key"
+        )
+    key = keys[s["key_id"]]
     h = hashlib.blake2b(digest_size=64)
     with open(path, "rb") as f:
         for b in iter(lambda: f.read(1 << 20), b""):
@@ -228,7 +261,7 @@ class Updater:
     # ---- settings ----
     @staticmethod
     def channel() -> str:
-        return "staging" if config.settings().get("update_channel") == "staging" else "production"
+        return current_channel()
 
     def minutes(self) -> int:
         try:

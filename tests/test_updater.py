@@ -38,6 +38,8 @@ def _tool(name):
 sign_release, gen_signing_key = _tool("sign_release"), _tool("gen_signing_key")
 SECRET, PUBLIC = gen_signing_key.new_key()  # this test run's release key
 OTHER_SECRET, OTHER_PUBLIC = gen_signing_key.new_key()  # anybody else's key
+STAGING_SECRET, STAGING_PUBLIC = gen_signing_key.new_key()  # this test run's staging key (release candidates only)
+SHIPPED_STAGING_KEY = updater.STAGING_KEY
 
 # Made by minisign 0.11 for these tests only (`minisign -G -W`, then `minisign -S -t ...`); it signs nothing real.
 KAT_PUBLIC = "RWSfBFzpZLnh03D4VYvDFnq5UBrLhNOwuUkcOiKehpPlhGyF2VRYtQjv"
@@ -63,6 +65,7 @@ def updates_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(updater, "DIR", tmp_path / "updates")
     monkeypatch.setattr(updater, "current_version", lambda: "1.0.0-rc.3")
     monkeypatch.setattr(updater, "PUBLIC_KEY", PUBLIC)
+    monkeypatch.setattr(updater, "STAGING_KEY", STAGING_PUBLIC)
     monkeypatch.setenv("POMONA_UPDATE_TEST", "1")
     monkeypatch.delenv("POMONA_UPDATE_REPO", raising=False)
     monkeypatch.delenv("MINISIGN_SECRET_KEY", raising=False)
@@ -589,3 +592,77 @@ def test_a_secret_key_with_a_wrong_checksum_is_refused():
     raw[-1] ^= 1
     with pytest.raises(ValueError, match="checksum"):
         sign_release.load_secret_key(base64.b64encode(bytes(raw)).decode())
+
+
+# ---- the staging key: release candidates signed with no approval, trusted only where they belong ----
+
+
+def test_a_release_candidate_signed_with_the_staging_key_installs_on_the_staging_channel(monkeypatch, updates_dir):
+    u = staged(monkeypatch, sig=signature(b"installer", "v1.0.0-rc.4", secret=STAGING_SECRET))
+    assert u.state == "ready" and u.ready_installer().parent.name == "v1.0.0-rc.4"
+
+
+def test_the_release_key_still_signs_release_candidates(monkeypatch, updates_dir):
+    assert staged(monkeypatch).state == "ready"  # signed with the release key
+
+
+@pytest.mark.parametrize(
+    "tag, channel", [("v1.0.0", "staging"), ("v1.0.0", "production"), ("v1.0.0-rc.4", "production")]
+)
+def test_the_staging_key_counts_only_for_a_release_candidate_on_the_staging_channel(tmp_path, tag, channel):
+    f = tmp_path / "Pomona-Setup.exe"
+    f.write_bytes(b"installer")
+    with pytest.raises(updater.SignatureError, match="staging key, which counts only"):
+        updater.verify_file(f, signature(b"installer", tag, secret=STAGING_SECRET), tag, channel=channel)
+    assert updater.verify_file(f, signature(b"installer", tag), tag, channel=channel)  # the release key: always
+
+
+def test_a_switch_to_production_refuses_a_downloaded_staging_build_at_start_up(monkeypatch, updates_dir):
+    u = staged(monkeypatch, sig=signature(b"installer", "v1.0.0-rc.4", secret=STAGING_SECRET))
+    assert u.state == "ready"
+    config.save_settings({"update_channel": "production"})
+    assert updater.Updater().ready_installer() is None
+
+
+def test_without_a_staging_key_a_staging_signature_is_just_another_key(monkeypatch, tmp_path):
+    monkeypatch.setattr(updater, "STAGING_KEY", updater.NO_KEY)
+    f = tmp_path / "Pomona-Setup.exe"
+    f.write_bytes(b"installer")
+    with pytest.raises(updater.SignatureError, match="another key"):
+        updater.verify_file(
+            f, signature(b"installer", "v1.0.0-rc.4", secret=STAGING_SECRET), "v1.0.0-rc.4", channel="staging"
+        )
+
+
+@pytest.mark.parametrize(
+    "tag, secret, ok",
+    [
+        ("v1.0.0-rc.4", STAGING_SECRET, True),
+        ("v1.0.0", SECRET, True),
+        ("v1.0.0-rc.4", SECRET, False),  # the release key in the staging environment: refused, never used
+        ("v1.0.0", STAGING_SECRET, False),  # the staging key can't sign a release
+    ],
+)
+def test_sign_release_uses_only_the_key_that_fits_the_tag(tmp_path, monkeypatch, capsys, tag, secret, ok):
+    exe = tmp_path / "Pomona-Setup.exe"
+    exe.write_bytes(b"installer")
+    monkeypatch.setenv("MINISIGN_SECRET_KEY", secret)
+    assert sign_release.main([str(exe), "--tag", tag, "--check-app-key"]) == (0 if ok else 1)
+    assert (tmp_path / "Pomona-Setup.exe.minisig").exists() == ok
+    if not ok:
+        assert "check which key each environment holds" in capsys.readouterr().err
+
+
+def test_sign_release_refuses_a_candidate_when_the_app_has_no_staging_key(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(updater, "STAGING_KEY", updater.NO_KEY)
+    exe = tmp_path / "Pomona-Setup.exe"
+    exe.write_bytes(b"installer")
+    monkeypatch.setenv("MINISIGN_SECRET_KEY", STAGING_SECRET)
+    assert sign_release.main([str(exe), "--tag", "v1.0.0-rc.4", "--check-app-key"]) == 1
+    assert "no staging key" in capsys.readouterr().err
+
+
+def test_the_release_workflow_signs_candidates_and_releases_in_separate_environments():
+    wf = (Path(__file__).resolve().parent.parent / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    assert "environment: ${{ contains(github.ref_name, '-') && 'staging-signing' || 'release-signing' }}" in wf
+    assert "secrets.MINISIGN_STAGING_KEY || secrets.MINISIGN_SECRET_KEY" in wf and "--check-app-key" in wf

@@ -21,23 +21,31 @@ session/<date>-<topic>  ->  stage  ->  main
 
 ## Signed releases
 
-Installed copies run only an installer signed with the maintainer's release key (minisign, Ed25519). The app holds
-only the public half (`PUBLIC_KEY` in `pomona/updater.py`), so a release that anyone else publishes, even with the
-repository's own token, is never installed.
+Installed copies run only an installer signed with a Pomona key (minisign, Ed25519). The app holds only the public
+halves, so a release that anyone else publishes, even with the repository's own token, is never installed.
 
-- **The tag's run stops for approval.** The build job tests and builds the installer and makes a **draft** release.
-  The sign job runs in the `release-signing` environment, which needs the maintainer's approval (GitHub Actions,
-  the run's **Review deployments**, then **Approve**). Approve only a run for a tag you pushed yourself. The job checks
-  the installer's hash against the build's, signs it with the `MINISIGN_SECRET_KEY` environment secret, verifies
-  the signature with the key built into the app, uploads `Pomona-Setup.exe.minisig` and publishes the release.
-  Until then, nothing is offered to installed copies.
-- **The environment.** `release-signing` has the maintainer as required reviewer (self-review allowed), accepts only
-  tags matching `v*`, and holds the one secret `MINISIGN_SECRET_KEY`: the two lines of the secret key file.
-- **The key.** It was made once with `tools/gen_signing_key.py` and is kept off synced and shared folders, with an
-  offline backup. A lost or replaced key locks every installed copy out of updates until it is reinstalled by hand
-  from a build with the new `PUBLIC_KEY`, so a new key is a last resort (a leaked key, for one).
-- **Checking a release by hand:** `minisign -Vm Pomona-Setup.exe -P <PUBLIC_KEY>` shows the trusted comment, which
-  names the file and the tag it was signed for.
+- **Two keys.** The release key (`PUBLIC_KEY` in `pomona/updater.py`) signs releases and is trusted everywhere. The
+  staging key (`STAGING_KEY`) signs release candidates automatically and is trusted only by a copy on the staging
+  channel, and only for a release candidate's tag (one with a pre-release part, `v1.2.0-rc.1`). A leaked staging key
+  can never reach a production copy or sign a release.
+- **A release (`v1.2.0`) stops for approval.** The build job tests and builds the installer and makes a **draft**
+  release. The sign job runs in the `release-signing` environment, which needs the maintainer's approval (GitHub
+  Actions or GitHub Mobile: the run's **Review deployments**, then **Approve**). Approve only a run for a tag you
+  pushed yourself.
+- **A release candidate (`v1.2.0-rc.1`) is signed without approval**, in the `staging-signing` environment.
+- **In both,** the sign job checks the installer's hash against the build's and refuses a key that doesn't fit the
+  tag (a release key pasted into `staging-signing` is refused, not used). It signs, verifies the signature with the
+  keys built into the app, uploads `Pomona-Setup.exe.minisig` and publishes the release. Until then nothing is offered.
+- **The environments.**
+  - `release-signing`: the maintainer as required reviewer (self-review allowed), tags matching `v*`, secret
+    `MINISIGN_SECRET_KEY` (the two lines of the release key file).
+  - `staging-signing`: no reviewers, tags matching `v*-rc.*`, secret `MINISIGN_STAGING_KEY`.
+- **The keys** were made with `tools/gen_signing_key.py` and are kept off synced and shared folders. A lost or
+  replaced release key locks every installed copy out of updates until it is reinstalled by hand from a build with
+  the new `PUBLIC_KEY`, so it has an offline backup and a new one is a last resort (a leaked key, for one). A lost
+  staging key is simply replaced: a release signed with the release key can carry the new `STAGING_KEY`.
+- **Checking a release by hand:** `minisign -Vm Pomona-Setup.exe -P <key>` shows the trusted comment, which names
+  the file and the tag it was signed for.
 
 ## Privacy gate
 

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Release candidates can be signed automatically with a separate staging key, which only copies on the staging
+  channel trust and only for release candidates; releases still need the maintainer's approval and the release
+  key. The signing step refuses a key that doesn't fit the tag.
 - Development: the code is reformatted once with ruff format (line length 120), and `.git-blame-ignore-revs` lets
   `git blame` skip that commit. Lint is widened to ruff E, W, F, B, I, UP, RUF, SIM, PLE, PLW, ASYNC, PGH, PIE, T10
   and LOG, and CI also runs `ruff format --check`. Pre-commit hooks run ruff, ruff format and the privacy scan

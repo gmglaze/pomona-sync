@@ -104,12 +104,14 @@ jobs:
           draft: true   # published by the sign job, with the signature
 
   sign:
-    # Only this job can read MINISIGN_SECRET_KEY: it is a secret of the release-signing environment, which requires
-    # the maintainer's approval for every run. Approve only a run for a tag you pushed yourself. Windows, so the
-    # signing tool installs from the same hashed lock as the build (requirements-lock.txt is a Windows lock).
+    # A release (v1.2.0) is signed in the release-signing environment, whose secret MINISIGN_SECRET_KEY is the release
+    # key: every run needs the maintainer's approval (approve only a run for a tag you pushed yourself). A release
+    # candidate (v1.2.0-rc.1) is signed in staging-signing, with no approval, using MINISIGN_STAGING_KEY: only copies
+    # on the staging channel trust that key, and only for release candidates. sign_release.py refuses a key that
+    # doesn't fit the tag. Windows, so the signing tool installs from the same hashed lock as the build.
     needs: build
     runs-on: windows-latest
-    environment: release-signing
+    environment: ${{ contains(github.ref_name, '-') && 'staging-signing' || 'release-signing' }}
     permissions:
       contents: write   # add the signature to the draft release and publish it
     steps:
@@ -133,7 +135,7 @@ jobs:
       - name: Sign the installer (and check it with the key built into the app)
         shell: pwsh
         env:
-          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+          MINISIGN_SECRET_KEY: ${{ contains(github.ref_name, '-') && secrets.MINISIGN_STAGING_KEY || secrets.MINISIGN_SECRET_KEY }}
           POMONA_DATA: ${{ runner.temp }}/pomona-data   # --check-app-key imports the app's updater
         run: |
           python tools/sign_release.py dist/Pomona-Setup.exe --tag "$env:GITHUB_REF_NAME" --check-app-key

@@ -137,8 +137,10 @@ def sign_file(path, secret_text: str, trusted: str, untrusted=None) -> str:
     return _sign_digest(h.digest(), secret_text, trusted, untrusted)
 
 
-def _check_with_app_key(path: Path, text: str, tag: str):
-    """Check the signature as an installed copy will: the key in pomona/updater.py, this file name and tag."""
+def _check_with_app_key(path: Path, text: str, tag: str, secret: str):
+    """Check the signature as an installed copy will (the keys in pomona/updater.py, this file name and tag), and that
+    the key fits the tag: the staging key for a release candidate, the release key for a release. So a release key
+    pasted into the staging environment, where runs need no approval, is refused instead of used."""
     root = str(Path(__file__).resolve().parent.parent)
     if root not in sys.path:
         sys.path.insert(0, root)
@@ -146,7 +148,22 @@ def _check_with_app_key(path: Path, text: str, tag: str):
 
     if path.name != updater.ASSET:
         raise ValueError(f"the app only installs {updater.ASSET}, not {path.name}")
-    updater.verify_file(path, text, tag)
+    candidate = updater.is_candidate(tag)
+    want = updater.STAGING_KEY if candidate else updater.PUBLIC_KEY
+    if want == updater.NO_KEY:
+        raise ValueError(f"the app has no {'staging' if candidate else 'release'} key, so {tag} can't be signed for it")
+    got = load_secret_key(secret)[0]
+    if got != updater.public_key(want)[0]:
+        need = (
+            "the staging key (environment staging-signing)"
+            if candidate
+            else "the release key (environment release-signing)"
+        )
+        raise ValueError(
+            f"{tag} must be signed with {need}, but this is key {key_id_hex(got)}; "
+            "check which key each environment holds"
+        )
+    updater.verify_file(path, text, tag, channel="staging" if candidate else "production")
 
 
 def main(argv=None) -> int:
@@ -170,7 +187,7 @@ def main(argv=None) -> int:
             raise ValueError("--check-app-key needs --tag")
         text = sign_file(path, secret, a.trusted_comment or trusted_comment(path.name, a.tag))
         if a.check_app_key:
-            _check_with_app_key(path, text, a.tag)
+            _check_with_app_key(path, text, a.tag, secret)
         with open(out, "wb") as f:
             f.write(text.encode("utf-8"))
     except (OSError, ValueError) as e:
