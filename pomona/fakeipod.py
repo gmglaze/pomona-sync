@@ -5,6 +5,7 @@ recorded and nothing changes, so verdicts read CHECK. Without one (a fresh data 
 checkout's device simulator (tests/sim) is there, a simulated iPod with a few made-up albums stands in: Pomona's own
 session code runs against it, changes apply and verdicts read PASS. The simulated iPod lives in memory for as long
 as the app runs; the backups taken from it are marked, so they never count as a real iPod's."""
+
 import asyncio, contextlib, importlib.util, shutil, struct, sys, tempfile
 from pathlib import Path
 
@@ -13,21 +14,24 @@ from .core import plan
 from .core.atcsync import SyncError, itunescdb_info, library_id_from_prefs
 from .core.ipodsession import Ipod, pull
 
-SIM_MARK = "simulated-ipod.txt"      # in every backup taken from the simulated iPod
-RUN_DELAY = 1.5                      # seconds a recorded session takes when imitating a backup
+SIM_MARK = "simulated-ipod.txt"  # in every backup taken from the simulated iPod
+RUN_DELAY = 1.5  # seconds a recorded session takes when imitating a backup
 _SIMULATOR = Path(__file__).resolve().parent.parent / "tests" / "sim"
-_devices = {}                        # data folder -> its simulated iPod
+_devices = {}  # data folder -> its simulated iPod
 
 
 class _Afc:
-    async def exists(self, p): return False
-    async def get_device_info(self): return {"FSTotalBytes": 256_000_000_000, "FSFreeBytes": 109_000_000_000}
+    async def exists(self, p):
+        return False
+
+    async def get_device_info(self):
+        return {"FSTotalBytes": 256_000_000_000, "FSFreeBytes": 109_000_000_000}
 
 
 def simulator():
     """The device simulator package (tests/sim) of a source checkout, or None (an installed build has no tests)."""
     if getattr(sys, "frozen", False):
-        return None                  # an installed build never loads code from beside itself
+        return None  # an installed build never loads code from beside itself
     loaded = sys.modules.get("sim")
     if loaded is not None and Path(getattr(loaded, "__file__", "") or "").resolve().parent == _SIMULATOR:
         return loaded
@@ -35,12 +39,16 @@ def simulator():
         return None
     name = "pomona_device_simulator"
     if name not in sys.modules:
-        spec = importlib.util.spec_from_file_location(name, _SIMULATOR / "__init__.py", submodule_search_locations=[str(_SIMULATOR)])
-        mod = importlib.util.module_from_spec(spec); sys.modules[name] = mod
+        spec = importlib.util.spec_from_file_location(
+            name, _SIMULATOR / "__init__.py", submodule_search_locations=[str(_SIMULATOR)]
+        )
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[name] = mod
         try:
             spec.loader.exec_module(mod)
         except Exception:
-            del sys.modules[name]; raise
+            del sys.modules[name]
+            raise
     return sys.modules[name]
 
 
@@ -49,7 +57,8 @@ def simulated_device():
     key = str(config.DATA)
     if key not in _devices:
         sim = simulator()
-        if sim is None: return None
+        if sim is None:
+            return None
         _devices[key] = sim.build_device(config.WORK, albums=sim.demo_albums())
     return _devices[key]
 
@@ -71,15 +80,21 @@ class SimulatedIpod(Ipod):
         self.afc = await self._stack.enter_async_context(self.sim.afc_service(self.ld))
         try:
             await pull(self.afc, self.bdir)
-            (self.bdir / SIM_MARK).write_text("A backup of the simulated iPod (fake mode), not of a real device.\n", encoding="utf-8")
-            self.db = plan.read_db(self.bdir); cdb = itunescdb_info((self.bdir / "iTunesCDB").read_bytes())
+            (self.bdir / SIM_MARK).write_text(
+                "A backup of the simulated iPod (fake mode), not of a real device.\n", encoding="utf-8"
+            )
+            self.db = plan.read_db(self.bdir)
+            cdb = itunescdb_info((self.bdir / "iTunesCDB").read_bytes())
             self.libid = library_id_from_prefs((self.bdir / "iTunesPrefs").read_bytes())
-            self.artdb_next = struct.unpack_from("<I", (self.bdir / "ArtworkDB").read_bytes(), 0x1c)[0]
-            self.log(f"(test iPod) simulated iPod with {self.db['items']} songs; changes apply, nothing leaves this computer")
+            self.artdb_next = struct.unpack_from("<I", (self.bdir / "ArtworkDB").read_bytes(), 0x1C)[0]
+            self.log(
+                f"(test iPod) simulated iPod with {self.db['items']} songs; changes apply, nothing leaves this computer"
+            )
             if str(cdb["anchors"]["Media"]) != self.db["anchor"]:
                 raise SyncError("iPod and iTunes' copy disagree on the anchor; stopping before any write")
         except BaseException:
-            await self._stack.aclose(); raise
+            await self._stack.aclose()
+            raise
         self.anchor = self.db["anchor"]
         return self
 
@@ -94,19 +109,24 @@ class FakeIpod:
 
     async def __aenter__(self):
         from .jobs import latest_backup
+
         src = latest_backup()
         if src is None or (src / SIM_MARK).exists():
             dev = simulated_device()
             if dev is not None:
                 self._sim = SimulatedIpod(self.bdir, self.log, dev)
                 return await self._sim.__aenter__()
-        if not src: raise RuntimeError("no backup to imitate")
+        if not src:
+            raise RuntimeError("no backup to imitate")
         if self.bdir != src:
             shutil.copytree(src, self.bdir, dirs_exist_ok=True)
         self.log(f"(test iPod) backup copied from {src.name}")
-        self.db = plan.read_db(self.bdir); self.anchor = self.db["anchor"]; self.artdb_next = 20721
+        self.db = plan.read_db(self.bdir)
+        self.anchor = self.db["anchor"]
+        self.artdb_next = 20721
         self.device = {"DeviceName": "Test iPod touch", "ProductType": "iPod9,1", "ProductVersion": "15.8.8"}
-        self.afc = _Afc(); self.sessions = []
+        self.afc = _Afc()
+        self.sessions = []
         self.log(f"iPod {self.device['DeviceName']}: anchor {self.anchor} / iTunes copy {self.anchor}")
         return self
 
@@ -121,4 +141,6 @@ class FakeIpod:
         return {"uploaded": [], "art": [], "refused": [], "manifest": None}
 
     async def reread(self, settle=0):
-        d = Path(tempfile.mkdtemp(prefix="pomona_fake_")); shutil.copytree(self.bdir, d, dirs_exist_ok=True); return d
+        d = Path(tempfile.mkdtemp(prefix="pomona_fake_"))
+        shutil.copytree(self.bdir, d, dirs_exist_ok=True)
+        return d

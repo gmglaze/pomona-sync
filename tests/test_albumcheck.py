@@ -5,6 +5,7 @@ cover, and carrying on when the catalogue or the lyrics screen is unreachable.
 The catalogue and lyrics lookups are replaced by stubs returning what catalog.py and lyricscheck.py return (their
 own tests cover how those results are made), except in the network-down tests, which run the real lookups against
 the test suite's offline urlopen."""
+
 import copy
 
 import pytest
@@ -22,42 +23,100 @@ def rules(**over):
     r = copy.deepcopy(RULES)
     for path, v in over.items():
         sect, _, key = path.partition("__")
-        if key: r.setdefault(sect, {})[key] = v
-        else: r[sect] = v
+        if key:
+            r.setdefault(sect, {})[key] = v
+        else:
+            r[sect] = v
     return r
 
 
 def album(folder, tracks, name="Album One", aa="Example Artist", genre="Pop", year="2024", cover=False):
     """tracks: [(n, title, artist or None, genre override or None)]; a None n leaves the track number out."""
     for n, title, artist, g in tracks:
-        fr = [TIT2(encoding=3, text=title), TPE1(encoding=3, text=artist or aa or "Example Artist"), TDRC(encoding=3, text=year)]
-        if aa is not None: fr.append(TPE2(encoding=3, text=aa))
-        if name is not None: fr.append(TALB(encoding=3, text=name))
-        if n is not None: fr.append(TRCK(encoding=3, text=f"{n}/9"))
-        if (g or genre): fr.append(TCON(encoding=3, text=g or genre))
-        if cover: fr.append(APIC(encoding=0, mime="image/jpeg", type=3, desc="", data=jpeg((60, 60))))
+        fr = [
+            TIT2(encoding=3, text=title),
+            TPE1(encoding=3, text=artist or aa or "Example Artist"),
+            TDRC(encoding=3, text=year),
+        ]
+        if aa is not None:
+            fr.append(TPE2(encoding=3, text=aa))
+        if name is not None:
+            fr.append(TALB(encoding=3, text=name))
+        if n is not None:
+            fr.append(TRCK(encoding=3, text=f"{n}/9"))
+        if g or genre:
+            fr.append(TCON(encoding=3, text=g or genre))
+        if cover:
+            fr.append(APIC(encoding=0, mime="image/jpeg", type=3, desc="", data=jpeg((60, 60))))
         make_track(folder, f"{n:02d} {title}.mp3" if n is not None else f"{title}.mp3", fr)
     return folder
 
 
-def apple_album(tracks, explicit=True, clean=False, name="Album One", genre="Pop", year="2024", missing=(), unmatched=(),
-                artwork=None, explicitness="explicit"):
+def apple_album(
+    tracks,
+    explicit=True,
+    clean=False,
+    name="Album One",
+    genre="Pop",
+    year="2024",
+    missing=(),
+    unmatched=(),
+    artwork=None,
+    explicitness="explicit",
+):
     """A lookup_album() result. tracks: {n: (official title, trackExplicitness)}."""
-    return {"ok": True, "reason": None,
-            "collection": {"id": 1001, "name": name, "artist": "Example Artist", "genre": genre, "year": year,
-                           "explicitness": explicitness, "songs": len(tracks) + len(missing), "url": None, "artwork600": artwork},
-            "editions": {"explicit": explicit, "clean": clean},
-            "tracks": {n: {"apple_number": n, "apple_title": t, "title": t, "explicit": e,
-                           "explicit_original": e in ("explicit", "cleaned"), "duration": 1.6} for n, (t, e) in tracks.items()},
-            "unmatched": list(unmatched), "missing": list(missing)}
+    return {
+        "ok": True,
+        "reason": None,
+        "collection": {
+            "id": 1001,
+            "name": name,
+            "artist": "Example Artist",
+            "genre": genre,
+            "year": year,
+            "explicitness": explicitness,
+            "songs": len(tracks) + len(missing),
+            "url": None,
+            "artwork600": artwork,
+        },
+        "editions": {"explicit": explicit, "clean": clean},
+        "tracks": {
+            n: {
+                "apple_number": n,
+                "apple_title": t,
+                "title": t,
+                "explicit": e,
+                "explicit_original": e in ("explicit", "cleaned"),
+                "duration": 1.6,
+            }
+            for n, (t, e) in tracks.items()
+        },
+        "unmatched": list(unmatched),
+        "missing": list(missing),
+    }
 
 
 def apple_tracks(tracks, unmatched=()):
     """A lookup_tracks() result. tracks: {n: (official title, trackExplicitness, both_editions, genre)}."""
-    return {"ok": True, "reason": None, "mode": "tracks", "unmatched": list(unmatched),
-            "tracks": {n: {"apple_title": t, "title": t, "explicit": e, "explicit_original": e in ("explicit", "cleaned"),
-                           "both_editions": both, "genre": g, "album": "Single", "artwork600": None}
-                       for n, (t, e, both, g) in tracks.items()}}
+    return {
+        "ok": True,
+        "reason": None,
+        "mode": "tracks",
+        "unmatched": list(unmatched),
+        "tracks": {
+            n: {
+                "apple_title": t,
+                "title": t,
+                "explicit": e,
+                "explicit_original": e in ("explicit", "cleaned"),
+                "both_editions": both,
+                "genre": g,
+                "album": "Single",
+                "artwork600": None,
+            }
+            for n, (t, e, both, g) in tracks.items()
+        },
+    }
 
 
 NOT_FOUND = {"found": False, "instrumental": False, "strong": 0, "mild": 0, "labels": [], "match": None}
@@ -66,8 +125,11 @@ NOT_FOUND = {"found": False, "instrumental": False, "strong": 0, "mild": 0, "lab
 def lyrics_by_title(table=None, default=NOT_FOUND):
     """A lyricscheck.check stub answering by the title it is asked about; records the calls."""
     calls = []
+
     def check(artist, title, album_name, duration, cache_dir):
-        calls.append((artist, title, album_name)); return dict((table or {}).get(title, default))
+        calls.append((artist, title, album_name))
+        return dict((table or {}).get(title, default))
+
     check.calls = calls
     return check
 
@@ -80,15 +142,21 @@ def strong(n=2, labels=("s-word",)):
 def stubs(monkeypatch):
     """stubs(album=..., tracks=..., lyrics=...): set what the catalogue and lyrics lookups answer."""
     calls = {"album": [], "tracks": []}
+
     def use(album_result=None, tracks_result=None, lyrics=None):
         def la(aa, name, local, cache_dir, country="us"):
-            calls["album"].append((aa, name, [t["n"] for t in local], country)); return album_result
+            calls["album"].append((aa, name, [t["n"] for t in local], country))
+            return album_result
+
         def lt(local, cache_dir, country="us"):
-            calls["tracks"].append(([t["n"] for t in local], country)); return tracks_result
+            calls["tracks"].append(([t["n"] for t in local], country))
+            return tracks_result
+
         monkeypatch.setattr(albumcheck.catalog, "lookup_album", la)
         monkeypatch.setattr(albumcheck.catalog, "lookup_tracks", lt)
         monkeypatch.setattr(albumcheck.lyricscheck, "check", lyrics or lyrics_by_title())
         return calls
+
     return use
 
 
@@ -99,6 +167,7 @@ def run(src, r=None, **k):
 
 
 # ---- the explicit policy ---------------------------------------------------------------------------------------
+
 
 def test_only_an_explicit_edition_and_apple_flags_the_track_adds_explicit(tmp_path, stubs):
     src = album(tmp_path / "a", [(1, "First Song", None, None), (2, "Second Song", "Example Artist; Guest Star", None)])
@@ -116,16 +185,21 @@ def test_explicit_and_clean_editions_flag_for_the_detector_instead(tmp_path, stu
     stubs(apple_album({1: ("First Song", "explicit"), 2: ("Second Song", "notExplicit")}, explicit=True, clean=True))
     opts, s, log = run(src)
     assert opts["explicit"] == []
-    assert s["flags"] == ["01 First Song: explicit in Apple's original; Apple also sells a clean version, so run the explicit detector "
-                          "to tell which this copy is"]
+    assert s["flags"] == [
+        "01 First Song: explicit in Apple's original; Apple also sells a clean version, so run the explicit detector "
+        "to tell which this copy is"
+    ]
     assert "explicit and clean editions" in log and "check: 01 First Song" in log
 
 
-@pytest.mark.parametrize("title, file_marker", [("First Song EXPLICIT", False), ("First Song CLEAN", False), ("First Song", True)])
+@pytest.mark.parametrize(
+    "title, file_marker", [("First Song EXPLICIT", False), ("First Song CLEAN", False), ("First Song", True)]
+)
 def test_a_track_already_marked_keeps_its_marker(tmp_path, stubs, title, file_marker):
     src = tmp_path / "a"
     album(src, [(1, title, None, None)])
-    if file_marker: (src / f"01 {title}.mp3").rename(src / f"01 {title} CLEAN.mp3")
+    if file_marker:
+        (src / f"01 {title}.mp3").rename(src / f"01 {title} CLEAN.mp3")
     stubs(apple_album({1: ("First Song", "explicit")}, clean=True))
     opts, s, _ = run(src)
     assert opts["explicit"] == [] and s["flags"] == []
@@ -134,23 +208,45 @@ def test_a_track_already_marked_keeps_its_marker(tmp_path, stubs, title, file_ma
 def test_strong_lyrics_apple_does_not_flag_are_flagged(tmp_path, stubs):
     src = album(tmp_path / "a", [(1, "First Song", None, None), (2, "Second Song", None, None)])
     check = lyrics_by_title({"Second Song": strong(3, ["f-word", "s-word"])})
-    stubs(apple_album({1: ("First Song", "notExplicit"), 2: ("Second Song", "notExplicit")}, explicit=False,
-                      explicitness="notExplicit"), lyrics=check)
+    stubs(
+        apple_album(
+            {1: ("First Song", "notExplicit"), 2: ("Second Song", "notExplicit")},
+            explicit=False,
+            explicitness="notExplicit",
+        ),
+        lyrics=check,
+    )
     opts, s, log = run(src)
     assert opts["explicit"] == []
-    assert s["flags"] == ["02 Second Song: published lyrics have 3 strong word(s) (f-word, s-word) but Apple doesn't flag it; "
-                          "run the explicit detector"]
-    assert s["lyrics"][2] == {"found": True, "instrumental": False, "strong": 3, "mild": 0, "labels": ["f-word", "s-word"], "error": None}
-    assert check.calls == [("Example Artist", "First Song", "Album One"), ("Example Artist", "Second Song", "Album One")]
+    assert s["flags"] == [
+        "02 Second Song: published lyrics have 3 strong word(s) (f-word, s-word) but Apple doesn't flag it; "
+        "run the explicit detector"
+    ]
+    assert s["lyrics"][2] == {
+        "found": True,
+        "instrumental": False,
+        "strong": 3,
+        "mild": 0,
+        "labels": ["f-word", "s-word"],
+        "error": None,
+    }
+    assert check.calls == [
+        ("Example Artist", "First Song", "Album One"),
+        ("Example Artist", "Second Song", "Album One"),
+    ]
     assert "lyrics: found for 1 of 2 tracks; strong words in 1" in log
 
 
 def test_strong_lyrics_on_a_track_already_handled_add_no_second_flag(tmp_path, stubs):
     src = album(tmp_path / "a", [(1, "First Song", None, None), (2, "Second Song", None, None)])
-    stubs(apple_album({1: ("First Song", "explicit"), 2: ("Second Song", "explicit")}, clean=True, missing=["03. Third Song"]),
-          lyrics=lyrics_by_title(default=strong()))
+    stubs(
+        apple_album(
+            {1: ("First Song", "explicit"), 2: ("Second Song", "explicit")}, clean=True, missing=["03. Third Song"]
+        ),
+        lyrics=lyrics_by_title(default=strong()),
+    )
     opts, s, _ = run(src)
-    assert [f[:3] for f in s["flags"]] == ["01 ", "02 "]                       # one flag each: Apple's
+    assert [f[:3] for f in s["flags"]] == ["01 ", "02 "]  # one flag each: Apple's
     assert all("Apple also sells" in f for f in s["flags"])
 
 
@@ -158,7 +254,9 @@ def test_strong_lyrics_on_a_clean_copy_are_only_a_note(tmp_path, stubs):
     src = album(tmp_path / "a", [(1, "First Song CLEAN", None, None)])
     stubs(apple_album({1: ("First Song", "notExplicit")}), lyrics=lyrics_by_title(default=strong()))
     _, s, log = run(src)
-    assert s["flags"] == [] and s["notes"] == ["01 First Song CLEAN: published lyrics have strong words; this copy is marked CLEAN, so not flagged"]
+    assert s["flags"] == [] and s["notes"] == [
+        "01 First Song CLEAN: published lyrics have strong words; this copy is marked CLEAN, so not flagged"
+    ]
     assert "note: 01 First Song CLEAN" in log
 
 
@@ -167,18 +265,24 @@ def test_an_unknown_album_carries_on_with_local_rules(tmp_path, stubs):
     stubs({"ok": False, "reason": "album not found in Apple's catalogue"})
     opts, s, log = run(src)
     assert opts["explicit"] == [] and opts["titles"] == {} and s["flags"] == []
-    assert s["catalog"]["ok"] is False and "Apple catalogue: album not found in Apple's catalogue; carrying on with the local rules" in log
-    assert "genre" not in opts                                                  # the files' own genre stays
+    assert (
+        s["catalog"]["ok"] is False
+        and "Apple catalogue: album not found in Apple's catalogue; carrying on with the local rules" in log
+    )
+    assert "genre" not in opts  # the files' own genre stays
     assert "cover_jpeg" not in opts and opts["share_cover"] is True
 
 
 # ---- network down: the real lookups, offline --------------------------------------------------------------------
 
+
 @pytest.fixture
 def offline_clocks(monkeypatch):
     """The real lookups (the suite's urlopen refuses the internet), with fake clocks so nothing sleeps."""
-    monkeypatch.setattr(catalog, "time", FakeClock()); monkeypatch.setattr(catalog, "_last", 0.0)
-    monkeypatch.setattr(lyricscheck, "time", FakeClock()); monkeypatch.setattr(lyricscheck, "_last", 0.0)
+    monkeypatch.setattr(catalog, "time", FakeClock())
+    monkeypatch.setattr(catalog, "_last", 0.0)
+    monkeypatch.setattr(lyricscheck, "time", FakeClock())
+    monkeypatch.setattr(lyricscheck, "_last", 0.0)
 
 
 def test_network_down_leaves_every_decision_to_the_local_rules(tmp_path, offline_clocks):
@@ -188,33 +292,50 @@ def test_network_down_leaves_every_decision_to_the_local_rules(tmp_path, offline
     assert all(v["error"] for v in s["lyrics"].values())
     assert "lyrics screen unavailable (no connection to lrclib.net); carrying on" in log
     assert opts["explicit"] == [] and s["flags"] == [] and opts["titles"] == {}
-    assert not list((tmp_path / "cache").glob("lyr_*.json"))                   # failures are not cached
+    assert not list((tmp_path / "cache").glob("lyr_*.json"))  # failures are not cached
 
 
 def test_some_lyrics_lookups_failing_is_counted(tmp_path, stubs):
     src = album(tmp_path / "a", [(1, "First Song", None, None), (2, "Second Song", None, None)])
-    stubs({"ok": False, "reason": "x"}, lyrics=lyrics_by_title({"First Song": dict(NOT_FOUND, error="URLError: offline")}))
+    stubs(
+        {"ok": False, "reason": "x"}, lyrics=lyrics_by_title({"First Song": dict(NOT_FOUND, error="URLError: offline")})
+    )
     _, _, log = run(src)
     assert "lyrics: found for 0 of 2 tracks; strong words in 0; 1 lookup(s) failed" in log
 
 
 # ---- what is looked up, and how ---------------------------------------------------------------------------------
 
+
 def test_a_download_batch_is_looked_up_track_by_track_without_remixes(tmp_path, stubs):
-    src = album(tmp_path / "a", [(1, "First Song", "Example Artist; Guest", None), (2, "Second Song (Club Mix)", "Second Act", None),
-                                 (3, "Third Song", "Third Act x Other", None)], name="Download Batch", aa="Various Artists")
+    src = album(
+        tmp_path / "a",
+        [
+            (1, "First Song", "Example Artist; Guest", None),
+            (2, "Second Song (Club Mix)", "Second Act", None),
+            (3, "Third Song", "Third Act x Other", None),
+        ],
+        name="Download Batch",
+        aa="Various Artists",
+    )
     check = lyrics_by_title()
-    calls = stubs(tracks_result=apple_tracks({1: ("First Song", "explicit", False, "Pop"), 3: ("Third Song", "explicit", True, "K-Pop")}),
-                  lyrics=check)
+    calls = stubs(
+        tracks_result=apple_tracks(
+            {1: ("First Song", "explicit", False, "Pop"), 3: ("Third Song", "explicit", True, "K-Pop")}
+        ),
+        lyrics=check,
+    )
     opts, s, log = run(src)
     assert calls["tracks"] == [([1, 3], "us")] and calls["album"] == []
     assert "looking up 2 of 3 tracks (DJ remixes and edits aren't in Apple's catalogue)" in log
     assert "Apple catalogue (track by track): matched 2 of 2 looked up" in log
-    assert s["flags"] == ["01 First Song: explicit in Apple's original; download batch, so run the explicit detector to tell which this copy is",
-                          "03 Third Song: explicit in Apple's original; Apple also sells a clean version, so run the explicit detector to tell which this copy is"]
+    assert s["flags"] == [
+        "01 First Song: explicit in Apple's original; download batch, so run the explicit detector to tell which this copy is",
+        "03 Third Song: explicit in Apple's original; Apple also sells a clean version, so run the explicit detector to tell which this copy is",
+    ]
     assert opts["explicit"] == [] and opts["share_cover"] is False
-    assert [c[0] for c in check.calls] == ["Example Artist", "Second Act", "Third Act"]       # each track's own first artist
-    assert all(c[2] == "" for c in check.calls)                                               # no album name for lyrics
+    assert [c[0] for c in check.calls] == ["Example Artist", "Second Act", "Third Act"]  # each track's own first artist
+    assert all(c[2] == "" for c in check.calls)  # no album name for lyrics
 
 
 def test_a_batch_with_unmatched_tracks_lists_them(tmp_path, stubs):
@@ -226,7 +347,15 @@ def test_a_batch_with_unmatched_tracks_lists_them(tmp_path, stubs):
 
 def test_no_album_name_means_track_by_track(tmp_path, stubs):
     src = album(tmp_path / "a", [(1, "First Song", None, None)], name=None)
-    calls = stubs(tracks_result={"ok": False, "reason": "no tracks found in Apple's catalogue", "mode": "tracks", "tracks": {}, "unmatched": [1]})
+    calls = stubs(
+        tracks_result={
+            "ok": False,
+            "reason": "no tracks found in Apple's catalogue",
+            "mode": "tracks",
+            "tracks": {},
+            "unmatched": [1],
+        }
+    )
     run(src)
     assert calls["tracks"] == [([1], "us")]
 
@@ -237,9 +366,11 @@ def test_when_the_catalogue_is_not_asked(tmp_path, stubs, why):
         src = album(tmp_path / "a", [(1, "First Song", None, None), (None, "Loose Song", None, None)])
         r = RULES
     elif why == "catalogue off":
-        src = album(tmp_path / "a", [(1, "First Song", None, None)]); r = rules(catalog__enabled=False)
+        src = album(tmp_path / "a", [(1, "First Song", None, None)])
+        r = rules(catalog__enabled=False)
     else:
-        src = album(tmp_path / "a", [(1, "First Song", None, None)], aa=None); r = RULES
+        src = album(tmp_path / "a", [(1, "First Song", None, None)], aa=None)
+        r = RULES
     calls = stubs()
     opts, s, _ = run(src, r)
     assert calls == {"album": [], "tracks": []} and s["catalog"] is None
@@ -266,11 +397,15 @@ def test_titles_differing_only_by_a_marker_are_not_changed(tmp_path, stubs):
 
 # ---- notes: year, missing tracks, cover -------------------------------------------------------------------------
 
+
 def test_year_and_missing_tracks_are_noted_not_changed(tmp_path, stubs):
     src = album(tmp_path / "a", [(1, "First Song", None, None)], year="2019")
     stubs(apple_album({1: ("First Song", "notExplicit")}, year="2021", missing=["02. Second Song"], unmatched=[]))
     _, s, log = run(src)
-    assert s["notes"] == ["Apple's album also has: 02. Second Song", "year: the files say 2019, Apple says 2021 (left as is)"]
+    assert s["notes"] == [
+        "Apple's album also has: 02. Second Song",
+        "year: the files say 2019, Apple says 2021 (left as is)",
+    ]
     assert "not in this folder: 02. Second Song" in log
 
 
@@ -286,6 +421,7 @@ def test_a_missing_cover_is_fetched_from_apple(tmp_path, stubs, monkeypatch):
     stubs(apple_album({1: ("First Song", "notExplicit")}, artwork="https://example.com/art/1001/600x600bb.jpg"))
     img = jpeg((600, 600))
     from helpers_logic import FakeHTTP
+
     http = FakeHTTP(lambda url: img)
     monkeypatch.setattr(albumcheck.urllib.request, "urlopen", http)
     opts, s, log = run(src)
@@ -296,8 +432,10 @@ def test_a_missing_cover_is_fetched_from_apple(tmp_path, stubs, monkeypatch):
 def test_a_cover_that_cannot_be_fetched_is_a_note(tmp_path, stubs):
     src = album(tmp_path / "a", [(1, "First Song", None, None)])
     stubs(apple_album({1: ("First Song", "notExplicit")}, artwork="https://example.com/art/1001/600x600bb.jpg"))
-    opts, s, _ = run(src)                                                       # the suite's urlopen refuses the internet
-    assert "cover_jpeg" not in opts and s["notes"][0].startswith("no cover in the files, and Apple's cover could not be fetched")
+    opts, s, _ = run(src)  # the suite's urlopen refuses the internet
+    assert "cover_jpeg" not in opts and s["notes"][0].startswith(
+        "no cover in the files, and Apple's cover could not be fetched"
+    )
 
 
 def test_files_with_a_cover_keep_it(tmp_path, stubs, monkeypatch):
@@ -309,6 +447,7 @@ def test_files_with_a_cover_keep_it(tmp_path, stubs, monkeypatch):
 
 
 # ---- genre ------------------------------------------------------------------------------------------------------
+
 
 def test_asian_music_becomes_kpop_for_a_korean_act(tmp_path, stubs):
     src = album(tmp_path / "a", [(1, "First Song", None, None)], aa="aespa", genre="Asian Music")
@@ -329,22 +468,25 @@ def test_asian_music_stays_for_other_acts_and_in_batches(tmp_path, stubs):
     assert "genre" not in run(src)[0]
     src2 = album(tmp_path / "b", [(1, "첫 노래", "Example Group", None)], aa="Various Artists", genre="Asian Music")
     stubs(tracks_result=apple_tracks({1: ("첫 노래", "notExplicit", False, "K-Pop")}))
-    assert "genre" not in run(src2)[0]                                          # a batch mixes acts: no album-wide K-Pop
+    assert "genre" not in run(src2)[0]  # a batch mixes acts: no album-wide K-Pop
 
 
-@pytest.mark.parametrize("library, apple, korean, want, why", [
-    ("Rock", "Pop", False, "Rock", "your library's usual genre for this artist"),
-    (None, "Pop", False, "Pop", "Apple's genre"),
-    (None, None, True, "K-Pop", "Korean act"),
-    (None, None, False, None, "Apple's genre"),
-    ("Asian Music", None, True, "K-Pop", "your library's usual genre"),
-])
+@pytest.mark.parametrize(
+    "library, apple, korean, want, why",
+    [
+        ("Rock", "Pop", False, "Rock", "your library's usual genre for this artist"),
+        (None, "Pop", False, "Pop", "Apple's genre"),
+        (None, None, True, "K-Pop", "Korean act"),
+        (None, None, False, None, "Apple's genre"),
+        ("Asian Music", None, True, "K-Pop", "your library's usual genre"),
+    ],
+)
 def test_a_missing_genre_is_filled(tmp_path, stubs, library, apple, korean, want, why):
     aa = "에이 그룹" if korean else "Example Artist"
     src = album(tmp_path / "a", [(1, "First Song", None, None)], aa=aa, genre=None)
     stubs(apple_album({1: ("First Song", "notExplicit")}, genre=apple) if apple else {"ok": False, "reason": "x"})
     asked = []
-    lg = (lambda a: (asked.append(a) or (library, [library]))) if library else None
+    lg = (lambda a: asked.append(a) or (library, [library])) if library else None
     opts, _, log = run(src, library_genre=lg)
     assert opts.get("genre") == want and f"genre missing in the files -> {want} ({why}" in log
     assert asked == ([aa] if library else [])
@@ -357,41 +499,82 @@ def test_a_genre_given_by_the_caller_wins(tmp_path, stubs):
 
 
 def test_mixed_genres_keep_each_tracks_own(tmp_path, stubs):
-    src = album(tmp_path / "a", [(1, "First Song", None, "Pop"), (2, "Second Song", None, "Rock"), (3, "Third Song", None, "Pop")])
+    src = album(
+        tmp_path / "a",
+        [(1, "First Song", None, "Pop"), (2, "Second Song", None, "Rock"), (3, "Third Song", None, "Pop")],
+    )
     stubs({"ok": False, "reason": "x"})
     opts, _, log = run(src)
     assert "genre" not in opts and "genres vary across the album (2 kinds); each track keeps its own" in log
     album(tmp_path / "b", [(1, "First Song", None, "Pop"), (2, "Second Song", None, "Rock")])
-    make_track(tmp_path / "b", "03 No Genre.mp3", [TIT2(encoding=3, text="No Genre"), TPE1(encoding=3, text="Example Artist"),
-                                                   TPE2(encoding=3, text="Example Artist"), TALB(encoding=3, text="Album One"),
-                                                   TRCK(encoding=3, text="3")])
+    make_track(
+        tmp_path / "b",
+        "03 No Genre.mp3",
+        [
+            TIT2(encoding=3, text="No Genre"),
+            TPE1(encoding=3, text="Example Artist"),
+            TPE2(encoding=3, text="Example Artist"),
+            TALB(encoding=3, text="Album One"),
+            TRCK(encoding=3, text="3"),
+        ],
+    )
     _, _, log = run(tmp_path / "b")
     assert "and tracks without one get 'Pop'" in log
 
 
 # ---- the cleaner's options --------------------------------------------------------------------------------------
 
+
 def test_options_carry_the_rules(tmp_path, stubs):
     src = album(tmp_path / "a", [(1, "First Song", None, None)], aa="DJ Example")
     stubs({"ok": False, "reason": "x"})
-    r = rules(feat_in_title=False, feat_separators=[";", "/"], guest_out_of_artist=False,
-              explicit_filename={"skip_album_artist_prefixes": ["DJ "]}, tag_policy={"keep_when_present": ["lyrics"]})
+    r = rules(
+        feat_in_title=False,
+        feat_separators=[";", "/"],
+        guest_out_of_artist=False,
+        explicit_filename={"skip_album_artist_prefixes": ["DJ "]},
+        tag_policy={"keep_when_present": ["lyrics"]},
+    )
     opts, _, _ = run(src, r)
-    assert opts == {"feat_in_title": False, "feat_separators": [";", "/"], "guest_out_of_artist": False, "titles": {},
-                    "explicit": [], "rename_marked": False, "keep_optional": ["lyrics"], "share_cover": True}
+    assert opts == {
+        "feat_in_title": False,
+        "feat_separators": [";", "/"],
+        "guest_out_of_artist": False,
+        "titles": {},
+        "explicit": [],
+        "rename_marked": False,
+        "keep_optional": ["lyrics"],
+        "share_cover": True,
+    }
     opts, _, _ = run(src, rules(tag_policy={}))
     assert opts["rename_marked"] is True and opts["keep_optional"] == ["lyrics", "composer", "sort"]
 
 
 def test_local_tracks_reads_numbers_titles_and_lengths(tmp_path):
-    src = album(tmp_path / "a", [(3, "Third Song", "Example Artist; Guest", None), (None, "Loose Song", None, None)], cover=True)
+    src = album(
+        tmp_path / "a", [(3, "Third Song", "Example Artist; Guest", None), (None, "Loose Song", None, None)], cover=True
+    )
     got = albumcheck.local_tracks(src)
     assert [(t["file"], t["n"], t["title"], t["artist"], t["has_cover"]) for t in got] == [
-        ("03 Third Song.mp3", 3, "Third Song", "Example Artist; Guest", True), ("Loose Song.mp3", None, "Loose Song", "Example Artist", True)]
+        ("03 Third Song.mp3", 3, "Third Song", "Example Artist; Guest", True),
+        ("Loose Song.mp3", None, "Loose Song", "Example Artist", True),
+    ]
     assert all(abs(t["duration"] - 1.567) < 0.01 for t in got)
 
 
-@pytest.mark.parametrize("artist, first", [("A; B", "A"), ("A & B", "A"), ("A, B", "A"), ("A x B", "A"), ("A feat. B", "A"),
-                                           ("A Feat B", "A"), ("Axe", "Axe"), ("", ""), (None, "")])
+@pytest.mark.parametrize(
+    "artist, first",
+    [
+        ("A; B", "A"),
+        ("A & B", "A"),
+        ("A, B", "A"),
+        ("A x B", "A"),
+        ("A feat. B", "A"),
+        ("A Feat B", "A"),
+        ("Axe", "Axe"),
+        ("", ""),
+        (None, ""),
+    ],
+)
 def test_first_artist(artist, first):
     assert albumcheck._first_artist(artist) == first

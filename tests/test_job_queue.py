@@ -1,4 +1,5 @@
 """The job queue: waiting for the iPod, cancelling, and surviving an app restart."""
+
 import json, time
 
 import pomona  # noqa: F401
@@ -6,14 +7,17 @@ from pomona import config, jobs
 
 
 def manager(monkeypatch, ready):
-    monkeypatch.setattr(jobs.Manager, "_device_ready", lambda self: (ready["ok"], None if ready["ok"] else "the iPod isn't plugged in"))
+    monkeypatch.setattr(
+        jobs.Manager, "_device_ready", lambda self: (ready["ok"], None if ready["ok"] else "the iPod isn't plugged in")
+    )
     return jobs.Manager(wait_for_device=True, keep_queue=True)
 
 
 def wait_for(cond, secs=6):
     end = time.time() + secs
     while time.time() < end:
-        if cond(): return True
+        if cond():
+            return True
         time.sleep(0.1)
     return False
 
@@ -38,7 +42,9 @@ def test_cancel_a_waiting_job(monkeypatch):
 def test_queue_comes_back_after_a_restart(monkeypatch):
     m = manager(monkeypatch, {"ok": False})
     m.submit(jobs.Job("remove", "Remove 1 track", {"ids": ["5"]}))
-    assert wait_for(lambda: (config.DATA / "queue.json").exists() and json.loads((config.DATA / "queue.json").read_text()))
+    assert wait_for(
+        lambda: (config.DATA / "queue.json").exists() and json.loads((config.DATA / "queue.json").read_text())
+    )
     m2 = manager(monkeypatch, {"ok": False})
     assert wait_for(lambda: any(j.kind == "remove" and j.state in ("queued", "waiting") for j in m2.jobs.values()))
 
@@ -53,7 +59,12 @@ def test_command_line_does_not_wait(monkeypatch):
 
 def test_songs_counted_for_the_activity_badge(tmp_path):
     from conftest import make_track
-    for i in range(3): make_track(tmp_path / "alb", f"0{i}. A - S{i}.mp3")
+
+    for i in range(3):
+        make_track(tmp_path / "alb", f"0{i}. A - S{i}.mp3")
     assert jobs.Job("preview", "x", {"folder": str(tmp_path / "alb")}, device=False).tracks == 3
-    assert jobs.Job("preview", "x", {"folder": str(tmp_path / "alb"), "files": ["00. A - S0.mp3"]}, device=False).tracks == 1
+    assert (
+        jobs.Job("preview", "x", {"folder": str(tmp_path / "alb"), "files": ["00. A - S0.mp3"]}, device=False).tracks
+        == 1
+    )
     assert jobs.Job("remove", "x", {"ids": [1, 2]}).tracks == 2

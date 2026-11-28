@@ -1,9 +1,12 @@
 """Cover art helpers: pull the front cover out of an MP3's ID3 tag and normalise it to a
 baseline RGB JPEG of at most 600x600 (the rule for embedded art)."""
+
 import io
+
 
 def front_cover(mp3_bytes: bytes):
     from mutagen.id3 import ID3
+
     try:
         tags = ID3(io.BytesIO(mp3_bytes))
     except Exception:
@@ -11,23 +14,46 @@ def front_cover(mp3_bytes: bytes):
     pics = tags.getall("APIC")
     if not pics:
         return None
-    pics.sort(key=lambda p: 0 if p.type == 3 else 1)   # front cover first
+    pics.sort(key=lambda p: 0 if p.type == 3 else 1)  # front cover first
     return pics[0].data
 
-MAX_SIDE = 600        # covers at most 600x600
-MAX_KB = 250          # a 600x600 JPEG at quality 90 is about 100-150 KB; anything far bigger is bloat (metadata, q100)
+
+MAX_SIDE = 600  # covers at most 600x600
+MAX_KB = 250  # a 600x600 JPEG at quality 90 is about 100-150 KB; anything far bigger is bloat (metadata, q100)
 
 
 def normalise(img_bytes: bytes, max_side: int = MAX_SIDE, max_kb: int = MAX_KB) -> tuple:
     """Pass a cover through untouched only if it is already a baseline RGB JPEG within max_side AND max_kb;
     otherwise re-encode it as one (shrunk to fit max_side, aspect kept, never enlarged, metadata dropped)."""
     from PIL import Image
-    im = Image.open(io.BytesIO(img_bytes)); fmt = im.format; size = im.size
-    if (fmt == "JPEG" and im.mode == "RGB" and max(size) <= max_side and len(img_bytes) <= max_kb * 1024
-            and not im.info.get("progressive") and not im.info.get("progression")):
-        return img_bytes, {"source_format": fmt, "source_size": size, "size": size, "bytes": len(img_bytes), "unchanged": True}
+
+    im = Image.open(io.BytesIO(img_bytes))
+    fmt = im.format
+    size = im.size
+    if (
+        fmt == "JPEG"
+        and im.mode == "RGB"
+        and max(size) <= max_side
+        and len(img_bytes) <= max_kb * 1024
+        and not im.info.get("progressive")
+        and not im.info.get("progression")
+    ):
+        return img_bytes, {
+            "source_format": fmt,
+            "source_size": size,
+            "size": size,
+            "bytes": len(img_bytes),
+            "unchanged": True,
+        }
     im = im.convert("RGB")
     if max(im.size) > max_side:
         im.thumbnail((max_side, max_side), Image.LANCZOS)
-    out = io.BytesIO(); im.save(out, "JPEG", quality=90, optimize=True, progressive=False)
-    return out.getvalue(), {"source_format": fmt, "source_size": size, "size": im.size, "bytes": len(out.getvalue()), "source_bytes": len(img_bytes)}
+    out = io.BytesIO()
+    im.save(out, "JPEG", quality=90, optimize=True, progressive=False)
+    return out.getvalue(), {
+        "source_format": fmt,
+        "source_size": size,
+        "size": im.size,
+        "bytes": len(out.getvalue()),
+        "source_bytes": len(img_bytes),
+    }

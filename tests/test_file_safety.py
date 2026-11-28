@@ -1,5 +1,6 @@
 """Local file safety (WP2): atomic writes, unique per-job paths, tag backups that are never overwritten and restore
 exactly, a write-back that stops cleanly part-way, and a rules.json that is never lost."""
+
 import hashlib, json, os, shutil
 from pathlib import Path
 
@@ -16,19 +17,26 @@ def _sha(p: Path) -> str:
 
 # ---- fsutil ---------------------------------------------------------------------------------------------------
 
+
 def test_atomic_write_replaces_whole_file(tmp_path):
-    tmp_path = tmp_path / "w"; tmp_path.mkdir()
+    tmp_path = tmp_path / "w"
+    tmp_path.mkdir()
     f = tmp_path / "a.json"
     fsutil.atomic_write_json(f, {"x": 1})
     fsutil.atomic_write_json(f, {"x": 2})
     assert json.loads(f.read_text()) == {"x": 2}
-    assert [p.name for p in tmp_path.iterdir()] == ["a.json"]          # no temp file left behind
+    assert [p.name for p in tmp_path.iterdir()] == ["a.json"]  # no temp file left behind
 
 
 def test_a_failed_swap_leaves_the_original_intact(tmp_path, monkeypatch):
-    tmp_path = tmp_path / "w"; tmp_path.mkdir()
-    f = tmp_path / "song.mp3"; f.write_bytes(b"original")
-    def boom(src, dst): raise OSError("disk pulled")
+    tmp_path = tmp_path / "w"
+    tmp_path.mkdir()
+    f = tmp_path / "song.mp3"
+    f.write_bytes(b"original")
+
+    def boom(src, dst):
+        raise OSError("disk pulled")
+
     monkeypatch.setattr(fsutil.os, "replace", boom)
     with pytest.raises(OSError):
         fsutil.atomic_write_bytes(f, b"new content")
@@ -37,13 +45,18 @@ def test_a_failed_swap_leaves_the_original_intact(tmp_path, monkeypatch):
 
 
 def test_a_locked_file_is_retried(tmp_path, monkeypatch):
-    f = tmp_path / "x"; f.write_bytes(b"old")
+    f = tmp_path / "x"
+    f.write_bytes(b"old")
     real, calls = os.replace, []
+
     def flaky(src, dst):
         calls.append(1)
-        if len(calls) < 3: raise PermissionError("in use by another process")
+        if len(calls) < 3:
+            raise PermissionError("in use by another process")
         real(src, dst)
-    monkeypatch.setattr(fsutil.os, "replace", flaky); monkeypatch.setattr(fsutil, "RETRY_DELAY", 0)
+
+    monkeypatch.setattr(fsutil.os, "replace", flaky)
+    monkeypatch.setattr(fsutil, "RETRY_DELAY", 0)
     fsutil.atomic_write_bytes(f, b"new")
     assert f.read_bytes() == b"new" and len(calls) == 3
 
@@ -58,23 +71,37 @@ def test_write_new_never_overwrites(tmp_path):
 
 # ---- write-back and restore -----------------------------------------------------------------------------------
 
+
 def _album(folder, n=3, title="Song"):
     for i in range(1, n + 1):
-        make_track(folder, f"{i:02d} {title} {i}.mp3", [TIT2(encoding=3, text=f"{title} {i} original"), TPE1(encoding=3, text="A"),
-                                                       TALB(encoding=3, text=folder.name), TRCK(encoding=3, text=str(i))])
+        make_track(
+            folder,
+            f"{i:02d} {title} {i}.mp3",
+            [
+                TIT2(encoding=3, text=f"{title} {i} original"),
+                TPE1(encoding=3, text="A"),
+                TALB(encoding=3, text=folder.name),
+                TRCK(encoding=3, text=str(i)),
+            ],
+        )
     return folder
 
 
 def _cleaned(src, root, rename=None):
-    out = root / (src.name + "_clean"); out.mkdir()
+    out = root / (src.name + "_clean")
+    out.mkdir()
     for f in sorted(src.glob("*.mp3")):
-        dst = out / (rename(f.name) if rename else f.name); shutil.copy(f, dst)
-        t = ID3(str(dst)); t.setall("TIT2", [TIT2(encoding=3, text=str(t["TIT2"]).replace("original", "cleaned"))]); t.save()
+        dst = out / (rename(f.name) if rename else f.name)
+        shutil.copy(f, dst)
+        t = ID3(str(dst))
+        t.setall("TIT2", [TIT2(encoding=3, text=str(t["TIT2"]).replace("original", "cleaned"))])
+        t.save()
     return out
 
 
 def test_round_trip_restores_every_file_byte_for_byte(tmp_path):
-    src = _album(tmp_path / "Album"); before = {f.name: _sha(f) for f in src.glob("*.mp3")}
+    src = _album(tmp_path / "Album")
+    before = {f.name: _sha(f) for f in src.glob("*.mp3")}
     bk = tmp_path / "tag_backups" / "20261128_010000_abc123"
     done = tagwriteback.write_back(_cleaned(src, tmp_path), src, bk, log=lambda m: None)
     assert sum(d["changed"] for d in done) == 3
@@ -83,19 +110,22 @@ def test_round_trip_restores_every_file_byte_for_byte(tmp_path):
     assert len(m["files"]) == 3 and all(e["sha256_before"] == before[Path(e["source"]).name] for e in m["files"])
     dry = tagwriteback.restore_entries(tagwriteback.find_entries(bk, bk.parent), log=lambda m: None)
     assert [r["action"] for r in dry] == ["would restore"] * 3
-    assert all(str(ID3(str(f))["TIT2"]).endswith("cleaned") for f in src.glob("*.mp3"))     # a dry run changes nothing
+    assert all(str(ID3(str(f))["TIT2"]).endswith("cleaned") for f in src.glob("*.mp3"))  # a dry run changes nothing
     tagwriteback.restore_entries(tagwriteback.find_entries(bk.name, bk.parent), apply=True, log=lambda m: None)
     assert {f.name: _sha(f) for f in src.glob("*.mp3")} == before
 
 
 def test_restore_by_music_folder_and_renamed_files(tmp_path):
-    src = _album(tmp_path / "Album", n=2); before = {f.name: _sha(f) for f in src.glob("*.mp3")}
+    src = _album(tmp_path / "Album", n=2)
+    before = {f.name: _sha(f) for f in src.glob("*.mp3")}
     ren = lambda n: n.replace(".mp3", " EXPLICIT.mp3")
     cleaned = _cleaned(src, tmp_path, rename=ren)
     names = {ren(f.name): f.name for f in src.glob("*.mp3")}
     tagwriteback.write_back(cleaned, src, tmp_path / "tag_backups" / "j1", names=names, log=lambda m: None)
     assert sorted(f.name for f in src.glob("*.mp3")) == sorted(names)
-    tagwriteback.restore_entries(tagwriteback.find_entries(src, tmp_path / "tag_backups"), apply=True, log=lambda m: None)
+    tagwriteback.restore_entries(
+        tagwriteback.find_entries(src, tmp_path / "tag_backups"), apply=True, log=lambda m: None
+    )
     assert {f.name: _sha(f) for f in src.glob("*.mp3")} == before
 
 
@@ -103,20 +133,27 @@ def test_restore_refuses_a_file_changed_since(tmp_path):
     src = _album(tmp_path / "Album", n=1)
     bk = tmp_path / "tag_backups" / "j1"
     tagwriteback.write_back(_cleaned(src, tmp_path), src, bk, log=lambda m: None)
-    f = next(src.glob("*.mp3")); t = ID3(str(f)); t.setall("TIT2", [TIT2(encoding=3, text="edited by hand")]); t.save()
+    f = next(src.glob("*.mp3"))
+    t = ID3(str(f))
+    t.setall("TIT2", [TIT2(encoding=3, text="edited by hand")])
+    t.save()
     out = tagwriteback.restore_entries(tagwriteback.find_entries(bk, bk.parent), apply=True, log=lambda m: None)
     assert out[0]["action"] == "skip" and str(ID3(str(f))["TIT2"]) == "edited by hand"
 
 
 def test_a_failure_part_way_stops_cleanly_and_says_what_was_done(tmp_path, monkeypatch):
-    src = _album(tmp_path / "Album", n=10); before = {f.name: _sha(f) for f in src.glob("*.mp3")}
+    src = _album(tmp_path / "Album", n=10)
+    before = {f.name: _sha(f) for f in src.glob("*.mp3")}
     cleaned = _cleaned(src, tmp_path)
     real, n = fsutil.atomic_write_bytes, []
+
     def third_fails(path, data):
-        if str(path).endswith(".mp3"):                # the songs, not the manifest
+        if str(path).endswith(".mp3"):  # the songs, not the manifest
             n.append(1)
-            if len(n) == 3: raise PermissionError("locked by another program")
+            if len(n) == 3:
+                raise PermissionError("locked by another program")
         real(path, data)
+
     monkeypatch.setattr(tagwriteback.fsutil, "atomic_write_bytes", third_fails)
     bk = tmp_path / "tag_backups" / "j1"
     with pytest.raises(tagwriteback.WriteBackError) as e:
@@ -124,7 +161,7 @@ def test_a_failure_part_way_stops_cleanly_and_says_what_was_done(tmp_path, monke
     done = e.value.done
     assert [d["changed"] for d in done] == [True, True, False] and "error" in done[2]
     files = sorted(src.glob("*.mp3"))
-    assert all(_sha(f) == before[f.name] for f in files[2:])          # the 3rd and later are untouched
+    assert all(_sha(f) == before[f.name] for f in files[2:])  # the 3rd and later are untouched
     monkeypatch.undo()
     tagwriteback.restore_entries(tagwriteback.find_entries(bk, bk.parent), apply=True, log=lambda m: None)
     assert {f.name: _sha(f) for f in src.glob("*.mp3")} == before
@@ -137,6 +174,7 @@ def test_read_backup_rejects_other_files():
 
 def test_restore_tags_command_is_a_dry_run_by_default(tmp_path, capsys):
     from pomona import cli, config
+
     src = _album(tmp_path / "Album", n=2)
     bk = config.REPORTS / "tag_backups" / "20261128_010203_a1b2c3"
     tagwriteback.write_back(_cleaned(src, tmp_path), src, bk, log=lambda m: None)
@@ -150,16 +188,20 @@ def test_restore_tags_command_is_a_dry_run_by_default(tmp_path, capsys):
 
 # ---- per-job paths and config files ---------------------------------------------------------------------------
 
+
 def test_reports_of_same_second_jobs_do_not_collide():
     from pomona import config, jobs
+
     a, b = jobs.Job("send", "A", {}), jobs.Job("send", "B", {})
-    a.report(); b.report()
+    a.report()
+    b.report()
     assert len(list(config.REPORTS.glob("send_*.json"))) == 2
     assert jobs.tag_backup_dir(a) != jobs.tag_backup_dir(b)
 
 
 def test_good_rules_clear_a_reported_problem():
     from pomona import config
+
     config.RULES.write_text("{bad", encoding="utf-8")
     assert config.rules_problem()
     config.RULES.write_text('{"catalog": {"country": "gb"}}', encoding="utf-8")
@@ -171,6 +213,7 @@ def test_good_rules_clear_a_reported_problem():
 
 def test_settings_with_unreadable_rules_reports_the_problem_through_the_api():
     from pomona import config, server
+
     config.RULES.write_text("{bad", encoding="utf-8")
     app = server.App(fake=True, watch=False)
     assert app.status()["rules_problem"]
@@ -179,10 +222,13 @@ def test_settings_with_unreadable_rules_reports_the_problem_through_the_api():
 def test_a_backup_from_before_manifests_restores_into_its_folder(tmp_path):
     """reports/tag_backup_<time>/ folders written by 1.0.0 have no manifest: --into names their music folder."""
     from pomona import cli
-    src = _album(tmp_path / "Album", n=2); before = {f.name: _sha(f) for f in src.glob("*.mp3")}
-    old = tmp_path / "tag_backup_20261127_232656"; old.mkdir()
+
+    src = _album(tmp_path / "Album", n=2)
+    before = {f.name: _sha(f) for f in src.glob("*.mp3")}
+    old = tmp_path / "tag_backup_20261127_232656"
+    old.mkdir()
     cleaned = _cleaned(src, tmp_path)
-    for f in sorted(src.glob("*.mp3")):                    # what 1.0.0 did: a flat folder of .tagbak files
+    for f in sorted(src.glob("*.mp3")):  # what 1.0.0 did: a flat folder of .tagbak files
         (old / (f.name + ".tagbak")).write_bytes(tagwriteback.make_backup(f.read_bytes(), f.name))
         shutil.copyfile(cleaned / f.name, f)
     assert cli.main(["restore-tags", str(old), "--into", str(src), "--yes"]) == 0

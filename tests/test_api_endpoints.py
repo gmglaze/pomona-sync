@@ -1,5 +1,6 @@
 """The local API's routes through a real HTTP client (fake device): status, library, settings, jobs, cancel,
 resolve, static files and the errors a client gets for bad input."""
+
 import json
 
 from pomona import config, jobs, library
@@ -30,7 +31,11 @@ def test_every_api_route_needs_the_token(api):
 def test_settings_round_trip(api):
     app, port, req = api
     code, _, body = _post(req, app, "/api/settings", {"settings": {"theme": "aurora"}, "rules": {"lyrics": False}})
-    assert code == 200 and json.loads(body)["settings"]["theme"] == "aurora" and json.loads(body)["rules"]["lyrics"] is False
+    assert (
+        code == 200
+        and json.loads(body)["settings"]["theme"] == "aurora"
+        and json.loads(body)["rules"]["lyrics"] is False
+    )
     code, _, body = req("/api/settings", headers={"X-Token": app.token})
     assert json.loads(body)["settings"]["theme"] == "aurora"
     assert 'data-theme="aurora"' in req("/")[2]
@@ -48,8 +53,10 @@ def test_jobs_list_detail_and_cancel(api, monkeypatch):
     assert code == 200 and json.loads(body)["params"] == {"ids": ["5", "6"]}
     assert req("/api/jobs/999999", headers={"X-Token": app.token})[0] == 404
     import time
+
     t0 = time.time()
-    while app.jobs.get_job(j["id"]).state != "waiting" and time.time() - t0 < 5: time.sleep(0.05)
+    while app.jobs.get_job(j["id"]).state != "waiting" and time.time() - t0 < 5:
+        time.sleep(0.05)
     code, _, body = _post(req, app, "/api/cancel", {"id": j["id"]})
     assert code == 200 and json.loads(body)["ok"] is True
 
@@ -59,7 +66,9 @@ def test_bad_requests_get_clear_errors(api):
     assert _post(req, app, "/api/bogus", {})[0] == 404
     code, _, body = _post(req, app, "/api/remove", {})
     assert code == 400 and "error" in json.loads(body)
-    code, _, body = req("/api/settings", data=b"{not json", headers={"X-Token": app.token, "Content-Type": "application/json"})
+    code, _, body = req(
+        "/api/settings", data=b"{not json", headers={"X-Token": app.token, "Content-Type": "application/json"}
+    )
     assert code == 400
 
 

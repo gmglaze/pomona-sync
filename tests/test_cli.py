@@ -7,18 +7,83 @@ from pomona import cli, jobs, library
 
 
 def _snapshot():
-    songs = [{"id": "11", "pid": "1", "title": "One", "artist": "Example Artist", "album": "Example Album", "album_id": "7",
-              "album_artist": "Example Artist", "genre": "Pop", "year": 2026, "track": 1, "ms": 200000, "size": 1, "added": None,
-              "plays": 2, "bpm": None, "cr": 0, "art": "5", "path": "x", "kind": "music", "played": None, "disc": 1,
-              "explicit": False, "clean": False, "flag": 0},
-             {"id": "12", "pid": "2", "title": "Two", "artist": "Example Artist", "album": "Example Album", "album_id": "7",
-              "album_artist": "Example Artist", "genre": "Pop", "year": 2026, "track": 1, "ms": 210000, "size": 1, "added": None,
-              "plays": 0, "bpm": None, "cr": 0, "art": None, "path": "y", "kind": "music", "played": None, "disc": 1,
-              "explicit": False, "clean": False, "flag": 0}]
-    albums = [{"id": "7", "album": "Example Album", "album_artist": "Example Artist", "tracks": 2, "missing_art": 1,
-               "duplicate_numbers": [1], "dupes": ["12"], "discs": 1}]
-    library.save_snapshot({"taken": "2026-11-28T01:00:00", "device": {}, "space": {}, "anchor": "1", "songs": songs,
-                           "albums": albums, "stats": {"songs": 2, "albums": 1, "missing_art": 1, "empty_album_records": 0}})
+    songs = [
+        {
+            "id": "11",
+            "pid": "1",
+            "title": "One",
+            "artist": "Example Artist",
+            "album": "Example Album",
+            "album_id": "7",
+            "album_artist": "Example Artist",
+            "genre": "Pop",
+            "year": 2026,
+            "track": 1,
+            "ms": 200000,
+            "size": 1,
+            "added": None,
+            "plays": 2,
+            "bpm": None,
+            "cr": 0,
+            "art": "5",
+            "path": "x",
+            "kind": "music",
+            "played": None,
+            "disc": 1,
+            "explicit": False,
+            "clean": False,
+            "flag": 0,
+        },
+        {
+            "id": "12",
+            "pid": "2",
+            "title": "Two",
+            "artist": "Example Artist",
+            "album": "Example Album",
+            "album_id": "7",
+            "album_artist": "Example Artist",
+            "genre": "Pop",
+            "year": 2026,
+            "track": 1,
+            "ms": 210000,
+            "size": 1,
+            "added": None,
+            "plays": 0,
+            "bpm": None,
+            "cr": 0,
+            "art": None,
+            "path": "y",
+            "kind": "music",
+            "played": None,
+            "disc": 1,
+            "explicit": False,
+            "clean": False,
+            "flag": 0,
+        },
+    ]
+    albums = [
+        {
+            "id": "7",
+            "album": "Example Album",
+            "album_artist": "Example Artist",
+            "tracks": 2,
+            "missing_art": 1,
+            "duplicate_numbers": [1],
+            "dupes": ["12"],
+            "discs": 1,
+        }
+    ]
+    library.save_snapshot(
+        {
+            "taken": "2026-11-28T01:00:00",
+            "device": {},
+            "space": {},
+            "anchor": "1",
+            "songs": songs,
+            "albums": albums,
+            "stats": {"songs": 2, "albums": 1, "missing_art": 1, "empty_album_records": 0},
+        }
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -28,7 +93,8 @@ def no_device(monkeypatch):
 
 
 def run(capsys, *argv):
-    rc = cli.main(list(argv)); return rc, capsys.readouterr().out
+    rc = cli.main(list(argv))
+    return rc, capsys.readouterr().out
 
 
 def test_status_without_a_snapshot(capsys):
@@ -55,7 +121,9 @@ def test_list_without_a_snapshot(capsys):
     assert rc == 1 and "refresh" in out
 
 
-@pytest.mark.parametrize("argv", [["remove", "--album", "Example Album"], ["remove", "--id", "11"], ["remove-duplicates"]])
+@pytest.mark.parametrize(
+    "argv", [["remove", "--album", "Example Album"], ["remove", "--id", "11"], ["remove-duplicates"]]
+)
 def test_removals_are_dry_runs_without_yes(capsys, argv):
     _snapshot()
     rc, out = run(capsys, *argv)
@@ -72,7 +140,7 @@ def test_remove_needs_a_target_and_a_match(capsys):
 def test_replace_dry_run_and_lookup(capsys, tmp_path):
     _snapshot()
     rc, out = run(capsys, "replace", str(tmp_path / "new.mp3"), "--album", "Example Album", "--track", "1")
-    assert rc == 1 and "expected one track" in out          # two songs share #1 in the snapshot
+    assert rc == 1 and "expected one track" in out  # two songs share #1 in the snapshot
     rc, out = run(capsys, "replace", str(tmp_path / "new.mp3"), "--id", "11")
     assert rc == 0 and "dry run" in out
 
@@ -87,9 +155,19 @@ def test_device_commands_fail_cleanly_without_an_ipod(capsys):
 def test_send_without_yes_is_a_preview(capsys, tmp_path):
     from mutagen.id3 import TALB, TCON, TIT2, TPE1, TPE2, TRCK
     from conftest import make_track
-    make_track(tmp_path / "Album", "01 One.mp3", [TIT2(encoding=3, text="One"), TPE1(encoding=3, text="Example Artist"),
-                                                 TPE2(encoding=3, text="Example Artist"), TALB(encoding=3, text="Example Album"),
-                                                 TRCK(encoding=3, text="1"), TCON(encoding=3, text="Pop")])
+
+    make_track(
+        tmp_path / "Album",
+        "01 One.mp3",
+        [
+            TIT2(encoding=3, text="One"),
+            TPE1(encoding=3, text="Example Artist"),
+            TPE2(encoding=3, text="Example Artist"),
+            TALB(encoding=3, text="Example Album"),
+            TRCK(encoding=3, text="1"),
+            TCON(encoding=3, text="Pop"),
+        ],
+    )
     rc, out = run(capsys, "send", str(tmp_path / "Album"))
     assert "dry run: add --yes to send" in out
 
@@ -97,7 +175,12 @@ def test_send_without_yes_is_a_preview(capsys, tmp_path):
 def test_audit_reports_and_fix_tags_without_yes_changes_nothing(capsys, tmp_path):
     from mutagen.id3 import ID3, TALB, TIT2, TPE1
     from conftest import make_track
-    f = make_track(tmp_path / "Album", "01 One.mp3", [TIT2(encoding=3, text="One"), TPE1(encoding=3, text="A"), TALB(encoding=3, text="Album")])
+
+    f = make_track(
+        tmp_path / "Album",
+        "01 One.mp3",
+        [TIT2(encoding=3, text="One"), TPE1(encoding=3, text="A"), TALB(encoding=3, text="Album")],
+    )
     before = f.read_bytes()
     rc, out = run(capsys, "audit", str(tmp_path / "Album"), "--verbose")
     assert "songs need changes" in out
@@ -111,4 +194,4 @@ def test_selfcheck_writes_its_report(capsys, tmp_path):
     cli.main(["selfcheck", "--out", str(out)])
     text = out.read_text(encoding="utf-8")
     assert "selfcheck" in text and "modules ok" in text
-    assert not [line for line in text.splitlines() if line.startswith("FAIL pomona")]     # every app module imports
+    assert not [line for line in text.splitlines() if line.startswith("FAIL pomona")]  # every app module imports

@@ -5,6 +5,7 @@ Expected values are worked out by hand from the frames each fixture holds, follo
 documents it: an Info (CBR) header frame is counted, a Xing or VBRI header frame is not; total time is
 floor(frames * samples per frame * 1000 / sample rate); the bit rate is the first frame's, or with a Xing or VBRI
 header the average over the counted frames."""
+
 import pytest
 
 from pomona.core import mp3info
@@ -47,7 +48,17 @@ EXPECTED = {
     # a last frame cut 10 bytes short is not counted
     "truncated_last": (301, 44100, 2, 5, 5 * 1152, 130, 128, False, 0),
 }
-KEYS = ("audio_format", "sample_rate", "channels", "frames", "samples", "total_time_ms", "bit_rate", "vbr_header", "skipped_bytes")
+KEYS = (
+    "audio_format",
+    "sample_rate",
+    "channels",
+    "frames",
+    "samples",
+    "total_time_ms",
+    "bit_rate",
+    "vbr_header",
+    "skipped_bytes",
+)
 
 
 @pytest.mark.parametrize("name", sorted(EXPECTED))
@@ -58,8 +69,9 @@ def test_analyse_known_answers(mp3s, name):
 
 @pytest.mark.parametrize("name", ["vbr_xing", "vbr_vbri", "mono_xing", "mpeg2_mono_xing"])
 def test_vbr_bit_rate_is_the_average_over_counted_frames(mp3s, name):
-    b = mp3s[name]; got = mp3info.analyse(b["path"])
-    assert got["frames"] == b["audio_frames"]                       # the header frame is not counted
+    b = mp3s[name]
+    got = mp3info.analyse(b["path"])
+    assert got["frames"] == b["audio_frames"]  # the header frame is not counted
     assert got["bit_rate"] == b["audio_bytes"] * 8 // got["total_time_ms"]
 
 
@@ -73,7 +85,9 @@ def test_info_frame_is_counted_but_xing_is_not(mp3s):
 def test_generated_files_are_valid_mpeg_for_mutagen(mp3s, name):
     """An independent reader agrees on the format, so the fixtures (not only the walker) are right."""
     from mutagen.mp3 import MP3
-    got = mp3info.analyse(mp3s[name]["path"]); info = MP3(str(mp3s[name]["path"])).info
+
+    got = mp3info.analyse(mp3s[name]["path"])
+    info = MP3(str(mp3s[name]["path"])).info
     assert (info.sample_rate, info.channels) == (got["sample_rate"], got["channels"])
     assert {1: 301, 2: 302, 2.5: 303}[info.version] == got["audio_format"] and info.layer == 3
 
@@ -93,7 +107,8 @@ def test_tag_only_and_empty_files_are_errors(tmp_path):
 
 
 def test_a_single_frame_file_is_one_frame(tmp_path):
-    p = tmp_path / "one.mp3"; p.write_bytes(mf.frame(1, 128, 44100))
+    p = tmp_path / "one.mp3"
+    p.write_bytes(mf.frame(1, 128, 44100))
     got = mp3info.analyse(p)
     assert (got["frames"], got["samples"], got["total_time_ms"]) == (1, 1152, 26)
 
@@ -102,33 +117,47 @@ def test_a_false_sync_in_junk_before_the_audio_is_not_a_frame(mp3s):
     """Junk holding a valid-looking MPEG-2 mono header just before the real 44.1 kHz stereo frames: the walker only
     locks on where a second header follows, so the junk is skipped instead of setting the format (and swallowing
     the first real frame)."""
-    b = mp3s["false_sync_before"]; got = mp3info.analyse(b["path"])
+    b = mp3s["false_sync_before"]
+    got = mp3info.analyse(b["path"])
     assert (got["audio_format"], got["sample_rate"], got["channels"], got["bit_rate"]) == (301, 44100, 2, 128)
     assert got["frames"] == 8 and got["skipped_bytes"] == len(b["spec"]["junk"])
 
 
 # ---- the header parser -----------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("version, kbps, rate, pad, length", [
-    (1, 128, 44100, 0, 417), (1, 128, 44100, 1, 418), (1, 320, 48000, 0, 960), (1, 32, 32000, 0, 144),
-    (2, 64, 22050, 0, 208), (2, 8, 16000, 1, 37), (2.5, 16, 8000, 0, 144), (2.5, 160, 11025, 0, 1044),
-])
+
+@pytest.mark.parametrize(
+    "version, kbps, rate, pad, length",
+    [
+        (1, 128, 44100, 0, 417),
+        (1, 128, 44100, 1, 418),
+        (1, 320, 48000, 0, 960),
+        (1, 32, 32000, 0, 144),
+        (2, 64, 22050, 0, 208),
+        (2, 8, 16000, 1, 37),
+        (2.5, 16, 8000, 0, 144),
+        (2.5, 160, 11025, 0, 1044),
+    ],
+)
 def test_frame_length(version, kbps, rate, pad, length):
     h = mp3info._hdr(mf.header(version, kbps, rate, pad), 0)
     assert h["len"] == length == mf.frame_length(version, kbps, rate, pad)
     assert h["br"] == kbps and h["sr"] == rate and h["spf"] == (1152 if version == 1 else 576)
 
 
-@pytest.mark.parametrize("raw", [
-    b"\xff\xfb\x90",                     # too short
-    b"\xff\x0b\x90\x44",                 # no frame sync
-    b"\xff\xeb\x90\x44",                 # reserved MPEG version (01)
-    b"\xff\xfd\x90\x44",                 # Layer II
-    b"\xff\xff\x90\x44",                 # Layer I
-    b"\xff\xfb\x00\x44",                 # free-format bit rate
-    b"\xff\xfb\xf0\x44",                 # bad bit rate index 15
-    b"\xff\xfb\x9c\x44",                 # reserved sample rate index 3
-])
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b"\xff\xfb\x90",  # too short
+        b"\xff\x0b\x90\x44",  # no frame sync
+        b"\xff\xeb\x90\x44",  # reserved MPEG version (01)
+        b"\xff\xfd\x90\x44",  # Layer II
+        b"\xff\xff\x90\x44",  # Layer I
+        b"\xff\xfb\x00\x44",  # free-format bit rate
+        b"\xff\xfb\xf0\x44",  # bad bit rate index 15
+        b"\xff\xfb\x9c\x44",  # reserved sample rate index 3
+    ],
+)
 def test_invalid_headers_are_refused(raw):
     assert mp3info._hdr(raw, 0) is None
 

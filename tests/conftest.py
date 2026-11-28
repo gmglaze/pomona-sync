@@ -1,5 +1,6 @@
 """Shared test setup: the app's modules on the path, a private data folder, tiny MP3 albums built from a
 1.5 s silent fixture (no real music is ever used in tests), and a simulated iPod (sim_ipod, from tests/sim)."""
+
 import os, sys, urllib.error, urllib.request
 from pathlib import Path
 
@@ -23,13 +24,24 @@ __all__ = ["FIXTURE", "jpeg", "make_track"]
 def private_data(tmp_path, monkeypatch):
     """Every test gets its own data, reports and settings folders, so nothing touches a real install or another test."""
     from pomona import config
+
     d = tmp_path / "data"
-    paths = {"DATA": d, "BACKUPS": d / "backups", "WORK": d / "work", "CACHE": d / "cache", "ART": d / "art", "SNAP": d / "snapshot",
-             "REPORTS": tmp_path / "reports", "STATE": tmp_path / "state.json", "SETTINGS": tmp_path / "settings.json",
-             "RULES": tmp_path / "rules.json"}
+    paths = {
+        "DATA": d,
+        "BACKUPS": d / "backups",
+        "WORK": d / "work",
+        "CACHE": d / "cache",
+        "ART": d / "art",
+        "SNAP": d / "snapshot",
+        "REPORTS": tmp_path / "reports",
+        "STATE": tmp_path / "state.json",
+        "SETTINGS": tmp_path / "settings.json",
+        "RULES": tmp_path / "rules.json",
+    }
     for k, v in paths.items():
         monkeypatch.setattr(config, k, v)
-        if k not in ("STATE", "SETTINGS", "RULES"): v.mkdir(parents=True, exist_ok=True)
+        if k not in ("STATE", "SETTINGS", "RULES"):
+            v.mkdir(parents=True, exist_ok=True)
     yield
 
 
@@ -39,6 +51,7 @@ def no_background_watch(monkeypatch):
     full app), it would go on queuing iPod reads into whichever test runs next, writing into that test's data folder
     or reading its simulated iPod. So no test starts it; the watcher's own logic is not under test here."""
     from pomona import jobs
+
     monkeypatch.setattr(jobs.Manager, "watch", lambda self, *a, **k: None)
     yield
 
@@ -48,6 +61,7 @@ def no_background_inbox(monkeypatch):
     """Like the watcher: the window start-up test starts the full app, and a real inbox thread left running would
     read later tests' requests. Tests drive the inbox with poll_once(); test_inbox.py starts the loop itself."""
     from pomona import inbox
+
     monkeypatch.setattr(inbox.Inbox, "start", lambda self: self)
     yield
 
@@ -58,6 +72,7 @@ def no_internet(monkeypatch):
     error and fall back, as they do offline. Requests to this machine (the local API under test) still work."""
     import urllib.request
     from urllib.parse import urlparse
+
     real = urllib.request.urlopen
 
     def local_only(url, *a, **k):
@@ -65,6 +80,7 @@ def no_internet(monkeypatch):
         if host not in ("127.0.0.1", "localhost"):
             raise urllib.error.URLError(f"tests don't use the internet ({host})")
         return real(url, *a, **k)
+
     monkeypatch.setattr(urllib.request, "urlopen", local_only)
     yield
 
@@ -73,20 +89,27 @@ def no_internet(monkeypatch):
 def api():
     """A real local API on a random port (fake device, no watcher), and a small HTTP client for it."""
     from pomona import server
+
     app = server.App(fake=True, watch=False)
     httpd = server.serve(app, 0)
     port = httpd.server_address[1]
 
     def req(path, data=None, headers=None, method=None):
-        r = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=data, headers=headers or {},
-                                   method=method or ("POST" if data is not None else "GET"))
+        r = urllib.request.Request(
+            f"http://127.0.0.1:{port}{path}",
+            data=data,
+            headers=headers or {},
+            method=method or ("POST" if data is not None else "GET"),
+        )
         try:
             with urllib.request.urlopen(r, timeout=10) as resp:
                 return resp.status, dict(resp.headers), resp.read().decode("utf-8", "replace")
         except urllib.error.HTTPError as e:
             return e.code, dict(e.headers), e.read().decode("utf-8", "replace")
+
     yield app, port, req
-    httpd.shutdown(); httpd.server_close()
+    httpd.shutdown()
+    httpd.server_close()
 
 
 @pytest.fixture
@@ -97,5 +120,6 @@ def sim_ipod(monkeypatch, tmp_path):
     so a test on a computer that has it running behaves the same."""
     import sim
     from pomona import jobs
+
     monkeypatch.setattr(jobs, "itunes_running", lambda *a, **k: False)
     return sim.plug_in(monkeypatch, sim.build_device(tmp_path))

@@ -1,6 +1,7 @@
 """Every device job end to end against the simulated iPod (tests/sim, contract C7): the app's real jobs, sessions,
 signing and checks, a scripted iPod that applies what it is sent, and a read-back that shows the change.
 No iPod and no network. The catalogue and lyrics checks are switched off, as they would be offline."""
+
 import hashlib, json
 from pathlib import Path
 
@@ -13,7 +14,9 @@ from sim import album_folder, jpeg
 
 @pytest.fixture(autouse=True)
 def offline_rules():
-    config.RULES.write_text(json.dumps({"catalog": {"enabled": False}, "lyrics_check": {"enabled": False}}), encoding="utf-8")
+    config.RULES.write_text(
+        json.dumps({"catalog": {"enabled": False}, "lyrics_check": {"enabled": False}}), encoding="utf-8"
+    )
 
 
 def run(kind, params, title=None):
@@ -42,6 +45,7 @@ def clean_session(dev):
 
 # ---- refresh ---------------------------------------------------------------------------------------------------
 
+
 def test_refresh_builds_the_snapshot_from_the_device(sim_ipod):
     sim_ipod.add_album(tracks=[{"title": "First Song", "plays": 4}, "Second Song"])
     sim_ipod.add_album(album="Album Two", album_artist="Another Artist", cover=None, tracks=["Loud Song EXPLICIT"])
@@ -55,11 +59,12 @@ def test_refresh_builds_the_snapshot_from_the_device(sim_ipod):
     one = next(a for a in snap["albums"] if a["album"] == "Album One")
     assert one["tracks"] == 2 and one["plays"] == 4 and one["art"]
     assert {s["id"] for s in snap["songs"]} == {str(t["sync_id"]) for t in sim_ipod.tracks()}
-    assert sim_ipod.tree.host_writes() == [] and sim_ipod.sessions == []       # a read never writes or syncs
+    assert sim_ipod.tree.host_writes() == [] and sim_ipod.sessions == []  # a read never writes or syncs
     assert m.db_stamp and all(m.db_stamp)
 
 
 # ---- send ------------------------------------------------------------------------------------------------------
+
 
 def test_send_a_new_album(sim_ipod, tmp_path):
     src = album_folder(tmp_path / "Album One", ["First Song", "Second Song", "Third Song"])
@@ -67,9 +72,11 @@ def test_send_a_new_album(sim_ipod, tmp_path):
     passed(j)
     got = sim_ipod.tracks("Album One")
     assert [(t["track"], t["title"], t["artist"], t["album_artist"], t["genre"], t["year"]) for t in got] == [
-        (n, title, "Example Artist", "Example Artist", "Pop", 2024) for n, title in enumerate(["First Song", "Second Song", "Third Song"], 1)]
+        (n, title, "Example Artist", "Example Artist", "Pop", 2024)
+        for n, title in enumerate(["First Song", "Second Song", "Third Song"], 1)
+    ]
     assert len({t["album_pid"] for t in got}) == 1
-    for t in got:                       # each song is a file on the iPod, with its cover
+    for t in got:  # each song is a file on the iPod, with its cover
         assert t["has_file"] and t["file_size"] == len(sim_ipod.tree.read(t["path"])) and t["art"]
         assert sim_ipod.cover(t["sync_id"])[:2] == b"\xff\xd8"
         assert t["date_added"].year >= 2026
@@ -94,12 +101,14 @@ def test_send_updates_an_album_already_on_the_ipod(sim_ipod, tmp_path):
     assert acts == {1: "same", 2: "update", 3: "add"}
     after = {t["track"]: t for t in sim_ipod.tracks("Album One")}
     assert after[1]["sync_id"] == before[1]["sync_id"] and sim_ipod.tree.read(after[1]["path"]) == first_bytes
-    assert after[2]["sync_id"] == before[2]["sync_id"] and after[2]["title"] == "Second Song Remastered"     # fixed in place
+    assert (
+        after[2]["sync_id"] == before[2]["sync_id"] and after[2]["title"] == "Second Song Remastered"
+    )  # fixed in place
     assert after[3]["title"] == "Third Song" and after[3]["has_file"] and after[3]["art"]
     assert {t["album_pid"] for t in after.values()} == {before[1]["album_pid"]}
     s = sim_ipod.sessions[-1]
     assert sorted(o["operation"] for o in s.ops[1:]) == ["insert_track", "update_track"]
-    assert list(s.requested.values()) == [3]                      # only the new song's audio and cover travel
+    assert list(s.requested.values()) == [3]  # only the new song's audio and cover travel
     clean_session(sim_ipod)
 
 
@@ -117,7 +126,7 @@ def test_write_back_after_send_changes_the_source_and_can_be_restored(sim_ipod, 
     j, _ = run("send", {"folder": str(src)})
     passed(j)
     assert [w["changed"] for w in j.result["write_back"]] == [True, True]
-    for f in src.glob("*.mp3"):         # the source now carries the cleaned tags the iPod got
+    for f in src.glob("*.mp3"):  # the source now carries the cleaned tags the iPod got
         t = ID3(str(f))
         assert str(t["TRCK"]) in ("01", "02") and "TPOS" not in t and not t.getall("COMM") and not t.getall("TXXX")
         on_ipod = next(x for x in sim_ipod.tracks() if x["track"] == int(str(t["TRCK"])))
@@ -125,19 +134,22 @@ def test_write_back_after_send_changes_the_source_and_can_be_restored(sim_ipod, 
     # contract C3: reports/tag_backups/<job uid>/<nn>_<folder>/<file>.tagbak and one manifest
     bdir = config.REPORTS / "tag_backups" / j.uid
     assert sorted(p.relative_to(bdir).as_posix() for p in bdir.rglob("*.tagbak")) == [
-        "01_Album One/01 First Song.mp3.tagbak", "01_Album One/02 Second Song.mp3.tagbak"]
+        "01_Album One/01 First Song.mp3.tagbak",
+        "01_Album One/02 Second Song.mp3.tagbak",
+    ]
     manifest = json.loads((bdir / "manifest.json").read_text(encoding="utf-8"))
     assert {Path(e["source"]).name for e in manifest["files"]} == set(originals)
     assert all(e["sha256_before"] == originals[Path(e["source"]).name] for e in manifest["files"])
     assert all(e["sha256_after"] == sha(e["source"]) for e in manifest["files"])
-    assert not (config.WORK / f"send_{j.uid}").exists()           # the cleaned copies are gone once written back
-    assert cli.main(["restore-tags", j.uid]) == 0                 # a dry run changes nothing
+    assert not (config.WORK / f"send_{j.uid}").exists()  # the cleaned copies are gone once written back
+    assert cli.main(["restore-tags", j.uid]) == 0  # a dry run changes nothing
     assert {f.name: sha(f) for f in src.glob("*.mp3")} != originals
     assert cli.main(["restore-tags", j.uid, "--yes"]) == 0
     assert {f.name: sha(f) for f in src.glob("*.mp3")} == originals
 
 
 # ---- replace, remove, renumber ----------------------------------------------------------------------------------
+
 
 def test_replace_a_song_keeps_its_slot_plays_and_date(sim_ipod, tmp_path):
     seeded = sim_ipod.add_album(tracks=["First Song", {"title": "Second Song", "plays": 7}, "Third Song"])
@@ -148,7 +160,9 @@ def test_replace_a_song_keeps_its_slot_plays_and_date(sim_ipod, tmp_path):
     assert sim_ipod.track(old["sync_id"]) is None and not sim_ipod.tree.exists(old["path"])
     now = [t for t in sim_ipod.tracks("Album One") if t["track"] == 2]
     assert len(now) == 1 and now[0]["title"] == "Second Song (Radio Edit)" and now[0]["has_file"]
-    assert now[0]["album_pid"] == old["album_pid"] and now[0]["plays"] == 7 and now[0]["date_added"] == old["date_added"]
+    assert (
+        now[0]["album_pid"] == old["album_pid"] and now[0]["plays"] == 7 and now[0]["date_added"] == old["date_added"]
+    )
     assert len(sim_ipod.tracks("Album One")) == 3
     assert [o["operation"] for o in sim_ipod.sessions[-1].ops] == ["update_db_info", "delete_track", "insert_track"]
     clean_session(sim_ipod)
@@ -170,11 +184,12 @@ def test_renumber_songs_in_place(sim_ipod):
     j, _ = run("renumber", {"numbers": {str(seeded[0]["sync_id"]): 1, str(seeded[1]["sync_id"]): 2}})
     passed(j)
     assert [(t["track"], t["title"]) for t in sim_ipod.tracks()] == [(1, "First Song"), (2, "Second Song")]
-    assert sim_ipod.sessions[-1].requested == {}                 # no audio or cover travels
+    assert sim_ipod.sessions[-1].requested == {}  # no audio or cover travels
     clean_session(sim_ipod)
 
 
 # ---- iPod-only fixes ---------------------------------------------------------------------------------------------
+
 
 def test_fix_covers_from_the_same_song_elsewhere_on_the_ipod(sim_ipod):
     art = jpeg((500, 500), (10, 160, 60))
@@ -184,7 +199,7 @@ def test_fix_covers_from_the_same_song_elsewhere_on_the_ipod(sim_ipod):
     passed(j)
     fixed = sim_ipod.track(bare[0]["sync_id"])
     assert fixed["art"] and fixed["cover_id"] and int(fixed["cover_id"]) >= 1_000_000
-    assert sim_ipod.cover(bare[0]["sync_id"]) == art               # the donor's cover, unchanged (it was small enough)
+    assert sim_ipod.cover(bare[0]["sync_id"]) == art  # the donor's cover, unchanged (it was small enough)
     assert not sim_ipod.track(bare[1]["sync_id"])["art"]
     assert sim_ipod.sessions[-1].requested == {bare[0]["sync_id"]: 2}
     assert j.result == {"fixed": 1, "found": 1, "missing": 1}
@@ -195,6 +210,7 @@ def test_set_covers_from_an_image_file(sim_ipod, tmp_path):
     seeded = sim_ipod.add_album(tracks=["First Song", "Second Song"])
     img = tmp_path / "cover.png"
     from PIL import Image
+
     Image.new("RGB", (900, 900), (90, 20, 140)).save(img)
     olds = {t["sync_id"]: t["art"] for t in sim_ipod.tracks()}
     j, _ = run("fix_covers", {"images": {str(t["sync_id"]): str(img) for t in seeded}})
@@ -203,26 +219,38 @@ def test_set_covers_from_an_image_file(sim_ipod, tmp_path):
         assert t["art"] and t["art"] != olds[t["sync_id"]]
         from PIL import Image as I
         import io
-        assert I.open(io.BytesIO(sim_ipod.cover(t["sync_id"]))).size == (600, 600)     # shrunk to the 600x600 rule
+
+        assert I.open(io.BytesIO(sim_ipod.cover(t["sync_id"]))).size == (600, 600)  # shrunk to the 600x600 rule
     clean_session(sim_ipod)
 
 
 def test_flag_explicit_sets_the_ipods_own_flag(sim_ipod):
-    seeded = sim_ipod.add_album(tracks=["Loud Song EXPLICIT", "Loud Song CLEAN", "Quiet Song",
-                                        {"title": "Done Song EXPLICIT", "content_rating": 1}])
+    seeded = sim_ipod.add_album(
+        tracks=[
+            "Loud Song EXPLICIT",
+            "Loud Song CLEAN",
+            "Quiet Song",
+            {"title": "Done Song EXPLICIT", "content_rating": 1},
+        ]
+    )
     j, _ = run("flag_explicit", {})
     passed(j)
     assert {t["title"]: t["content_rating"] for t in sim_ipod.tracks()} == {
-        "Loud Song EXPLICIT": 1, "Loud Song CLEAN": 2, "Quiet Song": 0, "Done Song EXPLICIT": 1}
+        "Loud Song EXPLICIT": 1,
+        "Loud Song CLEAN": 2,
+        "Quiet Song": 0,
+        "Done Song EXPLICIT": 1,
+    }
     assert j.result == {"flagged": 2, "of": 2}
     assert len(sim_ipod.sessions[-1].ops) == 3 and seeded
     clean_session(sim_ipod)
-    j2, _ = run("flag_explicit", {})                              # a second run has nothing to do
+    j2, _ = run("flag_explicit", {})  # a second run has nothing to do
     passed(j2)
     assert j2.result == {"flagged": 0} and len(sim_ipod.sessions) == 1
 
 
 # ---- checks that stop a job before it writes --------------------------------------------------------------------
+
 
 def _nothing_written(dev, db_before):
     assert dev.tree.host_writes() == []
@@ -231,14 +259,15 @@ def _nothing_written(dev, db_before):
 
 def test_an_anchor_mismatch_stops_before_any_write(tmp_path, monkeypatch):
     import sim
+
     dev = sim.plug_in(monkeypatch, sim.build_device(tmp_path, albums=[{"tracks": ["First Song"]}], itunes_anchor=1399))
     src = album_folder(tmp_path / "Album Two", ["Other Song"], album="Album Two")
     db_before = dev.database_files()
     j, _ = run("send", {"folder": str(src)})
     assert j.state == "failed" and "anchor" in j.error
     _nothing_written(dev, db_before)
-    assert dev.sessions == []                                     # not even a sync session was opened
-    assert (config.BACKUPS / f"ipod_backup_{j.uid}" / "MediaLibrary.sqlitedb").exists()     # the backup came first
+    assert dev.sessions == []  # not even a sync session was opened
+    assert (config.BACKUPS / f"ipod_backup_{j.uid}" / "MediaLibrary.sqlitedb").exists()  # the backup came first
 
 
 def test_a_non_empty_staging_folder_stops_before_any_write(sim_ipod, tmp_path):
@@ -256,6 +285,7 @@ def test_a_non_empty_staging_folder_stops_before_any_write(sim_ipod, tmp_path):
 
 # ---- more of what a send can do ------------------------------------------------------------------------------------
 
+
 def test_send_adds_a_missing_cover_in_place(sim_ipod, tmp_path):
     src = album_folder(tmp_path / "Album One", ["First Song", "Second Song"])
     before = sim_ipod.add_album(folder=src, cover=None)
@@ -265,7 +295,7 @@ def test_send_adds_a_missing_cover_in_place(sim_ipod, tmp_path):
     after = sim_ipod.tracks("Album One")
     assert [t["sync_id"] for t in after] == [t["sync_id"] for t in before] and all(t["art"] for t in after)
     s = sim_ipod.sessions[-1]
-    assert set(s.requested.values()) == {2}                       # covers only, no audio re-sent
+    assert set(s.requested.values()) == {2}  # covers only, no audio re-sent
     assert [p for op, p in sim_ipod.tree.host_writes() if op == "rename"] == []
     clean_session(sim_ipod)
 
@@ -275,8 +305,9 @@ def test_send_replaces_changed_audio_and_removes_what_the_folder_dropped(sim_ipo
     before = {t["track"]: t for t in sim_ipod.add_album(folder=src)}
     sim_ipod.play(before[2]["sync_id"], 5)
     old2 = sim_ipod.track(before[2]["sync_id"])
-    (src / "02 Second Song.mp3").unlink(); (src / "03 Third Song.mp3").unlink()
-    album_folder(src, ["Second Song"], first=2, repeat=2)          # the same song, new (longer) audio
+    (src / "02 Second Song.mp3").unlink()
+    (src / "03 Third Song.mp3").unlink()
+    album_folder(src, ["Second Song"], first=2, repeat=2)  # the same song, new (longer) audio
     j, _ = run("send", {"folder": str(src), "remove_missing": True})
     passed(j)
     assert {a["n"]: a["action"] for a in j.result["plan"]["actions"]} == {1: "same", 2: "replace", 3: "remove"}
@@ -305,7 +336,7 @@ def test_send_rebuilds_an_album_split_on_the_ipod_as_one(sim_ipod, tmp_path):
 def test_send_only_the_selected_songs(sim_ipod, tmp_path):
     src = album_folder(tmp_path / "Album One", ["First Song", "Second Song"])
     before = sim_ipod.add_album(folder=src)
-    album_folder(src, ["The Third Song", "Fourth"], first=3)     # titles of other lengths: no file the same size
+    album_folder(src, ["The Third Song", "Fourth"], first=3)  # titles of other lengths: no file the same size
     j, _ = run("send", {"folder": str(src), "files": ["03 The Third Song.mp3"]})
     passed(j)
     assert [t["title"] for t in sim_ipod.tracks("Album One")] == ["First Song", "Second Song", "The Third Song"]
@@ -314,17 +345,25 @@ def test_send_only_the_selected_songs(sim_ipod, tmp_path):
     clean_session(sim_ipod)
 
 
-@pytest.mark.xfail(strict=True, reason="the iPod records only a song's file size, so a different song with the same "
-                                        "size, length and bit rate (under another title and number) is still taken for "
-                                        "it; closing this needs a record of the audio each sync id was sent with")
+@pytest.mark.xfail(
+    strict=True,
+    reason="the iPod records only a song's file size, so a different song with the same "
+    "size, length and bit rate (under another title and number) is still taken for "
+    "it; closing this needs a record of the audio each sync id was sent with",
+)
 def test_a_different_song_of_the_same_file_size_is_not_taken_for_it(sim_ipod, tmp_path):
     from pomona.core.tagclean import audio_region
+
     src = album_folder(tmp_path / "Album One", ["First Song", "Second Song"])
     sim_ipod.add_album(folder=src)
     new = album_folder(src, ["Third Song"], first=3) / "03 Third Song.mp3"
-    b = bytearray(new.read_bytes()); b[-500] ^= 0x55; new.write_bytes(bytes(b))       # other audio, same length
+    b = bytearray(new.read_bytes())
+    b[-500] ^= 0x55
+    new.write_bytes(bytes(b))  # other audio, same length
     first = src / "01 First Song.mp3"
-    assert new.stat().st_size == first.stat().st_size and audio_region(new.read_bytes()) != audio_region(first.read_bytes())
+    assert new.stat().st_size == first.stat().st_size and audio_region(new.read_bytes()) != audio_region(
+        first.read_bytes()
+    )
     j, _ = run("send", {"folder": str(src), "files": ["03 Third Song.mp3"]})
     passed(j)
     assert [t["title"] for t in sim_ipod.tracks("Album One")] == ["First Song", "Second Song", "Third Song"]
@@ -336,7 +375,7 @@ def test_a_folder_without_a_genre_gets_the_artists_usual_genre_from_the_ipod(sim
     j, _ = run("send", {"folder": str(src)})
     passed(j)
     assert sim_ipod.tracks("Album One")[0]["genre"] == "Synthpop"
-    assert ID3(str(src / "01 First Song.mp3"))["TCON"].text == ["Synthpop"]      # and written back to the file
+    assert ID3(str(src / "01 First Song.mp3"))["TCON"].text == ["Synthpop"]  # and written back to the file
 
 
 def test_a_failed_write_back_leaves_the_ipod_fine_and_keeps_the_cleaned_copies(sim_ipod, tmp_path, monkeypatch):
@@ -344,6 +383,7 @@ def test_a_failed_write_back_leaves_the_ipod_fine_and_keeps_the_cleaned_copies(s
 
     def locked(*a, **k):
         raise PermissionError("the file is open in another program")
+
     monkeypatch.setattr(tagwriteback, "write_back", locked)
     src = album_folder(tmp_path / "Album One", ["First Song"], untidy=True)
     before = sha(src / "01 First Song.mp3")
@@ -357,12 +397,14 @@ def test_a_failed_write_back_leaves_the_ipod_fine_and_keeps_the_cleaned_copies(s
 def test_preview_plans_against_the_latest_backup(sim_ipod, tmp_path):
     src = album_folder(tmp_path / "Album One", ["First Song", "Second Song"])
     sim_ipod.add_album(folder=src)
-    backed_up, _ = run("flag_explicit", {})                      # any device job leaves a backup
+    backed_up, _ = run("flag_explicit", {})  # any device job leaves a backup
     album_folder(src, ["Third Song"], first=3)
     j = jobs.Manager().run_now(jobs.Job("preview", "Check", {"folder": str(src)}, device=False))
     assert j.state == "done" and j.verdict == "READY", j.error
     assert j.result["plan"]["mode"] == "update" and j.result["plan"]["counts"] == {"same": 2, "add": 1}
-    assert j.result["snapshot_from"] == f"ipod_backup_{backed_up.uid}" and j.result["cover"].startswith("data:image/jpeg")
+    assert j.result["snapshot_from"] == f"ipod_backup_{backed_up.uid}" and j.result["cover"].startswith(
+        "data:image/jpeg"
+    )
     assert sim_ipod.sessions == []
 
 
@@ -371,8 +413,12 @@ def test_a_job_about_songs_no_longer_on_the_ipod_stops_before_writing(sim_ipod, 
     sim_ipod.add_album(tracks=["First Song"])
     song = album_folder(tmp_path / "new", ["Other Song"]) / "01 Other Song.mp3"
     (tmp_path / "cover.jpg").write_bytes(jpeg((300, 300)))
-    params = {"remove": {"ids": ["12345"]}, "renumber": {"numbers": {"12345": 2}}, "replace": {"file": str(song), "id": "12345"},
-              "fix_covers": {"images": {"12345": str(tmp_path / "cover.jpg")}}}[kind]
+    params = {
+        "remove": {"ids": ["12345"]},
+        "renumber": {"numbers": {"12345": 2}},
+        "replace": {"file": str(song), "id": "12345"},
+        "fix_covers": {"images": {"12345": str(tmp_path / "cover.jpg")}},
+    }[kind]
     j, _ = run(kind, params)
     assert j.state == "failed" and "no longer on the iPod" in j.error
     assert sim_ipod.sessions == [] and sim_ipod.tree.host_writes() == []

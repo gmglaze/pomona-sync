@@ -25,6 +25,7 @@
   pomona remove-duplicates [--yes]         remove exact second copies inside albums
 
 Without --yes, send / replace / remove only show what they would do."""
+
 import argparse, os, time
 from pathlib import Path
 
@@ -43,45 +44,92 @@ def _run(m, job):
 
 
 def _fmt(ms):
-    s = int((ms or 0) / 1000); return f"{s // 60}:{s % 60:02d}"
+    s = int((ms or 0) / 1000)
+    return f"{s // 60}:{s % 60:02d}"
 
 
 def _find(snap, album=None, track=None, title=None, ids=None):
     out = []
     for s in snap["songs"]:
-        if ids and s["id"] not in ids: continue
-        if album and s["album"].casefold() != album.casefold(): continue
-        if track and s["track"] != track: continue
-        if title and title.casefold() not in s["title"].casefold(): continue
+        if ids and s["id"] not in ids:
+            continue
+        if album and s["album"].casefold() != album.casefold():
+            continue
+        if track and s["track"] != track:
+            continue
+        if title and title.casefold() not in s["title"].casefold():
+            continue
         out.append(s)
     return out
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="pomona", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        prog="pomona", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     sub = ap.add_subparsers(dest="cmd")
-    p = sub.add_parser("ui"); p.add_argument("paths", nargs="*"); p.add_argument("--fake", action="store_true"); p.add_argument("--port", type=int, default=0)
-    p = sub.add_parser("serve"); p.add_argument("--port", type=int, default=0); p.add_argument("--fake", action="store_true")
-    sub.add_parser("status"); sub.add_parser("refresh")
-    p = sub.add_parser("list"); p.add_argument("--album"); p.add_argument("--search"); p.add_argument("--attention", action="store_true")
-    p = sub.add_parser("preview"); p.add_argument("folder"); p.add_argument("--remove-missing", action="store_true"); p.add_argument("--genre")
+    p = sub.add_parser("ui")
+    p.add_argument("paths", nargs="*")
+    p.add_argument("--fake", action="store_true")
+    p.add_argument("--port", type=int, default=0)
+    p = sub.add_parser("serve")
+    p.add_argument("--port", type=int, default=0)
+    p.add_argument("--fake", action="store_true")
+    sub.add_parser("status")
+    sub.add_parser("refresh")
+    p = sub.add_parser("list")
+    p.add_argument("--album")
+    p.add_argument("--search")
+    p.add_argument("--attention", action="store_true")
+    p = sub.add_parser("preview")
+    p.add_argument("folder")
+    p.add_argument("--remove-missing", action="store_true")
+    p.add_argument("--genre")
     p.add_argument("--only", nargs="+")
-    p = sub.add_parser("send"); p.add_argument("folder"); p.add_argument("--remove-missing", action="store_true"); p.add_argument("--only", nargs="+")
-    p.add_argument("--rebuild", action="store_true"); p.add_argument("--genre"); p.add_argument("--yes", action="store_true")
-    p = sub.add_parser("replace"); p.add_argument("file"); p.add_argument("--id"); p.add_argument("--album"); p.add_argument("--track", type=int)
-    p.add_argument("--new-date", action="store_true"); p.add_argument("--yes", action="store_true")
-    p = sub.add_parser("remove"); p.add_argument("--id", nargs="*"); p.add_argument("--album"); p.add_argument("--track", type=int)
-    p.add_argument("--title"); p.add_argument("--yes", action="store_true")
-    for name in ("audit", "fix-tags"):
-        p = sub.add_parser(name); p.add_argument("folder"); p.add_argument("--recursive", action="store_true"); p.add_argument("--full", action="store_true")
-        p.add_argument("--yes", action="store_true"); p.add_argument("--verbose", action="store_true")
-    sub.add_parser("flag-explicit"); p = sub.add_parser("fix-covers"); p.add_argument("--id", nargs="*")
-    p = sub.add_parser("set-cover"); p.add_argument("image"); p.add_argument("--id", nargs="+", required=True)
-    p = sub.add_parser("renumber"); p.add_argument("pairs", nargs="+", help="SYNC_ID=N ...")
-    p = sub.add_parser("remove-duplicates"); p.add_argument("--yes", action="store_true")
-    p = sub.add_parser("restore-tags"); p.add_argument("where"); p.add_argument("--only"); p.add_argument("--into")
+    p = sub.add_parser("send")
+    p.add_argument("folder")
+    p.add_argument("--remove-missing", action="store_true")
+    p.add_argument("--only", nargs="+")
+    p.add_argument("--rebuild", action="store_true")
+    p.add_argument("--genre")
     p.add_argument("--yes", action="store_true")
-    p = sub.add_parser("selfcheck", help="import everything the app needs at run time (used by the release build)"); p.add_argument("--out")
+    p = sub.add_parser("replace")
+    p.add_argument("file")
+    p.add_argument("--id")
+    p.add_argument("--album")
+    p.add_argument("--track", type=int)
+    p.add_argument("--new-date", action="store_true")
+    p.add_argument("--yes", action="store_true")
+    p = sub.add_parser("remove")
+    p.add_argument("--id", nargs="*")
+    p.add_argument("--album")
+    p.add_argument("--track", type=int)
+    p.add_argument("--title")
+    p.add_argument("--yes", action="store_true")
+    for name in ("audit", "fix-tags"):
+        p = sub.add_parser(name)
+        p.add_argument("folder")
+        p.add_argument("--recursive", action="store_true")
+        p.add_argument("--full", action="store_true")
+        p.add_argument("--yes", action="store_true")
+        p.add_argument("--verbose", action="store_true")
+    sub.add_parser("flag-explicit")
+    p = sub.add_parser("fix-covers")
+    p.add_argument("--id", nargs="*")
+    p = sub.add_parser("set-cover")
+    p.add_argument("image")
+    p.add_argument("--id", nargs="+", required=True)
+    p = sub.add_parser("renumber")
+    p.add_argument("pairs", nargs="+", help="SYNC_ID=N ...")
+    p = sub.add_parser("remove-duplicates")
+    p.add_argument("--yes", action="store_true")
+    p = sub.add_parser("restore-tags")
+    p.add_argument("where")
+    p.add_argument("--only")
+    p.add_argument("--into")
+    p.add_argument("--yes", action="store_true")
+    p = sub.add_parser("selfcheck", help="import everything the app needs at run time (used by the release build)")
+    p.add_argument("--out")
     a = ap.parse_args(argv)
 
     if a.cmd == "selfcheck":
@@ -91,56 +139,107 @@ def main(argv=None):
 
     if a.cmd in (None, "ui"):
         from .app import run
-        return run(getattr(a, "paths", []), fake=getattr(a, "fake", False) or bool(os.environ.get("POMONA_FAKE")), port=getattr(a, "port", 0))
+
+        return run(
+            getattr(a, "paths", []),
+            fake=getattr(a, "fake", False) or bool(os.environ.get("POMONA_FAKE")),
+            port=getattr(a, "port", 0),
+        )
     if a.cmd == "serve":
         from .server import App, serve
         from .inbox import Inbox
-        app = App(fake=a.fake or bool(os.environ.get("POMONA_FAKE"))); h = serve(app, a.port); Inbox(app).start()
-        print(f"Pomona API on http://127.0.0.1:{h.server_address[1]}/ (token in {config.DATA / 'app.port'})", flush=True)
-        while True: time.sleep(3600)
+
+        app = App(fake=a.fake or bool(os.environ.get("POMONA_FAKE")))
+        h = serve(app, a.port)
+        Inbox(app).start()
+        print(
+            f"Pomona API on http://127.0.0.1:{h.server_address[1]}/ (token in {config.DATA / 'app.port'})", flush=True
+        )
+        while True:
+            time.sleep(3600)
     m = _mgr()
     if a.cmd == "status":
-        d = m.poll_device(); s = m.snapshot
-        print(f"iPod: {'connected' if d['connected'] else 'not connected'}{' (' + d['error'] + ')' if d.get('error') else ''}; "
-              f"iTunes running: {jobs.itunes_running()}")
-        if s: print(f"library snapshot {s['taken']}: {s['stats']['songs']} songs, {s['stats']['albums']} albums, "
-                    f"{s['stats']['missing_art']} without cover, {s['stats']['empty_album_records']} empty album records")
+        d = m.poll_device()
+        s = m.snapshot
+        print(
+            f"iPod: {'connected' if d['connected'] else 'not connected'}{' (' + d['error'] + ')' if d.get('error') else ''}; "
+            f"iTunes running: {jobs.itunes_running()}"
+        )
+        if s:
+            print(
+                f"library snapshot {s['taken']}: {s['stats']['songs']} songs, {s['stats']['albums']} albums, "
+                f"{s['stats']['missing_art']} without cover, {s['stats']['empty_album_records']} empty album records"
+            )
         return 0
     if a.cmd == "refresh":
         return _run(m, jobs.Job("refresh", "Read the iPod's library", {}))
     if a.cmd == "list":
         s = m.snapshot or {}
-        if not s: print("no library snapshot yet: run 'pomona refresh'"); return 1
+        if not s:
+            print("no library snapshot yet: run 'pomona refresh'")
+            return 1
         if a.album:
             for t in sorted(_find(s, album=a.album), key=lambda t: t["track"]):
-                print(f"{t['track']:3d}  {t['title'][:48]:48s}  {t['artist'][:28]:28s}  {_fmt(t['ms']):>6s}  {'' if t['art'] else 'no cover'}  id {t['id']}")
+                print(
+                    f"{t['track']:3d}  {t['title'][:48]:48s}  {t['artist'][:28]:28s}  {_fmt(t['ms']):>6s}  {'' if t['art'] else 'no cover'}  id {t['id']}"
+                )
             return 0
         rows = s["albums"]
-        if a.search: rows = [x for x in rows if a.search.casefold() in (x["album"] + " " + x["album_artist"]).casefold()]
-        if a.attention: rows = [x for x in rows if x["missing_art"] or x["duplicate_numbers"]]
+        if a.search:
+            rows = [x for x in rows if a.search.casefold() in (x["album"] + " " + x["album_artist"]).casefold()]
+        if a.attention:
+            rows = [x for x in rows if x["missing_art"] or x["duplicate_numbers"]]
         for x in rows:
-            flags = (f"  {x['missing_art']} without cover" if x["missing_art"] else "") + (f"  duplicate numbers {x['duplicate_numbers']}" if x["duplicate_numbers"] else "")
+            flags = (f"  {x['missing_art']} without cover" if x["missing_art"] else "") + (
+                f"  duplicate numbers {x['duplicate_numbers']}" if x["duplicate_numbers"] else ""
+            )
             print(f"{x['album'][:44]:44s}  {x['album_artist'][:26]:26s}  {x['tracks']:3d} tracks{flags}")
-        print(f"{len(rows)} albums"); return 0
+        print(f"{len(rows)} albums")
+        return 0
     if a.cmd == "preview" or (a.cmd == "send" and not a.yes):
-        j = jobs.Job("preview", "Check album", {"folder": a.folder, "remove_missing": a.remove_missing, "genre": a.genre, "files": a.only}, device=False)
+        j = jobs.Job(
+            "preview",
+            "Check album",
+            {"folder": a.folder, "remove_missing": a.remove_missing, "genre": a.genre, "files": a.only},
+            device=False,
+        )
         rc = _run(m, j)
         if j.state == "done" and j.result:
             for act in j.result["plan"]["actions"]:
                 if act["action"] != "same":
                     print(f"  {act['action']:8s} #{act['n']:02d} {act['title']}  {'; '.join(act.get('reasons', []))}")
-            for f in j.result["checks"].get("flags") or []: print(f"  check: {f}")
-        if a.cmd == "send": print("dry run: add --yes to send")
+            for f in j.result["checks"].get("flags") or []:
+                print(f"  check: {f}")
+        if a.cmd == "send":
+            print("dry run: add --yes to send")
         return rc
     if a.cmd == "send":
-        return _run(m, jobs.Job("send", "Send album", {"folder": a.folder, "remove_missing": a.remove_missing, "rebuild": a.rebuild, "genre": a.genre, "files": a.only}))
+        return _run(
+            m,
+            jobs.Job(
+                "send",
+                "Send album",
+                {
+                    "folder": a.folder,
+                    "remove_missing": a.remove_missing,
+                    "rebuild": a.rebuild,
+                    "genre": a.genre,
+                    "files": a.only,
+                },
+            ),
+        )
     if a.cmd == "replace":
         tid = a.id
         if not tid:
             hits = _find(m.snapshot or {"songs": []}, album=a.album, track=a.track)
-            if len(hits) != 1: print(f"expected one track for --album/--track, found {len(hits)}"); return 1
-            tid = hits[0]["id"]; print(f"replacing {hits[0]['album']} #{hits[0]['track']:02d} {hits[0]['title']}")
-        if not a.yes: print("dry run: add --yes to replace"); return 0
+            if len(hits) != 1:
+                print(f"expected one track for --album/--track, found {len(hits)}")
+                return 1
+            tid = hits[0]["id"]
+            print(f"replacing {hits[0]['album']} #{hits[0]['track']:02d} {hits[0]['title']}")
+        if not a.yes:
+            print("dry run: add --yes to replace")
+            return 0
         return _run(m, jobs.Job("replace", "Replace track", {"file": a.file, "id": tid, "new_date": a.new_date}))
     if a.cmd == "flag-explicit":
         return _run(m, jobs.Job("flag_explicit", "Flag explicit and clean songs on the iPod", {}))
@@ -148,12 +247,19 @@ def main(argv=None):
         return _run(m, jobs.Job("fix_covers", "Find covers for songs without one", {"ids": a.id or []}))
     if a.cmd in ("audit", "fix-tags"):
         write = a.cmd == "fix-tags" and a.yes
-        if a.cmd == "fix-tags" and not a.yes: print("dry run (same as audit): add --yes to fix the files")
-        j = jobs.Job("audit", "Check tags" if not write else "Fix tags", {"folder": a.folder, "recursive": a.recursive, "write": write, "full": a.full}, device=False)
+        if a.cmd == "fix-tags" and not a.yes:
+            print("dry run (same as audit): add --yes to fix the files")
+        j = jobs.Job(
+            "audit",
+            "Check tags" if not write else "Fix tags",
+            {"folder": a.folder, "recursive": a.recursive, "write": write, "full": a.full},
+            device=False,
+        )
         rc = _run(m, j)
         if a.verbose and j.result:
             for f in j.result["folders"]:
-                for c in f["changed"]: print(f"    {Path(f['folder']).name} / {c['file']}: {'; '.join(c['changes'])}")
+                for c in f["changed"]:
+                    print(f"    {Path(f['folder']).name} / {c['file']}: {'; '.join(c['changes'])}")
         return rc
     if a.cmd == "set-cover":
         img = str(Path(a.image).resolve())
@@ -165,51 +271,111 @@ def main(argv=None):
         s = m.snapshot or {"albums": [], "songs": []}
         ids = [i for al in s["albums"] for i in al.get("dupes", [])]
         by = {x["id"]: x for x in s["songs"]}
-        for i in ids: print(f"  {'removing' if a.yes else 'would remove'} extra copy: {by[i]['album']} #{by[i]['track']:02d} {by[i]['title']}")
-        if not ids: print("no duplicate copies"); return 0
-        if not a.yes: print("dry run: add --yes to remove"); return 0
+        for i in ids:
+            print(
+                f"  {'removing' if a.yes else 'would remove'} extra copy: {by[i]['album']} #{by[i]['track']:02d} {by[i]['title']}"
+            )
+        if not ids:
+            print("no duplicate copies")
+            return 0
+        if not a.yes:
+            print("dry run: add --yes to remove")
+            return 0
         return _run(m, jobs.Job("remove", "Remove duplicate copies", {"ids": ids}))
     if a.cmd == "remove":
         hits = _find(m.snapshot or {"songs": []}, album=a.album, track=a.track, title=a.title, ids=set(a.id or []))
-        if not (a.id or a.album or a.title): print("give --id, --album or --title"); return 1
-        for t in hits: print(f"  {'removing' if a.yes else 'would remove'}: {t['album']} #{t['track']:02d} {t['title']} - {t['artist']}")
-        if not hits: print("nothing matches"); return 1
-        if not a.yes: print("dry run: add --yes to remove"); return 0
+        if not (a.id or a.album or a.title):
+            print("give --id, --album or --title")
+            return 1
+        for t in hits:
+            print(
+                f"  {'removing' if a.yes else 'would remove'}: {t['album']} #{t['track']:02d} {t['title']} - {t['artist']}"
+            )
+        if not hits:
+            print("nothing matches")
+            return 1
+        if not a.yes:
+            print("dry run: add --yes to remove")
+            return 0
         return _run(m, jobs.Job("remove", "Remove tracks", {"ids": [t["id"] for t in hits]}))
     return 0
 
 
 def _restore_tags(where, only=None, apply=False, into=None):
     from .core import tagwriteback
+
     try:
-        entries = (tagwriteback.legacy_entries(where, into) if into
-                   else tagwriteback.find_entries(where, config.REPORTS / "tag_backups"))
+        entries = (
+            tagwriteback.legacy_entries(where, into)
+            if into
+            else tagwriteback.find_entries(where, config.REPORTS / "tag_backups")
+        )
     except FileNotFoundError as e:
-        print(e); return 1
-    if not entries: print(f"no tag backups found for {where}"); return 1
+        print(e)
+        return 1
+    if not entries:
+        print(f"no tag backups found for {where}")
+        return 1
     out = tagwriteback.restore_entries(entries, only=only, apply=apply, log=print)
     for r in out:
-        print(f"  {r['action']:14s} {r['file']}" + (f"  ({r['why']})" if r.get("why") else "")
-              + (f"  -> {Path(r['restore_to']).name}" if r["restore_to"] != r["file"] and r["action"] != "skip" else ""))
+        print(
+            f"  {r['action']:14s} {r['file']}"
+            + (f"  ({r['why']})" if r.get("why") else "")
+            + (f"  -> {Path(r['restore_to']).name}" if r["restore_to"] != r["file"] and r["action"] != "skip" else "")
+        )
     return 0 if all(r["action"] != "skip" for r in out) else 1
 
 
 def _selfcheck(out=None):
     """Import every module the app loads when it talks to a device, so a build that left one out fails before release."""
     import importlib, traceback
-    names = ["pomona.app", "pomona.server", "pomona.jobs", "pomona.library", "pomona.syncplan", "pomona.updater",
-             *(f"pomona.core.{m}" for m in ("ipodsession", "atcsync", "grappa", "plan", "tagclean", "tagwriteback", "fsutil", "albumcheck",
-                                            "catalog", "cover", "lyricscheck", "mp3info")),
-             "pymobiledevice3.usbmux", "pymobiledevice3.lockdown", "pymobiledevice3.services.afc", "mutagen.id3", "PIL.Image",
-             "cryptography.hazmat.primitives.ciphers"]
-    if os.name == "nt": names += ["webview", "webview.dom", "webview.platforms.edgechromium"]
+
+    names = [
+        "pomona.app",
+        "pomona.server",
+        "pomona.jobs",
+        "pomona.library",
+        "pomona.syncplan",
+        "pomona.updater",
+        *(
+            f"pomona.core.{m}"
+            for m in (
+                "ipodsession",
+                "atcsync",
+                "grappa",
+                "plan",
+                "tagclean",
+                "tagwriteback",
+                "fsutil",
+                "albumcheck",
+                "catalog",
+                "cover",
+                "lyricscheck",
+                "mp3info",
+            )
+        ),
+        "pymobiledevice3.usbmux",
+        "pymobiledevice3.lockdown",
+        "pymobiledevice3.services.afc",
+        "mutagen.id3",
+        "PIL.Image",
+        "cryptography.hazmat.primitives.ciphers",
+    ]
+    if os.name == "nt":
+        names += ["webview", "webview.dom", "webview.platforms.edgechromium"]
     bad = []
     for n in names:
-        try: importlib.import_module(n)
-        except Exception: bad.append(f"{n}: {traceback.format_exc(limit=1).strip().splitlines()[-1]}")
+        try:
+            importlib.import_module(n)
+        except Exception:
+            bad.append(f"{n}: {traceback.format_exc(limit=1).strip().splitlines()[-1]}")
     from .updater import current_version
-    text = f"Pomona {current_version()} selfcheck: {len(names) - len(bad)}/{len(names)} modules ok" + "".join(f"\nFAIL {b}" for b in bad)
+
+    text = f"Pomona {current_version()} selfcheck: {len(names) - len(bad)}/{len(names)} modules ok" + "".join(
+        f"\nFAIL {b}" for b in bad
+    )
     if out:
-        with open(out, "w", encoding="utf-8") as f: f.write(text + "\n")
+        with open(out, "w", encoding="utf-8") as f:
+            f.write(text + "\n")
     print(text)
     return 1 if bad else 0
