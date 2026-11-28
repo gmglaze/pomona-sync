@@ -974,33 +974,6 @@ class Manager:
         config.prune_backups()
         return {"tag_report": rep}
 
-    async def _job_renumber(self, job):
-        """Set track numbers in place (no audio re-sent): params {"numbers": {sync_id: n}}."""
-        want = {str(k): int(v) for k, v in job.params["numbers"].items()}
-        async with self._ipod(job) as ip:
-            rows = {str(t["sync_id"]): t for t in plan.find_items(ip.bdir)}
-            miss = [k for k in want if k not in rows]
-            if miss:
-                raise SyncError(f"{len(miss)} of the tracks are no longer on the iPod")
-            for k, n in want.items():
-                job.say(f"  {rows[k]['album']}: '{rows[k]['title']}' #{rows[k]['track']} -> #{n}")
-            ops = [plan.db_info_op(ip.db)] + [
-                {"operation": "update_track", "pid": int(k), "item": {"track_number": n}} for k, n in want.items()
-            ]
-            await ip.run(ops, {})
-            d = await ip.reread()
-            try:
-                after = {str(t["sync_id"]): t for t in plan.find_items(d)}
-                db2 = plan.read_db(d)
-                await pipeline.snapshot(self, d, ip)
-            finally:
-                shutil.rmtree(d, ignore_errors=True)
-            ok = sum(1 for k, n in want.items() if after.get(k, {}).get("track") == n)
-            job.verdict = "PASS" if ok == len(want) and db2["anchor"] == ip.anchor else "CHECK"
-            job.say(f"renumbered {ok} of {len(want)}; anchor {db2['anchor']} -> {job.verdict}")
-        config.prune_backups()
-        return {"renumbered": ok}
-
     # ---- device presence ------------------------------------------------------------------------------------
     def poll_device(self):
         if self.fake:
