@@ -14,9 +14,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from .. import config, jobs, library
-from ..core import albumcheck, cover, fsutil, tagclean, tagwriteback
+from ..core import albumcheck, fsutil, tagclean, tagwriteback
 from ..core.atcsync import SyncError
-from . import album, kinds, pipeline
+from . import kinds, pipeline
 from .model import Job
 
 log = logging.getLogger("pomona")
@@ -272,12 +272,6 @@ class Manager:
         return False
 
     # ---- album: preview and send ---------------------------------------------------------------------------
-    def _prepare(self, job, src: Path, dbdir: Path, work: Path, remove_missing=False):
-        lg = (lambda a: jobs.library_genre(dbdir, a)) if dbdir else None
-        prep = album.prepare(job, src, work, lg, job.say)
-        ip_rows, pl = album.plan_against(job, prep, dbdir, remove_missing)
-        return prep.rules, prep.opts, prep.checks, prep.rep, prep.rows, prep.names, ip_rows, pl
-
     def _job_audit(self, job):
         """The mp3tag / Desiccate replacement for library folders: check (and with write=True fix in place) every album
         folder against the tag policy. Offline unless full=True (Apple's catalogue and the lyrics screen add titles and
@@ -362,60 +356,6 @@ class Manager:
             "PASS" if not totals["problems"] and (job.params.get("write") or not totals["songs_changed"]) else "CHECK"
         )
         return {"totals": totals, "folders": out, "policy_version": tagclean.POLICY_VERSION}
-
-    def _job_preview(self, job):
-        src = Path(job.params["folder"])
-        if not src.is_dir():
-            raise SyncError(f"not a folder: {src}")
-        dbdir = jobs.latest_backup()
-        work = config.WORK / "preview" / f"{job.id}"
-        _, _, checks, rep, rows, names, _ip_rows, pl = self._prepare(
-            job, src, dbdir, work, job.params.get("remove_missing", False)
-        )
-        art = None
-        for r in rows:
-            data = cover.front_cover(Path(r["path"]).read_bytes())
-            if data:
-                import base64
-
-                art = "data:image/jpeg;base64," + base64.b64encode(library._thumb(data, 300)).decode()
-                break
-        changes = {
-            t["out_file"]: [
-                c for c in t["changes"] if not c.startswith(("removed GEOB", "removed PRIV", "removed MCDI"))
-            ]
-            for t in rep["tracks"]
-        }
-        tracks = [
-            {
-                "n": r["track"],
-                "title": r["title"],
-                "artist": r["artist"],
-                "ms": r["total_time_ms"],
-                "kbps": r["bit_rate"],
-                "file": names.get(Path(r["path"]).name, Path(r["path"]).name),
-                "changes": changes.get(Path(r["path"]).name, []),
-            }
-            for r in rows
-        ]
-        shutil.rmtree(work, ignore_errors=True)
-        verb = {"new": "new album", "update": "already on the iPod"}[pl["mode"]]
-        job.say(f"'{rep['album']}' by {rep['album_artist']}: {len(rows)} tracks, {verb}; plan {pl['counts']}")
-        job.verdict = "READY"
-        return {
-            "folder": str(src),
-            "files": job.params.get("files") or None,
-            "album": rep["album"],
-            "album_artist": rep["album_artist"],
-            "genre": rep["genre"],
-            "year": rep["year"],
-            "cover": art,
-            "tracks": tracks,
-            "plan": pl,
-            "checks": {k: checks.get(k) for k in ("flags", "notes", "titles", "explicit")},
-            "catalog": (checks.get("catalog") or {}).get("collection"),
-            "snapshot_from": dbdir.name if dbdir else None,
-        }
 
     # ---- device presence ------------------------------------------------------------------------------------
     def poll_device(self):
