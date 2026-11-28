@@ -17,6 +17,7 @@ from pathlib import Path
 from .. import config, jobs, library, syncplan
 from ..core import albumcheck, cover, fsutil, plan, tagclean, tagwriteback
 from ..core.atcsync import SyncError
+from . import kinds, pipeline
 from .model import Job
 
 log = logging.getLogger("pomona")
@@ -177,7 +178,7 @@ class Manager:
 
     def _run(self, job: Job):
         try:
-            fn = getattr(self, f"_job_{job.kind}")
+            fn = self._job_runner(job)
             if job.device and not self._await_device(job):
                 job.state = "cancelled"
                 job.say("cancelled")
@@ -191,13 +192,13 @@ class Manager:
                     if self.art:
                         self.art.paused.set()
                     try:
-                        job.result = asyncio.run(fn(job))
+                        job.result = asyncio.run(fn())
                     finally:
                         if self.art:
                             self.art.paused.clear()
                             self.art.reset()
             else:
-                job.result = fn(job)
+                job.result = fn()
             job.state = "done"
         except Exception as e:
             job.state, job.error = "failed", f"{type(e).__name__}: {e}"
@@ -210,6 +211,15 @@ class Manager:
             self._save_queue()
         job.report()
         config.share_state()
+
+    def _job_runner(self, job):
+        """What runs a job: a device kind's DeviceJob through the device pipeline, a local kind's function."""
+        if job.kind in kinds.DEVICE:
+            return lambda: pipeline.run(self, job, kinds.DEVICE[job.kind])
+        if job.kind in kinds.LOCAL:
+            return lambda: kinds.LOCAL[job.kind](self, job)
+        fn = getattr(self, f"_job_{job.kind}")  # a kind not yet moved to jobs/kinds
+        return lambda: fn(job)
 
     def _clean_up(self, job):
         """A job's working copies go when it ends (a full copy of every album sent used to stay in work forever):
@@ -235,41 +245,16 @@ class Manager:
             return FakeIpod(d, job.say)
         return jobs.Ipod(d, job.say)
 
-    async def _space(self, ip):
-        try:
-            info = await ip.afc.get_device_info()
-            return {"total": int(info.get("FSTotalBytes", 0)), "free": int(info.get("FSFreeBytes", 0))}
-        except Exception:
-            return {}
-
-    def _new_snapshot(self, dbdir, ip, space):
-        snap = library.build_snapshot(dbdir, device=ip.device, space=space)
-        library.save_snapshot(snap)
-        self.snapshot = snap
-        return snap["stats"]
-
     async def _job_refresh(self, job):
         async with self._ipod(job, backup=False) as ip:
-            space = await self._space(ip)
-            st = self._new_snapshot(ip.bdir, ip, space)
+            st = await pipeline.snapshot(self, ip.bdir, ip)
             job.say(
                 f"library: {st['songs']} songs in {st['albums']} albums; {st['missing_art']} without a cover; "
                 f"{st['empty_album_records']} empty album records"
             )
             job.verdict = "PASS"
-            self.db_stamp = await self._db_stamp(ip.afc)
+            self.db_stamp = await pipeline.db_stamp(ip.afc)
         return {"stats": st}
-
-    async def _db_stamp(self, afc):
-        """Size and time of the iPod's database files: a cheap way to tell whether its library changed."""
-        out = []
-        for f in ("iTunes_Control/iTunes/MediaLibrary.sqlitedb", "iTunes_Control/iTunes/MediaLibrary.sqlitedb-wal"):
-            try:
-                st = await afc.stat(f)
-                out.append((st.get("st_size"), str(st.get("st_mtime"))))
-            except Exception:
-                out.append(None)
-        return out
 
     def light_check(self):
         """Every few minutes when idle: re-read the library only if the iPod's database changed (e.g. songs
@@ -287,7 +272,7 @@ class Manager:
                 return None
             ld = await create_using_usbmux(serial=usb[0].serial, autopair=False)
             async with AfcService(ld) as afc:
-                return await self._db_stamp(afc)
+                return await pipeline.db_stamp(afc)
 
         try:
             now = asyncio.run(probe())
@@ -347,7 +332,7 @@ class Manager:
                     c.close()
                     shutil.rmtree(tmp, ignore_errors=True)
                 db2 = plan.read_db(d)
-                self._new_snapshot(d, ip, await self._space(ip))
+                await pipeline.snapshot(self, d, ip)
             finally:
                 shutil.rmtree(d, ignore_errors=True)
             ok = sum(1 for sid, _, cr in todo if after.get(sid) == cr)
@@ -490,7 +475,7 @@ class Manager:
             try:
                 after = {t["sync_id"]: t for t in plan.find_items(d)}
                 db2 = plan.read_db(d)
-                self._new_snapshot(d, ip, await self._space(ip))
+                await pipeline.snapshot(self, d, ip)
             finally:
                 shutil.rmtree(d, ignore_errors=True)
             ok = sum(
@@ -788,7 +773,7 @@ class Manager:
             if not n_ops:
                 job.say("nothing to change: the iPod already matches the folder")
                 job.verdict = "PASS"
-                self._new_snapshot(ip.bdir, ip, await self._space(ip))
+                await pipeline.snapshot(self, ip.bdir, ip)
                 return {"plan": pl, "ops": 0}
             for a in assets.values():
                 if a.get("audio") and await ip.afc.exists(a["audio"][1]):
@@ -804,8 +789,7 @@ class Manager:
                 after = syncplan.ipod_album(d, rep["album"], rep["album_artist"])
                 db2 = plan.read_db(d)
                 leftover = [s for s in expect_gone if s in {t["sync_id"] for t in plan.find_items(d)}]
-                space = await self._space(ip)
-                self._new_snapshot(d, ip, space)
+                await pipeline.snapshot(self, d, ip)
             finally:
                 shutil.rmtree(d, ignore_errors=True)
             want = {r["track"]: r for r in rows}
@@ -886,7 +870,7 @@ class Manager:
             try:
                 left = [t for t in plan.find_items(d) if str(t["sync_id"]) in ids]
                 db2 = plan.read_db(d)
-                self._new_snapshot(d, ip, await self._space(ip))
+                await pipeline.snapshot(self, d, ip)
             finally:
                 shutil.rmtree(d, ignore_errors=True)
             gone_files = [t["path"] for t in targets if t["path"] and not await ip.afc.exists(t["path"])]
@@ -956,7 +940,7 @@ class Manager:
             try:
                 after = [t for t in plan.find_items(d) if t["album_pid"] == old["album_pid"]]
                 db2 = plan.read_db(d)
-                self._new_snapshot(d, ip, await self._space(ip))
+                await pipeline.snapshot(self, d, ip)
             finally:
                 shutil.rmtree(d, ignore_errors=True)
             now = [t for t in after if t["track"] == old["track"]]
@@ -1008,7 +992,7 @@ class Manager:
             try:
                 after = {str(t["sync_id"]): t for t in plan.find_items(d)}
                 db2 = plan.read_db(d)
-                self._new_snapshot(d, ip, await self._space(ip))
+                await pipeline.snapshot(self, d, ip)
             finally:
                 shutil.rmtree(d, ignore_errors=True)
             ok = sum(1 for k, n in want.items() if after.get(k, {}).get("track") == n)
