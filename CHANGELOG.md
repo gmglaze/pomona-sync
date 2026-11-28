@@ -4,7 +4,7 @@
 
 First public version, renamed from its working title.
 
-1.0.0-rc.6:
+1.0.0-rc.7 (rc.6 was built but not published: its smoke test looked for the selfcheck report in the wrong folder):
 
 - The full version (for example v1.0.0-rc.6) shows under the name in the sidebar and in app.log.
 - A smaller build: libraries the app never loads (video codecs, an interactive Python shell and its code-completion

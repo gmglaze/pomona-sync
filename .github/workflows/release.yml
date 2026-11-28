@@ -56,8 +56,9 @@ jobs:
         env: { POMONA_DATA: "${{ runner.temp }}/pomona-smoke" }
         run: |
           if (!(Test-Path dist/Pomona/_internal/pomona/ui/index.html)) { throw "the UI files are missing from the build" }
-          $p = Start-Process -FilePath dist/Pomona/Pomona.exe -ArgumentList "selfcheck --out selfcheck.txt" -PassThru -Wait -NoNewWindow
-          Get-Content selfcheck.txt
+          $out = Join-Path $PWD "selfcheck.txt"          # absolute: the app works from its own folder
+          $p = Start-Process -FilePath dist/Pomona/Pomona.exe -ArgumentList @("selfcheck", "--out", "`"$out`"") -PassThru -Wait -NoNewWindow
+          Get-Content $out
           if ($p.ExitCode -ne 0) { throw "the build is missing modules the app needs" }
           $n = (Get-ChildItem dist/Pomona -Recurse -File).Count; $mb = [math]::Round(((Get-ChildItem dist/Pomona -Recurse -File | Measure-Object Length -Sum).Sum / 1MB), 1)
           "build: $n files, $mb MB"
