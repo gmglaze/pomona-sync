@@ -857,31 +857,6 @@ class Manager:
         }
 
     # ---- single tracks ---------------------------------------------------------------------------------------
-    async def _job_remove(self, job):
-        ids = {str(i) for i in job.params["ids"]}
-        async with self._ipod(job) as ip:
-            targets = [t for t in plan.find_items(ip.bdir) if str(t["sync_id"]) in ids]
-            if len(targets) != len(ids):
-                raise SyncError(f"{len(ids) - len(targets)} of the selected tracks are no longer on the iPod")
-            for t in targets:
-                job.say(f"  removing: {t['album']} #{t['track']:02d} {t['title']} - {t['artist']}")
-            await ip.run(plan.plan_deletes(ip.db, targets), {})
-            d = await ip.reread()
-            try:
-                left = [t for t in plan.find_items(d) if str(t["sync_id"]) in ids]
-                db2 = plan.read_db(d)
-                await pipeline.snapshot(self, d, ip)
-            finally:
-                shutil.rmtree(d, ignore_errors=True)
-            gone_files = [t["path"] for t in targets if t["path"] and not await ip.afc.exists(t["path"])]
-            job.verdict = "PASS" if not left and db2["anchor"] == ip.anchor else "CHECK"
-            job.say(
-                f"removed {len(targets) - len(left)} of {len(targets)}; files removed {len(gone_files)}; "
-                f"anchor {db2['anchor']} -> {job.verdict}"
-            )
-        config.prune_backups()
-        return {"removed": len(targets) - len(left)}
-
     async def _job_replace(self, job):
         new, tid = Path(job.params["file"]), str(job.params["id"])
         if not new.is_file():  # noqa: ASYNC240 - WP15 moves file I/O out of the device session
