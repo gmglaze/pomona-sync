@@ -556,7 +556,7 @@ class Manager:
             for t in missing:
                 if str(t["sync_id"]) in images:
                     src = Path(images[str(t["sync_id"])])
-                    found[t["sync_id"]] = src.read_bytes()
+                    found[t["sync_id"]] = src.read_bytes()  # noqa: ASYNC240 - WP15 moves file I/O out of the device session
                     why[t["sync_id"]] = f"your image {src.name}"
                     continue
                 for d in donors.get((catalog.title_key(t["title"]), catalog.title_key(t["artist"])), []):
@@ -865,7 +865,7 @@ class Manager:
 
     async def _job_send(self, job):
         src = Path(job.params["folder"])
-        if not src.is_dir():
+        if not src.is_dir():  # noqa: ASYNC240 - WP15 moves file I/O out of the device session
             raise SyncError(f"not a folder: {src}")
         async with self._ipod(job) as ip:
             work = config.WORK / f"send_{job.uid}"
@@ -936,7 +936,7 @@ class Manager:
                     if "content_rating" in f:
                         item["content_rating"] = r["content_rating"]
                     if f.get("cover"):
-                        jpg, _ = cover.normalise(cover.front_cover(Path(r["path"]).read_bytes()))
+                        jpg, _ = cover.normalise(cover.front_cover(Path(r["path"]).read_bytes()))  # noqa: ASYNC240 - WP15 moves file I/O out of the device session
                         item.update(artwork_cache_id=alloc(), artwork_checksum=len(jpg) + 1)
                         assets[str(a["ipod_id"])] = {"audio": None, "art": jpg}
                     ops.append({"operation": "update_track", "pid": int(a["ipod_id"]), "item": item})
@@ -952,7 +952,7 @@ class Manager:
             kinds = {}
             for o in ops[1:]:
                 kinds[o["operation"]] = kinds.get(o["operation"], 0) + 1
-            mb = sum(Path(a["audio"][0]).stat().st_size for a in assets.values() if a.get("audio")) // 1048576
+            mb = sum(Path(a["audio"][0]).stat().st_size for a in assets.values() if a.get("audio")) // 1048576  # noqa: ASYNC240 - WP15 moves file I/O out of the device session
             job.say(f"sending: {kinds} ({mb} MB of audio)")
             session = await ip.run(ops, assets)
             d = await ip.reread()
@@ -1056,7 +1056,7 @@ class Manager:
 
     async def _job_replace(self, job):
         new, tid = Path(job.params["file"]), str(job.params["id"])
-        if not new.is_file():
+        if not new.is_file():  # noqa: ASYNC240 - WP15 moves file I/O out of the device session
             raise SyncError(f"not a file: {new}")
         async with self._ipod(job) as ip:
             allrows = plan.find_items(ip.bdir)

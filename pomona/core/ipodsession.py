@@ -25,7 +25,7 @@ FILES = [
 
 
 async def pull(afc, d: Path):
-    d.mkdir(parents=True, exist_ok=True)
+    d.mkdir(parents=True, exist_ok=True)  # noqa: ASYNC240 - WP15 moves file I/O out of the device session
     for f in FILES:
         (d / Path(f).name).write_bytes(await afc.get_file_contents(f))
 

@@ -78,6 +78,7 @@ select = [
   "RUF",     # ruff's own rules (implicit Optional, unused noqa and unpacked names, ambiguous characters)
   "SIM",     # simpler spellings of the same thing
   "PLE", "PLW",  # pylint errors and warnings
+  "ASYNC",   # blocking calls and other mistakes in async code
 ]
 ignore = [
   "SIM105",  # try/except/pass -> contextlib.suppress: WP14 first decides each silent except (log it or narrow

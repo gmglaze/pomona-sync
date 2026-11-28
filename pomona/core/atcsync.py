@@ -104,7 +104,7 @@ class AtcSession:
         await self.svc.sendall(struct.pack("<I", len(body)) + body)
         self.frames.append(("out", msg.get("Command"), msg.get("Session")))
 
-    async def recv(self, timeout: float):
+    async def recv(self, timeout: float):  # noqa: ASYNC109 - the device session API (WP5) takes its wait limits this way
         hdr = await asyncio.wait_for(self.svc.recvall(4), timeout=timeout)
         body = await asyncio.wait_for(self.svc.recvall(struct.unpack("<I", hdr)[0]), timeout=30)
         msg = plistlib.loads(body)
@@ -113,7 +113,7 @@ class AtcSession:
             await self.send({"Session": msg.get("Session", 0), "Command": "Pong"})
         return msg
 
-    async def until(self, wanted: set, timeout: float):
+    async def until(self, wanted: set, timeout: float):  # noqa: ASYNC109 - the device session API (WP5) takes its wait limits this way
         t_end = asyncio.get_event_loop().time() + timeout
         while True:
             left = t_end - asyncio.get_event_loop().time()
@@ -238,7 +238,7 @@ class AtcSession:
                     summary["art"].append({"id": aid, "bytes": len(a["art"])})
                 if parts & 1:
                     local, permanent = a["audio"]
-                    data = Path(local).read_bytes()
+                    data = Path(local).read_bytes()  # noqa: ASYNC240 - WP15 moves file I/O out of the device session
                     ext = Path(local).suffix.lower()
                     tmp, final = f"Airlock/Media/{aid}{ext}", f"Airlock/Media/{aid}"
                     await self.afc.set_file_contents(tmp, data)
