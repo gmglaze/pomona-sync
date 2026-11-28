@@ -1,19 +1,12 @@
-"""Jobs: everything that touches the iPod runs here, one at a time, each in its own signed session that never
-moves the sync anchor. Previews (no iPod needed) run beside the queue.
-
-Device jobs: refresh, send (new album, or update an album already on the iPod), replace, remove.
-Every device job backs up the iPod's database first, reads the iPod back afterwards and verifies."""
+"""The job manager: the device queue (one job at a time, each in its own signed session that never moves the sync
+anchor), the preview pool beside it, the job registry (contract C5), the queue carried over between runs, and the
+watcher that notices the iPod being plugged in."""
 
 import asyncio
-import datetime
-import itertools
 import json
 import logging
-import os
 import queue
-import secrets
 import shutil
-import subprocess
 import tempfile
 import threading
 import time
@@ -21,163 +14,12 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import config, library, syncplan
-from .core import albumcheck, cover, fsutil, plan, tagclean, tagwriteback
-from .core.atcsync import SyncError
-from .core.ipodsession import Ipod
+from .. import config, jobs, library, syncplan
+from ..core import albumcheck, cover, fsutil, plan, tagclean, tagwriteback
+from ..core.atcsync import SyncError
+from .model import Job
 
-_ids = itertools.count(1)
 log = logging.getLogger("pomona")
-
-# Every kind of job there is (contract C4): the device queue takes DEVICE_KINDS, previews take LOCAL_KINDS,
-# and anything else is refused on submit and skipped when an old queue.json is read back.
-DEVICE_KINDS = frozenset({"refresh", "send", "replace", "remove", "renumber", "fix_covers", "flag_explicit"})
-LOCAL_KINDS = frozenset({"preview", "audit"})
-KEEP_FINISHED = 200  # finished jobs kept in memory (their reports stay on disk)
-
-
-def stamp():
-    return datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-
-
-def new_uid() -> str:
-    """A job's unique id (contract C2): the time it was created, which keeps ids sorted by time, plus a random
-    suffix, so two jobs created in the same second never share a backup, report or working folder."""
-    return f"{stamp()}_{secrets.token_hex(3)}"
-
-
-def tag_backup_dir(job) -> Path:
-    return config.REPORTS / "tag_backups" / job.uid
-
-
-IS_WINDOWS = os.name == "nt"
-_itunes = {"at": 0.0, "running": False}
-_itunes_lock = threading.Lock()
-
-
-def itunes_running(max_age: float = 5.0) -> bool:
-    """Whether iTunes is open. Asked on every status poll (every 1.5 s), so the answer is kept for max_age seconds
-    instead of starting a tasklist process each time."""
-    if not IS_WINDOWS:
-        return False
-    with _itunes_lock:
-        if time.monotonic() - _itunes["at"] < max_age:
-            return _itunes["running"]
-        try:
-            out = subprocess.run(
-                ["tasklist", "/FI", "IMAGENAME eq iTunes.exe"],
-                check=False,
-                capture_output=True,
-                text=True,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            ).stdout
-            running = "itunes.exe" in out.lower()
-        except Exception as e:
-            log.warning("could not ask Windows whether iTunes is open: %s", e)
-            running = False
-        _itunes.update(at=time.monotonic(), running=running)
-        return running
-
-
-def latest_backup() -> Path:
-    ds = sorted(
-        (p for p in config.BACKUPS.iterdir() if (p / "MediaLibrary.sqlitedb").exists()),
-        key=lambda p: p.name,
-        reverse=True,
-    )
-    return ds[0] if ds else None
-
-
-def library_genre(dbdir, artist):
-    c, tmp = plan.open_copy(dbdir)
-    try:
-        rows = c.execute(
-            """select g.genre, count(*) from item i join item_artist ia on ia.item_artist_pid=i.item_artist_pid
-               join genre g on g.genre_id=i.genre_id where lower(ia.item_artist) like ? and g.genre != ''
-               group by 1 order by 2 desc""",
-            (f"%{(artist or '').lower()}%",),
-        ).fetchall()
-        return (rows[0][0] if rows else None), rows[:5]
-    finally:
-        c.close()
-        shutil.rmtree(tmp, ignore_errors=True)
-
-
-def _songs_in(kind, params):
-    """A first count of the songs a job covers, before it has read anything."""
-    p = params or {}
-    try:
-        if kind in ("preview", "send"):
-            return len(p["files"]) if p.get("files") else len(list(Path(p["folder"]).glob("*.mp3")))
-        if kind == "remove":
-            return len(p.get("ids") or [])
-        if kind == "replace":
-            return 1
-        if kind == "renumber":
-            return len(p.get("numbers") or {})
-        if kind == "fix_covers":
-            return len(p.get("images") or p.get("ids") or [])
-    except Exception:
-        pass
-    return 0
-
-
-class Job:
-    def __init__(self, kind, title, params, device=True):
-        self.id, self.kind, self.title, self.params, self.device = next(_ids), kind, title, params, device
-        self.state, self.verdict, self.error, self.result = "queued", None, None, None
-        self.log, self.created, self.started, self.finished = [], time.time(), None, None
-        self.uid = new_uid()
-        self.stamp = self.uid[:15]  # the time part, for display
-        self.tracks = _songs_in(kind, params)  # songs this job works on; refined once the job knows exactly
-        self.cancelled = False
-        self.temp_paths = []  # working folders removed when the job ends, whatever happens
-        self.keep_work = False  # set when a failed write-back leaves the cleaned copies needed
-
-    def say(self, m):
-        line = f"{datetime.datetime.now():%H:%M:%S} {m}"
-        self.log.append(line)
-        if self.listener:
-            self.listener(self, line)
-
-    listener = None
-
-    def view(self, full=False):
-        v = {
-            "id": self.id,
-            "kind": self.kind,
-            "title": self.title,
-            "state": self.state,
-            "verdict": self.verdict,
-            "error": self.error,
-            "created": self.created,
-            "started": self.started,
-            "finished": self.finished,
-            "tracks": self.tracks,
-            "log": self.log if full else self.log[-6:],
-        }
-        if full:
-            v["result"] = self.result
-            v["params"] = self.params
-        return v
-
-    def report(self):
-        try:
-            fsutil.atomic_write_json(config.REPORTS / f"{self.kind}_{self.uid}.json", self.view(full=True), indent=2)
-        except (OSError, TypeError, ValueError) as e:
-            log.warning("could not save the report of job %s: %s", self.uid, e)
-
-
-PENDING = ("queued", "waiting")
-ACTIVE = ("queued", "waiting", "running")
-CARRY_KINDS = (
-    "send",
-    "remove",
-    "replace",
-    "renumber",
-    "fix_covers",
-    "flag_explicit",
-)  # iPod changes worth keeping across restarts
 
 
 class Manager:
@@ -221,8 +63,8 @@ class Manager:
     def _register(self, job):
         with self._jobs_lock:
             self._jobs[job.id] = job
-            done = [j for j in sorted(self._jobs.values(), key=lambda j: j.id) if j.state not in ACTIVE]
-            for j in done[: max(0, len(done) - KEEP_FINISHED)]:
+            done = [j for j in sorted(self._jobs.values(), key=lambda j: j.id) if j.state not in jobs.ACTIVE]
+            for j in done[: max(0, len(done) - jobs.KEEP_FINISHED)]:
                 del self._jobs[j.id]
 
     # ---- a queue that survives restarts --------------------------------------------------------------------
@@ -233,7 +75,7 @@ class Manager:
             todo = [
                 {"kind": j.kind, "title": j.title, "params": j.params, "created": j.created}
                 for j in self.list_jobs()
-                if j.device and j.kind in CARRY_KINDS and j.state in PENDING and not j.cancelled
+                if j.device and j.kind in jobs.CARRY_KINDS and j.state in jobs.PENDING and not j.cancelled
             ]
             try:
                 fsutil.atomic_write_json(config.DATA / "queue.json", todo)
@@ -249,10 +91,10 @@ class Manager:
             todo = []
         for t in todo if isinstance(todo, list) else []:
             try:
-                if t.get("kind") not in DEVICE_KINDS:
+                if t.get("kind") not in jobs.DEVICE_KINDS:
                     log.warning("skipping a saved job of unknown kind %r", t.get("kind"))
                     continue
-                j = Job(t["kind"], t.get("title") or t["kind"], t.get("params") or {})
+                j = jobs.Job(t["kind"], t.get("title") or t["kind"], t.get("params") or {})
                 j.say("carried over from the last time the app was open; it runs when the iPod is ready (or cancel it)")
                 self.submit(j)
             except Exception as e:  # one bad entry must not stop the others
@@ -260,7 +102,7 @@ class Manager:
 
     def cancel(self, job_id: int) -> bool:
         j = self.get_job(job_id)
-        if not j or j.state not in PENDING:
+        if not j or j.state not in jobs.PENDING:
             return False
         j.cancelled = True
         if j.state == "queued":
@@ -273,7 +115,7 @@ class Manager:
     def _device_ready(self):
         if self.fake:
             return True, None
-        if itunes_running():
+        if jobs.itunes_running():
             return False, "iTunes is open"
         d = self.poll_device() if not self.busy.locked() else self.device
         return bool(d.get("connected")), (None if d.get("connected") else "the iPod isn't plugged in")
@@ -304,7 +146,7 @@ class Manager:
 
     # ---- queue -------------------------------------------------------------------------------------------
     def submit(self, job: Job) -> Job:
-        if job.kind not in (DEVICE_KINDS if job.device else LOCAL_KINDS):
+        if job.kind not in (jobs.DEVICE_KINDS if job.device else jobs.LOCAL_KINDS):
             raise ValueError(f"unknown {'device' if job.device else 'local'} job kind: {job.kind!r}")
         self._register(job)
         if job.device:
@@ -316,7 +158,7 @@ class Manager:
 
     def run_now(self, job: Job) -> Job:
         """For the command line: run in this thread."""
-        if job.kind not in DEVICE_KINDS | LOCAL_KINDS:
+        if job.kind not in jobs.DEVICE_KINDS | jobs.LOCAL_KINDS:
             raise ValueError(f"unknown job kind: {job.kind!r}")
         self._register(job)
         self._run(job)
@@ -388,10 +230,10 @@ class Manager:
     def _ipod(self, job, backup=True):
         d = config.BACKUPS / f"ipod_backup_{job.uid}" if backup else config.SNAP / "db"  # a plain read is not a backup
         if self.fake:
-            from .fakeipod import FakeIpod
+            from ..fakeipod import FakeIpod
 
             return FakeIpod(d, job.say)
-        return Ipod(d, job.say)
+        return jobs.Ipod(d, job.say)
 
     async def _space(self, ip):
         try:
@@ -452,7 +294,7 @@ class Manager:
         except Exception:
             return False
         if now and now != getattr(self, "db_stamp", None):
-            self.submit(Job("refresh", "Read the iPod's library (it changed)", {"auto": True}))
+            self.submit(jobs.Job("refresh", "Read the iPod's library (it changed)", {"auto": True}))
             return True
         return False
 
@@ -520,7 +362,7 @@ class Manager:
         params {"images": {sync_id: image path}} sets (or replaces) covers from your own image files instead."""
         import urllib.request
 
-        from .core import catalog
+        from ..core import catalog
 
         async with self._ipod(job) as ip:
             rows = plan.find_items(ip.bdir)
@@ -696,7 +538,7 @@ class Manager:
             remove_missing = False  # a selection never removes the songs it leaves out
         src = self._selection(job, src)
         rules = config.rules()
-        lg = (lambda a: library_genre(dbdir, a)) if dbdir else None
+        lg = (lambda a: jobs.library_genre(dbdir, a)) if dbdir else None
         opts, checks = albumcheck.decide(
             src, rules, genre_arg=job.params.get("genre"), library_genre=lg, cache_dir=config.CACHE, log=job.say
         )
@@ -773,7 +615,9 @@ class Manager:
                         if not any(c["file"] == t["file"] for c in entry["changed"]):
                             (work / t["out_file"]).unlink()
                     try:
-                        wb = tagwriteback.write_back(work, src, tag_backup_dir(job), names=names, log=lambda m: None)
+                        wb = tagwriteback.write_back(
+                            work, src, jobs.tag_backup_dir(job), names=names, log=lambda m: None
+                        )
                     except tagwriteback.WriteBackError as e:
                         wb = e.done
                         entry["problem"] = f"write-back stopped: {e}"
@@ -799,7 +643,7 @@ class Manager:
             f"{totals['songs_changed']} of {totals['songs']} songs need changes in {totals['folders']} folders; "
             f"{totals['problems']} folder(s) with a problem"
             + (
-                f"; {totals['written']} songs fixed, old tags saved in {tag_backup_dir(job)}"
+                f"; {totals['written']} songs fixed, old tags saved in {jobs.tag_backup_dir(job)}"
                 if job.params.get("write")
                 else ""
             )
@@ -813,7 +657,7 @@ class Manager:
         src = Path(job.params["folder"])
         if not src.is_dir():
             raise SyncError(f"not a folder: {src}")
-        dbdir = latest_backup()
+        dbdir = jobs.latest_backup()
         work = config.WORK / "preview" / f"{job.id}"
         _, _, checks, rep, rows, names, _ip_rows, pl = self._prepare(
             job, src, dbdir, work, job.params.get("remove_missing", False)
@@ -893,7 +737,7 @@ class Manager:
                     for r in rows:
                         o = old_by_n.get(r["track"])
                         if o:
-                            carry[r["path"]] = _carry(o)
+                            carry[r["path"]] = jobs._carry(o)
                     ops += plan.plan_deletes(db, ip_rows)[1:]
                     expect_gone = {t["sync_id"] for t in ip_rows}
                 elif any(a[1] == rep["album"] and a[2] == rep["album_artist"] and a[4] > 0 for a in db["albums"]):
@@ -912,7 +756,7 @@ class Manager:
                     expect_gone = {a["ipod_id"] for a in dels}
                 new_rows = [by_path[a["path"]] for a in acts if a["action"] in ("add", "replace")]
                 if new_rows:
-                    carry = {a["path"]: _carry(old[a["ipod_id"]]) for a in acts if a["action"] == "replace"}
+                    carry = {a["path"]: jobs._carry(old[a["ipod_id"]]) for a in acts if a["action"] == "replace"}
                     tc = max((t["track_count"] or 0) for t in ip_rows) if ip_rows else 0
                     ins, a2, _ = plan.plan_inserts(
                         db, new_rows, art_alloc=alloc, album_pid=album_pid, track_count=tc, carry=carry
@@ -1013,7 +857,7 @@ class Manager:
             wb = None
             if job.verdict == "PASS" and rules.get("write_back_to_source", True):
                 try:
-                    wb = tagwriteback.write_back(work, src, tag_backup_dir(job), names=names, log=job.say)
+                    wb = tagwriteback.write_back(work, src, jobs.tag_backup_dir(job), names=names, log=job.say)
                 except Exception as e:
                     job.keep_work = True
                     job.say(f"write-back failed ({e}); the iPod is fine. Close any app using the files and send again.")
@@ -1073,7 +917,7 @@ class Manager:
                 stage,
                 rules,
                 genre_arg=job.params.get("genre"),
-                library_genre=lambda a: library_genre(ip.bdir, a),
+                library_genre=lambda a: jobs.library_genre(ip.bdir, a),
                 cache_dir=config.CACHE,
                 log=job.say,
             )
@@ -1090,13 +934,13 @@ class Manager:
             r = rows[0]
             job.say(
                 f"  out: {old['album']} #{old['track']:02d} {old['title']} "
-                f"({_mmss(old['total_time_ms'])}, {old['play_count_user'] or 0} plays)"
+                f"({jobs._mmss(old['total_time_ms'])}, {old['play_count_user'] or 0} plays)"
             )
             job.say(
                 f"  in:  #{r['track']:02d} {r['title']} - {r['artist']} "
-                f"({_mmss(r['total_time_ms'])}, {r['bit_rate']} kbps)"
+                f"({jobs._mmss(r['total_time_ms'])}, {r['bit_rate']} kbps)"
             )
-            carry = {} if job.params.get("new_date") else {r["path"]: _carry(old)}
+            carry = {} if job.params.get("new_date") else {r["path"]: jobs._carry(old)}
             alloc = plan.art_id_allocator(ip.db, ip.artdb_next, state_file=config.state_file())
             ins, assets, _ = plan.plan_inserts(
                 ip.db,
@@ -1133,7 +977,7 @@ class Manager:
                     tagwriteback.write_back(
                         work,
                         new.parent,
-                        tag_backup_dir(job),
+                        jobs.tag_backup_dir(job),
                         names={t["out_file"]: t["file"] for t in rep["tracks"]},
                         log=job.say,
                     )
@@ -1207,9 +1051,9 @@ class Manager:
             while True:
                 if not self.busy.locked():
                     d = self.poll_device()
-                    idle = not any(j.state in ACTIVE and j.device for j in self.list_jobs())
+                    idle = not any(j.state in jobs.ACTIVE and j.device for j in self.list_jobs())
                     if d["connected"] and not was and auto_refresh and idle:
-                        self.submit(Job("refresh", "Read the iPod's library", {}))
+                        self.submit(jobs.Job("refresh", "Read the iPod's library", {}))
                         last_check = time.time()
                     mins = float(config.settings().get("auto_refresh_minutes", 5) or 0)
                     if d["connected"] and was and idle and mins > 0 and time.time() - last_check > mins * 60:

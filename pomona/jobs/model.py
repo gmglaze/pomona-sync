@@ -1,0 +1,111 @@
+"""A job: what the queue holds, what the window shows and what its report on disk records. Also the kinds of job
+there are (contract C4), the states a job goes through, and the unique id every per-job path is built from (C2)."""
+
+import datetime
+import itertools
+import logging
+import secrets
+import time
+from pathlib import Path
+
+from .. import config, jobs
+from ..core import fsutil
+
+_ids = itertools.count(1)
+log = logging.getLogger("pomona")
+
+# Every kind of job there is (contract C4): the device queue takes DEVICE_KINDS, previews take LOCAL_KINDS,
+# and anything else is refused on submit and skipped when an old queue.json is read back.
+DEVICE_KINDS = frozenset({"refresh", "send", "replace", "remove", "renumber", "fix_covers", "flag_explicit"})
+LOCAL_KINDS = frozenset({"preview", "audit"})
+KEEP_FINISHED = 200  # finished jobs kept in memory (their reports stay on disk)
+
+PENDING = ("queued", "waiting")
+ACTIVE = ("queued", "waiting", "running")
+CARRY_KINDS = (
+    "send",
+    "remove",
+    "replace",
+    "renumber",
+    "fix_covers",
+    "flag_explicit",
+)  # iPod changes worth keeping across restarts
+
+
+def stamp():
+    return datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+
+
+def new_uid() -> str:
+    """A job's unique id (contract C2): the time it was created, which keeps ids sorted by time, plus a random
+    suffix, so two jobs created in the same second never share a backup, report or working folder."""
+    return f"{jobs.stamp()}_{secrets.token_hex(3)}"
+
+
+def tag_backup_dir(job) -> Path:
+    return config.REPORTS / "tag_backups" / job.uid
+
+
+def _songs_in(kind, params):
+    """A first count of the songs a job covers, before it has read anything."""
+    p = params or {}
+    try:
+        if kind in ("preview", "send"):
+            return len(p["files"]) if p.get("files") else len(list(Path(p["folder"]).glob("*.mp3")))
+        if kind == "remove":
+            return len(p.get("ids") or [])
+        if kind == "replace":
+            return 1
+        if kind == "renumber":
+            return len(p.get("numbers") or {})
+        if kind == "fix_covers":
+            return len(p.get("images") or p.get("ids") or [])
+    except Exception:
+        pass
+    return 0
+
+
+class Job:
+    def __init__(self, kind, title, params, device=True):
+        self.id, self.kind, self.title, self.params, self.device = next(jobs._ids), kind, title, params, device
+        self.state, self.verdict, self.error, self.result = "queued", None, None, None
+        self.log, self.created, self.started, self.finished = [], time.time(), None, None
+        self.uid = jobs.new_uid()
+        self.stamp = self.uid[:15]  # the time part, for display
+        self.tracks = jobs._songs_in(kind, params)  # songs this job works on; refined once the job knows exactly
+        self.cancelled = False
+        self.temp_paths = []  # working folders removed when the job ends, whatever happens
+        self.keep_work = False  # set when a failed write-back leaves the cleaned copies needed
+
+    def say(self, m):
+        line = f"{datetime.datetime.now():%H:%M:%S} {m}"
+        self.log.append(line)
+        if self.listener:
+            self.listener(self, line)
+
+    listener = None
+
+    def view(self, full=False):
+        v = {
+            "id": self.id,
+            "kind": self.kind,
+            "title": self.title,
+            "state": self.state,
+            "verdict": self.verdict,
+            "error": self.error,
+            "created": self.created,
+            "started": self.started,
+            "finished": self.finished,
+            "tracks": self.tracks,
+            "log": self.log if full else self.log[-6:],
+        }
+        if full:
+            v["result"] = self.result
+            v["params"] = self.params
+        return v
+
+    def report(self):
+        try:
+            fsutil.atomic_write_json(config.REPORTS / f"{self.kind}_{self.uid}.json", self.view(full=True), indent=2)
+        except (OSError, TypeError, ValueError) as e:
+            log.warning("could not save the report of job %s: %s", self.uid, e)
