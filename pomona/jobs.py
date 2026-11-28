@@ -3,7 +3,7 @@ moves the sync anchor. Previews (no iPod needed) run beside the queue.
 
 Device jobs: refresh, send (new album, or update an album already on the iPod), replace, remove.
 Every device job backs up the iPod's database first, reads the iPod back afterwards and verifies."""
-import asyncio, datetime, itertools, json, os, queue, shutil, subprocess, tempfile, threading, time, traceback
+import asyncio, datetime, itertools, json, logging, os, queue, shutil, subprocess, tempfile, threading, time, traceback
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -13,20 +13,38 @@ from ipodsession import Ipod
 from . import config, library, syncplan
 
 _ids = itertools.count(1)
+log = logging.getLogger("pomona")
+
+# Every kind of job there is (contract C4): the device queue takes DEVICE_KINDS, previews take LOCAL_KINDS,
+# and anything else is refused on submit and skipped when an old queue.json is read back.
+DEVICE_KINDS = frozenset({"refresh", "send", "replace", "remove", "renumber", "fix_covers", "flag_explicit"})
+LOCAL_KINDS = frozenset({"preview", "audit"})
+KEEP_FINISHED = 200          # finished jobs kept in memory (their reports stay on disk)
 
 
 def stamp():
     return datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
 
 
-def itunes_running() -> bool:
-    if os.name != "nt": return False
-    try:
-        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq iTunes.exe"], capture_output=True, text=True,
-                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
-        return "itunes.exe" in out.lower()
-    except Exception:
-        return False
+IS_WINDOWS = os.name == "nt"
+_itunes = {"at": 0.0, "running": False}
+_itunes_lock = threading.Lock()
+
+
+def itunes_running(max_age: float = 5.0) -> bool:
+    """Whether iTunes is open. Asked on every status poll (every 1.5 s), so the answer is kept for max_age seconds
+    instead of starting a tasklist process each time."""
+    if not IS_WINDOWS: return False
+    with _itunes_lock:
+        if time.monotonic() - _itunes["at"] < max_age: return _itunes["running"]
+        try:
+            out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq iTunes.exe"], capture_output=True, text=True,
+                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+            running = "itunes.exe" in out.lower()
+        except Exception as e:
+            log.warning("could not ask Windows whether iTunes is open: %s", e); running = False
+        _itunes.update(at=time.monotonic(), running=running)
+        return running
 
 
 def latest_backup() -> Path:
@@ -68,6 +86,8 @@ class Job:
         self.stamp = stamp()
         self.tracks = _songs_in(kind, params)    # songs this job works on; refined once the job knows exactly
         self.cancelled = False
+        self.temp_paths = []                     # working folders removed when the job ends, whatever happens
+        self.keep_work = False                   # set when a failed write-back leaves the cleaned copies needed
 
     def say(self, m):
         line = f"{datetime.datetime.now():%H:%M:%S} {m}"
@@ -98,7 +118,8 @@ class Manager:
     def __init__(self, art: library.ArtFetcher = None, fake_device: bool = False, wait_for_device: bool = False, keep_queue: bool = False):
         """wait_for_device: a job whose turn comes while the iPod is unplugged (or iTunes is open) waits for it instead
         of failing. keep_queue: jobs not yet started are saved, and come back the next time the app starts."""
-        self.jobs, self.q, self.art, self.fake = {}, queue.Queue(), art, fake_device
+        self._jobs, self.q, self.art, self.fake = {}, queue.Queue(), art, fake_device
+        self._jobs_lock = threading.RLock()       # the registry is read by the API and the updater while jobs are added
         self.wait_for_device, self.keep_queue = wait_for_device, keep_queue
         self._qlock = threading.Lock()
         self.previews = ThreadPoolExecutor(2, thread_name_prefix="preview")
@@ -108,31 +129,59 @@ class Manager:
         threading.Thread(target=self._worker, daemon=True, name="jobs").start()
         if keep_queue: self._restore_queue()
 
+    # ---- the job registry (contract C5): only ever read through a copy -----------------------------------
+    @property
+    def jobs(self) -> dict:
+        """A copy of the registry (id -> Job), safe to iterate from any thread."""
+        with self._jobs_lock:
+            return dict(self._jobs)
+
+    def list_jobs(self) -> list:
+        """Every job the app still holds, oldest first: a copy, safe to iterate from any thread."""
+        with self._jobs_lock:
+            return sorted(self._jobs.values(), key=lambda j: j.id)
+
+    def get_job(self, job_id: int):
+        with self._jobs_lock:
+            return self._jobs.get(job_id)
+
+    def _register(self, job):
+        with self._jobs_lock:
+            self._jobs[job.id] = job
+            done = [j for j in sorted(self._jobs.values(), key=lambda j: j.id) if j.state not in ACTIVE]
+            for j in done[:max(0, len(done) - KEEP_FINISHED)]:
+                del self._jobs[j.id]
+
     # ---- a queue that survives restarts --------------------------------------------------------------------
     def _save_queue(self):
         if not self.keep_queue: return
         with self._qlock:
             todo = [{"kind": j.kind, "title": j.title, "params": j.params, "created": j.created}
-                    for j in sorted(self.jobs.values(), key=lambda j: j.id)
+                    for j in self.list_jobs()
                     if j.device and j.kind in CARRY_KINDS and j.state in PENDING and not j.cancelled]
             try:
                 (config.DATA / "queue.json").write_text(json.dumps(todo, indent=1, default=str), encoding="utf-8")
-            except Exception:
-                pass
+            except OSError as e:
+                log.warning("could not save the job queue: %s", e)
 
     def _restore_queue(self):
         f = config.DATA / "queue.json"
         try:
             todo = json.loads(f.read_text(encoding="utf-8")) if f.exists() else []
-        except Exception:
-            todo = []
-        for t in todo:
-            j = Job(t["kind"], t["title"], t["params"])
-            j.say("carried over from the last time the app was open; it runs when the iPod is ready (or cancel it)")
-            self.submit(j)
+        except (OSError, ValueError) as e:
+            log.warning("could not read the saved job queue (%s); starting with an empty queue", e); todo = []
+        for t in todo if isinstance(todo, list) else []:
+            try:
+                if t.get("kind") not in DEVICE_KINDS:
+                    log.warning("skipping a saved job of unknown kind %r", t.get("kind")); continue
+                j = Job(t["kind"], t.get("title") or t["kind"], t.get("params") or {})
+                j.say("carried over from the last time the app was open; it runs when the iPod is ready (or cancel it)")
+                self.submit(j)
+            except Exception as e:      # one bad entry must not stop the others
+                log.warning("skipping a saved job that can't be read back (%r): %s", t, e)
 
     def cancel(self, job_id: int) -> bool:
-        j = self.jobs.get(job_id)
+        j = self.get_job(job_id)
         if not j or j.state not in PENDING: return False
         j.cancelled = True
         if j.state == "queued": j.state = "cancelled"; j.say("cancelled"); j.finished = time.time()
@@ -162,24 +211,31 @@ class Manager:
 
     # ---- queue -------------------------------------------------------------------------------------------
     def submit(self, job: Job) -> Job:
-        self.jobs[job.id] = job
+        if job.kind not in (DEVICE_KINDS if job.device else LOCAL_KINDS):
+            raise ValueError(f"unknown {'device' if job.device else 'local'} job kind: {job.kind!r}")
+        self._register(job)
         if job.device: self.q.put(job); self._save_queue()
         else: self.previews.submit(self._run, job)
         return job
 
     def run_now(self, job: Job) -> Job:
         """For the command line: run in this thread."""
-        self.jobs[job.id] = job; self._run(job); return job
+        if job.kind not in DEVICE_KINDS | LOCAL_KINDS: raise ValueError(f"unknown job kind: {job.kind!r}")
+        self._register(job); self._run(job); return job
 
     def _worker(self):
+        """The device queue: one job at a time, for as long as the app runs. Nothing a job does can end it."""
         while True:
-            job = self.q.get()
-            if job.cancelled: continue
-            self._run(job)
+            try:
+                job = self.q.get()
+                if job.cancelled: continue
+                self._run(job)
+            except Exception:
+                log.exception("job worker: unexpected error (the queue carries on)")
 
     def _run(self, job: Job):
-        fn = getattr(self, f"_job_{job.kind}")
         try:
+            fn = getattr(self, f"_job_{job.kind}")
             if job.device and not self._await_device(job):
                 job.state = "cancelled"; job.say("cancelled"); job.finished = time.time(); self._save_queue(); return
             job.state, job.started = "running", time.time()
@@ -198,10 +254,25 @@ class Manager:
             job.state, job.error = "failed", f"{type(e).__name__}: {e}"
             job.say(f"STOPPED: {job.error}")
             if not isinstance(e, SyncError): job.result = {"trace": traceback.format_exc()}
-        shutil.rmtree(config.WORK / "selection" / f"{job.id}", ignore_errors=True)   # a dropped selection's staging copies
+        self._clean_up(job)
         job.finished = time.time()
         if job.device: self._save_queue()
         job.report(); config.share_state()
+
+    def _clean_up(self, job):
+        """A job's working copies go when it ends (a full copy of every album sent used to stay in work forever):
+        a dropped selection's staging copies, the cleaned copies of a send or replace, a preview's copies and any
+        temporary folder the job registered. Kept only when a failed write-back still needs the cleaned copies."""
+        paths = [config.WORK / "selection" / f"{job.id}", config.WORK / "preview" / f"{job.id}", *job.temp_paths]
+        if not job.keep_work:
+            paths += [config.WORK / f"send_{job.stamp}", config.WORK / f"replace_{job.stamp}"]
+        for p in paths:
+            try:
+                shutil.rmtree(p)
+            except FileNotFoundError:
+                pass
+            except OSError as e:
+                log.warning("could not remove the working folder %s: %s", p, e)
 
     # ---- device -----------------------------------------------------------------------------------------
     def _ipod(self, job, backup=True):
@@ -606,6 +677,7 @@ class Manager:
                 try:
                     wb = tagwriteback.write_back(work, src, config.REPORTS / f"tag_backup_{job.stamp}", names=names, log=job.say)
                 except Exception as e:
+                    job.keep_work = True
                     job.say(f"write-back failed ({e}); the iPod is fine. Close any app using the files and send again.")
         config.prune_backups()
         return {"plan": pl, "ops": kinds, "session": session, "problems": problems, "write_back": wb,
@@ -639,7 +711,8 @@ class Manager:
             old = next((t for t in allrows if str(t["sync_id"]) == tid), None)
             if not old: raise SyncError("that track is no longer on the iPod")
             album_rows = [t for t in allrows if t["album_pid"] == old["album_pid"]]
-            stage = Path(tempfile.mkdtemp(prefix="pomona_new_")); shutil.copy2(new, stage / new.name)
+            stage = Path(tempfile.mkdtemp(prefix="pomona_new_")); job.temp_paths.append(stage)
+            shutil.copy2(new, stage / new.name)
             work = config.WORK / f"replace_{job.stamp}"
             rules = config.rules()
             opts, checks = albumcheck.decide(stage, rules, genre_arg=job.params.get("genre"),
@@ -724,7 +797,7 @@ class Manager:
             while True:
                 if not self.busy.locked():
                     d = self.poll_device()
-                    idle = not any(j.state in ACTIVE and j.device for j in self.jobs.values())
+                    idle = not any(j.state in ACTIVE and j.device for j in self.list_jobs())
                     if d["connected"] and not was and auto_refresh and idle:
                         self.submit(Job("refresh", "Read the iPod's library", {})); last_check = time.time()
                     mins = float(config.settings().get("auto_refresh_minutes", 5) or 0)

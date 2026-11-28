@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+Fixes from the 27 Nov code review (see tests/test_regressions.py):
+
+- The job worker can't be stopped by one bad job any more: an unknown job kind is refused when it is queued, an
+  old queue.json entry the app can't read is skipped, and an error outside a job is logged while the queue
+  carries on (defect 3). The job list is read through a locked copy, so the window's status poll can no longer
+  fail while jobs are being added (defect 8). Finished jobs beyond the newest 200 are dropped from memory.
+- A job's working copies are removed when it ends, including a full copy of every album sent, unless a failed
+  write-back still needs them. The "is iTunes open?" check is kept for 5 seconds instead of starting a Windows
+  process on every status poll.
+
 ## 1.0.0 (27 Nov 2026)
 
 First public version, renamed from its working title. Promoted from 1.0.0-rc.7, which ran on the maintainer's

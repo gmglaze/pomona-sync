@@ -96,7 +96,7 @@ def run(paths=None, fake=False, port=0):
         try: app.jobs._save_queue()
         except Exception: pass
         logging.shutdown(); os._exit(0)
-    app.updater = Updater(busy=lambda: any(j.device and j.state == "running" for j in app.jobs.jobs.values()),
+    app.updater = Updater(busy=lambda: any(j.device and j.state == "running" for j in app.jobs.list_jobs()),
                           exit_app=quit_for_update)
     if not fake: app.updater.start()
     httpd = serve(app, port)
@@ -115,7 +115,7 @@ def run(paths=None, fake=False, port=0):
     app.window = window
 
     def on_closing():
-        busy = [j for j in app.jobs.jobs.values() if j.device and j.state == "running"]
+        busy = [j for j in app.jobs.list_jobs() if j.device and j.state == "running"]
         if busy:
             return window.create_confirmation_dialog("Pomona is syncing",
                                                      "A sync with the iPod is running. Closing now can leave it unfinished. Quit anyway?")

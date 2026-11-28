@@ -27,7 +27,7 @@ class App:
     # ---- actions ---------------------------------------------------------------------------------------
     def status(self):
         s = self.jobs.snapshot or {}
-        active = [j.view() for j in self.jobs.jobs.values() if j.state in jobs.ACTIVE]
+        active = [j.view() for j in self.jobs.list_jobs() if j.state in jobs.ACTIVE]
         pend, self.pending = self.pending, []
         from .updater import current_version
         return {"version": current_version(), "device": self.jobs.device, "itunes_running": jobs.itunes_running(),
@@ -168,10 +168,10 @@ def make_handler(app: App):
                     f = app.art_file(u.path.rsplit("/", 1)[1], size)
                     return self._send(200, f.read_bytes(), "image/jpeg", cache=True) if f else self._send(404, {"error": "no cover"})
                 if u.path == "/api/jobs":
-                    return self._send(200, [j.view() for j in sorted(app.jobs.jobs.values(), key=lambda j: -j.id)][:50])
+                    return self._send(200, [j.view() for j in reversed(app.jobs.list_jobs())][:50])
                 m = re.fullmatch(r"/api/jobs/(\d+)", u.path)
                 if m:
-                    j = app.jobs.jobs.get(int(m.group(1)))
+                    j = app.jobs.get_job(int(m.group(1)))
                     return self._send(200, j.view(full=True)) if j else self._send(404, {"error": "no such job"})
             except Exception as e:
                 return self._send(500, {"error": f"{type(e).__name__}: {e}"})

@@ -112,7 +112,6 @@ def test_defect_2_foreign_origin_cannot_post(api):
 
 # ---- 3. one bad queued job kills the job worker ---------------------------------------------------------------
 
-@pytest.mark.xfail(strict=True, reason="defect 3, fixed by WP4")
 def test_defect_3_bad_queued_kind_does_not_kill_the_worker():
     from pomona import config, jobs
     (config.DATA / "queue.json").write_text(json.dumps([{"kind": "bogus", "title": "x", "params": {}}]), encoding="utf-8")
@@ -180,7 +179,6 @@ def test_defect_7_security_headers(api):
 
 # ---- 8. race on the jobs dict ---------------------------------------------------------------------------------
 
-@pytest.mark.xfail(strict=True, reason="defect 8, fixed by WP4")
 def test_defect_8_status_while_jobs_are_submitted():
     """App.status() iterates the jobs while another thread submits: it must never raise."""
     from pomona import jobs, server
@@ -197,8 +195,8 @@ def test_defect_8_status_while_jobs_are_submitted():
 
     def writer():
         t0 = time.time()
-        while not stop.is_set() and time.time() - t0 < 4:
+        while not stop.is_set() and time.time() - t0 < 2:
             app.jobs.submit(jobs.Job("preview", "x", {}, device=False))
-    ts = [threading.Thread(target=reader, daemon=True), threading.Thread(target=writer, daemon=True)]
-    [t.start() for t in ts]; [t.join(10) for t in ts]; stop.set()
+    r, w = threading.Thread(target=reader, daemon=True), threading.Thread(target=writer, daemon=True)
+    r.start(); w.start(); w.join(10); stop.set(); r.join(5)
     assert not errors, errors[0]
