@@ -1,6 +1,6 @@
 """Shared test setup: the app's modules on the path, a private data folder, and tiny MP3 albums built from a
 1.5 s silent fixture (no real music is ever used in tests)."""
-import io, os, shutil, sys
+import io, os, shutil, sys, urllib.error, urllib.request
 from pathlib import Path
 
 import pytest
@@ -46,3 +46,23 @@ def make_track(folder: Path, name: str, frames=(), v2_version=3, id3v1=False) ->
     if id3v1:
         with open(p, "ab") as fh: fh.write(b"TAG" + b"\0" * 125)
     return p
+
+
+@pytest.fixture
+def api():
+    """A real local API on a random port (fake device, no watcher), and a small HTTP client for it."""
+    from pomona import server
+    app = server.App(fake=True, watch=False)
+    httpd = server.serve(app, 0)
+    port = httpd.server_address[1]
+
+    def req(path, data=None, headers=None, method=None):
+        r = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=data, headers=headers or {},
+                                   method=method or ("POST" if data is not None else "GET"))
+        try:
+            with urllib.request.urlopen(r, timeout=10) as resp:
+                return resp.status, dict(resp.headers), resp.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as e:
+            return e.code, dict(e.headers), e.read().decode("utf-8", "replace")
+    yield app, port, req
+    httpd.shutdown(); httpd.server_close()

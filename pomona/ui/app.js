@@ -457,8 +457,8 @@ const THEMES = [["midnight", "Midnight", "#102A43", "#E8A33D"], ["graphite", "Gr
 function updLine() {
   const u = (S.status || {}).update; if (!u) return "";
   const when = u.checked ? new Date(u.checked * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}) : "not yet";
-  const st = u.state === "error" ? `Last check failed: ${u.error}` : u.latest ? `${u.latest} found` : "You have the latest";
-  return `Pomona ${u.current}. ${st} (checked ${when}). Automatic: every ${u.channel === "staging" ? "5 minutes" : "4 hours"}.`;
+  const st = u.state === "error" ? `Last check failed: ${esc(u.error)}` : u.latest ? `${esc(u.latest)} found` : "You have the latest";
+  return `Pomona ${esc(u.current)}. ${st} (checked ${when}). Automatic: every ${u.channel === "staging" ? "5 minutes" : "4 hours"}.`;
 }
 async function openSettings() {
   const cur = await api("settings");
@@ -484,7 +484,7 @@ async function openSettings() {
     $("#s-ch", m).onchange = e => api("settings", {settings: {update_channel: e.target.value}});
     $("#s-um", m).onchange = e => api("settings", {settings: {update_minutes: +e.target.value}});
     $("#s-chk", m).onclick = async () => { await api("update", {action: "check"}); $("#s-upd-line", m).textContent = "Checking…";
-      setTimeout(() => { const l = $("#s-upd-line", m); if (l) l.textContent = updLine(); }, 4000); };
+      setTimeout(() => { const l = $("#s-upd-line", m); if (l) l.innerHTML = updLine(); }, 4000); };
     m.classList.add("wide");
     $$(".sw", m).forEach(x => x.onclick = async () => { $$(".sw", m).forEach(y => y.classList.remove("on")); x.classList.add("on");
       document.documentElement.dataset.theme = x.dataset.k; await api("settings", {settings: {theme: x.dataset.k}}); });

@@ -5,7 +5,7 @@ xfail(strict=True): CI stays green, and the fix's own change must remove the mar
 while the marker is still there fails CI, so the tracker can't drift from the code).
 
 No device and no network: a fake iPod, the silent fixture and a private data folder (conftest)."""
-import json, shutil, threading, time, urllib.error, urllib.request
+import json, shutil, threading, time
 from pathlib import Path
 
 import pytest
@@ -27,26 +27,6 @@ def _cleaned_copy(src: Path, root: Path, new_title: str) -> Path:
     shutil.copy(src / "01 Intro.mp3", clean / "01 Intro.mp3")
     t = ID3(str(clean / "01 Intro.mp3")); t.setall("TIT2", [TIT2(encoding=3, text=new_title)]); t.save()
     return clean
-
-
-@pytest.fixture
-def api():
-    """A real local API on a random port (fake device, no watcher), and a small HTTP client for it."""
-    from pomona import server
-    app = server.App(fake=True, watch=False)
-    httpd = server.serve(app, 0)
-    port = httpd.server_address[1]
-
-    def req(path, data=None, headers=None, method=None):
-        r = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=data, headers=headers or {},
-                                   method=method or ("POST" if data is not None else "GET"))
-        try:
-            with urllib.request.urlopen(r, timeout=10) as resp:
-                return resp.status, dict(resp.headers), resp.read().decode("utf-8", "replace")
-        except urllib.error.HTTPError as e:
-            return e.code, dict(e.headers), e.read().decode("utf-8", "replace")
-    yield app, port, req
-    httpd.shutdown(); httpd.server_close()
 
 
 # ---- 1. tag backups overwrite each other ----------------------------------------------------------------------
@@ -90,7 +70,6 @@ def test_defect_1_fix_tags_recursive_keeps_one_backup_per_rewritten_song(tmp_pat
 
 # ---- 2. the API token is served to anyone, and any Host is accepted -------------------------------------------
 
-@pytest.mark.xfail(strict=True, reason="defect 2, fixed by WP3")
 def test_defect_2_foreign_host_is_refused(api):
     app, port, req = api
     code, _, body = req("/", headers={"Host": f"attacker.example:{port}"})
@@ -100,7 +79,6 @@ def test_defect_2_foreign_host_is_refused(api):
     assert code in (403, 421), code
 
 
-@pytest.mark.xfail(strict=True, reason="defect 2, fixed by WP3")
 def test_defect_2_foreign_origin_cannot_post(api):
     app, port, req = api
     code, _, _ = req("/api/refresh", data=b"{}", headers={"X-Token": app.token, "Content-Type": "application/json",
@@ -126,7 +104,6 @@ def test_defect_3_bad_queued_kind_does_not_kill_the_worker():
 
 # ---- 4. stored HTML injection through settings ----------------------------------------------------------------
 
-@pytest.mark.xfail(strict=True, reason="defect 4, fixed by WP3")
 def test_defect_4_theme_is_validated_and_never_written_raw(api):
     app, port, req = api
     payload = '"><img src=x onerror=alert(1)><x y="'
@@ -162,7 +139,6 @@ def test_defect_6_jobs_created_together_get_their_own_paths():
 
 # ---- 7. no security headers -----------------------------------------------------------------------------------
 
-@pytest.mark.xfail(strict=True, reason="defect 7, fixed by WP3")
 def test_defect_7_security_headers(api):
     app, port, req = api
     for path, hdr in (("/", {}), ("/api/status", {"X-Token": app.token})):

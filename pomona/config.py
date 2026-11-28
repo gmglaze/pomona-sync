@@ -8,7 +8,7 @@ Everything belongs to the user's data folder, %LOCALAPPDATA%\\Pomona (or POMONA_
   reports\\        one JSON report per job, and the old tags of every file written back
   work\\, cache\\, art\\, snapshot\\   working copies, catalogue cache, cover cache, the latest library snapshot
 """
-import copy, json, logging, os, shutil, threading
+import copy, json, logging, os, re, shutil, threading
 from pathlib import Path
 
 import fsutil
@@ -118,13 +118,59 @@ def settings() -> dict:
 
 
 _SETTINGS_LOCK = threading.Lock()
+THEMES = ("midnight", "graphite", "daylight", "aurora", "forest")
+_KEY = re.compile(r"[a-z][a-z0-9_]{0,31}")
+
+
+def _int_in(v, lo, hi):
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != int(v) or not lo <= v <= hi:
+        raise ValueError(f"must be a whole number from {lo} to {hi}")
+    return int(v)
+
+
+def _check_setting(k, v):
+    """The one value a setting may take (anything else is refused, never stored: settings are written into pages)."""
+    if k == "theme":
+        if v not in THEMES: raise ValueError(f"must be one of {', '.join(THEMES)}")
+        return v
+    if k == "show_plays":
+        if not isinstance(v, bool): raise ValueError("must be true or false")
+        return v
+    if k == "auto_refresh_minutes": return _int_in(v, 0, 1440)
+    if k == "update_minutes": return _int_in(v, 0, 10080)
+    if k == "update_channel":
+        if v not in ("production", "staging"): raise ValueError("must be production or staging")
+        return v
+    if k == "album_sort":
+        if not isinstance(v, str) or not _KEY.fullmatch(v): raise ValueError("must be a sort key")
+        return v
+    if k == "song_sort":
+        if not (isinstance(v, dict) and isinstance(v.get("k"), str) and _KEY.fullmatch(v["k"]) and v.get("dir") in (1, -1)):
+            raise ValueError('must be {"k": key, "dir": 1 or -1}')
+        return {"k": v["k"], "dir": v["dir"]}
+    raise ValueError("unknown setting")
 
 
 def save_settings(changes: dict) -> dict:
+    """Save the known settings in changes, each checked first; raises ValueError (nothing saved) on a bad value."""
+    if not isinstance(changes, dict): raise ValueError("settings must be an object")
+    clean = {}
+    for k, v in changes.items():
+        if k not in DEFAULTS: continue
+        try:
+            clean[k] = _check_setting(k, v)
+        except ValueError as e:
+            raise ValueError(f"setting {k}: {e}") from None
     with _SETTINGS_LOCK:
-        s = settings(); s.update({k: v for k, v in changes.items() if k in DEFAULTS})
+        s = settings(); s.update(clean)
         fsutil.atomic_write_json(SETTINGS, s)
         return s
+
+
+def theme() -> str:
+    """The saved theme, if it's one the app has (an older or hand-edited settings file can't put markup in a page)."""
+    t = settings().get("theme")
+    return t if t in THEMES else DEFAULTS["theme"]
 
 
 def rule_switches() -> dict:

@@ -2,7 +2,8 @@
 
   pomona                                   open the app window (default)
   pomona ui [paths...]                     same, and start checking the given album folders
-  pomona serve [--port N]                  run only the local API (for automation / a background service)
+  pomona serve [--port N]                  run only the local API (for automation / a background service);
+                                           a random port unless --port, written with the token to app.port
   pomona status                            the iPod and the last library snapshot
   pomona refresh                           read the iPod's library now
   pomona list [--album A] [--search S] [--attention]
@@ -60,7 +61,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="pomona", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd")
     p = sub.add_parser("ui"); p.add_argument("paths", nargs="*"); p.add_argument("--fake", action="store_true"); p.add_argument("--port", type=int, default=0)
-    p = sub.add_parser("serve"); p.add_argument("--port", type=int, default=8765); p.add_argument("--fake", action="store_true")
+    p = sub.add_parser("serve"); p.add_argument("--port", type=int, default=0); p.add_argument("--fake", action="store_true")
     sub.add_parser("status"); sub.add_parser("refresh")
     p = sub.add_parser("list"); p.add_argument("--album"); p.add_argument("--search"); p.add_argument("--attention", action="store_true")
     p = sub.add_parser("preview"); p.add_argument("folder"); p.add_argument("--remove-missing", action="store_true"); p.add_argument("--genre")

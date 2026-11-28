@@ -10,6 +10,11 @@ from . import __version__, config, jobs, library
 log = logging.getLogger("pomona")
 
 UI = Path(__file__).resolve().parent / "ui"
+MAX_BODY = 1 << 20          # 1 MB: the largest request the window ever sends is a list of paths
+# Sent with every response. frame-ancestors stops another page from framing the window (clickjacking); a full
+# script policy waits for the token to leave the page (review decision D1).
+SECURITY_HEADERS = {"Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'self'",
+                    "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"}
 
 
 class App:
@@ -128,7 +133,22 @@ def make_handler(app: App):
                 self.send_response(code)
             self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "max-age=86400" if cache else "no-store")
+            for k, v in SECURITY_HEADERS.items(): self.send_header(k, v)
             self.end_headers(); self.wfile.write(body)
+
+        def _origins(self):
+            port = self.server.server_address[1]
+            return {f"127.0.0.1:{port}", f"localhost:{port}"}
+
+        def _host_ok(self):
+            """Only requests addressed to this server by its own name: a web page that rebinds its own domain to
+            127.0.0.1 (DNS rebinding) still sends its domain as Host, so it is refused before it reads anything."""
+            return (self.headers.get("Host") or "").lower() in self._origins()
+
+        def _origin_ok(self):
+            """A POST from a page must come from the window itself (no Origin: the command line and scripts)."""
+            o = self.headers.get("Origin")
+            return o is None or o.lower() in {f"http://{h}" for h in self._origins()}
 
         def _authed(self, q):
             return secrets.compare_digest(self.headers.get("X-Token") or (q.get("t") or [""])[0], app.token)
@@ -149,9 +169,10 @@ def make_handler(app: App):
 
         def _get(self):
             u = urlparse(self.path); q = parse_qs(u.query)
+            if not self._host_ok(): return self._send(421, {"error": "wrong host"})
             if u.path in ("/", "/index.html"):
                 html = (UI / "index.html").read_text(encoding="utf-8").replace("{{TOKEN}}", app.token)
-                html = html.replace('<html lang="en">', f'<html lang="en" data-theme="{config.settings().get("theme", "midnight")}">')
+                html = html.replace('<html lang="en">', f'<html lang="en" data-theme="{config.theme()}">')
                 return self._send(200, html.encode(), "text/html; charset=utf-8")
             if u.path.startswith("/static/"):
                 f = (UI / u.path[len("/static/"):]).resolve()
@@ -180,9 +201,17 @@ def make_handler(app: App):
 
         def _post(self):
             u = urlparse(self.path)
+            if not self._host_ok(): return self._send(421, {"error": "wrong host"})
+            if not self._origin_ok(): return self._send(403, {"error": "forbidden origin"})
             if not self._authed({}): return self._send(403, {"error": "forbidden"})
             try:
                 n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                n = -1
+            if not 0 <= n <= MAX_BODY:
+                self.close_connection = True
+                return self._send(413 if n > MAX_BODY else 400, {"error": "request body too large" if n > MAX_BODY else "bad length"})
+            try:
                 body = json.loads(self.rfile.read(n) or b"{}")
                 kind = u.path[len("/api/"):]
                 if kind == "settings":

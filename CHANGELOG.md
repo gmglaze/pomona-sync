@@ -4,6 +4,12 @@
 
 Fixes from the 27 Nov code review (see tests/test_regressions.py):
 
+- The local API only answers requests addressed to its own name (127.0.0.1 or localhost and its port), so a web
+  page that points its own domain at your computer (DNS rebinding) can't read the window or use the API, and a
+  POST from any other page's origin is refused (defect 2). Every response sends security headers, so no other page
+  can frame the window (defect 7). Settings are checked before they're saved (the theme is one of the five), and
+  the page never shows a stored value as markup (defect 4). Request bodies are capped at 1 MB.
+- `pomona serve` uses a random port unless --port is given; the port and token are in app.port.
 - Tag backups are never overwritten and restore exactly (defects 1 and 6). Every job has its own id, so two
   albums dropped together no longer share a backup, report or working folder. A job's old tags go to
   reports\tag_backups\<job id>\, one subfolder per album folder, with a manifest of every file and its SHA-256

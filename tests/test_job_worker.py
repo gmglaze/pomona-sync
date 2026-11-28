@@ -18,7 +18,7 @@ def test_unknown_kinds_are_refused():
 def test_the_worker_survives_a_job_that_blows_up(monkeypatch):
     from pomona import jobs
     m = jobs.Manager(fake_device=True)
-    seen, real = [], m._run
+    seen = []
 
     def flaky(job):
         seen.append(job.id)
