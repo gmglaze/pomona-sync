@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- An MP3 whose stray bytes before the audio happen to look like a frame header is now read correctly: the reader
+  only locks on where a second frame follows. Before, such a file could reach the iPod with the wrong format,
+  sample rate and channel count.
+- Development: unit tests for the engine's pure logic (rustunes' signing vectors, synthetic MP3s for every frame
+  layout built by tools/make_fixtures.py, catalogue and lyrics responses shaped like the real ones, album decisions,
+  tag-cleaner and write-back edges, the sync planner's pairing rules). 541 tests; coverage 66%, gate raised to 60%.
+
 ## 1.1.0 (on staging as 1.1.0-rc.1, 28 Nov 2026)
 
 Development: every push now runs ruff, the tests with a coverage gate (55%, up from 31% before these fixes, raised at each review gate),
