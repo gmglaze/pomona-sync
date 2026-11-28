@@ -23,3 +23,34 @@ session/<date>-<topic>  ->  stage  ->  main
 files (only the silent test fixture is allowed), files over 2 MB, Windows user paths, e-mail addresses and token-shaped
 secrets. A maintainer can add private patterns of their own in a file outside the repo, named by
 `POMONA_PRIVATE_PATTERNS`, so the repo never contains the words it guards against.
+
+## The lock file
+
+The release build installs only what `requirements-lock.txt` lists: every package, at an exact version, with the
+SHA-256 of each file PyPI may serve for it, resolved for Windows and Python 3.12. It comes from
+`requirements-build.txt` (the app's `requirements.txt` plus PyInstaller, and pyflakes and pytest for the release's
+own checks). The release workflow and CI's Windows build install it with `--require-hashes` and
+`--build-constraint requirements-lock.txt`, so the setuptools that builds the one package PyPI has no wheel for is
+pinned and hash-checked too. `--build-constraint` needs pip 25.3 or later, which is why both workflows set
+`pip-version` on setup-python.
+
+Refresh it after changing `requirements.txt` or `requirements-build.txt`, when pip-audit in CI reports a locked
+version, and before a release, so the installer ships current fixes:
+
+```
+pip install uv
+uv pip compile requirements-build.txt --python-platform windows --python-version 3.12 --generate-hashes -o requirements-lock.txt --upgrade
+```
+
+Without `--upgrade`, uv keeps every pin that still fits and changes only what it must. Commit the result on a
+session branch; CI's build job proves on Windows that it installs and builds. Dependabot leaves this file alone (it
+would bump pins one at a time without resolving them together); it covers the GitHub Actions, the dev tools in
+`requirements-dev.txt` and the ranges in `requirements.txt`. When refreshing, also move `pip-version` in both
+workflows to the current pip.
+
+**Inno Setup** is pinned in `release.yml` (`INNO_VERSION` and `INNO_SHA256`) instead of using the runner image's
+copy, whose version moves with the image. To move it on: download `innosetup-<version>.exe` from
+[jrsoftware/issrc releases](https://github.com/jrsoftware/issrc/releases), check on Windows that
+`Get-AuthenticodeSignature` says `Valid` and names the Inno Setup publisher (Pyrsys B.V. for 6.7.4), then put the
+version and the `Get-FileHash` SHA-256 in both variables. Inno Setup 7 names its downloads differently
+(`innosetup-<version>-x64.exe`) and needs `installer/pomona.iss` checked, so moving to it is a change of its own.
