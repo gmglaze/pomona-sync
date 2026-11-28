@@ -208,3 +208,26 @@ def test_saved_as_v23_without_v1_keeping_the_sort_frames(tmp_path):
     assert not f.read_bytes()[-128:].startswith(b"TAG")
     tagclean._save_v23(ID3(str(f)), f, tagclean.allowed_frames(("lyrics",)))  # sort fields not kept: not carried
     assert "TSOA" not in ID3(str(f))
+
+
+# ---- the album-level values (plan_album's helpers) ---------------------------------------------------------------
+
+
+def test_only_and_shared_values():
+    assert tagclean._only({"a"}) == "a" and tagclean._only(set()) is None and tagclean._only({"a", "b"}) is None
+    one, two = tag(TSOA(encoding=3, text="Album One")), tag(TSOA(encoding=3, text="Album One"))
+    assert tagclean._values({1: one, 2: two, 3: tag()}, "TSOA") == {"Album One"}
+    assert tagclean._shared({1: one, 2: two}, "TSOA") == "Album One"
+    assert tagclean._shared({1: one, 2: two, 3: tag()}, "TSOA") is None  # one track without it
+    assert tagclean._shared({1: one, 2: tag(TSOA(encoding=3, text="Other"))}, "TSOA") is None
+    assert tagclean._shared({}, "TSOA") is None
+
+
+def test_album_genre_given_shared_or_mixed():
+    from collections import Counter
+
+    assert tagclean._album_genre(Counter({"Pop": 3}), 3, None) == ("Pop", "Pop")
+    assert tagclean._album_genre(Counter({"Pop": 2}), 3, None) == (None, "Pop")  # one track has none: filled
+    assert tagclean._album_genre(Counter({"Pop": 1, "Rock": 2}), 3, None) == (None, "Rock")  # mixed: most common
+    assert tagclean._album_genre(Counter({"Pop": 1, "Rock": 2}), 3, "Dance") == ("Dance", "Dance")
+    assert tagclean._album_genre(Counter(), 3, None) == (None, None)

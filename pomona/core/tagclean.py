@@ -23,6 +23,7 @@ Rules (preferences, 26 Nov 2026):
 - a missing cover can be supplied (defaults["cover_jpeg"], Apple's 600x600 cover)
 """
 
+import collections
 import hashlib
 import re
 from pathlib import Path
@@ -161,51 +162,56 @@ def plan_album(folder: Path, defaults: dict | None = None) -> dict:
     defaults = defaults or {}
     files = sorted(Path(folder).glob("*.mp3"))
     tags = {f: read_tags(f) for f in files}
-
-    def common(key):
-        vals = {_txt(t, key) for t in tags.values()} - {None}
-        return vals
-
-    albums = common("TALB")
-    aas = common("TPE2")
-    years = {(_txt(t, "TDRC") or _txt(t, "TYER") or "")[:4] for t in tags.values()} - {""}
+    albums, aas = _values(tags, "TALB"), _values(tags, "TPE2")
     issues = []
-    album = defaults.get("album") or (albums.pop() if len(albums) == 1 else None)
+    album = defaults.get("album") or _only(albums)
     if album is None:
         issues.append(f"album not identical or missing: {albums}")
-    aa = defaults.get("album_artist") or (aas.pop() if len(aas) == 1 else None)
+    aa = defaults.get("album_artist") or _only(aas)
     if aa is None:
         issues.append(f"album artist not identical or missing: {aas}")
-    import collections
-
     counts = collections.Counter(_txt(t, "TCON") for t in tags.values() if _txt(t, "TCON"))
-    mixed = len(counts) > 1 and not defaults.get("genre")
-    genre = defaults.get("genre") or (
-        next(iter(counts)) if len(counts) == 1 and sum(counts.values()) == len(tags) else None
-    )
-    # a mixed album (download batch, compilation) keeps each track's genre; a track without one gets the most common
-    genre_fill = defaults.get("genre") or (counts.most_common(1)[0][0] if counts else None)
+    genre, genre_fill = _album_genre(counts, len(tags), defaults.get("genre"))
     if genre is None and genre_fill is None:
         issues.append("genre missing on every track; give a default")
-    year = years.pop() if len(years) == 1 and next(iter(years)).isdigit() else None  # years may differ per track
-    sort_album = common("TSOA")
-    sort_aa = common("TSO2")
+    year = _only({(_txt(t, "TDRC") or _txt(t, "TYER") or "")[:4] for t in tags.values()} - {""})
     return {
         "files": files,
         "album": album,
         "album_artist": aa,
         "genre": genre,
         "genre_fill": genre_fill,
-        "mixed_genres": mixed,
+        "mixed_genres": len(counts) > 1 and not defaults.get("genre"),
         "genres": dict(counts),
-        "year": year,
+        "year": year if year and year.isdigit() else None,  # years may differ per track
         "issues": issues,
-        "keep_sort_album": sort_album.pop()
-        if len(sort_album) == 1 and all(_txt(t, "TSOA") for t in tags.values())
-        else None,
-        "keep_sort_aa": sort_aa.pop() if len(sort_aa) == 1 and all(_txt(t, "TSO2") for t in tags.values()) else None,
+        "keep_sort_album": _shared(tags, "TSOA"),
+        "keep_sort_aa": _shared(tags, "TSO2"),
         "width": max(2, len(str(len(files)))),
     }
+
+
+def _values(tags: dict, key: str) -> set:
+    """The different values the album's tracks have for a frame (tracks without one left out)."""
+    return {_txt(t, key) for t in tags.values()} - {None}
+
+
+def _only(values: set):
+    """The value, if there is exactly one; else None."""
+    return next(iter(values)) if len(values) == 1 else None
+
+
+def _shared(tags: dict, key: str):
+    """The value every track has, the same on all of them; else None (an album-level sort field that may stay)."""
+    return _only(_values(tags, key)) if all(_txt(t, key) for t in tags.values()) else None
+
+
+def _album_genre(counts, n_tracks: int, given):
+    """(the album's genre, the genre a track without one gets): the one given, else the one genre every track has.
+    A mixed album (download batch, compilation) keeps each track's genre; a track without one gets the most common."""
+    genre = given or (next(iter(counts)) if len(counts) == 1 and sum(counts.values()) == n_tracks else None)
+    genre_fill = given or (counts.most_common(1)[0][0] if counts else None)
+    return genre, genre_fill
 
 
 def feat_title(title: str, artist: str, album_artist: str, seps=(";",)) -> str:
