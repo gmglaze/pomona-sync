@@ -18,6 +18,18 @@ jobs:
         with: { python-version: "3.12" }
       - run: python tools/privacy_scan.py
 
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: python -m pip install -r requirements-dev.txt
+      - name: Code check (undefined names and similar)
+        run: python tools/check_code.py
+      - name: Ruff (the rule set in pyproject.toml)
+        run: python -m ruff check pomona tools tests
+
   test:
     strategy:
       fail-fast: false
@@ -29,11 +41,28 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12", cache: pip }
       - run: python -m pip install -r requirements.txt -r requirements-dev.txt
-      - name: Code check (undefined names and similar)
-        run: python tools/check_code.py
       - name: Import check
-        run: python -c "import pomona.cli, pomona.server, pomona.jobs, pomona.app, pomona.library, pomona.syncplan; import ipodsession, atcsync, grappa; print('imports ok')"
+        run: python -c "import pomona.cli, pomona.server, pomona.jobs, pomona.app, pomona.library, pomona.syncplan; import ipodsession, atcsync, grappa, fsutil; print('imports ok')"
         env: { POMONA_DATA: "${{ runner.temp }}/pomona-data" }
-      - name: Tests
-        run: python -m pytest -q
+      - name: Tests, with branch coverage (the gate is in pyproject.toml)
+        run: python -m pytest -q --cov=pomona --cov-branch --cov-report=term --cov-report=xml
         env: { POMONA_DATA: "${{ runner.temp }}/pomona-data" }
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'ubuntu-latest'
+        with: { name: coverage-xml, path: coverage.xml, retention-days: 14 }
+
+  build:
+    # The release build on every push: PyInstaller, then the exe's own selfcheck. A module the build leaves out
+    # fails here, days before a release would.
+    runs-on: windows-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: python -m pip install -r requirements.txt pyinstaller
+      - name: Stamp the build
+        shell: pwsh
+        run: '"BUILD_VERSION = `"0.0.0-ci.${{ github.run_number }}`"" | Out-File -FilePath pomona/_build.py -Encoding utf8'
+      - run: python tools/build_exe.py
+      - run: python tools/smoke_test.py dist/Pomona

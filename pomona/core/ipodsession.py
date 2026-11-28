@@ -1,7 +1,7 @@
 """Shared iPod connection for Pomona (upload, replace, remove):
 find the one USB iPod, back up its music database, check the sync anchor against iTunes' copy, and hand out
 signed sync sessions that never move the anchor."""
-import asyncio, contextlib, os, shutil, socket, struct, tempfile
+import asyncio, contextlib, os, socket, struct, tempfile
 from pathlib import Path
 
 import plan

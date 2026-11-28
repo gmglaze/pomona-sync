@@ -21,7 +21,7 @@ Rules (preferences, 26 Nov 2026):
   end of the title AND the filename
 - a missing cover can be supplied (defaults["cover_jpeg"], Apple's 600x600 cover)
 """
-import hashlib, io, re, shutil
+import hashlib, re
 from pathlib import Path
 
 POLICY_VERSION = 2
@@ -132,7 +132,7 @@ def plan_album(folder: Path, defaults: dict = None) -> dict:
     def common(key):
         vals = {_txt(t, key) for t in tags.values()} - {None}
         return vals
-    albums = common("TALB"); aas = common("TPE2"); genres = common("TCON"); years = {(_txt(t, "TDRC") or _txt(t, "TYER") or "")[:4] for t in tags.values()} - {""}
+    albums = common("TALB"); aas = common("TPE2"); years = {(_txt(t, "TDRC") or _txt(t, "TYER") or "")[:4] for t in tags.values()} - {""}
     issues = []
     album = defaults.get("album") or (albums.pop() if len(albums) == 1 else None)
     if album is None: issues.append(f"album not identical or missing: {albums}")
@@ -292,7 +292,7 @@ def clean_album(folder: Path, out_dir: Path, defaults: dict = None) -> dict:
         for fr in carry: t.add(fr)
         t.save(str(dst), v2_version=3, v1=0)
         try:
-            from mutagen.apev2 import APEv2, APENoHeaderError
+            from mutagen.apev2 import APEv2
             APEv2(str(dst)).delete(str(dst)); changes.append("removed APEv2 block")
         except Exception:
             pass

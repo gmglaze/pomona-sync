@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+Development: every push now runs ruff, the tests with a coverage gate (45% to start, raised at each review gate),
+and the full Windows build with the exe's selfcheck, so a module the build leaves out shows up before a release.
+The release and the check share tools/build_exe.py, which lists the core modules itself.
+
 - A title whose only change is a space removed from the end now reaches the iPod; before, the update was
   skipped and the album's send ended with CHECK.
 

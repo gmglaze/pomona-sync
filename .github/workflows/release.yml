@@ -39,29 +39,10 @@ jobs:
           Get-Content pomona/_build.py
 
       - name: Build the app
-        run: >
-          pyinstaller --noconfirm --windowed --name Pomona --icon pomona/ui/pomona.ico
-          --paths pomona/core
-          --add-data "pomona/ui;pomona/ui" --add-data "pomona/default_rules.json;pomona"
-          --collect-all pymobiledevice3 --collect-all webview
-          --exclude-module av --exclude-module IPython --exclude-module jedi --exclude-module parso
-          --exclude-module matplotlib --exclude-module tkinter
-          --hidden-import plan --hidden-import atcsync --hidden-import grappa --hidden-import ipodsession
-          --hidden-import tagclean --hidden-import tagwriteback --hidden-import albumcheck --hidden-import catalog
-          --hidden-import cover --hidden-import lyricscheck --hidden-import mp3info --hidden-import fsutil --hidden-import pomona._build
-          Pomona.pyw
+        run: python tools/build_exe.py
 
       - name: Smoke test the build
-        shell: pwsh
-        env: { POMONA_DATA: "${{ runner.temp }}/pomona-smoke" }
-        run: |
-          if (!(Test-Path dist/Pomona/_internal/pomona/ui/index.html)) { throw "the UI files are missing from the build" }
-          $out = Join-Path $PWD "selfcheck.txt"          # absolute: the app works from its own folder
-          $p = Start-Process -FilePath dist/Pomona/Pomona.exe -ArgumentList @("selfcheck", "--out", "`"$out`"") -PassThru -Wait -NoNewWindow
-          Get-Content $out
-          if ($p.ExitCode -ne 0) { throw "the build is missing modules the app needs" }
-          $n = (Get-ChildItem dist/Pomona -Recurse -File).Count; $mb = [math]::Round(((Get-ChildItem dist/Pomona -Recurse -File | Measure-Object Length -Sum).Sum / 1MB), 1)
-          "build: $n files, $mb MB"
+        run: python tools/smoke_test.py dist/Pomona
 
       - name: Build the installer
         shell: pwsh

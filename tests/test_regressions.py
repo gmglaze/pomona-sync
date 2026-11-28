@@ -122,7 +122,7 @@ def test_defect_5_unreadable_rules_are_kept_and_reported():
     config.RULES.write_text(typo, encoding="utf-8")
     config.rules()
     assert config.rules_problem(), "a rules.json that doesn't parse must be reported"
-    with pytest.raises(Exception):
+    with pytest.raises(config.RulesFileError):
         config.save_rule_switches({"lyrics": False})       # must refuse to write over a file it couldn't read
     kept = [p.read_text(encoding="utf-8") for p in (config.RULES, config.RULES.with_name("rules.json.bad")) if p.exists()]
     assert typo in kept, "the user's own rules file must not be lost"

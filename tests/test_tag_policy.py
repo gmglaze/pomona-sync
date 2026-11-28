@@ -1,5 +1,4 @@
 """The tag policy (allowlist, 27 Nov 2026): what survives, what is removed, what gets filled, and that it is idempotent."""
-from pathlib import Path
 
 from mutagen.id3 import (APIC, COMM, GEOB, ID3, PRIV, POPM, TALB, TBPM, TCAT, TCMP, TCOM, TCON, TCOP, TDES, TDRC, TGID,
                          TIPL, TIT1, TIT2, TLEN, TPE1, TPE2, TPOS, TPUB, TRCK, TSOP, TSRC, TXXX, USLT, WOAR)

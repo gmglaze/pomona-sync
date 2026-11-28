@@ -7,6 +7,10 @@ build/
 dist/
 *.egg-info/
 .pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+.ruff_cache/
 
 # Never commit a user's data: device database backups, reports, state, rules, settings, music
 backups/

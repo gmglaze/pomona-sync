@@ -9,7 +9,7 @@ audio (title and length), then the same track number. Then for each folder track
 and for each iPod track whose number is not in the folder:
   remove   only if the caller asks (remove_missing), since a partial folder would otherwise empty the album
 """
-import re, shutil
+import shutil
 from pathlib import Path
 
 import plan

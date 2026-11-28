@@ -25,10 +25,10 @@
   pomona remove-duplicates [--yes]         remove exact second copies inside albums
 
 Without --yes, send / replace / remove only show what they would do."""
-import argparse, json, os, sys, time
+import argparse, os, time
 from pathlib import Path
 
-from . import config, jobs, library
+from . import config, jobs
 
 
 def _mgr():

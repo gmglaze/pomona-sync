@@ -10,7 +10,6 @@
 - Only an installed copy updates itself; running from source just reports what is available.
 """
 import hashlib, json, logging, os, re, subprocess, sys, threading, time, urllib.error, urllib.request
-from pathlib import Path
 
 from . import __version__, config
 

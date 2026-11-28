@@ -16,7 +16,6 @@ from mp3info import analyse
 
 
 def local_tracks(folder: Path) -> list:
-    from mutagen.id3 import ID3
     out = []
     for f in sorted(Path(folder).glob("*.mp3")):
         t = tagclean.read_tags(f); trk = tagclean._txt(t, "TRCK") or ""
