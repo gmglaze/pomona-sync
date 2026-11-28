@@ -1,8 +1,9 @@
 # Changelog
 
-## 1.0.0 (unreleased)
+## 1.0.0 (27 Nov 2026)
 
-First public version, renamed from its working title.
+First public version, renamed from its working title. Promoted from 1.0.0-rc.7, which ran on the maintainer's
+PC (self-updated from rc.5, read a 12,800-song library with PASS).
 
 1.0.0-rc.7 (rc.6 was built but not published: its smoke test looked for the selfcheck report in the wrong folder):
 
