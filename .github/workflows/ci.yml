@@ -29,12 +29,28 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with: { python-version: "3.12", cache: pip }
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: requirements-dev.txt }
       - run: python -m pip install -r requirements-dev.txt
       - name: Code check (undefined names and similar)
         run: python tools/check_code.py
       - name: Ruff (the rule set in pyproject.toml)
         run: python -m ruff check pomona tools tests
+      - name: Bandit, the security lint (each skip is explained in pyproject.toml)
+        run: python -m bandit -c pyproject.toml -r pomona -q
+
+  audit:
+    # Known vulnerabilities (PyPI's advisory data) in the exact versions the release build installs.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: requirements-dev.txt }
+      - run: python -m pip install -r requirements-dev.txt
+      - name: pip-audit of requirements-lock.txt (read as written, nothing installed)
+        run: python -m pip_audit -r requirements-lock.txt --disable-pip --strict --progress-spinner off
 
   test:
     # Every Python the app supports (pyproject requires-python), on both systems. The installer ships 3.12.
@@ -51,7 +67,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with: { python-version: "${{ matrix.python }}", cache: pip }
+        with: { python-version: "${{ matrix.python }}", cache: pip, cache-dependency-path: "requirements*.txt" }
       - run: python -m pip install -r requirements.txt -r requirements-dev.txt
       - name: Import check
         run: python -c "import pomona.cli, pomona.server, pomona.jobs, pomona.app, pomona.library, pomona.syncplan; from pomona.core import ipodsession, atcsync, grappa, fsutil; print('imports ok')"

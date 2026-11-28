@@ -26,7 +26,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pytest-cov>=5", "pyflakes>=3", "ruff>=0.6"]
+dev = ["pytest>=8", "pytest-cov>=5", "pyflakes>=3", "ruff>=0.6", "bandit>=1.9", "pip-audit>=2.10"]   # CI pins them: requirements-dev.txt
 
 [project.scripts]
 pomona = "pomona.cli:main"
@@ -64,3 +64,20 @@ line-length = 160          # a starting point; the reformat (review WP8) brings 
 [tool.ruff.lint]
 # A starting set that the code passes today, so CI stops new problems; WP8 widens it after the reformat.
 select = ["F", "E9", "PLE", "B006", "B008", "B017"]
+
+[tool.bandit]
+# Security lint, run in CI as: bandit -c pyproject.toml -r pomona
+# Reviewed 28 Nov 2026. Findings with a fix were fixed in the code (B324 cache keys, B608 SQL text, B310 cover URLs);
+# each test below is skipped for the reason given. Look again when the code a reason describes changes.
+skips = [
+  "B110",  # try/except/pass (10): a reliability issue, not a security one; WP14 makes each log or catch something specific
+  "B305",  # AES-ECB in core/grappa.py: the iPod's sync protocol wraps one 16-byte key block that way; not our choice
+  "B310",  # urlopen (9): fixed https bases (Apple, lrclib, GitHub's API), the app's own http://127.0.0.1 API, Apple
+           # cover URLs that catalog.art600 passes only as https, and release files named by GitHub's API, which
+           # the updater checks against the release's SHA-256 (integrity only, review U1; WP17 adds a signature)
+  "B311",  # random in core/atcsync.py: new database ids and file names on the iPod, not secrets
+  "B404",  # importing subprocess: every call passes an argument list, never a shell string
+  "B603",  # subprocess without a shell (4): fixed programs (tasklist, explorer, Edge) and the downloaded installer,
+           # whose trust is the updater's check above, not the call
+  "B607",  # tasklist and explorer by name: Windows system tools; whoever controls PATH controls the user already
+]
