@@ -21,6 +21,8 @@ class _Window:
         self.events = types.SimpleNamespace(closing=_Event(), shown=_Event(), loaded=_Event())
         self.dom = types.SimpleNamespace(get_element=lambda sel: _Element())
     def evaluate_js(self, js): return None
+    def create_confirmation_dialog(self, title, message):   # asked when a device job is still running at close
+        self.asked = (title, message); return True
 
 
 def test_window_starts_and_closes(monkeypatch):
