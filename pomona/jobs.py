@@ -7,10 +7,10 @@ import asyncio, datetime, itertools, json, logging, os, queue, secrets, shutil, 
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-import albumcheck, cover, fsutil, plan, tagclean, tagwriteback
-from atcsync import SyncError
-from ipodsession import Ipod
 from . import config, library, syncplan
+from .core import albumcheck, cover, fsutil, plan, tagclean, tagwriteback
+from .core.atcsync import SyncError
+from .core.ipodsession import Ipod
 
 _ids = itertools.count(1)
 log = logging.getLogger("pomona")
@@ -385,7 +385,7 @@ class Manager:
         (or the single), never a remix's art for an original (titles must match exactly, remix text included).
         params {"images": {sync_id: image path}} sets (or replaces) covers from your own image files instead."""
         import urllib.request
-        import catalog
+        from .core import catalog
         async with self._ipod(job) as ip:
             rows = plan.find_items(ip.bdir)
             c, tmp = plan.open_copy(ip.bdir)

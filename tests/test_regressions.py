@@ -34,8 +34,7 @@ def _cleaned_copy(src: Path, root: Path, new_title: str) -> Path:
 def test_defect_1_tag_backups_never_overwrite(tmp_path):
     """Two folders written back by one job, each holding '01 Intro.mp3': both old tag sets are kept, and each
     restores its own file."""
-    import pomona  # noqa: F401  (puts the core modules on the path)
-    import tagwriteback
+    from pomona.core import tagwriteback
     bk = tmp_path / "backups_of_one_job"
     srcs = {}
     for alb in ("AlbumA", "AlbumB"):

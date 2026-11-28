@@ -16,7 +16,7 @@ Our own rule: the Media anchor is kept at the value iTunes' copy expects
 import asyncio, datetime, plistlib, random, string, struct, zlib
 from pathlib import Path
 
-from grappa import HOST_REQUEST, FixedHostSession
+from .grappa import HOST_REQUEST, FixedHostSession
 
 STAGING = "iTunes_Control/Sync/Media"
 OPFILE = f"{STAGING}/Sync_00000000.plist"

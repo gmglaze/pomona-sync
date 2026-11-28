@@ -179,7 +179,7 @@ def main(argv=None):
 
 
 def _restore_tags(where, only=None, apply=False, into=None):
-    import tagwriteback
+    from .core import tagwriteback
     try:
         entries = (tagwriteback.legacy_entries(where, into) if into
                    else tagwriteback.find_entries(where, config.REPORTS / "tag_backups"))
@@ -197,7 +197,8 @@ def _selfcheck(out=None):
     """Import every module the app loads when it talks to a device, so a build that left one out fails before release."""
     import importlib, traceback
     names = ["pomona.app", "pomona.server", "pomona.jobs", "pomona.library", "pomona.syncplan", "pomona.updater",
-             "ipodsession", "atcsync", "grappa", "plan", "tagclean", "tagwriteback", "fsutil", "albumcheck", "catalog", "cover", "lyricscheck", "mp3info",
+             *(f"pomona.core.{m}" for m in ("ipodsession", "atcsync", "grappa", "plan", "tagclean", "tagwriteback", "fsutil", "albumcheck",
+                                            "catalog", "cover", "lyricscheck", "mp3info")),
              "pymobiledevice3.usbmux", "pymobiledevice3.lockdown", "pymobiledevice3.services.afc", "mutagen.id3", "PIL.Image",
              "cryptography.hazmat.primitives.ciphers"]
     if os.name == "nt": names += ["webview", "webview.dom", "webview.platforms.edgechromium"]

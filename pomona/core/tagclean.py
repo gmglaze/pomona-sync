@@ -195,7 +195,7 @@ def is_korean(names: list, kpop_artists: list) -> bool:
 
 def clean_album(folder: Path, out_dir: Path, defaults: dict = None) -> dict:
     from mutagen.id3 import ID3, TALB, TPE2, TCON, TYER, TRCK, APIC, TSOA, TSO2, TIT2
-    from cover import normalise
+    from .cover import normalise
     p = plan_album(folder, defaults)
     if p["issues"]:
         raise ValueError("; ".join(p["issues"]))

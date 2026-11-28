@@ -4,8 +4,7 @@ from mutagen.id3 import (APIC, COMM, GEOB, ID3, PRIV, POPM, TALB, TBPM, TCAT, TC
                          TIPL, TIT1, TIT2, TLEN, TPE1, TPE2, TPOS, TPUB, TRCK, TSOP, TSRC, TXXX, USLT, WOAR)
 
 from conftest import jpeg, make_track
-import pomona  # noqa: F401  (puts the core modules on the path)
-import tagclean
+from pomona.core import tagclean
 
 JUNK = lambda: [TPUB(encoding=3, text="Label"), TSRC(encoding=3, text="USABC2400001"), TCOP(encoding=3, text="(c) Label"),
                 TLEN(encoding=3, text="999999"), TIPL(encoding=3, people=[["producer", "X"]]),

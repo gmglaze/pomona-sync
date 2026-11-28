@@ -6,8 +6,7 @@ from pathlib import Path
 import pytest
 from mutagen.id3 import ID3, TALB, TIT2, TPE1, TRCK
 
-import pomona  # noqa: F401  (the core modules on the path)
-import fsutil, tagwriteback
+from pomona.core import fsutil, tagwriteback
 from conftest import make_track
 
 

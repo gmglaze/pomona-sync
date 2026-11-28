@@ -248,6 +248,6 @@ def serve(app: App, port: int = 0) -> ThreadingHTTPServer:
     httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(app))
     httpd.daemon_threads = True
     threading.Thread(target=httpd.serve_forever, daemon=True, name="http").start()
-    import fsutil
+    from .core import fsutil
     fsutil.atomic_write_json(config.DATA / "app.port", {"port": httpd.server_address[1], "token": app.token, "pid": os.getpid()})
     return httpd

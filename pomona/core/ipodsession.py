@@ -4,8 +4,8 @@ signed sync sessions that never move the anchor."""
 import asyncio, contextlib, os, socket, struct, tempfile
 from pathlib import Path
 
-import plan
-from atcsync import AtcSession, SyncError, itunescdb_info, library_id_from_prefs
+from . import plan
+from .atcsync import AtcSession, SyncError, itunescdb_info, library_id_from_prefs
 
 FILES = ["iTunes_Control/iTunes/MediaLibrary.sqlitedb", "iTunes_Control/iTunes/MediaLibrary.sqlitedb-wal",
          "iTunes_Control/iTunes/MediaLibrary.sqlitedb-shm", "iTunes_Control/iTunes/iTunesCDB",

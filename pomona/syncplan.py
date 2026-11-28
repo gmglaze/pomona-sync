@@ -12,9 +12,9 @@ and for each iPod track whose number is not in the folder:
 import shutil
 from pathlib import Path
 
-import plan
-from catalog import title_key
-from tagclean import title_marker
+from .core import plan
+from .core.catalog import title_key
+from .core.tagclean import title_marker
 
 META = (("title", "title"), ("artist", "artist"), ("genre", "genre"), ("year", "year"), ("bpm", "bpm"), ("content_rating", "content_rating"))
 

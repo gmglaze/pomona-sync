@@ -3,7 +3,7 @@ Used only to exercise the app and its UI without a device; its verdicts read CHE
 import asyncio, shutil, tempfile
 from pathlib import Path
 
-import plan
+from .core import plan
 
 
 class _Afc:

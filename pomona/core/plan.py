@@ -3,8 +3,8 @@ Pure functions, no device access, so they can be tested offline on any database 
 import shutil, sqlite3, tempfile
 from pathlib import Path
 
-from mp3info import analyse
-from atcsync import random_pid, permanent_path
+from .atcsync import permanent_path, random_pid
+from .mp3info import analyse
 
 
 def open_copy(dbdir: Path):
@@ -68,7 +68,7 @@ def art_id_allocator(db: dict, artworkdb_next: int = 0, state_file: Path = None)
         v = nxt[0]; db["art_tokens"].add(v); nxt[0] += 1
         if state_file:
             state["next_art_id"] = nxt[0]
-            import fsutil
+            from . import fsutil
             fsutil.atomic_write_json(state_file, state)
         return v
     return alloc
@@ -196,7 +196,7 @@ def plan_inserts(db: dict, tracks: list, now=None, art_alloc=None, album_pid=Non
                                    "skip_count_user": 0, "has_been_played": False, **keep.get("stats", {})}})
         art = None
         if art_alloc is not None:
-            from cover import front_cover, normalise
+            from .cover import front_cover, normalise
             raw = front_cover(Path(t["path"]).read_bytes())
             if raw:
                 art, _ = normalise(raw)

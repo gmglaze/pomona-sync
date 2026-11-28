@@ -11,7 +11,7 @@ Everything belongs to the user's data folder, %LOCALAPPDATA%\\Pomona (or POMONA_
 import copy, json, logging, os, re, shutil, threading
 from pathlib import Path
 
-import fsutil
+from .core import fsutil
 
 log = logging.getLogger("pomona")
 

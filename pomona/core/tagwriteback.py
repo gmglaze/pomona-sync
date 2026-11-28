@@ -12,12 +12,12 @@ beside it, then os.replace), so a crash or a locked file never leaves a half-wri
 Restore with `pomona restore-tags <job uid | backup folder | music folder>` (a dry run unless --yes); it refuses
 any file whose content changed since the write-back.
 
-  python tagwriteback.py <cleaned folder> <source folder> <backup folder>
+  python -m pomona.core.tagwriteback <cleaned folder> <source folder> <backup folder>
 """
 import datetime, hashlib, json, re, sys
 from pathlib import Path
 
-import fsutil
+from . import fsutil
 
 MAGIC = b"POMONA-TAGBAK-1\n"
 OLD_MAGICS = (b"IPODSYNC-TAGBAK-1\n",)   # backups written before the rename still restore
@@ -37,7 +37,7 @@ def _sha(b: bytes) -> str:
 
 def split(b: bytes):
     """-> (front tag bytes, audio bytes, back tag bytes)"""
-    from tagclean import audio_region
+    from .tagclean import audio_region
     a = audio_region(b)
     i = b.find(a) if a else len(b)
     return b[:i], a, b[i + len(a):]
@@ -202,5 +202,4 @@ def restore_entries(entries: list, only: str = None, apply: bool = False, log=pr
 
 
 if __name__ == "__main__":
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
     write_back(*map(Path, sys.argv[1:4]))

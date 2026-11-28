@@ -11,8 +11,8 @@ A title or filename already carrying EXPLICIT or CLEAN keeps it.
 import re, urllib.request
 from pathlib import Path
 
-import catalog, lyricscheck, tagclean
-from mp3info import analyse
+from . import catalog, lyricscheck, tagclean
+from .mp3info import analyse
 
 
 def local_tracks(folder: Path) -> list:

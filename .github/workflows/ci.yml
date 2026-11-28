@@ -42,7 +42,7 @@ jobs:
         with: { python-version: "3.12", cache: pip }
       - run: python -m pip install -r requirements.txt -r requirements-dev.txt
       - name: Import check
-        run: python -c "import pomona.cli, pomona.server, pomona.jobs, pomona.app, pomona.library, pomona.syncplan; import ipodsession, atcsync, grappa, fsutil; print('imports ok')"
+        run: python -c "import pomona.cli, pomona.server, pomona.jobs, pomona.app, pomona.library, pomona.syncplan; from pomona.core import ipodsession, atcsync, grappa, fsutil; print('imports ok')"
         env: { POMONA_DATA: "${{ runner.temp }}/pomona-data" }
       - name: Tests, with branch coverage (the gate is in pyproject.toml)
         run: python -m pytest -q --cov=pomona --cov-branch --cov-report=term --cov-report=xml

@@ -5,7 +5,7 @@ Ids (pids) are 64-bit and are sent to the UI as strings, since JavaScript number
 import asyncio, collections, datetime, json, re, shutil, threading
 from pathlib import Path
 
-import plan
+from .core import plan
 from . import config
 
 ART_BASES = ["iTunes_Control/iTunes/Artwork/Originals", "iTunes_Control/Artwork/Originals"]
@@ -80,7 +80,7 @@ def build_snapshot(dbdir: Path, device: dict = None, space: dict = None) -> dict
 def _dupes(ts):
     """Exact second copies inside one album: same title, artist, length (within 1.5 s) and file size.
     Returns the ids to remove; the copy with the most plays (then the oldest) stays."""
-    from catalog import title_key
+    from .core.catalog import title_key
     groups = collections.defaultdict(list)
     for t in ts:
         groups[(title_key(t["title"]), title_key(t["artist"]), t["size"])].append(t)
