@@ -9,7 +9,7 @@ audio (title and length), then the same track number. Then for each folder track
 and for each iPod track whose number is not in the folder:
   remove   only if the caller asks (remove_missing), since a partial folder would otherwise empty the album
 """
-import shutil
+import json, shutil
 from pathlib import Path
 
 from .core import plan
@@ -26,13 +26,14 @@ def ipod_album(dbdir: Path, album: str, album_artist: str) -> list:
         rows = [t for t in plan.find_items(dbdir, album=None) if (t["album"] or "").casefold() == album.casefold()
                 and (t["album_artist"] or "").casefold() == (album_artist or "").casefold()]
     if rows:
+        pids = json.dumps([int(r["item_pid"]) for r in rows])     # one bound parameter, read back with json_each
         c, tmp = plan.open_copy(dbdir)
         try:
             fmt = {pid: (br, sr) for pid, br, sr in c.execute(
-                f"select item_pid, bit_rate, sample_rate from item_playback where item_pid in ({','.join(str(r['item_pid']) for r in rows)})")}
+                "select item_pid, bit_rate, sample_rate from item_playback where item_pid in (select value from json_each(?))", (pids,))}
             extra = {pid: (g, y, b, cr) for pid, g, y, b, cr in c.execute(
-                f"""select i.item_pid, g.genre, e.year, e.bpm, e.content_rating from item i join item_extra e using(item_pid)
-                    left join genre g on g.genre_id=i.genre_id where i.item_pid in ({','.join(str(r['item_pid']) for r in rows)})""")}
+                """select i.item_pid, g.genre, e.year, e.bpm, e.content_rating from item i join item_extra e using(item_pid)
+                    left join genre g on g.genre_id=i.genre_id where i.item_pid in (select value from json_each(?))""", (pids,))}
         finally:
             c.close(); shutil.rmtree(tmp, ignore_errors=True)
         for r in rows:

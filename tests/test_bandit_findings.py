@@ -66,3 +66,34 @@ def test_a_lyrics_answer_cached_before_the_hash_change_is_still_found(tmp_path):
     cached = {"found": True, "instrumental": False, "strong": 0, "mild": 0, "labels": [], "match": "cached"}
     (tmp_path / f"lyr_{key}.json").write_text(json.dumps(cached))
     assert lyricscheck.check("Example Artist", "First Song", "Album One", 1.5, tmp_path) == cached
+
+
+def test_ipod_album_reads_each_tracks_format_and_extras_from_the_database(monkeypatch, tmp_path):
+    # bandit B608: these two queries built their IN (...) list into the SQL text. The ids now go in as one bound
+    # parameter; ids at both ends of SQLite's 64-bit range must still match exactly.
+    import sqlite3
+    from pomona import syncplan
+    from pomona.core import plan
+    big, neg, plain, other = 2**63 - 25, -(2**62) - 3, 4242, 777
+    db = sqlite3.connect(tmp_path / "MediaLibrary.sqlitedb")
+    db.executescript("""
+        create table item (item_pid integer primary key, genre_id integer);
+        create table item_extra (item_pid integer primary key, year integer, bpm integer, content_rating integer);
+        create table item_playback (item_pid integer primary key, bit_rate integer, sample_rate real);
+        create table genre (genre_id integer primary key, genre text);
+        insert into genre values (1, 'Example Genre');
+    """)
+    db.executemany("insert into item values (?, ?)", [(big, 1), (neg, None), (plain, 1), (other, 1)])
+    db.executemany("insert into item_extra values (?, ?, ?, ?)", [(big, 2026, 128, 1), (neg, 1999, 0, 0), (plain, 2001, 90, 2),
+                                                                   (other, 1980, 60, 0)])
+    db.executemany("insert into item_playback values (?, ?, ?)", [(big, 320, 44100.0), (neg, 128, 48000.0), (other, 96, 22050.0)])
+    db.commit(); db.close()
+    rows = [{"item_pid": p, "album": "Album One", "album_artist": "Example Artist"} for p in (big, neg, plain)]
+    monkeypatch.setattr(plan, "find_items", lambda dbdir, album=None, album_artist=None: [dict(r) for r in rows])
+
+    got = {r["item_pid"]: r for r in syncplan.ipod_album(tmp_path, "Album One", "Example Artist")}
+    assert set(got) == {big, neg, plain}
+    pick = lambda r: (r["bit_rate"], r["sample_rate"], r["genre"], r["year"], r["bpm"], r["content_rating"])  # noqa: E731
+    assert pick(got[big]) == (320, 44100.0, "Example Genre", 2026, 128, 1)
+    assert pick(got[neg]) == (128, 48000.0, None, 1999, 0, 0)
+    assert pick(got[plain]) == (None, None, "Example Genre", 2001, 90, 2)       # no playback row: format unknown
