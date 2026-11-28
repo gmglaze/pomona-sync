@@ -78,7 +78,7 @@ def desktop(monkeypatch):
 
     monkeypatch.setattr(appmod, "App", Recorded)
     exits = []
-    monkeypatch.setattr(appmod.os, "_exit", lambda code: exits.append(code))
+    monkeypatch.setattr(appmod.os, "_exit", exits.append)
     started["exits"] = exits
     return started
 
@@ -102,7 +102,7 @@ def test_the_browser_fallback_gets_the_token_in_the_url_fragment(monkeypatch):
     monkeypatch.setitem(sys.modules, "webview", None)  # no pywebview: the Edge (or browser) window instead
     monkeypatch.setattr(appmod, "_running_instance", lambda: None)
     opened = []
-    monkeypatch.setattr(appmod, "_fallback", lambda url: opened.append(url))
+    monkeypatch.setattr(appmod, "_fallback", opened.append)
     appmod.run([], fake=True, port=0)
     info = json.loads((config.DATA / "app.port").read_text())
     assert opened == [f"http://127.0.0.1:{info['port']}/#t={info['token']}"]

@@ -72,12 +72,12 @@ line-ending = "auto"
 select = [
   "E", "W",  # pycodestyle: errors and warnings, line length included
   "F",       # pyflakes: undefined names, unused imports and variables
-  "PLE",     # pylint errors
   "B",       # bugbear: likely bugs and design problems
   "I",       # import sorting
   "UP",      # pyupgrade: the Python 3.12 spelling of things
   "RUF",     # ruff's own rules (implicit Optional, unused noqa and unpacked names, ambiguous characters)
   "SIM",     # simpler spellings of the same thing
+  "PLE", "PLW",  # pylint errors and warnings
 ]
 ignore = [
   "SIM105",  # try/except/pass -> contextlib.suppress: WP14 first decides each silent except (log it or narrow

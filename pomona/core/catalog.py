@@ -40,7 +40,7 @@ def get_json(url: str, cache_dir: Path, max_age_days: float = 30, timeout: float
     f = cache_dir / (hashlib.sha1(url.encode(), usedforsecurity=False).hexdigest()[:20] + ".json")
     if f.exists() and time.time() - f.stat().st_mtime < max_age_days * 86400:
         return json.loads(f.read_text(encoding="utf-8"))
-    global _last
+    global _last  # noqa: PLW0603 - the rate limiter's clock; WP15 makes it a thread-safe object
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
     for wait in (*RETRY_WAITS, None):
         gap = time.time() - _last

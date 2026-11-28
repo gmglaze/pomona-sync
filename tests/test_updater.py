@@ -493,12 +493,20 @@ def test_the_minisign_tool_verifies_our_signature(tmp_path):
     f.write_bytes(b"installer")
     (tmp_path / "Pomona-Setup.exe.minisig").write_text(signature(b"installer", "v1.0.0"))
     r = subprocess.run(
-        ["minisign", "-V", "-H", "-m", str(f), "-P", PUBLIC], capture_output=True, text=True, stdin=subprocess.DEVNULL
+        ["minisign", "-V", "-H", "-m", str(f), "-P", PUBLIC],
+        check=False,
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
     )
     assert r.returncode == 0 and "tag:v1.0.0" in r.stdout, r.stdout + r.stderr
     f.write_bytes(b"installe!")
     r = subprocess.run(
-        ["minisign", "-V", "-m", str(f), "-P", PUBLIC], capture_output=True, text=True, stdin=subprocess.DEVNULL
+        ["minisign", "-V", "-m", str(f), "-P", PUBLIC],
+        check=False,
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
     )
     assert r.returncode != 0
 
@@ -512,6 +520,7 @@ def test_the_minisign_tool_signs_with_a_key_from_gen_signing_key(tmp_path, monke
     f.write_bytes(b"installer")
     r = subprocess.run(
         ["minisign", "-S", "-s", str(key), "-m", str(f), "-t", "file:Pomona-Setup.exe tag:v1.0.0"],
+        check=False,
         capture_output=True,
         text=True,
         stdin=subprocess.DEVNULL,

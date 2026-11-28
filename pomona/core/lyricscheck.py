@@ -52,7 +52,7 @@ def scan(text: str) -> dict:
 
 
 def _get(url, timeout=12):
-    global _last
+    global _last  # noqa: PLW0603 - the rate limiter's clock; WP15 makes it a thread-safe object
     gap = time.time() - _last
     if gap < 1.0:
         time.sleep(1.0 - gap)

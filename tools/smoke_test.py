@@ -18,7 +18,9 @@ def main(folder="dist/Pomona") -> int:
         return 1
     out = Path(tempfile.mkdtemp()) / "selfcheck.txt"  # absolute: the app runs from its own folder
     env = {**os.environ, "POMONA_DATA": str(Path(tempfile.mkdtemp()) / "pomona-smoke")}
-    rc = subprocess.run([str(d / "Pomona.exe"), "selfcheck", "--out", str(out)], env=env, timeout=300).returncode
+    rc = subprocess.run(
+        [str(d / "Pomona.exe"), "selfcheck", "--out", str(out)], check=False, env=env, timeout=300
+    ).returncode
     print(out.read_text(encoding="utf-8") if out.exists() else "FAIL: selfcheck wrote no report")
     files = [p for p in d.rglob("*") if p.is_file()]
     print(f"build: {len(files)} files, {sum(p.stat().st_size for p in files) / 1048576:.1f} MB")

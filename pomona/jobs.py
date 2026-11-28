@@ -66,6 +66,7 @@ def itunes_running(max_age: float = 5.0) -> bool:
         try:
             out = subprocess.run(
                 ["tasklist", "/FI", "IMAGENAME eq iTunes.exe"],
+                check=False,
                 capture_output=True,
                 text=True,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),

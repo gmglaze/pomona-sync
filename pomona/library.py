@@ -149,11 +149,11 @@ def _dupes(ts):
     for g in groups.values():
         if len(g) < 2:
             continue
-        g = [x for x in g if abs(x["ms"] - g[0]["ms"]) <= 1500]
-        if len(g) < 2:
+        same = [x for x in g if abs(x["ms"] - g[0]["ms"]) <= 1500]
+        if len(same) < 2:
             continue
-        g.sort(key=lambda x: (-x["plays"], x["added"] or ""))
-        out += [x["id"] for x in g[1:]]
+        same.sort(key=lambda x: (-x["plays"], x["added"] or ""))
+        out += [x["id"] for x in same[1:]]
     return out
 
 
