@@ -491,6 +491,7 @@ async function openSettings() {
     ${tog("catalog", "Check albums against Apple's catalogue", "Official titles, explicit flags, missing tracks.")}
     ${tog("fetch_cover", "Use Apple's cover when an album has none", "Exact album matches only.")}
     ${tog("lyrics", "Screen published lyrics for explicit words", "Counts only; lyrics are never stored or shown.")}
+    <label class="set-row"><span>Accept automation requests<small>Lets scripts and Claude on this PC send jobs as files in Pomona's automation folder. Each is checked like the window's own (this run's token, your music folders only) and shows in Activity.</small></span><input type="checkbox" id="s-auto" ${st.automation_inbox ? "checked" : ""}></label>
     <p>Updates</p>
     <div class="set-row"><span>Release channel<small>Production gets full releases. Staging also gets test builds before they are released.</small></span>
       <select id="s-ch">${[["production", "Production"], ["staging", "Staging (test builds)"]].map(([v, l]) => `<option value="${v}" ${(st.update_channel || "production") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
@@ -507,6 +508,7 @@ async function openSettings() {
       document.documentElement.dataset.theme = x.dataset.k; await api("settings", {settings: {theme: x.dataset.k}}); });
     $("#s-ar", m).onchange = e => api("settings", {settings: {auto_refresh_minutes: +e.target.value}});
     $("#s-plays", m).onchange = async e => { S.settings.show_plays = e.target.checked; await api("settings", {settings: {show_plays: e.target.checked}}); syncSortOptions(); render(); };
+    $("#s-auto", m).onchange = e => api("settings", {settings: {automation_inbox: e.target.checked}});
     $$("input[data-r]", m).forEach(x => x.onchange = () => api("settings", {rules: {[x.dataset.r]: x.checked}}));
     $("#s-done", m).onclick = () => { m.classList.remove("wide"); closeModal(); };
   });

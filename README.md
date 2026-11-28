@@ -65,6 +65,23 @@ Pomona looks up artist, album and title names in Apple's public iTunes Search AP
 covers) and in [lrclib.net](https://lrclib.net) (the word-count screen). Both can be switched off in Settings. Nothing
 else leaves your computer. See [PRIVACY.md](PRIVACY.md).
 
+## Automation
+
+Scripts on this PC can drive Pomona through its local API: read the port and this run's token from `app.port` in
+the data folder and send them in the `X-Token` header. Web pages can't, because they have no token and the API
+refuses other sites' requests.
+
+For a script or agent that can reach the data folder but not the API (an agent's shell in a VM, say), there is the
+automation inbox. It is off until you turn on **Accept automation requests** in Settings. A request is a JSON file
+in `automation\inbox\`, and the answer appears in `automation\outbox\`. Requests get the API's own checks: this
+run's token (it changes at every start), job kinds only (no settings, updates or dialogs), files only inside your
+music folders, and nothing older than 10 minutes. Each request runs once and shows in Activity marked
+"(automation)". `tools/pomona_inbox.py` sends one and waits for the outcome; `pomona/inbox.py` describes the format.
+
+The boundary is the same as for the API: anything that can read `app.port` and write the data folder can use it.
+That means your Windows account, plus whatever you give access to that folder. The switch keeps the inbox closed
+until you open it.
+
 ## Develop
 
 ```

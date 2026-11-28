@@ -94,7 +94,8 @@ def main(argv=None):
         return run(getattr(a, "paths", []), fake=getattr(a, "fake", False) or bool(os.environ.get("POMONA_FAKE")), port=getattr(a, "port", 0))
     if a.cmd == "serve":
         from .server import App, serve
-        app = App(fake=a.fake or bool(os.environ.get("POMONA_FAKE"))); h = serve(app, a.port)
+        from .inbox import Inbox
+        app = App(fake=a.fake or bool(os.environ.get("POMONA_FAKE"))); h = serve(app, a.port); Inbox(app).start()
         print(f"Pomona API on http://127.0.0.1:{h.server_address[1]}/ (token in {config.DATA / 'app.port'})", flush=True)
         while True: time.sleep(3600)
     m = _mgr()

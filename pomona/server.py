@@ -74,10 +74,13 @@ class App:
         if watch: self.jobs.watch()
 
     # ---- actions ---------------------------------------------------------------------------------------
-    def status(self):
+    def status(self, take_pending=True):
+        """The window's status poll; take_pending=False (the automation inbox) leaves paths waiting for the window."""
         s = self.jobs.snapshot or {}
         active = [j.view() for j in self.jobs.list_jobs() if j.state in jobs.ACTIVE]
-        with self._lock: pend, self.pending = self.pending, []
+        with self._lock:
+            pend = list(self.pending)
+            if take_pending: self.pending = []
         from .updater import current_version
         return {"version": current_version(), "device": self.jobs.device, "itunes_running": jobs.itunes_running(),
                 "rules_problem": config.rules_problem(),
@@ -109,7 +112,8 @@ class App:
         except Exception:
             return cached
 
-    def submit(self, kind, body):
+    def submit(self, kind, body, source=None):
+        """Queue a job the API offers; source (e.g. "automation") is shown after its title in Activity."""
         J = jobs.Job
         what = Path(body.get("folder") or "").name
         if body.get("files"):
@@ -133,6 +137,7 @@ class App:
                 n = len(body.get("ids") or []); j = J("fix_covers", f"Find covers for {n or 'all'} song{'s' if n != 1 else ''} without one", body)
         else:
             raise ValueError(kind)
+        if source: j.title = f"{j.title} ({source})"
         return self.jobs.submit(j).view()
 
     # ---- paths the API may use (review decision P1) ----------------------------------------------------------

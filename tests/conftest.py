@@ -44,6 +44,15 @@ def no_background_watch(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_background_inbox(monkeypatch):
+    """Like the watcher: the window start-up test starts the full app, and a real inbox thread left running would
+    read later tests' requests. Tests drive the inbox with poll_once(); test_inbox.py starts the loop itself."""
+    from pomona import inbox
+    monkeypatch.setattr(inbox.Inbox, "start", lambda self: self)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def no_internet(monkeypatch):
     """Tests never reach the internet (Apple's catalogue, the lyrics screen, GitHub): those checks see a network
     error and fall back, as they do offline. Requests to this machine (the local API under test) still work."""

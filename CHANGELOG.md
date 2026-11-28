@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- An automation inbox, off until you turn on "Accept automation requests" in Settings. A script or agent that can
+  reach Pomona's data folder but not its local API (Claude's shell on this PC, for one) can send jobs as files and
+  read the outcome. Each request gets the API's own checks (this run's token, job kinds only, your music folders
+  only, at most 10 minutes old), runs once and is marked "(automation)" in Activity. tools/pomona_inbox.py sends
+  one and waits for the result.
 - Sending a CLEAN version over its explicit original (or back) always re-sends the audio, even when the two
   files are the same size. A clean edit re-encoded at the same bit rate can be, and before this the explicit audio
   could have stayed on the iPod under the CLEAN title. Songs are only taken for "the same bytes" when their length

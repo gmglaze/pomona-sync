@@ -115,7 +115,8 @@ def prune_backups():
 
 DEFAULTS = {"theme": "midnight", "auto_refresh_minutes": 5, "show_plays": False,
             "song_sort": {"k": "album", "dir": 1}, "album_sort": "artist",
-            "update_channel": "production", "update_minutes": 0}   # 0: 5 minutes on staging, 4 hours on production
+            "update_channel": "production", "update_minutes": 0,   # 0: 5 minutes on staging, 4 hours on production
+            "automation_inbox": False}                             # requests as files (pomona/inbox.py): off until switched on
 
 
 def settings() -> dict:
@@ -141,7 +142,7 @@ def _check_setting(k, v):
     if k == "theme":
         if v not in THEMES: raise ValueError(f"must be one of {', '.join(THEMES)}")
         return v
-    if k == "show_plays":
+    if k in ("show_plays", "automation_inbox"):
         if not isinstance(v, bool): raise ValueError("must be true or false")
         return v
     if k == "auto_refresh_minutes": return _int_in(v, 0, 1440)
