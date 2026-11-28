@@ -4,6 +4,8 @@
 
 First public version, renamed from its working title.
 
+1.0.0-rc.5: the same code as rc.4, published so an installed rc.4 can prove that it updates itself.
+
 New in 1.0.0-rc.4:
 
 - Automatic updates from GitHub Releases: checked at start-up and then every 4 hours (production) or 5 minutes
