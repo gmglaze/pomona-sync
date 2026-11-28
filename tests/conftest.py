@@ -34,6 +34,16 @@ def private_data(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_background_watch(monkeypatch):
+    """Manager.watch() starts a thread that never stops. Left behind by one test (the window start-up test starts the
+    full app), it would go on queuing iPod reads into whichever test runs next, writing into that test's data folder
+    or reading its simulated iPod. So no test starts it; the watcher's own logic is not under test here."""
+    from pomona import jobs
+    monkeypatch.setattr(jobs.Manager, "watch", lambda self, *a, **k: None)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def no_internet(monkeypatch):
     """Tests never reach the internet (Apple's catalogue, the lyrics screen, GitHub): those checks see a network
     error and fall back, as they do offline. Requests to this machine (the local API under test) still work."""
