@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Development: the code is reformatted once with ruff format (line length 120), and `.git-blame-ignore-revs` lets
+  `git blame` skip that commit. Lint is widened to ruff E, W, F, B, I, UP, RUF, SIM, PLE, PLW, ASYNC, PGH, PIE, T10
+  and LOG, and CI also runs `ruff format --check`. Pre-commit hooks run ruff, ruff format and the privacy scan
+  (README, "Develop"). The unused `tagclean.STRIP` list is gone. New tests cover the fix_covers fallback to Apple's
+  cover, the `/api/art` cover file, the Settings switches and the `ui` and `serve` commands: 736 tests, coverage 90.5%.
 - Updates are signed. An installed copy runs only an installer signed with the maintainer's release key (minisign),
   checked when it is downloaded and again right before it runs, as well as against its published SHA-256. Each
   release waits as a draft until the maintainer approves its signing on GitHub, so nothing is offered before then.

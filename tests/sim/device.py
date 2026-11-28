@@ -2,7 +2,12 @@
 in memory by sim.afc.Tree; its music database is sim.medialib; its sync service is sim.atc.FakeAtc. The three
 connection points Pomona's Ipod uses (usbmux.list_devices, lockdown.create_using_usbmux, AfcService) are methods
 here, so a test can plug the device in (sim.plug_in) and run the app's own jobs against it."""
-import datetime, posixpath, random, string, tempfile
+
+import datetime
+import posixpath
+import random
+import string
+import tempfile
 from pathlib import Path
 
 from pomona.core.mp3info import analyse
@@ -13,8 +18,15 @@ from .atc import STAGING, FakeAtc, artwork_path
 from .medialib import DB, Database, OpError
 
 ITUNES = "iTunes_Control/iTunes"
-FOLDERS = (ITUNES, "iTunes_Control/Music", "iTunes_Control/Artwork", STAGING, "Airlock/Media",
-           "iTunes_Control/iTunes/Artwork/Originals") + tuple(f"iTunes_Control/Music/F{i:02d}" for i in range(50))
+FOLDERS = (
+    ITUNES,
+    "iTunes_Control/Music",
+    "iTunes_Control/Artwork",
+    STAGING,
+    "Airlock/Media",
+    "iTunes_Control/iTunes/Artwork/Originals",
+    *(f"iTunes_Control/Music/F{i:02d}" for i in range(50)),
+)
 
 
 class MuxDevice:
@@ -29,13 +41,19 @@ class FakeLockdown:
 
     def __init__(self, device):
         self.dev = device
-        self.all_values = {"DeviceName": device.name, "ProductType": device.product_type,
-                           "ProductVersion": device.product_version, "DeviceClass": "iPod"}
+        self.all_values = {
+            "DeviceName": device.name,
+            "ProductType": device.product_type,
+            "ProductVersion": device.product_version,
+            "DeviceClass": "iPod",
+        }
         self.udid = self.identifier = device.serial
 
     async def start_lockdown_service(self, name: str, *a, **k):
-        if not self.dev.plugged: raise ConnectionError("the simulated iPod was unplugged")
-        if name != "com.apple.atc": raise ConnectionError(f"the simulated iPod has no service {name}")
+        if not self.dev.plugged:
+            raise ConnectionError("the simulated iPod was unplugged")
+        if name != "com.apple.atc":
+            raise ConnectionError(f"the simulated iPod has no service {name}")
         return FakeAtc(self.dev)
 
     async def close(self):
@@ -49,14 +67,25 @@ class SimDevice:
     manifest_batch, unplug_after, ping. Records: sessions (one sim.atc.Session per sync), problems (operations or
     uploads the iPod couldn't use), ignored (operation keys it doesn't know), tree.log (every AFC call Pomona made)."""
 
-    def __init__(self, scratch: Path, *, name="Simulated iPod", anchor=1401, itunes_anchor=None, seed=7, wal=True,
-                 compressed_cdb=True, artwork_next=20721):
+    def __init__(
+        self,
+        scratch: Path,
+        *,
+        name="Simulated iPod",
+        anchor=1401,
+        itunes_anchor=None,
+        seed=7,
+        wal=True,
+        compressed_cdb=True,
+        artwork_next=20721,
+    ):
         self.name, self.product_type, self.product_version = name, "iPod9,1", "15.8.3"
         self.serial = "SIMULATED-IPOD-0001"
-        self.capacity, self.used_space = 32 * 1024 ** 3, 6 * 1024 ** 3
+        self.capacity, self.used_space = 32 * 1024**3, 6 * 1024**3
         self.rng = random.Random(seed)
         self.tree = Tree()
-        for f in FOLDERS: self.tree.makedirs(f)
+        for f in FOLDERS:
+            self.tree.makedirs(f)
         self.plugged, self.afc_opened, self.afc_closed = True, 0, 0
         self.sessions, self.problems, self.ignored = [], [], []
         self.fail_at = self.anchor_on_ready = None
@@ -78,7 +107,9 @@ class SimDevice:
     # ---- the device's own state ---------------------------------------------------------------------------------
     def set_itunes_anchor(self, value):
         """The anchor in iTunes' copy of the library (iTunesCDB dataset 11): Pomona refuses to write if it differs."""
-        self.tree.write(f"{ITUNES}/iTunesCDB", files.itunes_cdb(int(value), self.library_pid, compressed=self._compressed))
+        self.tree.write(
+            f"{ITUNES}/iTunesCDB", files.itunes_cdb(int(value), self.library_pid, compressed=self._compressed)
+        )
 
     def leave_in_staging(self, name="Sync_00000000.plist", data=b"left over from an interrupted sync"):
         self.tree.write(f"{STAGING}/{name}", data)
@@ -97,11 +128,23 @@ class SimDevice:
     # ---- seeding -------------------------------------------------------------------------------------------------
     def _permanent(self) -> str:
         while True:
-            p = "iTunes_Control/Music/F%02d/%s.mp3" % (self.rng.randrange(50), "".join(self.rng.choice(string.ascii_uppercase) for _ in range(4)))
-            if not self.tree.exists(p): return p
+            folder, name = self.rng.randrange(50), "".join(self.rng.choice(string.ascii_uppercase) for _ in range(4))
+            p = f"iTunes_Control/Music/F{folder:02d}/{name}.mp3"
+            if not self.tree.exists(p):
+                return p
 
-    def add_album(self, album="Album One", album_artist="Example Artist", tracks=("First Song", "Second Song"), genre="Pop",
-                  year=2024, cover=True, artist=None, folder=None, date_added=None) -> list:
+    def add_album(
+        self,
+        album="Album One",
+        album_artist="Example Artist",
+        tracks=("First Song", "Second Song"),
+        genre="Pop",
+        year=2024,
+        cover=True,
+        artist=None,
+        folder=None,
+        date_added=None,
+    ) -> list:
         """Put an album on the iPod as if an earlier sync had sent it. tracks: titles, or dicts with any of title,
         artist, track, genre, year, cover (bytes, or None for none), content_rating, plays, bpm, sync_id (0: not
         synced by a computer), audio (the file's bytes). folder: take the songs (tags, cover and exact bytes) from a
@@ -113,7 +156,8 @@ class SimDevice:
             album, album_artist = specs[0]["album"], specs[0]["album_artist"]
             for s in specs:
                 del s["album"], s["album_artist"]
-                if cover is None: s["cover"] = None
+                if cover is None:
+                    s["cover"] = None
         else:
             specs = [dict(t) if isinstance(t, dict) else {"title": t} for t in tracks]
         when = date_added or datetime.datetime(2025, 3, 1, 12, 0, 0)
@@ -122,35 +166,82 @@ class SimDevice:
             album_pid, aa_pid = e.new_pid(), e.album_artist(None, album_artist)
             for i, s in enumerate(specs, 1):
                 n = int(s.get("track") or i)
-                t_artist, t_genre, t_year = s.get("artist") or artist or album_artist, s.get("genre", genre), s.get("year", year)
-                t_cover = s["cover"] if "cover" in s else art
-                audio = s.get("audio") or media.song_bytes(title=s["title"], artist=t_artist, album=album, album_artist=album_artist,
-                                                           track=n, genre=t_genre, year=t_year, cover=t_cover)
+                t_artist, t_genre, t_year = (
+                    s.get("artist") or artist or album_artist,
+                    s.get("genre", genre),
+                    s.get("year", year),
+                )
+                t_cover = s.get("cover", art)
+                audio = s.get("audio") or media.song_bytes(
+                    title=s["title"],
+                    artist=t_artist,
+                    album=album,
+                    album_artist=album_artist,
+                    track=n,
+                    genre=t_genre,
+                    year=t_year,
+                    cover=t_cover,
+                )
                 info = _analyse(audio)
                 sync_id = s["sync_id"] if s.get("sync_id") is not None else e.new_pid()
-                op = {"pid": sync_id or e.new_pid(), "item": {
-                    "album_pid": album_pid, "artist_pid": aa_pid, "title": s["title"], "artist": t_artist, "album": album,
-                    "album_artist": album_artist, "genre": t_genre, "track_number": n, "track_count": len(specs),
-                    "total_time_ms": info["total_time_ms"], "year": t_year, "bpm": s.get("bpm"),
-                    "content_rating": s.get("content_rating", 0), "date_added": when + datetime.timedelta(minutes=i),
-                    "date_modified": when},
-                    "avformat_info": {"audio_format": info["audio_format"], "bit_rate": info["bit_rate"],
-                                      "sample_rate": info["sample_rate"], "duration": info["samples"]}}
+                op = {
+                    "pid": sync_id or e.new_pid(),
+                    "item": {
+                        "album_pid": album_pid,
+                        "artist_pid": aa_pid,
+                        "title": s["title"],
+                        "artist": t_artist,
+                        "album": album,
+                        "album_artist": album_artist,
+                        "genre": t_genre,
+                        "track_number": n,
+                        "track_count": len(specs),
+                        "total_time_ms": info["total_time_ms"],
+                        "year": t_year,
+                        "bpm": s.get("bpm"),
+                        "content_rating": s.get("content_rating", 0),
+                        "date_added": when + datetime.timedelta(minutes=i),
+                        "date_modified": when,
+                    },
+                    "avformat_info": {
+                        "audio_format": info["audio_format"],
+                        "bit_rate": info["bit_rate"],
+                        "sample_rate": info["sample_rate"],
+                        "duration": info["samples"],
+                    },
+                }
                 e.insert_track(op)
                 pid = e.item_pid(op["pid"])
-                path = self._permanent(); self.tree.write(path, audio); e.set_audio(pid, path, len(audio))
+                path = self._permanent()
+                self.tree.write(path, audio)
+                e.set_audio(pid, path, len(audio))
                 if t_cover:
-                    e.set_cover_id(pid, self._next_cover); self._next_cover += 1
-                    rel = e.set_cover_image(pid, t_cover); self._store_cover(rel, t_cover)
-                if s.get("plays"): e.play(pid, int(s["plays"]), when=mac(when) + 86400)
-                if not sync_id: e.c.execute("update item_store set sync_id=0 where item_pid=?", (pid,))
-                out.append({"sync_id": sync_id, "item_pid": pid, "title": s["title"], "track": n, "path": path, "album_pid": album_pid})
-        self.problems += e.problems; self.ignored += e.ignored
+                    e.set_cover_id(pid, self._next_cover)
+                    self._next_cover += 1
+                    rel = e.set_cover_image(pid, t_cover)
+                    self._store_cover(rel, t_cover)
+                if s.get("plays"):
+                    e.play(pid, int(s["plays"]), when=mac(when) + 86400)
+                if not sync_id:
+                    e.c.execute("update item_store set sync_id=0 where item_pid=?", (pid,))
+                out.append(
+                    {
+                        "sync_id": sync_id,
+                        "item_pid": pid,
+                        "title": s["title"],
+                        "track": n,
+                        "path": path,
+                        "album_pid": album_pid,
+                    }
+                )
+        self.problems += e.problems
+        self.ignored += e.ignored
         return out
 
     def _store_cover(self, rel, data):
         p = artwork_path(rel)
-        self.tree.makedirs(posixpath.dirname(p)); self.tree.write(p, data)
+        self.tree.makedirs(posixpath.dirname(p))
+        self.tree.write(p, data)
 
     # ---- what the sync service does with what it is sent ----------------------------------------------------------
     def apply(self, ops: list) -> list:
@@ -162,33 +253,43 @@ class SimDevice:
             try:
                 for op in ops:
                     kind = op.get("operation")
-                    if kind == "update_db_info": e.update_db_info(op)
-                    elif kind == "insert_track": requests.append((int(op["pid"]), e.insert_track(op)))
+                    if kind == "update_db_info":
+                        e.update_db_info(op)
+                    elif kind == "insert_track":
+                        requests.append((int(op["pid"]), e.insert_track(op)))
                     elif kind == "update_track":
                         parts = e.update_track(op)
-                        if parts: requests.append((int(op["pid"]), parts))
+                        if parts:
+                            requests.append((int(op["pid"]), parts))
                     elif kind == "delete_track":
                         path = e.delete_track(op)
-                        if path: gone.append(path)
-                    else: raise OpError(f"unknown operation {kind!r}")
+                        if path:
+                            gone.append(path)
+                    else:
+                        raise OpError(f"unknown operation {kind!r}")
             finally:
-                self.problems += e.problems; self.ignored += e.ignored
+                self.problems += e.problems
+                self.ignored += e.ignored
         for p in gone:
-            if self.tree.exists(p): self.tree.remove(p)
+            if self.tree.exists(p):
+                self.tree.remove(p)
         return requests
 
     def filed_audio(self, sync_id, path, size):
         with self.db.edit() as e:
             pid = e.item_pid(sync_id)
-            if pid is None: self.problems.append(f"audio arrived for {sync_id}, which is not in the database")
-            else: e.set_audio(pid, path, size)
+            if pid is None:
+                self.problems.append(f"audio arrived for {sync_id}, which is not in the database")
+            else:
+                e.set_audio(pid, path, size)
 
     def filed_cover(self, sync_id, data):
         with self.db.edit() as e:
             pid = e.item_pid(sync_id)
             rel = e.set_cover_image(pid, data) if pid is not None else None
             self.problems += e.problems
-        if rel: self._store_cover(rel, data)
+        if rel:
+            self._store_cover(rel, data)
 
     def finish(self, anchor, revision):
         with self.db.edit() as e:
@@ -200,24 +301,52 @@ class SimDevice:
         with self.db.read() as c:
             return c.execute(sql, args).fetchall()
 
-    def tracks(self, album: str = None) -> list:
+    def tracks(self, album: str | None = None) -> list:
         """Every track in the database (or one album's), as dicts, in album and track order."""
-        keys = ("sync_id", "item_pid", "title", "artist", "album", "album_pid", "album_artist", "genre", "year", "track",
-                "content_rating", "total_time_ms", "file_size", "path", "plays", "date_added", "cover_id", "art", "media_type", "bpm")
-        rows = self.query("""
-            select s.sync_id, i.item_pid, e.title, ia.item_artist, a.album, i.album_pid, aa.album_artist, g.genre, e.year,
-                   i.track_number, e.content_rating, e.total_time_ms, e.file_size, b.path || '/' || e.location, st.play_count_user,
-                   i.date_added, (select t.artwork_token from artwork_token t where t.entity_pid=i.item_pid and t.entity_type=0),
-                   (select bt.available_artwork_token from best_artwork_token bt where bt.entity_pid=i.item_pid and bt.entity_type=0
+        keys = (
+            "sync_id",
+            "item_pid",
+            "title",
+            "artist",
+            "album",
+            "album_pid",
+            "album_artist",
+            "genre",
+            "year",
+            "track",
+            "content_rating",
+            "total_time_ms",
+            "file_size",
+            "path",
+            "plays",
+            "date_added",
+            "cover_id",
+            "art",
+            "media_type",
+            "bpm",
+        )
+        rows = self.query(
+            """
+            select s.sync_id, i.item_pid, e.title, ia.item_artist, a.album, i.album_pid, aa.album_artist, g.genre,
+                   e.year, i.track_number, e.content_rating, e.total_time_ms, e.file_size,
+                   b.path || '/' || e.location, st.play_count_user, i.date_added,
+                   (select t.artwork_token from artwork_token t where t.entity_pid=i.item_pid and t.entity_type=0),
+                   (select bt.available_artwork_token from best_artwork_token bt
+                      where bt.entity_pid=i.item_pid and bt.entity_type=0
                       and bt.available_artwork_token != ''), i.media_type, e.bpm
-            from item i join item_extra e using(item_pid) join item_store s using(item_pid) left join album a on a.album_pid=i.album_pid
-            left join album_artist aa on aa.album_artist_pid=i.album_artist_pid left join item_artist ia on ia.item_artist_pid=i.item_artist_pid
+            from item i join item_extra e using(item_pid) join item_store s using(item_pid)
+            left join album a on a.album_pid=i.album_pid
+            left join album_artist aa on aa.album_artist_pid=i.album_artist_pid
+            left join item_artist ia on ia.item_artist_pid=i.item_artist_pid
             left join genre g on g.genre_id=i.genre_id left join item_stats st using(item_pid)
             left join base_location b on b.base_location_id=i.base_location_id
-            where ? is null or a.album = ? order by a.album, i.track_number""", album, album)
+            where ? is null or a.album = ? order by a.album, i.track_number""",
+            album,
+            album,
+        )
         out = []
         for r in rows:
-            t = dict(zip(keys, r))
+            t = dict(zip(keys, r, strict=True))
             t["date_added"] = datetime.datetime(2001, 1, 1) + datetime.timedelta(seconds=t["date_added"] or 0)
             t["has_file"] = bool(t["path"]) and self.tree.exists(t["path"])
             out.append(t)
@@ -228,8 +357,13 @@ class SimDevice:
 
     def cover(self, sync_id):
         """The cover image the iPod shows for a track (bytes), or None."""
-        r = self.query("""select a.relative_path from item_store s join best_artwork_token bt on bt.entity_pid=s.item_pid and bt.entity_type=0
-                          join artwork a on a.artwork_token=bt.available_artwork_token where s.sync_id=? and s.sync_id != 0""", int(sync_id))
+        r = self.query(
+            """select a.relative_path from item_store s
+                          join best_artwork_token bt on bt.entity_pid=s.item_pid and bt.entity_type=0
+                          join artwork a on a.artwork_token=bt.available_artwork_token
+                          where s.sync_id=? and s.sync_id != 0""",
+            int(sync_id),
+        )
         return self.tree.files.get(artwork_path(r[0][0])) if r else None
 
     def db_anchor(self) -> str:
@@ -260,8 +394,12 @@ class SimDevice:
         """(module, attribute, stand-in) for each connection point."""
         from pymobiledevice3 import lockdown, usbmux
         from pymobiledevice3.services import afc
-        return [(usbmux, "list_devices", self.list_devices), (lockdown, "create_using_usbmux", self.create_using_usbmux),
-                (afc, "AfcService", self.afc_service)]
+
+        return [
+            (usbmux, "list_devices", self.list_devices),
+            (lockdown, "create_using_usbmux", self.create_using_usbmux),
+            (afc, "AfcService", self.afc_service),
+        ]
 
 
 def mac(when: datetime.datetime) -> int:
@@ -270,20 +408,29 @@ def mac(when: datetime.datetime) -> int:
 
 def _analyse(audio: bytes) -> dict:
     with tempfile.TemporaryDirectory(prefix="pomona_sim_") as d:
-        p = Path(d) / "a.mp3"; p.write_bytes(audio)
+        p = Path(d) / "a.mp3"
+        p.write_bytes(audio)
         return analyse(p)
 
 
 def _from_file(f: Path) -> dict:
     from mutagen.id3 import ID3
+
     t = ID3(str(f))
 
     def txt(k):
         return str(t[k].text[0]).strip() if k in t and t[k].text and str(t[k].text[0]).strip() else None
+
     pics = t.getall("APIC")
     trk, year = txt("TRCK") or "", txt("TYER") or txt("TDRC") or ""
-    return {"title": txt("TIT2"), "artist": txt("TPE1"), "album": txt("TALB"), "album_artist": txt("TPE2"), "genre": txt("TCON"),
-            "year": int(year[:4]) if year[:4].isdigit() else None,
-            "track": int(trk.split("/")[0]) if trk.split("/")[0].isdigit() else None,
-            "cover": pics[0].data if pics else None, "audio": f.read_bytes()}
-
+    return {
+        "title": txt("TIT2"),
+        "artist": txt("TPE1"),
+        "album": txt("TALB"),
+        "album_artist": txt("TPE2"),
+        "genre": txt("TCON"),
+        "year": int(year[:4]) if year[:4].isdigit() else None,
+        "track": int(trk.split("/")[0]) if trk.split("/")[0].isdigit() else None,
+        "cover": pics[0].data if pics else None,
+        "audio": f.read_bytes(),
+    }

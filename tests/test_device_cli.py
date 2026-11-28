@@ -1,5 +1,6 @@
 """The command line against the simulated iPod: read the library, list it, and every writing command with --yes
 (each ends in PASS, exit code 0); without --yes nothing reaches the iPod."""
+
 import json
 
 import pytest
@@ -10,11 +11,14 @@ from sim import album_folder, jpeg
 
 @pytest.fixture(autouse=True)
 def offline_rules():
-    config.RULES.write_text(json.dumps({"catalog": {"enabled": False}, "lyrics_check": {"enabled": False}}), encoding="utf-8")
+    config.RULES.write_text(
+        json.dumps({"catalog": {"enabled": False}, "lyrics_check": {"enabled": False}}), encoding="utf-8"
+    )
 
 
 def run(capsys, *argv):
-    rc = cli.main([str(a) for a in argv]); return rc, capsys.readouterr().out
+    rc = cli.main([str(a) for a in argv])
+    return rc, capsys.readouterr().out
 
 
 def test_read_list_and_status(sim_ipod, capsys):
@@ -31,9 +35,12 @@ def test_read_list_and_status(sim_ipod, capsys):
 
 
 def test_writing_commands_need_yes_and_then_pass(sim_ipod, tmp_path, capsys):
-    seeded = sim_ipod.add_album(tracks=[{"title": "First Song", "plays": 2}, "Second Song", {"title": "First Song", "track": 3}])
-    seeded += sim_ipod.add_album(album="Album Two", album_artist="Another Artist", cover=None,
-                                 tracks=["Opening Number", "Loud Song EXPLICIT"])
+    seeded = sim_ipod.add_album(
+        tracks=[{"title": "First Song", "plays": 2}, "Second Song", {"title": "First Song", "track": 3}]
+    )
+    seeded += sim_ipod.add_album(
+        album="Album Two", album_artist="Another Artist", cover=None, tracks=["Opening Number", "Loud Song EXPLICIT"]
+    )
     assert run(capsys, "refresh")[0] == 0
     # an exact second copy inside an album
     rc, out = run(capsys, "remove-duplicates")
@@ -51,11 +58,16 @@ def test_writing_commands_need_yes_and_then_pass(sim_ipod, tmp_path, capsys):
     rc, out = run(capsys, "replace", new, "--album", "Album One", "--track", 2)
     assert rc == 0 and "dry run" in out
     rc, out = run(capsys, "replace", new, "--album", "Album One", "--track", 2, "--yes")
-    assert rc == 0 and "-> done PASS" in out and [t["title"] for t in sim_ipod.tracks("Album One")] == ["First Song", "Second Song (Live)"]
+    assert (
+        rc == 0
+        and "-> done PASS" in out
+        and [t["title"] for t in sim_ipod.tracks("Album One")] == ["First Song", "Second Song (Live)"]
+    )
     # flags, covers and numbers
     rc, out = run(capsys, "flag-explicit")
     assert rc == 0 and next(t for t in sim_ipod.tracks() if t["title"] == "Loud Song EXPLICIT")["content_rating"] == 1
-    img = tmp_path / "cover.jpg"; img.write_bytes(jpeg((400, 400), (0, 120, 120)))
+    img = tmp_path / "cover.jpg"
+    img.write_bytes(jpeg((400, 400), (0, 120, 120)))
     two = sim_ipod.tracks("Album Two")
     rc, out = run(capsys, "set-cover", img, "--id", two[0]["sync_id"])
     assert rc == 0 and sim_ipod.cover(two[0]["sync_id"]) == img.read_bytes()

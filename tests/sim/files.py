@@ -2,7 +2,10 @@
 iTunesCDB (iTunes' own copy of the library, here only its root header and the dataset 11 sync anchors),
 iTunesPrefs (the 1232-byte image that holds the library identity), iTunesPrefs.plist and the ArtworkDB header
 (its next record id). The layouts follow what pomona/core/atcsync.py and ipodsession.py read."""
-import plistlib, struct, zlib
+
+import plistlib
+import struct
+import zlib
 
 MHBD_HEADER = 0xF4
 MHSD_HEADER = 0x60
@@ -24,9 +27,9 @@ def itunes_cdb(media_anchor: int, library_pid: int, compressed: bool = True, rin
     head[0:4] = b"mhbd"
     struct.pack_into("<I", head, 4, MHBD_HEADER)
     struct.pack_into("<I", head, 8, MHBD_HEADER + len(payload))
-    struct.pack_into("<I", head, 0x10, 0x75)          # format minor version
+    struct.pack_into("<I", head, 0x10, 0x75)  # format minor version
     struct.pack_into("<q", head, 0x48, library_pid)
-    head[0xa8] = 1 if compressed else 0
+    head[0xA8] = 1 if compressed else 0
     return bytes(head) + payload
 
 
@@ -35,7 +38,7 @@ def itunes_prefs(catalog_id: int, user_id: int) -> bytes:
     b = bytearray(1232)
     b[0:4] = b"frpd"
     b[8] = 1
-    struct.pack_into("<Q", b, 0x0c, catalog_id)
+    struct.pack_into("<Q", b, 0x0C, catalog_id)
     struct.pack_into("<Q", b, 0x14, user_id)
     return bytes(b)
 
@@ -53,5 +56,5 @@ def artwork_db(next_record_id: int) -> bytes:
     b = bytearray(0x84)
     b[0:4] = b"mhfd"
     struct.pack_into("<II", b, 4, 0x84, 0x84)
-    struct.pack_into("<I", b, 0x1c, next_record_id)
+    struct.pack_into("<I", b, 0x1C, next_record_id)
     return bytes(b)

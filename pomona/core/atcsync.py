@@ -13,7 +13,14 @@ Rules kept from rustunes:
 Our own rule: the Media anchor is kept at the value iTunes' copy expects
 (iTunesCDB dataset 11), so iTunes' next attach sees an unchanged iPod.
 """
-import asyncio, datetime, plistlib, random, string, struct, zlib
+
+import asyncio
+import datetime
+import plistlib
+import random
+import string
+import struct
+import zlib
 from pathlib import Path
 
 from .grappa import HOST_REQUEST, FixedHostSession
@@ -29,7 +36,8 @@ class SyncError(RuntimeError):
 def library_id_from_prefs(prefs: bytes) -> str:
     if len(prefs) != 1232 or prefs[:4] != b"frpd" or prefs[8] != 1:
         raise SyncError("iTunesPrefs is not the expected configured 1232-byte image")
-    cat = struct.unpack_from("<Q", prefs, 0x0c)[0]; usr = struct.unpack_from("<Q", prefs, 0x14)[0]
+    cat = struct.unpack_from("<Q", prefs, 0x0C)[0]
+    usr = struct.unpack_from("<Q", prefs, 0x14)[0]
     if not cat or not usr or not (cat ^ usr):
         raise SyncError("iTunesPrefs holds no library identity")
     return "%016X" % (cat ^ usr)
@@ -40,17 +48,22 @@ def itunescdb_info(cdb: bytes) -> dict:
     if cdb[:4] != b"mhbd" or struct.unpack_from("<I", cdb, 8)[0] != len(cdb):
         raise SyncError("iTunesCDB root is not valid")
     hl = struct.unpack_from("<I", cdb, 4)[0]
-    data = zlib.decompress(cdb[hl:]) if cdb[0xa8] else cdb[hl:]
+    data = zlib.decompress(cdb[hl:]) if cdb[0xA8] else cdb[hl:]
     off, anchors = 0, None
-    while off + 16 <= len(data) and data[off:off + 4] == b"mhsd":
+    while off + 16 <= len(data) and data[off : off + 4] == b"mhsd":
         h, tot, typ = struct.unpack_from("<III", data, off + 4)
         if typ == 11:
-            anchors = dict(zip(("Media", "Ringtone", "VoiceMemo", "Book"), struct.unpack_from("<4I", data, off + h)))
+            anchors = dict(
+                zip(("Media", "Ringtone", "VoiceMemo", "Book"), struct.unpack_from("<4I", data, off + h), strict=True)
+            )
         off += tot
     if anchors is None:
         raise SyncError("iTunesCDB has no anchor dataset")
-    return {"library_pid": struct.unpack_from("<q", cdb, 0x48)[0], "minor": struct.unpack_from("<I", cdb, 0x10)[0],
-            "anchors": anchors}
+    return {
+        "library_pid": struct.unpack_from("<q", cdb, 0x48)[0],
+        "minor": struct.unpack_from("<I", cdb, 0x10)[0],
+        "anchors": anchors,
+    }
 
 
 def random_pid(taken: set) -> int:
@@ -66,8 +79,9 @@ def random_pid(taken: set) -> int:
 class AtcSession:
     """One Media sync session. Use: async with AtcSession(lockdown, afc, ...) as s: await s.run(ops, assets)."""
 
-    def __init__(self, lockdown, afc, *, library_id: str, anchor: str, keep_anchor: str, host_name: str,
-                 host_version: str, log):
+    def __init__(
+        self, lockdown, afc, *, library_id: str, anchor: str, keep_anchor: str, host_name: str, host_version: str, log
+    ):
         self.ld, self.afc = lockdown, afc
         self.library_id, self.anchor, self.keep_anchor = library_id, anchor, keep_anchor
         self.host_name, self.host_version, self.log = host_name, host_version, log
@@ -90,7 +104,7 @@ class AtcSession:
         await self.svc.sendall(struct.pack("<I", len(body)) + body)
         self.frames.append(("out", msg.get("Command"), msg.get("Session")))
 
-    async def recv(self, timeout: float):
+    async def recv(self, timeout: float):  # noqa: ASYNC109 - the device session API (WP5) takes its wait limits this way
         hdr = await asyncio.wait_for(self.svc.recvall(4), timeout=timeout)
         body = await asyncio.wait_for(self.svc.recvall(struct.unpack("<I", hdr)[0]), timeout=30)
         msg = plistlib.loads(body)
@@ -99,7 +113,7 @@ class AtcSession:
             await self.send({"Session": msg.get("Session", 0), "Command": "Pong"})
         return msg
 
-    async def until(self, wanted: set, timeout: float):
+    async def until(self, wanted: set, timeout: float):  # noqa: ASYNC109 - the device session API (WP5) takes its wait limits this way
         t_end = asyncio.get_event_loop().time() + timeout
         while True:
             left = t_end - asyncio.get_event_loop().time()
@@ -123,13 +137,27 @@ class AtcSession:
             raise SyncError("staging folder iTunes_Control/Sync/Media is not empty; refusing to start")
         await self.send({"Session": 1, "Command": "Ping"})
         await self.until({"SyncAllowed"}, 10)
-        await self.send({"Session": 2, "Command": "RequestingSync", "Params": {
-            "Dataclasses": ["Media", "Book", "Keybag"],
-            "DataclassAnchors": {"Media": self.anchor, "VoiceMemo": "1"},
-            "HostInfo": {"Type": "iTunes", "Version": self.host_version, "WindowsOSVersion": "10.0",
-                         "SyncHostName": self.host_name, "LibraryID": self.library_id,
-                         "SyncedDataclasses": ["Media"], "SyncedAssetTypes": ["Music"], "Wakeable": 0,
-                         "Grappa": HOST_REQUEST}}})
+        await self.send(
+            {
+                "Session": 2,
+                "Command": "RequestingSync",
+                "Params": {
+                    "Dataclasses": ["Media", "Book", "Keybag"],
+                    "DataclassAnchors": {"Media": self.anchor, "VoiceMemo": "1"},
+                    "HostInfo": {
+                        "Type": "iTunes",
+                        "Version": self.host_version,
+                        "WindowsOSVersion": "10.0",
+                        "SyncHostName": self.host_name,
+                        "LibraryID": self.library_id,
+                        "SyncedDataclasses": ["Media"],
+                        "SyncedAssetTypes": ["Music"],
+                        "Wakeable": 0,
+                        "Grappa": HOST_REQUEST,
+                    },
+                },
+            }
+        )
         ready = await self.until({"ReadyForSync"}, 30)
         if ready.get("Session") != 2:
             raise SyncError(f"ReadyForSync for another session: {ready.get('Session')}")
@@ -146,15 +174,28 @@ class AtcSession:
         assets: {asset_id(str): {"audio": (local_path, permanent_path) or None, "art": cover bytes or None}}.
         Returns a summary dict."""
         signer = await self.handshake()
-        op_bytes = plistlib.dumps({"revision": revision, "timestamp": datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None),
-                                   "operations": operations}, fmt=plistlib.FMT_BINARY)
+        op_bytes = plistlib.dumps(
+            {
+                "revision": revision,
+                "timestamp": datetime.datetime.now(datetime.UTC).replace(tzinfo=None),
+                "operations": operations,
+            },
+            fmt=plistlib.FMT_BINARY,
+        )
         cig = signer.sign(op_bytes)
         await self.afc.set_file_contents(OPFILE, op_bytes)
         await self.afc.set_file_contents(OPFILE + ".cig", cig)
         self.log(f"staged operation file: {len(op_bytes)} bytes, {len(operations)} operations, signed")
-        await self.send({"Session": 2, "Command": "FinishedSyncingMetadata", "Params": {
-            "DataclassAnchors": {"Media": self.keep_anchor, "VoiceMemo": "1"},
-            "SyncTypes": {"Media": 1, "Book": 0, "Keybag": 1}}})
+        await self.send(
+            {
+                "Session": 2,
+                "Command": "FinishedSyncingMetadata",
+                "Params": {
+                    "DataclassAnchors": {"Media": self.keep_anchor, "VoiceMemo": "1"},
+                    "SyncTypes": {"Media": 1, "Book": 0, "Keybag": 1},
+                },
+            }
+        )
         summary = {"uploaded": [], "art": [], "refused": [], "manifest": None}
         while True:
             msg = await self.until({"AssetManifest", "SyncFinished"}, 300)
@@ -163,21 +204,31 @@ class AtcSession:
                     continue
                 return summary
             entries = msg.get("Params", {}).get("AssetManifest", {}).get("Media", [])
-            summary["manifest"] = [{"id": e.get("AssetID"), "parts": e.get("Variant", {}).get("AssetParts"),
-                                    "type": e.get("AssetType"), "dl": e.get("IsDownload")} for e in entries]
+            summary["manifest"] = [
+                {
+                    "id": e.get("AssetID"),
+                    "parts": e.get("Variant", {}).get("AssetParts"),
+                    "type": e.get("AssetType"),
+                    "dl": e.get("IsDownload"),
+                }
+                for e in entries
+            ]
             ours = [e for e in entries if str(e.get("AssetID")) in assets]
             others = [e for e in entries if str(e.get("AssetID")) not in assets]
-            for e in ours:   # check every request we can serve before sending anything
-                a = assets[str(e["AssetID"])]; parts = e.get("Variant", {}).get("AssetParts", 0)
+            for e in ours:  # check every request we can serve before sending anything
+                a = assets[str(e["AssetID"])]
+                parts = e.get("Variant", {}).get("AssetParts", 0)
                 if parts & 1 and not a.get("audio"):
                     raise SyncError(f"iPod asked for audio of {e['AssetID']} but we have none; stopping")
                 if parts & 2 and not a.get("art"):
                     raise SyncError(f"iPod asked for artwork of {e['AssetID']} but we have none; stopping")
                 if not parts & 3:
                     raise SyncError(f"unexpected request {parts} for our own asset {e['AssetID']}; stopping")
-            for e in ours:   # our own first (docs 02 section 12.4); genius bit (4) on top is accepted and ignored
-                aid = str(e["AssetID"]); a = assets[aid]; parts = e["Variant"]["AssetParts"]
-                if parts & 2:   # cover goes first, unchanged, at Airlock/Media/Artwork/<AssetID> (docs 02 section 12.3)
+            for e in ours:  # our own first (docs 02 section 12.4); genius bit (4) on top is accepted and ignored
+                aid = str(e["AssetID"])
+                a = assets[aid]
+                parts = e["Variant"]["AssetParts"]
+                if parts & 2:  # cover goes first, unchanged, at Airlock/Media/Artwork/<AssetID> (docs 02 section 12.3)
                     if not await self.afc.exists("Airlock/Media/Artwork"):
                         await self.afc.makedirs("Airlock/Media/Artwork")
                     ap = f"Airlock/Media/Artwork/{aid}"
@@ -187,7 +238,8 @@ class AtcSession:
                     summary["art"].append({"id": aid, "bytes": len(a["art"])})
                 if parts & 1:
                     local, permanent = a["audio"]
-                    data = Path(local).read_bytes(); ext = Path(local).suffix.lower()
+                    data = Path(local).read_bytes()  # noqa: ASYNC240 - WP15 moves file I/O out of the device session
+                    ext = Path(local).suffix.lower()
                     tmp, final = f"Airlock/Media/{aid}{ext}", f"Airlock/Media/{aid}"
                     await self.afc.set_file_contents(tmp, data)
                     st = await self.afc.stat(tmp)
@@ -198,19 +250,37 @@ class AtcSession:
                     summary["uploaded"].append({"id": aid, "bytes": len(data), "path": permanent})
                     self.log(f"uploaded {Path(local).name} -> {permanent}" + (" with cover" if parts & 2 else ""))
                 else:
-                    path = ""   # artwork-only completion uses an empty path
+                    path = ""  # artwork-only completion uses an empty path
                     self.log(f"cover sent for {aid} ({len(a['art'])} bytes)")
-                await self.send({"Session": 2, "Command": "FileComplete",
-                                 "Params": {"AssetID": aid, "Dataclass": "Media", "AssetPath": path}})
-            for e in others:   # ancillary or unrelated requests: decline, recoverable code 16
-                await self.send({"Session": 2, "Command": "FileError", "Params": {
-                    "AssetID": str(e.get("AssetID")), "Dataclass": "Media", "ErrorCode": 16, "ErrorIsVisible": False}})
-                summary["refused"].append({"id": str(e.get("AssetID")), "parts": e.get("Variant", {}).get("AssetParts")})
+                await self.send(
+                    {
+                        "Session": 2,
+                        "Command": "FileComplete",
+                        "Params": {"AssetID": aid, "Dataclass": "Media", "AssetPath": path},
+                    }
+                )
+            for e in others:  # ancillary or unrelated requests: decline, recoverable code 16
+                await self.send(
+                    {
+                        "Session": 2,
+                        "Command": "FileError",
+                        "Params": {
+                            "AssetID": str(e.get("AssetID")),
+                            "Dataclass": "Media",
+                            "ErrorCode": 16,
+                            "ErrorIsVisible": False,
+                        },
+                    }
+                )
+                summary["refused"].append(
+                    {"id": str(e.get("AssetID")), "parts": e.get("Variant", {}).get("AssetParts")}
+                )
 
 
 def permanent_path(taken_paths: set) -> str:
     while True:
-        p = "iTunes_Control/Music/F%02d/%s.mp3" % (random.randrange(50), "".join(random.choice(string.ascii_uppercase) for _ in range(4)))
+        folder, name = random.randrange(50), "".join(random.choice(string.ascii_uppercase) for _ in range(4))
+        p = f"iTunes_Control/Music/F{folder:02d}/{name}.mp3"
         if p.lower() not in taken_paths:
             taken_paths.add(p.lower())
             return p

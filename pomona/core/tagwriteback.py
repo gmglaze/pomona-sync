@@ -14,21 +14,28 @@ any file whose content changed since the write-back.
 
   python -m pomona.core.tagwriteback <cleaned folder> <source folder> <backup folder>
 """
-import datetime, hashlib, json, re, sys
+
+import datetime
+import hashlib
+import json
+import re
+import sys
 from pathlib import Path
 
 from . import fsutil
 
 MAGIC = b"POMONA-TAGBAK-1\n"
-OLD_MAGICS = (b"IPODSYNC-TAGBAK-1\n",)   # backups written before the rename still restore
+OLD_MAGICS = (b"IPODSYNC-TAGBAK-1\n",)  # backups written before the rename still restore
 MANIFEST = "manifest.json"
 
 
 class WriteBackError(IOError):
     """A write-back that stopped part-way: .done lists what happened to every file up to and including the one
     that failed (files before it were written and verified, and their backups are listed in the manifest)."""
+
     def __init__(self, msg, done):
-        super().__init__(msg); self.done = done
+        super().__init__(msg)
+        self.done = done
 
 
 def _sha(b: bytes) -> str:
@@ -38,25 +45,35 @@ def _sha(b: bytes) -> str:
 def split(b: bytes):
     """-> (front tag bytes, audio bytes, back tag bytes)"""
     from .tagclean import audio_region
+
     a = audio_region(b)
     i = b.find(a) if a else len(b)
-    return b[:i], a, b[i + len(a):]
+    return b[:i], a, b[i + len(a) :]
 
 
-def make_backup(src: bytes, name: str, renamed_to: str = None, source: str = None) -> bytes:
+def make_backup(src: bytes, name: str, renamed_to: str | None = None, source: str | None = None) -> bytes:
     head, audio, tail = split(src)
-    meta = {"file": name, "renamed_to": renamed_to, "source": source, "size": len(src), "sha256": _sha(src),
-            "audio_sha256": _sha(audio), "head": len(head), "tail": len(tail)}
+    meta = {
+        "file": name,
+        "renamed_to": renamed_to,
+        "source": source,
+        "size": len(src),
+        "sha256": _sha(src),
+        "audio_sha256": _sha(audio),
+        "head": len(head),
+        "tail": len(tail),
+    }
     return MAGIC + json.dumps(meta).encode() + b"\n" + head + tail
 
 
 def read_backup(blob: bytes):
-    magic = next((m for m in (MAGIC,) + OLD_MAGICS if blob.startswith(m)), None)
-    if not magic: raise ValueError("not a Pomona tag backup")
-    rest = blob[len(magic):]
+    magic = next((m for m in (MAGIC, *OLD_MAGICS) if blob.startswith(m)), None)
+    if not magic:
+        raise ValueError("not a Pomona tag backup")
+    rest = blob[len(magic) :]
     line, body = rest.split(b"\n", 1)
     meta = json.loads(line)
-    return meta, body[:meta["head"]], body[meta["head"]:meta["head"] + meta["tail"]]
+    return meta, body[: meta["head"]], body[meta["head"] : meta["head"] + meta["tail"]]
 
 
 def restore(blob: bytes, current: bytes) -> bytes:
@@ -82,7 +99,8 @@ def _album_dir(backup_dir: Path, source_dir: Path) -> Path:
         n += 1
         d = backup_dir / f"{n:02d}_{_safe(source_dir.name)}"
         try:
-            d.mkdir(); return d
+            d.mkdir()
+            return d
         except FileExistsError:
             continue
 
@@ -94,7 +112,7 @@ def _manifest_add(backup_dir: Path, entry: dict):
     fsutil.atomic_write_json(f, m)
 
 
-def write_back(cleaned_dir: Path, source_dir: Path, backup_dir: Path, names: dict = None, log=print) -> list:
+def write_back(cleaned_dir: Path, source_dir: Path, backup_dir: Path, names: dict | None = None, log=print) -> list:
     """Copy each cleaned file over its source; names maps a cleaned file name to its source name when the cleaner
     renamed it (EXPLICIT added), and the source is renamed to match. Every file is checked first; nothing is
     written if any check fails. If a write fails part-way, WriteBackError says which files were already done."""
@@ -103,44 +121,66 @@ def write_back(cleaned_dir: Path, source_dir: Path, backup_dir: Path, names: dic
     for c in sorted(cleaned_dir.glob("*.mp3")):
         s = source_dir / (names or {}).get(c.name, c.name)
         target = source_dir / c.name
-        if not s.exists(): raise FileNotFoundError(f"no source file for {c.name}")
-        if target != s and target.exists(): raise FileExistsError(f"{target.name} already exists beside {s.name}; stopping")
+        if not s.exists():
+            raise FileNotFoundError(f"no source file for {c.name}")
+        if target != s and target.exists():
+            raise FileExistsError(f"{target.name} already exists beside {s.name}; stopping")
         cb, sb = c.read_bytes(), s.read_bytes()
-        if split(cb)[1] != split(sb)[1]: raise ValueError(f"{c.name}: audio differs between cleaned copy and source; stopping")
+        if split(cb)[1] != split(sb)[1]:
+            raise ValueError(f"{c.name}: audio differs between cleaned copy and source; stopping")
         plan.append((c, s, target, cb, sb))
     todo = [p for p in plan if not (p[3] == p[4] and p[2] == p[1])]
     done = [{"file": s.name, "changed": False} for c, s, target, cb, sb in plan if (cb == sb and target == s)]
     album = _album_dir(backup_dir, source_dir) if todo else None
-    for c, s, target, cb, sb in todo:
+    for _c, s, target, cb, sb in todo:
         renamed = target.name if target != s else None
         try:
             bak = album / (s.name + ".tagbak")
             fsutil.write_new(bak, make_backup(sb, s.name, renamed, source=str(s)))
             fsutil.atomic_write_bytes(s, cb)
-            if target != s: s.rename(target)
-            _manifest_add(backup_dir, {"source": str(s), "renamed_to": str(target) if renamed else None,
-                                       "tagbak": str(bak.relative_to(backup_dir)), "sha256_before": _sha(sb),
-                                       "sha256_after": _sha(cb), "time": datetime.datetime.now().isoformat(timespec="seconds")})
-            if target.read_bytes() != cb: raise IOError(f"{target.name}: written file does not read back as the cleaned copy")
+            if target != s:
+                s.rename(target)
+            _manifest_add(
+                backup_dir,
+                {
+                    "source": str(s),
+                    "renamed_to": str(target) if renamed else None,
+                    "tagbak": str(bak.relative_to(backup_dir)),
+                    "sha256_before": _sha(sb),
+                    "sha256_after": _sha(cb),
+                    "time": datetime.datetime.now().isoformat(timespec="seconds"),
+                },
+            )
+            if target.read_bytes() != cb:
+                raise OSError(f"{target.name}: written file does not read back as the cleaned copy")
             done.append({"file": s.name, "renamed_to": renamed, "changed": True, "verified": True})
         except Exception as e:
             done.append({"file": s.name, "changed": False, "error": f"{type(e).__name__}: {e}"})
-            log(f"write-back stopped at {s.name}: {e}; {sum(d['changed'] for d in done)} file(s) before it were written "
-                f"and their old tags are in {backup_dir}")
+            log(
+                f"write-back stopped at {s.name}: {e}; "
+                f"{sum(d['changed'] for d in done)} file(s) before it were written "
+                f"and their old tags are in {backup_dir}"
+            )
             raise WriteBackError(f"{s.name}: {e}", done) from e
     ren = [d for d in done if d.get("renamed_to")]
-    log(f"tags written back to {sum(d['changed'] for d in done)} of {len(done)} source files"
+    log(
+        f"tags written back to {sum(d['changed'] for d in done)} of {len(done)} source files"
         + (f", {len(ren)} renamed ({'; '.join(d['renamed_to'] for d in ren)})" if ren else "")
-        + (f"; old tags saved in {backup_dir}" if todo else ""))
+        + (f"; old tags saved in {backup_dir}" if todo else "")
+    )
     return done
 
 
 # ---- restore ---------------------------------------------------------------------------------------------------
 
+
 def _entries(backup_dir: Path) -> list:
     f = backup_dir / MANIFEST
-    if not f.exists(): return []
-    return [dict(e, job=backup_dir.name, _dir=str(backup_dir)) for e in json.loads(f.read_text(encoding="utf-8"))["files"]]
+    if not f.exists():
+        return []
+    return [
+        dict(e, job=backup_dir.name, _dir=str(backup_dir)) for e in json.loads(f.read_text(encoding="utf-8"))["files"]
+    ]
 
 
 def legacy_entries(backup_dir: Path, into: Path) -> list:
@@ -150,9 +190,17 @@ def legacy_entries(backup_dir: Path, into: Path) -> list:
     for b in sorted(Path(backup_dir).glob("*.tagbak")):
         meta = read_backup(b.read_bytes())[0]
         src = Path(into) / meta["file"]
-        out.append({"source": str(src), "renamed_to": str(Path(into) / meta["renamed_to"]) if meta.get("renamed_to") else None,
-                    "tagbak": b.name, "_dir": str(b.parent), "sha256_before": meta["sha256"], "sha256_after": None,
-                    "job": Path(backup_dir).name})
+        out.append(
+            {
+                "source": str(src),
+                "renamed_to": str(Path(into) / meta["renamed_to"]) if meta.get("renamed_to") else None,
+                "tagbak": b.name,
+                "_dir": str(b.parent),
+                "sha256_before": meta["sha256"],
+                "sha256_after": None,
+                "job": Path(backup_dir).name,
+            }
+        )
     return out
 
 
@@ -161,43 +209,58 @@ def find_entries(where, backups_root: Path) -> list:
     music folder (the newest backup of each file written back from it)."""
     p = Path(where)
     for d in (p, backups_root / str(where)):
-        if (d / MANIFEST).exists(): return _entries(d)
-    if not p.is_dir(): raise FileNotFoundError(f"no tag backup or folder: {where}")
+        if (d / MANIFEST).exists():
+            return _entries(d)
+    if not p.is_dir():
+        raise FileNotFoundError(f"no tag backup or folder: {where}")
     folder = p.resolve()
     newest = {}
-    for m in sorted(backups_root.glob(f"*/{MANIFEST}")):            # uids sort by time
+    for m in sorted(backups_root.glob(f"*/{MANIFEST}")):  # uids sort by time
         for e in _entries(m.parent):
-            if Path(e["source"]).resolve().parent == folder: newest[e["source"]] = e
+            if Path(e["source"]).resolve().parent == folder:
+                newest[e["source"]] = e
     return list(newest.values())
 
 
-def restore_entries(entries: list, only: str = None, apply: bool = False, log=print) -> list:
+def restore_entries(entries: list, only: str | None = None, apply: bool = False, log=print) -> list:
     """Put back the old tags of each entry (dry run unless apply). A file that changed since its write-back (its
     SHA-256 isn't the one recorded after the write) is left alone."""
     out = []
     for e in entries:
-        src = Path(e["source"]); cur = Path(e["renamed_to"]) if e.get("renamed_to") else src
-        if only and only not in (src.name, cur.name): continue
+        src = Path(e["source"])
+        cur = Path(e["renamed_to"]) if e.get("renamed_to") else src
+        if only and only not in (src.name, cur.name):
+            continue
         r = {"file": str(cur), "restore_to": str(src)}
         if not cur.exists():
-            r.update(action="skip", why="the file isn't there any more"); out.append(r); continue
+            r.update(action="skip", why="the file isn't there any more")
+            out.append(r)
+            continue
         now = cur.read_bytes()
         if e["sha256_after"] and _sha(now) != e["sha256_after"]:
-            r.update(action="skip", why="the file changed after the write-back"); out.append(r); continue
+            r.update(action="skip", why="the file changed after the write-back")
+            out.append(r)
+            continue
         blob = (Path(e["_dir"]) / e["tagbak"]).read_bytes()
         old = restore(blob, now)
         if _sha(old) != e["sha256_before"]:
-            r.update(action="skip", why="the backup doesn't rebuild the file as it was"); out.append(r); continue
+            r.update(action="skip", why="the backup doesn't rebuild the file as it was")
+            out.append(r)
+            continue
         r["action"] = "restore" if apply else "would restore"
         if apply:
             fsutil.atomic_write_bytes(cur, old)
             if cur != src:
-                if src.exists(): raise FileExistsError(f"{src.name} exists again beside {cur.name}; not renaming back")
+                if src.exists():
+                    raise FileExistsError(f"{src.name} exists again beside {cur.name}; not renaming back")
                 cur.rename(src)
         out.append(r)
     n = sum(1 for r in out if r["action"] in ("restore", "would restore"))
-    log(("restored" if apply else "would restore") + f" {n} of {len(out)} file(s)"
-        + ("" if apply else " (dry run: add --yes to restore)"))
+    log(
+        ("restored" if apply else "would restore")
+        + f" {n} of {len(out)} file(s)"
+        + ("" if apply else " (dry run: add --yes to restore)")
+    )
     return out
 
 

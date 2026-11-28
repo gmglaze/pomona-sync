@@ -35,6 +35,8 @@ jobs:
         run: python tools/check_code.py
       - name: Ruff (the rule set in pyproject.toml)
         run: python -m ruff check pomona tools tests
+      - name: Ruff format (the code stays as ruff format writes it)
+        run: python -m ruff format --check pomona tools tests
       - name: Bandit, the security lint (each skip is explained in pyproject.toml)
         run: python -m bandit -c pyproject.toml -r pomona -q
 

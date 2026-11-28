@@ -59,11 +59,46 @@ skip_empty = true
 
 [tool.ruff]
 target-version = "py312"
-line-length = 160          # a starting point; the reformat (review WP8) brings this down
+line-length = 120          # ruff format wraps to this; E501 holds the rest to it too
+# Where first-party modules live, for import sorting: the app, the test helpers (sim, conftest), the tools' own modules.
+src = [".", "tests", "tools"]
+
+[tool.ruff.format]
+# The defaults: double quotes, spaces, magic trailing commas kept, each file's own line endings kept.
+line-ending = "auto"
 
 [tool.ruff.lint]
-# A starting set that the code passes today, so CI stops new problems; WP8 widens it after the reformat.
-select = ["F", "E9", "PLE", "B006", "B008", "B017"]
+# The review's rule set (WP8), which the code passes; each family was switched on with its fixes.
+select = [
+  "E", "W",  # pycodestyle: errors and warnings, line length included
+  "F",       # pyflakes: undefined names, unused imports and variables
+  "B",       # bugbear: likely bugs and design problems
+  "I",       # import sorting
+  "UP",      # pyupgrade: the Python 3.12 spelling of things
+  "RUF",     # ruff's own rules (implicit Optional, unused noqa and unpacked names, ambiguous characters)
+  "SIM",     # simpler spellings of the same thing
+  "PLE", "PLW",  # pylint errors and warnings
+  "ASYNC",   # blocking calls and other mistakes in async code
+  "PGH",     # a noqa must name its rule
+  "PIE", "T10", "LOG",  # small mistakes, leftover debugger calls, logging misuse (none today; they stay out)
+]
+ignore = [
+  "SIM105",  # try/except/pass -> contextlib.suppress: WP14 first decides each silent except (log it or narrow
+             # it); a suppress() would hide them from S110, which WP14 counts down to zero
+]
+# Not on yet: the package that owns the code switches each on, with its fixes (counts on 28 Nov 2026).
+#   C90, complexity over 15 (10 functions): WP11 for jobs.py, WP13 for core, the CLI and library.py; app.py,
+#        server.py and syncplan.py have no owner yet. Switch on as select "C90" with [tool.ruff.lint.mccabe]
+#        max-complexity = 15.
+#   BLE001, blind `except Exception` (44), and S110, try/except/pass (9): WP14, logging. SIM105 above goes with them.
+#   PLR2004, magic numbers in comparisons (46 in the app and tools, 155 in tests): no package owns it yet; WP13 is the
+#        natural one, for the app and tools only (tests compare with literal values on purpose).
+# Listed as external so the noqa comments already written for them stay valid ("used") until then.
+external = ["BLE001", "S110"]
+
+[tool.ruff.lint.per-file-ignores]
+# Captured protocol test vectors, each hex value whole on one line so it can be compared with the capture.
+"tests/test_grappa.py" = ["E501"]
 
 [tool.bandit]
 # Security lint, run in CI as: bandit -c pyproject.toml -r pomona

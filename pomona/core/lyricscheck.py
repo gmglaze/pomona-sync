@@ -5,7 +5,14 @@ printed or logged.
 A hit is a reason to run the explicit-audio-cleaner detector, not proof: remixes and radio edits differ from the
 published lyrics, and published lyrics can be incomplete. Apple's flag and this screen are both signals.
 """
-import hashlib, json, re, time, urllib.error, urllib.parse, urllib.request
+
+import hashlib
+import json
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 API = "https://lrclib.net/api"
@@ -37,21 +44,26 @@ _last = 0.0
 
 def scan(text: str) -> dict:
     counts = {k: len(rx.findall(text or "")) for k, rx in _RX.items()}
-    return {"strong": sum(counts[k] for k in STRONG), "mild": sum(counts[k] for k in MILD),
-            "labels": sorted(k for k, n in counts.items() if n)}
+    return {
+        "strong": sum(counts[k] for k in STRONG),
+        "mild": sum(counts[k] for k in MILD),
+        "labels": sorted(k for k, n in counts.items() if n),
+    }
 
 
 def _get(url, timeout=12):
-    global _last
+    global _last  # noqa: PLW0603 - the rate limiter's clock; WP15 makes it a thread-safe object
     gap = time.time() - _last
-    if gap < 1.0: time.sleep(1.0 - gap)
+    if gap < 1.0:
+        time.sleep(1.0 - gap)
     _last = time.time()
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
-        if e.code == 404: return None
+        if e.code == 404:
+            return None
         raise
 
 
@@ -62,32 +74,48 @@ def _short(title: str) -> str:
 
 def check(artist: str, title: str, album: str, duration: float, cache_dir: Path) -> dict:
     """-> {"found", "instrumental", "strong", "mild", "labels", "match"}; never the lyrics."""
-    cache_dir = Path(cache_dir); cache_dir.mkdir(parents=True, exist_ok=True)
-    key = hashlib.sha1(f"{artist}|{_short(title)}|{round(duration or 0)}".lower().encode(), usedforsecurity=False).hexdigest()[:20]
+    cache_dir = Path(cache_dir)
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    key = hashlib.sha1(
+        f"{artist}|{_short(title)}|{round(duration or 0)}".lower().encode(), usedforsecurity=False
+    ).hexdigest()[:20]
     f = cache_dir / f"lyr_{key}.json"
     if f.exists() and time.time() - f.stat().st_mtime < 30 * 86400:
         return json.loads(f.read_text(encoding="utf-8"))
     out = {"found": False, "instrumental": False, "strong": 0, "mild": 0, "labels": [], "match": None}
     try:
         names = [_short(title)]
-        if " (" in names[0]: names.append(names[0].split(" (")[0])
+        if " (" in names[0]:
+            names.append(names[0].split(" (")[0])
         hit = None
         for name in names:
             q = {"artist_name": artist, "track_name": name}
-            if album: q["album_name"] = album
-            if duration: q["duration"] = round(duration)
+            if album:
+                q["album_name"] = album
+            if duration:
+                q["duration"] = round(duration)
             hit = _get(f"{API}/get?{urllib.parse.urlencode(q)}")
             if not hit:
                 rows = _get(f"{API}/search?{urllib.parse.urlencode({'artist_name': artist, 'track_name': name})}") or []
                 rows = [r for r in rows if r.get("plainLyrics") or r.get("instrumental")]
-                if duration: rows = [r for r in rows if abs((r.get("duration") or 0) - duration) <= 6]
+                if duration:
+                    rows = [r for r in rows if abs((r.get("duration") or 0) - duration) <= 6]
                 hit = min(rows, key=lambda r: abs((r.get("duration") or 0) - (duration or 0))) if rows else None
-            if hit: break
+            if hit:
+                break
         if hit:
-            out.update(found=bool(hit.get("plainLyrics")) or bool(hit.get("instrumental")), instrumental=bool(hit.get("instrumental")),
-                       match={"id": hit.get("id"), "track": hit.get("trackName"), "album": hit.get("albumName"), "duration": hit.get("duration")},
-                       **scan(hit.get("plainLyrics") or ""))
+            out.update(
+                found=bool(hit.get("plainLyrics")) or bool(hit.get("instrumental")),
+                instrumental=bool(hit.get("instrumental")),
+                match={
+                    "id": hit.get("id"),
+                    "track": hit.get("trackName"),
+                    "album": hit.get("albumName"),
+                    "duration": hit.get("duration"),
+                },
+                **scan(hit.get("plainLyrics") or ""),
+            )
         f.write_text(json.dumps(out), encoding="utf-8")
     except Exception as e:
-        out["error"] = f"{type(e).__name__}: {e}"   # not cached, so it is retried next time
+        out["error"] = f"{type(e).__name__}: {e}"  # not cached, so it is retried next time
     return out

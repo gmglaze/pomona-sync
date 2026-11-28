@@ -18,7 +18,13 @@ anchor_on_ready (the anchor ReadyForSync reports), fill_staging_on_request (anot
 handshake), extra_requests (asset ids of other tracks the iPod also asks for), genius_bit (bit 4 on every request),
 manifest_batch (requests sent a few at a time), unplug_after ("AssetManifest": the cable is pulled once the iPod has
 asked for the uploads)."""
-import hashlib, hmac, plistlib, posixpath, re, struct
+
+import hashlib
+import hmac
+import plistlib
+import posixpath
+import re
+import struct
 
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
@@ -51,7 +57,7 @@ class Grappa:
 
     def expected(self, op_bytes: bytes) -> bytes:
         tag = hmac.new(self.key, op_bytes, hashlib.sha1).digest()
-        return b"\x01" + bytes(t ^ m for t, m in zip(tag, self.mask))
+        return b"\x01" + bytes(t ^ m for t, m in zip(tag, self.mask, strict=True))
 
 
 class Session:
@@ -71,18 +77,22 @@ class FakeAtc:
 
     def __init__(self, device):
         self.dev, self.tree = device, device.tree
-        self.s = Session(); device.sessions.append(self.s)
+        self.s = Session()
+        device.sessions.append(self.s)
         self._in, self._out = bytearray(), bytearray()
         self.grappa, self.keep_anchor, self.pending, self.batches = None, None, {}, []
 
     # ---- the socket ---------------------------------------------------------------------------------------------
     async def sendall(self, data: bytes):
-        if not self.dev.plugged: raise ConnectionResetError("the simulated iPod was unplugged")
+        if not self.dev.plugged:
+            raise ConnectionResetError("the simulated iPod was unplugged")
         self._in += data
         while len(self._in) >= 4:
             n = struct.unpack_from("<I", self._in)[0]
-            if len(self._in) < 4 + n: break
-            msg = plistlib.loads(bytes(self._in[4:4 + n])); del self._in[:4 + n]
+            if len(self._in) < 4 + n:
+                break
+            msg = plistlib.loads(bytes(self._in[4 : 4 + n]))
+            del self._in[: 4 + n]
             self.s.frames.append(("in", msg.get("Command")))
             self._handle(msg)
 
@@ -91,15 +101,17 @@ class FakeAtc:
             # every reply is queued as soon as the host's message arrives, so a short buffer is a deadlock on a real
             # device: fail at once instead of making the test wait out the host's timeout
             raise ConnectionAbortedError(f"the simulated iPod has nothing more to send (after {self.s.commands()})")
-        out = bytes(self._out[:size]); del self._out[:size]
+        out = bytes(self._out[:size])
+        del self._out[:size]
         return out
 
     async def close(self):
         self.s.closed = True
 
-    def _send(self, command: str, session: int, params: dict = None):
+    def _send(self, command: str, session: int, params: dict | None = None):
         msg = {"Command": command, "Session": session}
-        if params is not None: msg["Params"] = params
+        if params is not None:
+            msg["Params"] = params
         body = plistlib.dumps(msg, fmt=plistlib.FMT_BINARY)
         self._out += struct.pack("<I", len(body)) + body
         self.s.frames.append(("out", command))
@@ -112,7 +124,8 @@ class FakeAtc:
     def _handle(self, msg: dict):
         c, p = msg.get("Command"), msg.get("Params") or {}
         if c == "Ping":
-            if self.dev.ping: self._send("Ping", 0)
+            if self.dev.ping:
+                self._send("Ping", 0)
             self._send("SyncAllowed", msg.get("Session", 1), {"Dataclasses": ["Media", "Book", "Keybag"]})
         elif c == "Pong":
             self.s.pongs += 1
@@ -129,40 +142,56 @@ class FakeAtc:
 
     def _requesting_sync(self, p: dict):
         host = p.get("HostInfo") or {}
-        if self.dev.fail_at == "RequestingSync": return self._fail("simulated refusal at RequestingSync")
-        if "Media" not in (p.get("Dataclasses") or []): return self._fail("no Media dataclass requested")
+        if self.dev.fail_at == "RequestingSync":
+            return self._fail("simulated refusal at RequestingSync")
+        if "Media" not in (p.get("Dataclasses") or []):
+            return self._fail("no Media dataclass requested")
         if host.get("LibraryID") != self.dev.library_id:
             return self._fail(f"LibraryID {host.get('LibraryID')} is not the library this iPod syncs with")
         req = host.get("Grappa") or b""
-        if len(req) != 84 or req[:2] != b"\x01\x01": return self._fail("no Grappa request in HostInfo")
+        if len(req) != 84 or req[:2] != b"\x01\x01":
+            return self._fail("no Grappa request in HostInfo")
         if self.dev.fill_staging_on_request:
             self.tree.write(f"{STAGING}/Sync_00000001.plist", b"another host")
         self.grappa = Grappa(self.dev.rng)
         anchor = self.dev.anchor_on_ready if self.dev.anchor_on_ready is not None else self.dev.anchor
-        self._send("ReadyForSync", 2, {"DataclassAnchors": {"Media": str(anchor)},
-                                       "DeviceInfo": {"Grappa": self.grappa.blob, "DeviceName": self.dev.name}})
+        self._send(
+            "ReadyForSync",
+            2,
+            {
+                "DataclassAnchors": {"Media": str(anchor)},
+                "DeviceInfo": {"Grappa": self.grappa.blob, "DeviceName": self.dev.name},
+            },
+        )
 
     def _finished_metadata(self, p: dict):
-        if self.grappa is None: return self._fail("FinishedSyncingMetadata before ReadyForSync")
+        if self.grappa is None:
+            return self._fail("FinishedSyncingMetadata before ReadyForSync")
         self.keep_anchor = str((p.get("DataclassAnchors") or {}).get("Media"))
         self.s.anchor_sent = self.keep_anchor
-        if self.dev.fail_at == "FinishedSyncingMetadata": return self._fail("simulated refusal after the metadata")
-        if not (self.tree.exists(OPFILE) and self.tree.exists(OPFILE + ".cig")): return self._fail("no operation file staged")
+        if self.dev.fail_at == "FinishedSyncingMetadata":
+            return self._fail("simulated refusal after the metadata")
+        if not (self.tree.exists(OPFILE) and self.tree.exists(OPFILE + ".cig")):
+            return self._fail("no operation file staged")
         op_bytes, cig = self.tree.read(OPFILE), self.tree.read(OPFILE + ".cig")
-        self.tree.remove(OPFILE); self.tree.remove(OPFILE + ".cig")      # the iPod consumes the staged files
+        self.tree.remove(OPFILE)
+        self.tree.remove(OPFILE + ".cig")  # the iPod consumes the staged files
         self.s.signature_ok = hmac.compare_digest(cig, self.grappa.expected(op_bytes))
-        if not self.s.signature_ok: return self._fail("the operation file's signature doesn't match this session")
+        if not self.s.signature_ok:
+            return self._fail("the operation file's signature doesn't match this session")
         doc = plistlib.loads(op_bytes)
         self.s.ops, self.s.revision = doc.get("operations") or [], doc.get("revision")
         try:
             requests = self.dev.apply(self.s.ops)
         except OpError as e:
             return self._fail(str(e))
-        for aid in self.dev.extra_requests: requests.append((int(aid), 1))
-        if self.dev.genius_bit: requests = [(a, parts | 4) for a, parts in requests]
+        for aid in self.dev.extra_requests:
+            requests.append((int(aid), 1))
+        if self.dev.genius_bit:
+            requests = [(a, parts | 4) for a, parts in requests]
         self.s.requested = dict(requests)
         size = self.dev.manifest_batch or max(1, len(requests))
-        self.batches = [requests[i:i + size] for i in range(0, len(requests), size)]
+        self.batches = [requests[i : i + size] for i in range(0, len(requests), size)]
         self._next_batch()
 
     def _next_batch(self):
@@ -172,10 +201,20 @@ class FakeAtc:
             return self._send("SyncFinished", 2, {"DataclassAnchors": {"Media": self.keep_anchor}})
         batch = self.batches.pop(0)
         self.pending = dict(batch)
-        self._send("AssetManifest", 2, {"AssetManifest": {"Media": [
-            {"AssetID": aid, "AssetType": "Music", "IsDownload": False, "Variant": {"AssetParts": parts}} for aid, parts in batch]}})
+        self._send(
+            "AssetManifest",
+            2,
+            {
+                "AssetManifest": {
+                    "Media": [
+                        {"AssetID": aid, "AssetType": "Music", "IsDownload": False, "Variant": {"AssetParts": parts}}
+                        for aid, parts in batch
+                    ]
+                }
+            },
+        )
         if self.dev.unplug_after == "AssetManifest":
-            self.dev.plugged = False          # the cable is pulled just as the uploads would start
+            self.dev.plugged = False  # the cable is pulled just as the uploads would start
 
     def _answered(self, aid):
         if self.pending.pop(aid, None) is not None and not self.pending:
@@ -185,24 +224,34 @@ class FakeAtc:
         aid, path = int(p.get("AssetID")), p.get("AssetPath")
         parts = self.pending.get(aid)
         if parts is None:
-            self.dev.problems.append(f"FileComplete for {aid}, which wasn't requested"); return
+            self.dev.problems.append(f"FileComplete for {aid}, which wasn't requested")
+            return
         if parts & 1:
             src = f"{AIRLOCK}/{aid}"
-            if not self.tree.exists(src): self.dev.problems.append(f"FileComplete for {aid}, but no upload in {AIRLOCK}")
-            elif not PERMANENT.match(path or ""): self.dev.problems.append(f"{aid}: not a permanent path: {path!r}")
-            elif self.tree.exists(path): self.dev.problems.append(f"{aid}: {path} is already taken")
+            if not self.tree.exists(src):
+                self.dev.problems.append(f"FileComplete for {aid}, but no upload in {AIRLOCK}")
+            elif not PERMANENT.match(path or ""):
+                self.dev.problems.append(f"{aid}: not a permanent path: {path!r}")
+            elif self.tree.exists(path):
+                self.dev.problems.append(f"{aid}: {path} is already taken")
             else:
-                data = self.tree.read(src); self.tree.write(path, data); self.tree.remove(src)
+                data = self.tree.read(src)
+                self.tree.write(path, data)
+                self.tree.remove(src)
                 self.dev.filed_audio(aid, path, len(data))
         elif path:
             self.dev.problems.append(f"{aid}: a cover-only completion with a path ({path!r})")
         if parts & 2:
             src = f"{AIRLOCK}/Artwork/{aid}"
-            if not self.tree.exists(src): self.dev.problems.append(f"FileComplete for {aid}, but no cover in {AIRLOCK}/Artwork")
+            if not self.tree.exists(src):
+                self.dev.problems.append(f"FileComplete for {aid}, but no cover in {AIRLOCK}/Artwork")
             else:
-                data = self.tree.read(src); self.tree.remove(src)
-                if data[:2] != b"\xff\xd8": self.dev.problems.append(f"{aid}: the cover is not a JPEG")
-                else: self.dev.filed_cover(aid, data)
+                data = self.tree.read(src)
+                self.tree.remove(src)
+                if data[:2] != b"\xff\xd8":
+                    self.dev.problems.append(f"{aid}: the cover is not a JPEG")
+                else:
+                    self.dev.filed_cover(aid, data)
         self.s.completed.append(aid)
         self._answered(aid)
 
@@ -210,7 +259,8 @@ class FakeAtc:
         aid = int(p.get("AssetID"))
         self.s.refused.append((aid, p.get("ErrorCode")))
         if aid not in self.pending:
-            self.dev.problems.append(f"FileError for {aid}, which wasn't requested"); return
+            self.dev.problems.append(f"FileError for {aid}, which wasn't requested")
+            return
         self._answered(aid)
 
 

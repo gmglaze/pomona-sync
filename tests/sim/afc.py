@@ -2,7 +2,9 @@
 shapes as pymobiledevice3's AfcService). The device's own moves (an upload filed into iTunes_Control/Music, a
 deleted track's file) go straight to the Tree; everything Pomona does goes through FakeAfc and is logged, so a test
 can tell exactly what the host wrote."""
-import datetime, posixpath
+
+import datetime
+import posixpath
 
 WRITES = ("set_file_contents", "makedirs", "rename", "rm")
 
@@ -39,48 +41,73 @@ class Tree:
 
     def read(self, path: str) -> bytes:
         p = norm(path)
-        if p not in self.files: raise AfcFileNotFound(f"No such file on the simulated iPod: {p}")
+        if p not in self.files:
+            raise AfcFileNotFound(f"No such file on the simulated iPod: {p}")
         return self.files[p]
 
     def write(self, path: str, data: bytes):
         p = norm(path)
-        if posixpath.dirname(p) not in self.dirs: raise AfcFileNotFound(f"No such folder on the simulated iPod: {posixpath.dirname(p)}")
-        if p in self.dirs: raise IsADirectoryError(p)
-        self.files[p] = bytes(data); self.mtimes[p] = self._tick()
+        if posixpath.dirname(p) not in self.dirs:
+            raise AfcFileNotFound(f"No such folder on the simulated iPod: {posixpath.dirname(p)}")
+        if p in self.dirs:
+            raise IsADirectoryError(p)
+        self.files[p] = bytes(data)
+        self.mtimes[p] = self._tick()
 
     def remove(self, path: str):
         p = norm(path)
         if p in self.files:
-            del self.files[p]; self.mtimes.pop(p, None); return
+            del self.files[p]
+            self.mtimes.pop(p, None)
+            return
         if p in self.dirs and not self.listdir(p):
-            self.dirs.discard(p); return
+            self.dirs.discard(p)
+            return
         raise AfcFileNotFound(p)
 
     def remove_tree(self, path: str):
         p = norm(path)
-        if p not in self.files and p not in self.dirs: raise AfcFileNotFound(p)
-        for f in [f for f in self.files if f == p or f.startswith(p + "/")]: self.remove(f)
-        for d in sorted((d for d in self.dirs if d == p or d.startswith(p + "/")), key=len, reverse=True): self.dirs.discard(d)
+        if p not in self.files and p not in self.dirs:
+            raise AfcFileNotFound(p)
+        for f in [f for f in self.files if f == p or f.startswith(p + "/")]:
+            self.remove(f)
+        for d in sorted((d for d in self.dirs if d == p or d.startswith(p + "/")), key=len, reverse=True):
+            self.dirs.discard(d)
 
     def rename(self, src: str, dst: str):
         s, d = norm(src), norm(dst)
-        if s not in self.files: raise AfcFileNotFound(s)
-        self.write(d, self.files[s]); self.remove(s)
+        if s not in self.files:
+            raise AfcFileNotFound(s)
+        self.write(d, self.files[s])
+        self.remove(s)
 
     def listdir(self, path: str) -> list:
         p = norm(path)
-        if p not in self.dirs: raise AfcFileNotFound(p)
+        if p not in self.dirs:
+            raise AfcFileNotFound(p)
         kids = {x for x in list(self.files) + list(self.dirs) if x and posixpath.dirname(x) == p}
         return sorted(posixpath.basename(x) for x in kids)
 
     def stat(self, path: str) -> dict:
         p = norm(path)
         if p in self.files:
-            return {"st_ifmt": "S_IFREG", "st_size": len(self.files[p]), "st_blocks": (len(self.files[p]) + 511) // 512,
-                    "st_nlink": 1, "st_mtime": self.mtimes[p], "st_birthtime": self.mtimes[p]}
+            return {
+                "st_ifmt": "S_IFREG",
+                "st_size": len(self.files[p]),
+                "st_blocks": (len(self.files[p]) + 511) // 512,
+                "st_nlink": 1,
+                "st_mtime": self.mtimes[p],
+                "st_birthtime": self.mtimes[p],
+            }
         if p in self.dirs:
-            return {"st_ifmt": "S_IFDIR", "st_size": 0, "st_blocks": 0, "st_nlink": 2, "st_mtime": self._clock,
-                    "st_birthtime": self._clock}
+            return {
+                "st_ifmt": "S_IFDIR",
+                "st_size": 0,
+                "st_blocks": 0,
+                "st_nlink": 2,
+                "st_mtime": self._clock,
+                "st_birthtime": self._clock,
+            }
         raise AfcFileNotFound(p)
 
     def host_writes(self) -> list:
@@ -104,12 +131,15 @@ class FakeAfc:
 
     async def close(self):
         if not self.closed:
-            self.closed = True; self.dev.afc_closed += 1
+            self.closed = True
+            self.dev.afc_closed += 1
 
     def _log(self, op, path):
-        if self.closed: raise ConnectionError("AFC connection to the simulated iPod is closed")
+        if self.closed:
+            raise ConnectionError("AFC connection to the simulated iPod is closed")
         self.tree.log.append((op, norm(path)))
-        if not self.dev.plugged: raise ConnectionError("the simulated iPod was unplugged")
+        if not self.dev.plugged:
+            raise ConnectionError("the simulated iPod was unplugged")
 
     async def get_file_contents(self, filename: str) -> bytes:
         self._log("get_file_contents", filename)
@@ -145,7 +175,8 @@ class FakeAfc:
         try:
             self.tree.remove_tree(filename)
         except AfcFileNotFound:
-            if not force: raise
+            if not force:
+                raise
             return [filename]
         return []
 
@@ -156,5 +187,9 @@ class FakeAfc:
     async def get_device_info(self) -> dict:
         self._log("get_device_info", "")
         used = sum(len(b) for b in self.tree.files.values())
-        return {"Model": self.dev.product_type, "FSTotalBytes": str(self.dev.capacity),
-                "FSFreeBytes": str(self.dev.capacity - self.dev.used_space - used), "FSBlockSize": "4096"}
+        return {
+            "Model": self.dev.product_type,
+            "FSTotalBytes": str(self.dev.capacity),
+            "FSFreeBytes": str(self.dev.capacity - self.dev.used_space - used),
+            "FSBlockSize": "4096",
+        }

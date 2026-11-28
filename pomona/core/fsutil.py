@@ -8,7 +8,10 @@ never half of each.
 On Windows a file another program has open (an antivirus scan, Explorer's preview) refuses the swap for a
 moment with PermissionError; the swap is retried a few times before giving up.
 """
-import json, os, time
+
+import json
+import os
+import time
 from pathlib import Path
 
 RETRIES, RETRY_DELAY = 5, 0.2
@@ -22,9 +25,11 @@ def replace(src, dst, retries: int = RETRIES, delay: float = RETRY_DELAY):
     """os.replace(src, dst), retried on PermissionError (Windows sharing violations)."""
     for i in range(retries):
         try:
-            os.replace(src, dst); return
+            os.replace(src, dst)
+            return
         except PermissionError:
-            if i == retries - 1: raise
+            if i == retries - 1:
+                raise
             time.sleep(delay)
 
 
@@ -34,7 +39,9 @@ def atomic_write_bytes(path, data: bytes):
     tmp = _tmp_beside(path)
     try:
         with open(tmp, "wb") as f:
-            f.write(data); f.flush(); os.fsync(f.fileno())
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
         replace(tmp, path)
     except BaseException:
         try:
@@ -61,4 +68,6 @@ def write_new(path, data: bytes):
     """Create path with data; refuse (FileExistsError) if it already exists. For backups that must never be
     overwritten."""
     with open(path, "xb") as f:
-        f.write(data); f.flush(); os.fsync(f.fileno())
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())

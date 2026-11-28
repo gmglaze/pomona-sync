@@ -8,7 +8,14 @@ Everything belongs to the user's data folder, %LOCALAPPDATA%\\Pomona (or POMONA_
   reports\\        one JSON report per job, and the old tags of every file written back
   work\\, cache\\, art\\, snapshot\\   working copies, catalogue cache, cover cache, the latest library snapshot
 """
-import copy, json, logging, os, re, shutil, threading
+
+import copy
+import json
+import logging
+import os
+import re
+import shutil
+import threading
 from pathlib import Path
 
 from .core import fsutil
@@ -54,10 +61,12 @@ def rules_problem():
 
 
 def _read_user_rules() -> dict:
-    if not RULES.exists(): return {}
+    if not RULES.exists():
+        return {}
     try:
         r = json.loads(RULES.read_text(encoding="utf-8"))
-        if not isinstance(r, dict): raise ValueError("the file must hold one {...} object")
+        if not isinstance(r, dict):
+            raise ValueError("the file must hold one {...} object")
         return r
     except (OSError, ValueError) as e:
         raise RulesFileError(f"{RULES.name} can't be read ({e}); a copy is kept as {RULES.name}.bad") from e
@@ -67,13 +76,16 @@ def user_rules() -> dict:
     """The user's own rules. If the file doesn't parse, the defaults are used, the problem is reported (never
     silently ignored), a copy is kept beside it as rules.json.bad, and nothing writes over it until it's fixed."""
     try:
-        r = _read_user_rules(); _rules_problem["msg"] = None; return r
+        r = _read_user_rules()
+        _rules_problem["msg"] = None
+        return r
     except RulesFileError as e:
         if _rules_problem["msg"] != str(e):
             log.warning("%s", e)
             try:
                 bad = RULES.with_name(RULES.name + ".bad")
-                if not bad.exists() or bad.read_bytes() != RULES.read_bytes(): shutil.copyfile(RULES, bad)
+                if not bad.exists() or bad.read_bytes() != RULES.read_bytes():
+                    shutil.copyfile(RULES, bad)
             except OSError as e2:
                 log.warning("could not keep a copy of the unreadable rules file: %s", e2)
         _rules_problem["msg"] = str(e)
@@ -89,7 +101,9 @@ def library_roots() -> list:
     """The music folders the API may use without asking (rules.json "library_roots"; your Music folder when none
     are set). Anything else needs picking or dropping in the window first (see server.App.allowed)."""
     given = rules().get("library_roots")
-    roots = [Path(r).expanduser() for r in (given if isinstance(given, list) else []) if isinstance(r, str) and r.strip()]
+    roots = [
+        Path(r).expanduser() for r in (given if isinstance(given, list) else []) if isinstance(r, str) and r.strip()
+    ]
     return roots or [Path.home() / "Music"]
 
 
@@ -113,10 +127,16 @@ def prune_backups():
         shutil.rmtree(p, ignore_errors=True)
 
 
-DEFAULTS = {"theme": "midnight", "auto_refresh_minutes": 5, "show_plays": False,
-            "song_sort": {"k": "album", "dir": 1}, "album_sort": "artist",
-            "update_channel": "production", "update_minutes": 0,   # 0: 5 minutes on staging, 4 hours on production
-            "automation_inbox": False}                             # requests as files (pomona/inbox.py): off until switched on
+DEFAULTS = {
+    "theme": "midnight",
+    "auto_refresh_minutes": 5,
+    "show_plays": False,
+    "song_sort": {"k": "album", "dir": 1},
+    "album_sort": "artist",
+    "update_channel": "production",
+    "update_minutes": 0,  # 0: 5 minutes on staging, 4 hours on production
+    "automation_inbox": False,
+}  # requests as files (pomona/inbox.py): off until switched on
 
 
 def settings() -> dict:
@@ -140,21 +160,29 @@ def _int_in(v, lo, hi):
 def _check_setting(k, v):
     """The one value a setting may take (anything else is refused, never stored: settings are written into pages)."""
     if k == "theme":
-        if v not in THEMES: raise ValueError(f"must be one of {', '.join(THEMES)}")
+        if v not in THEMES:
+            raise ValueError(f"must be one of {', '.join(THEMES)}")
         return v
     if k in ("show_plays", "automation_inbox"):
-        if not isinstance(v, bool): raise ValueError("must be true or false")
+        if not isinstance(v, bool):
+            raise ValueError("must be true or false")
         return v
-    if k == "auto_refresh_minutes": return _int_in(v, 0, 1440)
-    if k == "update_minutes": return _int_in(v, 0, 10080)
+    if k == "auto_refresh_minutes":
+        return _int_in(v, 0, 1440)
+    if k == "update_minutes":
+        return _int_in(v, 0, 10080)
     if k == "update_channel":
-        if v not in ("production", "staging"): raise ValueError("must be production or staging")
+        if v not in ("production", "staging"):
+            raise ValueError("must be production or staging")
         return v
     if k == "album_sort":
-        if not isinstance(v, str) or not _KEY.fullmatch(v): raise ValueError("must be a sort key")
+        if not isinstance(v, str) or not _KEY.fullmatch(v):
+            raise ValueError("must be a sort key")
         return v
     if k == "song_sort":
-        if not (isinstance(v, dict) and isinstance(v.get("k"), str) and _KEY.fullmatch(v["k"]) and v.get("dir") in (1, -1)):
+        if not (
+            isinstance(v, dict) and isinstance(v.get("k"), str) and _KEY.fullmatch(v["k"]) and v.get("dir") in (1, -1)
+        ):
             raise ValueError('must be {"k": key, "dir": 1 or -1}')
         return {"k": v["k"], "dir": v["dir"]}
     raise ValueError("unknown setting")
@@ -162,16 +190,19 @@ def _check_setting(k, v):
 
 def save_settings(changes: dict) -> dict:
     """Save the known settings in changes, each checked first; raises ValueError (nothing saved) on a bad value."""
-    if not isinstance(changes, dict): raise ValueError("settings must be an object")
+    if not isinstance(changes, dict):
+        raise ValueError("settings must be an object")
     clean = {}
     for k, v in changes.items():
-        if k not in DEFAULTS: continue
+        if k not in DEFAULTS:
+            continue
         try:
             clean[k] = _check_setting(k, v)
         except ValueError as e:
             raise ValueError(f"setting {k}: {e}") from None
     with _SETTINGS_LOCK:
-        s = settings(); s.update(clean)
+        s = settings()
+        s.update(clean)
         fsutil.atomic_write_json(SETTINGS, s)
         return s
 
@@ -184,15 +215,23 @@ def theme() -> str:
 
 def rule_switches() -> dict:
     r = rules()
-    return {"write_back": r.get("write_back_to_source", True), "catalog": r.get("catalog", {}).get("enabled", True),
-            "lyrics": r.get("lyrics_check", {}).get("enabled", True), "fetch_cover": r.get("catalog", {}).get("fetch_missing_cover", True)}
+    return {
+        "write_back": r.get("write_back_to_source", True),
+        "catalog": r.get("catalog", {}).get("enabled", True),
+        "lyrics": r.get("lyrics_check", {}).get("enabled", True),
+        "fetch_cover": r.get("catalog", {}).get("fetch_missing_cover", True),
+    }
 
 
 def save_rule_switches(ch: dict):
     """Settings switches go into the user's rules file only; the defaults file is never edited."""
-    r = _read_user_rules()           # raises RulesFileError rather than write over a file it couldn't read
-    if "write_back" in ch: r["write_back_to_source"] = bool(ch["write_back"])
-    if "catalog" in ch: r.setdefault("catalog", {})["enabled"] = bool(ch["catalog"])
-    if "fetch_cover" in ch: r.setdefault("catalog", {})["fetch_missing_cover"] = bool(ch["fetch_cover"])
-    if "lyrics" in ch: r.setdefault("lyrics_check", {})["enabled"] = bool(ch["lyrics"])
+    r = _read_user_rules()  # raises RulesFileError rather than write over a file it couldn't read
+    if "write_back" in ch:
+        r["write_back_to_source"] = bool(ch["write_back"])
+    if "catalog" in ch:
+        r.setdefault("catalog", {})["enabled"] = bool(ch["catalog"])
+    if "fetch_cover" in ch:
+        r.setdefault("catalog", {})["fetch_missing_cover"] = bool(ch["fetch_cover"])
+    if "lyrics" in ch:
+        r.setdefault("lyrics_check", {})["enabled"] = bool(ch["lyrics"])
     _save_user_rules(r)

@@ -13,13 +13,26 @@ syncplan, library, jobs). The device's side is scripted: its files are held in m
 real SQLite file pair built from the schema of a real iPod touch (sim.medialib), and its sync service answers in the
 order the iPod does and applies what it is sent (sim.atc). Only made-up names are used; audio is the silent fixture.
 Nothing here imports pytest, so the app's fake mode (pomona/fakeipod.py) can use it in a source checkout."""
+
 from pathlib import Path
 
 from .device import FakeLockdown, MuxDevice, SimDevice
 from .media import FIXTURE, album_folder, jpeg, make_track, song_bytes, song_frames
 
-__all__ = ["SimDevice", "FakeLockdown", "MuxDevice", "build_device", "plug_in", "demo_albums",
-           "FIXTURE", "album_folder", "jpeg", "make_track", "song_bytes", "song_frames"]
+__all__ = [
+    "FIXTURE",
+    "FakeLockdown",
+    "MuxDevice",
+    "SimDevice",
+    "album_folder",
+    "build_device",
+    "demo_albums",
+    "jpeg",
+    "make_track",
+    "plug_in",
+    "song_bytes",
+    "song_frames",
+]
 
 
 def build_device(tmp_path, albums=(), **options) -> SimDevice:
@@ -39,10 +52,12 @@ def plug_in(monkeypatch, device: SimDevice) -> SimDevice:
     for module, name, value in device.patches():
         monkeypatch.setattr(module, name, value)
     from pomona.core import ipodsession
+
     real = ipodsession.Ipod.reread
 
     async def reread(self, settle: float = 0.0):
         return await real(self, 0.0)
+
     monkeypatch.setattr(ipodsession.Ipod, "reread", reread)
     return device
 
@@ -51,10 +66,26 @@ def demo_albums() -> list:
     """A small made-up library for the app's fake mode: covers, a song without one, plays, and a title marked EXPLICIT
     that the iPod doesn't flag yet, so every job has something to do."""
     return [
-        {"album": "Album One", "album_artist": "Example Artist", "genre": "Pop", "year": 2024,
-         "tracks": [{"title": "First Song", "plays": 3}, "Second Song", "Third Song"]},
-        {"album": "Album Two", "album_artist": "Another Artist", "genre": "Rock", "year": 2023, "cover": None,
-         "tracks": ["Opening Number", {"title": "Loud Song EXPLICIT", "plays": 1}]},
-        {"album": "Album Three", "album_artist": "Example Artist", "genre": "Electronic", "year": 2025,
-         "tracks": [{"title": "Third Album Song (feat. Guest Singer)", "artist": "Example Artist"}, "Closing Song"]},
+        {
+            "album": "Album One",
+            "album_artist": "Example Artist",
+            "genre": "Pop",
+            "year": 2024,
+            "tracks": [{"title": "First Song", "plays": 3}, "Second Song", "Third Song"],
+        },
+        {
+            "album": "Album Two",
+            "album_artist": "Another Artist",
+            "genre": "Rock",
+            "year": 2023,
+            "cover": None,
+            "tracks": ["Opening Number", {"title": "Loud Song EXPLICIT", "plays": 1}],
+        },
+        {
+            "album": "Album Three",
+            "album_artist": "Example Artist",
+            "genre": "Electronic",
+            "year": 2025,
+            "tracks": [{"title": "Third Album Song (feat. Guest Singer)", "artist": "Example Artist"}, "Closing Song"],
+        },
     ]

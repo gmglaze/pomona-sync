@@ -19,7 +19,14 @@ Pomona closes carries over as usual; its outbox file then stays at "accepted" an
 
 The boundary is the same as the API's: whoever can read app.port and write the data folder can use it, which is
 your Windows account and anything you grant access to that folder. The switch keeps it closed until you open it."""
-import json, logging, os, re, secrets, threading, time
+
+import json
+import logging
+import os
+import re
+import secrets
+import threading
+import time
 from pathlib import Path
 
 from . import config, jobs
@@ -29,10 +36,10 @@ from .server import MAX_BODY, PathRefused, _paths_in
 log = logging.getLogger("pomona")
 
 JOB_KINDS = ("preview", "send", "replace", "remove", "refresh", "flag_explicit", "fix_covers")
-MAX_AGE = 600               # seconds a request stays valid after it is written
-MAX_AHEAD = 60              # clock difference tolerated for a request dated in the future
-MAX_OPEN = 20               # inbox jobs waiting or running at once
-PER_POLL = 20               # request files read per poll
+MAX_AGE = 600  # seconds a request stays valid after it is written
+MAX_AHEAD = 60  # clock difference tolerated for a request dated in the future
+MAX_OPEN = 20  # inbox jobs waiting or running at once
+PER_POLL = 20  # request files read per poll
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
 
 
@@ -57,21 +64,23 @@ def _safe_id(name: str) -> str:
 class Inbox:
     def __init__(self, app, poll: float = 2.0):
         self.app, self.poll = app, poll
-        self.open = {}              # job id -> request id, for inbox jobs not yet reported
+        self.open = {}  # job id -> request id, for inbox jobs not yet reported
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread = None
 
     # ---- the loop -------------------------------------------------------------------------------------------
     def start(self):
-        if self._thread: return self
+        if self._thread:
+            return self
         self._thread = threading.Thread(target=self._loop, daemon=True, name="inbox")
         self._thread.start()
         return self
 
     def stop(self):
         self._stop.set()
-        if self._thread: self._thread.join(timeout=5)
+        if self._thread:
+            self._thread.join(timeout=5)
 
     def _loop(self):
         while not self._stop.is_set():
@@ -84,9 +93,11 @@ class Inbox:
     def poll_once(self) -> int:
         """Report inbox jobs that ended; then, if the inbox is on, read new requests. Returns the requests read."""
         self.report_finished()
-        if not enabled(): return 0
+        if not enabled():
+            return 0
         inbox, outbox = folders()
-        inbox.mkdir(parents=True, exist_ok=True); outbox.mkdir(parents=True, exist_ok=True)
+        inbox.mkdir(parents=True, exist_ok=True)
+        outbox.mkdir(parents=True, exist_ok=True)
         files = sorted(p for p in inbox.glob("*.json") if p.is_file())[:PER_POLL]
         for f in files:
             self.take(f)
@@ -97,13 +108,14 @@ class Inbox:
         """Read, remove and run (or refuse) one request file."""
         claimed = f.with_name(f.name + ".reading")
         try:
-            os.replace(f, claimed)          # claimed by this reader only; a second poll can't run it again
+            os.replace(f, claimed)  # claimed by this reader only; a second poll can't run it again
         except OSError:
             return
         try:
             raw = claimed.read_bytes()
         except OSError as e:
-            log.warning("automation inbox: could not read %s: %s", f.name, e); raw = None
+            log.warning("automation inbox: could not read %s: %s", f.name, e)
+            raw = None
         finally:
             try:
                 claimed.unlink()
@@ -111,7 +123,8 @@ class Inbox:
                 pass
         rid = _safe_id(f.stem)
         try:
-            if raw is None: raise Refused("the request file could not be read")
+            if raw is None:
+                raise Refused("the request file could not be read")
             req = self._parse(raw)
             rid = req["id"]
             self._run(rid, req)
@@ -123,12 +136,14 @@ class Inbox:
             self._refuse(rid, f"{type(e).__name__}: {e}")
 
     def _parse(self, raw: bytes) -> dict:
-        if len(raw) > MAX_BODY: raise Refused("the request is larger than 1 MB")
+        if len(raw) > MAX_BODY:
+            raise Refused("the request is larger than 1 MB")
         try:
             req = json.loads(raw.decode("utf-8-sig"))
         except (UnicodeDecodeError, json.JSONDecodeError) as e:
             raise Refused(f"the request is not JSON ({e})") from None
-        if not isinstance(req, dict): raise Refused("a request must be a JSON object")
+        if not isinstance(req, dict):
+            raise Refused("a request must be a JSON object")
         rid = req.get("id")
         if not isinstance(rid, str) or not _ID.fullmatch(rid):
             raise Refused("id must be a plain name: letters, digits, '.', '_' and '-', at most 64")
@@ -136,28 +151,39 @@ class Inbox:
         if not isinstance(tok, str) or not secrets.compare_digest(tok, self.app.token):
             raise Refused("wrong or old token: read it again from app.port (it changes at every start)")
         created, now = req.get("created"), time.time()
-        if isinstance(created, bool) or not isinstance(created, (int, float)) or not now - MAX_AGE <= created <= now + MAX_AHEAD:
+        if (
+            isinstance(created, bool)
+            or not isinstance(created, (int, float))
+            or not now - MAX_AGE <= created <= now + MAX_AHEAD
+        ):
             raise Refused("created must be the time the request was written, at most 10 minutes ago")
         body = req.get("body", {})
-        if not isinstance(body, dict): raise Refused("body must be a JSON object")
+        if not isinstance(body, dict):
+            raise Refused("body must be a JSON object")
         return {"id": rid, "kind": req.get("kind"), "body": body}
 
     def _run(self, rid, req):
         kind, body = req["kind"], req["body"]
         if kind == "status":
-            self._write(rid, {"state": "done", "kind": "status", "status": self.app.status(take_pending=False)}); return
+            self._write(rid, {"state": "done", "kind": "status", "status": self.app.status(take_pending=False)})
+            return
         if kind == "cancel":
             jid = body.get("job")
-            with self._lock: mine = isinstance(jid, int) and not isinstance(jid, bool) and jid in self.open
-            if not mine: raise Refused("only a job started from the inbox can be cancelled here")
-            self._write(rid, {"state": "done", "kind": "cancel", "cancelled": self.app.jobs.cancel(jid)}); return
+            with self._lock:
+                mine = isinstance(jid, int) and not isinstance(jid, bool) and jid in self.open
+            if not mine:
+                raise Refused("only a job started from the inbox can be cancelled here")
+            self._write(rid, {"state": "done", "kind": "cancel", "cancelled": self.app.jobs.cancel(jid)})
+            return
         if kind not in JOB_KINDS:
-            raise Refused(f"kind must be one of {', '.join(JOB_KINDS + ('status', 'cancel'))}, not {kind!r}")
+            raise Refused(f"kind must be one of {', '.join((*JOB_KINDS, 'status', 'cancel'))}, not {kind!r}")
         with self._lock:
-            if len(self.open) >= MAX_OPEN: raise Refused(f"{MAX_OPEN} inbox jobs are already waiting; try again later")
-        self.app.check_paths(_paths_in(kind, body))            # before anything is queued or opened
+            if len(self.open) >= MAX_OPEN:
+                raise Refused(f"{MAX_OPEN} inbox jobs are already waiting; try again later")
+        self.app.check_paths(_paths_in(kind, body))  # before anything is queued or opened
         view = self.app.submit(kind, body, source="automation")
-        with self._lock: self.open[view["id"]] = rid
+        with self._lock:
+            self.open[view["id"]] = rid
         log.info("automation inbox: request %s accepted as job %s (%s)", rid, view["id"], kind)
         self._write(rid, {"state": "accepted", "kind": kind, "job": view})
 
@@ -167,13 +193,20 @@ class Inbox:
 
     # ---- outcomes -------------------------------------------------------------------------------------------
     def report_finished(self):
-        with self._lock: todo = list(self.open.items())
+        with self._lock:
+            todo = list(self.open.items())
         for jid, rid in todo:
             j = self.app.jobs.get_job(jid)
-            if j is not None and j.state in jobs.ACTIVE: continue
-            out = {"state": j.state, "kind": j.kind, "job": j.view(full=True)} if j else {"state": "unknown", "job": {"id": jid}}
+            if j is not None and j.state in jobs.ACTIVE:
+                continue
+            out = (
+                {"state": j.state, "kind": j.kind, "job": j.view(full=True)}
+                if j
+                else {"state": "unknown", "job": {"id": jid}}
+            )
             self._write(rid, out)
-            with self._lock: self.open.pop(jid, None)
+            with self._lock:
+                self.open.pop(jid, None)
 
     def _write(self, rid, obj):
         _, outbox = folders()

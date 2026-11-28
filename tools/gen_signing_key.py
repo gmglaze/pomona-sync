@@ -13,13 +13,16 @@ release-signing environment on GitHub:
 Losing the key means installed copies can't take signed updates from a new key: they would need a manual install
 of a build with the new public key. Keep a backup somewhere offline.
 """
-import os, secrets, sys
+
+import os
+import secrets
+import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: E402
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-import sign_release  # noqa: E402
+import sign_release
 
 
 def new_key():
@@ -32,14 +35,17 @@ def new_key():
 def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if len(argv) != 1 or argv[0].startswith("-"):
-        print(__doc__.strip(), file=sys.stderr); return 2
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
     path = Path(argv[0])
     text, public = new_key()
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)
     except FileExistsError:
-        print(f"{path} already exists; not overwritten (a new key would lock out every installed copy)", file=sys.stderr)
+        print(
+            f"{path} already exists; not overwritten (a new key would lock out every installed copy)", file=sys.stderr
+        )
         return 1
     with os.fdopen(fd, "wb") as f:
         f.write(text.encode("ascii"))

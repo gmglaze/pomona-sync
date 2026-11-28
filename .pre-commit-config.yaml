@@ -1,0 +1,21 @@
+# Checks run on each commit, the same ones CI runs. Set up once: pip install pre-commit, then pre-commit install.
+# The ruff rev is pinned to a commit; keep its tag equal to ruff's pin in requirements-dev.txt
+# (tests/test_lint_config.py checks that).
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: 9026c9127e153371d7a78dfcb0c45ae2046a3d10  # frozen: v0.17.6
+    hooks:
+      - id: ruff-check
+        files: ^(pomona|tools|tests)/
+        types_or: [python]
+      - id: ruff-format
+        files: ^(pomona|tools|tests)/
+        types_or: [python]
+  - repo: local
+    hooks:
+      - id: privacy-scan
+        name: privacy scan
+        entry: python tools/privacy_scan.py
+        language: python
+        pass_filenames: false
+        always_run: true
