@@ -28,6 +28,23 @@ def private_data(tmp_path, monkeypatch):
     yield
 
 
+@pytest.fixture(autouse=True)
+def no_internet(monkeypatch):
+    """Tests never reach the internet (Apple's catalogue, the lyrics screen, GitHub): those checks see a network
+    error and fall back, as they do offline. Requests to this machine (the local API under test) still work."""
+    import urllib.request
+    from urllib.parse import urlparse
+    real = urllib.request.urlopen
+
+    def local_only(url, *a, **k):
+        host = urlparse(url.full_url if hasattr(url, "full_url") else url).hostname
+        if host not in ("127.0.0.1", "localhost"):
+            raise urllib.error.URLError(f"tests don't use the internet ({host})")
+        return real(url, *a, **k)
+    monkeypatch.setattr(urllib.request, "urlopen", local_only)
+    yield
+
+
 def jpeg(size=(1200, 1200), colour=(200, 40, 40)) -> bytes:
     from PIL import Image
     b = io.BytesIO(); Image.new("RGB", size, colour).save(b, "JPEG"); return b.getvalue()
