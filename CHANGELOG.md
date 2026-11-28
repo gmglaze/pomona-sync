@@ -4,6 +4,18 @@
 
 Fixes from the 27 Nov code review (see tests/test_regressions.py):
 
+- Tag backups are never overwritten and restore exactly (defects 1 and 6). Every job has its own id, so two
+  albums dropped together no longer share a backup, report or working folder. A job's old tags go to
+  reports\tag_backups\<job id>\, one subfolder per album folder, with a manifest of every file and its SHA-256
+  before and after. New command: `pomona restore-tags <job id | backup folder | music folder> [--only FILE]
+  [--yes]`, a dry run unless --yes, which refuses any file that changed since its write-back (`--into FOLDER`
+  restores a backup made by 1.0.0).
+- Your MP3s are never left half-written: each tag write-back goes to a temporary file beside the original and is
+  swapped in, retried if another program has the file open for a moment. If a write fails part-way, the files
+  already done are listed and stay restorable. The app's own files (settings, rules, the job queue, reports, the
+  cover-id counter) are written the same way.
+- A rules.json that doesn't parse (one stray comma) is no longer silently ignored and then erased (defect 5): the
+  window says so, a copy is kept as rules.json.bad, and Settings won't write over it until it's fixed.
 - The job worker can't be stopped by one bad job any more: an unknown job kind is refused when it is queued, an
   old queue.json entry the app can't read is skipped, and an error outside a job is logged while the queue
   carries on (defect 3). The job list is read through a locked copy, so the window's status poll can no longer

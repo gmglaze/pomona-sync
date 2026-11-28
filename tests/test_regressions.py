@@ -51,7 +51,6 @@ def api():
 
 # ---- 1. tag backups overwrite each other ----------------------------------------------------------------------
 
-@pytest.mark.xfail(strict=True, reason="defect 1, fixed by WP2")
 def test_defect_1_tag_backups_never_overwrite(tmp_path):
     """Two folders written back by one job, each holding '01 Intro.mp3': both old tag sets are kept, and each
     restores its own file."""
@@ -73,7 +72,6 @@ def test_defect_1_tag_backups_never_overwrite(tmp_path):
         assert str(ID3(str(out))["TIT2"]) == f"{alb} original"
 
 
-@pytest.mark.xfail(strict=True, reason="defect 1, fixed by WP2")
 def test_defect_1_fix_tags_recursive_keeps_one_backup_per_rewritten_song(tmp_path):
     from pomona import config, jobs
     lib = tmp_path / "Music"
@@ -141,7 +139,6 @@ def test_defect_4_theme_is_validated_and_never_written_raw(api):
 
 # ---- 5. a rules.json typo is ignored, then erased -------------------------------------------------------------
 
-@pytest.mark.xfail(strict=True, reason="defect 5, fixed by WP2")
 def test_defect_5_unreadable_rules_are_kept_and_reported():
     from pomona import config
     typo = '{"catalog": {"country": "gb"}, }'
@@ -156,7 +153,6 @@ def test_defect_5_unreadable_rules_are_kept_and_reported():
 
 # ---- 6. same-second jobs share backup folders -----------------------------------------------------------------
 
-@pytest.mark.xfail(strict=True, reason="defect 6, fixed by WP2")
 def test_defect_6_jobs_created_together_get_their_own_paths():
     from pomona import jobs
     a, b = jobs.Job("send", "Send A", {}), jobs.Job("send", "Send B", {})

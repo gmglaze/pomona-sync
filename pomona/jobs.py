@@ -3,11 +3,11 @@ moves the sync anchor. Previews (no iPod needed) run beside the queue.
 
 Device jobs: refresh, send (new album, or update an album already on the iPod), replace, remove.
 Every device job backs up the iPod's database first, reads the iPod back afterwards and verifies."""
-import asyncio, datetime, itertools, json, logging, os, queue, shutil, subprocess, tempfile, threading, time, traceback
+import asyncio, datetime, itertools, json, logging, os, queue, secrets, shutil, subprocess, tempfile, threading, time, traceback
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-import albumcheck, cover, plan, tagclean, tagwriteback
+import albumcheck, cover, fsutil, plan, tagclean, tagwriteback
 from atcsync import SyncError
 from ipodsession import Ipod
 from . import config, library, syncplan
@@ -24,6 +24,16 @@ KEEP_FINISHED = 200          # finished jobs kept in memory (their reports stay 
 
 def stamp():
     return datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+
+
+def new_uid() -> str:
+    """A job's unique id (contract C2): the time it was created, which keeps ids sorted by time, plus a random
+    suffix, so two jobs created in the same second never share a backup, report or working folder."""
+    return f"{stamp()}_{secrets.token_hex(3)}"
+
+
+def tag_backup_dir(job) -> Path:
+    return config.REPORTS / "tag_backups" / job.uid
 
 
 IS_WINDOWS = os.name == "nt"
@@ -83,7 +93,8 @@ class Job:
         self.id, self.kind, self.title, self.params, self.device = next(_ids), kind, title, params, device
         self.state, self.verdict, self.error, self.result = "queued", None, None, None
         self.log, self.created, self.started, self.finished = [], time.time(), None, None
-        self.stamp = stamp()
+        self.uid = new_uid()
+        self.stamp = self.uid[:15]               # the time part, for display
         self.tracks = _songs_in(kind, params)    # songs this job works on; refined once the job knows exactly
         self.cancelled = False
         self.temp_paths = []                     # working folders removed when the job ends, whatever happens
@@ -104,9 +115,9 @@ class Job:
 
     def report(self):
         try:
-            (config.REPORTS / f"{self.kind}_{self.stamp}.json").write_text(json.dumps(self.view(full=True), indent=2, default=str), encoding="utf-8")
-        except Exception:
-            pass
+            fsutil.atomic_write_json(config.REPORTS / f"{self.kind}_{self.uid}.json", self.view(full=True), indent=2)
+        except (OSError, TypeError, ValueError) as e:
+            log.warning("could not save the report of job %s: %s", self.uid, e)
 
 
 PENDING = ("queued", "waiting")
@@ -160,7 +171,7 @@ class Manager:
                     for j in self.list_jobs()
                     if j.device and j.kind in CARRY_KINDS and j.state in PENDING and not j.cancelled]
             try:
-                (config.DATA / "queue.json").write_text(json.dumps(todo, indent=1, default=str), encoding="utf-8")
+                fsutil.atomic_write_json(config.DATA / "queue.json", todo)
             except OSError as e:
                 log.warning("could not save the job queue: %s", e)
 
@@ -265,7 +276,7 @@ class Manager:
         temporary folder the job registered. Kept only when a failed write-back still needs the cleaned copies."""
         paths = [config.WORK / "selection" / f"{job.id}", config.WORK / "preview" / f"{job.id}", *job.temp_paths]
         if not job.keep_work:
-            paths += [config.WORK / f"send_{job.stamp}", config.WORK / f"replace_{job.stamp}"]
+            paths += [config.WORK / f"send_{job.uid}", config.WORK / f"replace_{job.uid}"]
         for p in paths:
             try:
                 shutil.rmtree(p)
@@ -276,7 +287,7 @@ class Manager:
 
     # ---- device -----------------------------------------------------------------------------------------
     def _ipod(self, job, backup=True):
-        d = config.BACKUPS / f"ipod_backup_{job.stamp}" if backup else config.SNAP / "db"   # a plain read is not a backup
+        d = config.BACKUPS / f"ipod_backup_{job.uid}" if backup else config.SNAP / "db"   # a plain read is not a backup
         if self.fake:
             from .fakeipod import FakeIpod
             return FakeIpod(d, job.say)
@@ -532,7 +543,10 @@ class Manager:
                     names = {t["out_file"]: t["file"] for t in rep["tracks"]}
                     for t in rep["tracks"]:                      # only the files that change are written back
                         if not any(c["file"] == t["file"] for c in entry["changed"]): (work / t["out_file"]).unlink()
-                    wb = tagwriteback.write_back(work, src, config.REPORTS / f"tag_backup_{job.stamp}", names=names, log=lambda m: None)
+                    try:
+                        wb = tagwriteback.write_back(work, src, tag_backup_dir(job), names=names, log=lambda m: None)
+                    except tagwriteback.WriteBackError as e:
+                        wb = e.done; entry["problem"] = f"write-back stopped: {e}"; totals["problems"] += 1
                     entry["written"] = sum(1 for w in wb if w.get("verified")); totals["written"] += entry["written"]
             except Exception as e:
                 entry["problem"] = f"{type(e).__name__}: {e}"; totals["problems"] += 1
@@ -543,7 +557,7 @@ class Manager:
                     f"{len(entry['changed'])} of {entry['songs']} songs need changes" + (f", {entry.get('written', 0)} fixed" if job.params.get("write") else ""))
             job.say(line); out.append(entry)
         job.say(f"{totals['songs_changed']} of {totals['songs']} songs need changes in {totals['folders']} folders; {totals['problems']} folder(s) with a problem"
-                + (f"; {totals['written']} songs fixed, old tags saved in {config.REPORTS / ('tag_backup_' + job.stamp)}" if job.params.get("write") else ""))
+                + (f"; {totals['written']} songs fixed, old tags saved in {tag_backup_dir(job)}" if job.params.get("write") else ""))
         job.verdict = "PASS" if not totals["problems"] and (job.params.get("write") or not totals["songs_changed"]) else "CHECK"
         return {"totals": totals, "folders": out, "policy_version": tagclean.POLICY_VERSION}
 
@@ -576,7 +590,7 @@ class Manager:
         src = Path(job.params["folder"])
         if not src.is_dir(): raise SyncError(f"not a folder: {src}")
         async with self._ipod(job) as ip:
-            work = config.WORK / f"send_{job.stamp}"
+            work = config.WORK / f"send_{job.uid}"
             rules, opts, checks, rep, rows, names, ip_rows, pl = self._prepare(job, src, ip.bdir, work, job.params.get("remove_missing", False))
             rebuild = not pl.get("partial") and (bool(job.params.get("rebuild")) or (pl["mode"] == "update" and not pl["album_id"]))
             db = ip.db
@@ -675,7 +689,7 @@ class Manager:
             wb = None
             if job.verdict == "PASS" and rules.get("write_back_to_source", True):
                 try:
-                    wb = tagwriteback.write_back(work, src, config.REPORTS / f"tag_backup_{job.stamp}", names=names, log=job.say)
+                    wb = tagwriteback.write_back(work, src, tag_backup_dir(job), names=names, log=job.say)
                 except Exception as e:
                     job.keep_work = True
                     job.say(f"write-back failed ({e}); the iPod is fine. Close any app using the files and send again.")
@@ -713,7 +727,7 @@ class Manager:
             album_rows = [t for t in allrows if t["album_pid"] == old["album_pid"]]
             stage = Path(tempfile.mkdtemp(prefix="pomona_new_")); job.temp_paths.append(stage)
             shutil.copy2(new, stage / new.name)
-            work = config.WORK / f"replace_{job.stamp}"
+            work = config.WORK / f"replace_{job.uid}"
             rules = config.rules()
             opts, checks = albumcheck.decide(stage, rules, genre_arg=job.params.get("genre"),
                                              library_genre=lambda a: library_genre(ip.bdir, a), cache_dir=config.CACHE, log=job.say)
@@ -745,8 +759,12 @@ class Manager:
             job.say(f"on the iPod: #{old['track']:02d} is now '{now[0]['title'] if now else 'MISSING'}' "
                     f"({'cover' if now and now[0]['art_token'] else 'no cover'}); anchor {db2['anchor']} -> {job.verdict}")
             if ok and rules.get("write_back_to_source", True):
-                tagwriteback.write_back(work, new.parent, config.REPORTS / f"tag_backup_{job.stamp}",
-                                        names={t["out_file"]: t["file"] for t in rep["tracks"]}, log=job.say)
+                try:
+                    tagwriteback.write_back(work, new.parent, tag_backup_dir(job),
+                                            names={t["out_file"]: t["file"] for t in rep["tracks"]}, log=job.say)
+                except Exception as e:
+                    job.keep_work = True
+                    job.say(f"write-back failed ({e}); the iPod is fine. Close any app using the file and replace again.")
             shutil.rmtree(stage, ignore_errors=True)
         config.prune_backups()
         return {"tag_report": rep}

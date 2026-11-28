@@ -8,8 +8,12 @@ Everything belongs to the user's data folder, %LOCALAPPDATA%\\Pomona (or POMONA_
   reports\\        one JSON report per job, and the old tags of every file written back
   work\\, cache\\, art\\, snapshot\\   working copies, catalogue cache, cover cache, the latest library snapshot
 """
-import copy, json, os, shutil, threading
+import copy, json, logging, os, shutil, threading
 from pathlib import Path
+
+import fsutil
+
+log = logging.getLogger("pomona")
 
 PKG_DIR = Path(__file__).resolve().parent
 DEFAULT_RULES = PKG_DIR / "default_rules.json"
@@ -36,10 +40,43 @@ def default_rules() -> dict:
     return json.loads(DEFAULT_RULES.read_text(encoding="utf-8"))
 
 
-def user_rules() -> dict:
+class RulesFileError(ValueError):
+    """rules.json exists but can't be read: nothing may be written over it until the user fixes it."""
+
+
+_rules_problem = {"msg": None}
+
+
+def rules_problem():
+    """Why the user's rules.json is being ignored (a parse error), or None. Shown in the window's status."""
+    user_rules()
+    return _rules_problem["msg"]
+
+
+def _read_user_rules() -> dict:
+    if not RULES.exists(): return {}
     try:
-        return json.loads(RULES.read_text(encoding="utf-8")) if RULES.exists() else {}
-    except Exception:
+        r = json.loads(RULES.read_text(encoding="utf-8"))
+        if not isinstance(r, dict): raise ValueError("the file must hold one {...} object")
+        return r
+    except (OSError, ValueError) as e:
+        raise RulesFileError(f"{RULES.name} can't be read ({e}); a copy is kept as {RULES.name}.bad") from e
+
+
+def user_rules() -> dict:
+    """The user's own rules. If the file doesn't parse, the defaults are used, the problem is reported (never
+    silently ignored), a copy is kept beside it as rules.json.bad, and nothing writes over it until it's fixed."""
+    try:
+        r = _read_user_rules(); _rules_problem["msg"] = None; return r
+    except RulesFileError as e:
+        if _rules_problem["msg"] != str(e):
+            log.warning("%s", e)
+            try:
+                bad = RULES.with_name(RULES.name + ".bad")
+                if not bad.exists() or bad.read_bytes() != RULES.read_bytes(): shutil.copyfile(RULES, bad)
+            except OSError as e2:
+                log.warning("could not keep a copy of the unreadable rules file: %s", e2)
+        _rules_problem["msg"] = str(e)
         return {}
 
 
@@ -49,7 +86,7 @@ def rules() -> dict:
 
 
 def _save_user_rules(r: dict):
-    RULES.write_text(json.dumps(r, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    fsutil.atomic_write_json(RULES, r)
 
 
 def state_file() -> Path:
@@ -86,7 +123,7 @@ _SETTINGS_LOCK = threading.Lock()
 def save_settings(changes: dict) -> dict:
     with _SETTINGS_LOCK:
         s = settings(); s.update({k: v for k, v in changes.items() if k in DEFAULTS})
-        SETTINGS.write_text(json.dumps(s, indent=1), encoding="utf-8")
+        fsutil.atomic_write_json(SETTINGS, s)
         return s
 
 
@@ -98,7 +135,7 @@ def rule_switches() -> dict:
 
 def save_rule_switches(ch: dict):
     """Settings switches go into the user's rules file only; the defaults file is never edited."""
-    r = user_rules()
+    r = _read_user_rules()           # raises RulesFileError rather than write over a file it couldn't read
     if "write_back" in ch: r["write_back_to_source"] = bool(ch["write_back"])
     if "catalog" in ch: r.setdefault("catalog", {})["enabled"] = bool(ch["catalog"])
     if "fetch_cover" in ch: r.setdefault("catalog", {})["fetch_missing_cover"] = bool(ch["fetch_cover"])

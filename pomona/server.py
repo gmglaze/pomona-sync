@@ -31,6 +31,7 @@ class App:
         pend, self.pending = self.pending, []
         from .updater import current_version
         return {"version": current_version(), "device": self.jobs.device, "itunes_running": jobs.itunes_running(),
+                "rules_problem": config.rules_problem(),
                 "snapshot": {k: s.get(k) for k in ("taken", "stats", "device", "space", "anchor")} if s else None,
                 "active": active, "pending_paths": pend, "fake": self.fake,
                 "update": self.updater.view() if self.updater else None}
@@ -218,5 +219,6 @@ def serve(app: App, port: int = 0) -> ThreadingHTTPServer:
     httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(app))
     httpd.daemon_threads = True
     threading.Thread(target=httpd.serve_forever, daemon=True, name="http").start()
-    (config.DATA / "app.port").write_text(json.dumps({"port": httpd.server_address[1], "token": app.token, "pid": os.getpid()}))
+    import fsutil
+    fsutil.atomic_write_json(config.DATA / "app.port", {"port": httpd.server_address[1], "token": app.token, "pid": os.getpid()})
     return httpd

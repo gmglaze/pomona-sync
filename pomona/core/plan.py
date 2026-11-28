@@ -67,7 +67,9 @@ def art_id_allocator(db: dict, artworkdb_next: int = 0, state_file: Path = None)
             nxt[0] += 1
         v = nxt[0]; db["art_tokens"].add(v); nxt[0] += 1
         if state_file:
-            state["next_art_id"] = nxt[0]; Path(state_file).write_text(json.dumps(state, indent=1))
+            state["next_art_id"] = nxt[0]
+            import fsutil
+            fsutil.atomic_write_json(state_file, state)
         return v
     return alloc
 

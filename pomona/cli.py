@@ -13,6 +13,10 @@
   pomona remove (--id SYNC_ID ... | --album A [--track N] [--title T]) --yes
   pomona audit <folder> [--recursive] [--full]   check album folders against the tag policy (changes nothing)
   pomona fix-tags <folder> [--recursive] [--full] --yes   fix them in place (old tags backed up for an exact restore)
+  pomona restore-tags <job id | backup folder | music folder> [--only FILE] [--into FOLDER] [--yes]
+                                           put back the tags a write-back replaced (a music folder: the newest backup
+                                           of each of its files); refuses any file that changed since.
+                                           --into: the music folder of a backup made by 1.0.0 (no manifest)
   pomona flag-explicit                     set the iPod's E flag from EXPLICIT / CLEAN titles
   pomona fix-covers [--id SYNC_ID ...]     find covers for songs without one
   pomona set-cover IMAGE --id SYNC_ID ...  set (or replace) songs' cover from an image file
@@ -74,11 +78,15 @@ def main(argv=None):
     p = sub.add_parser("set-cover"); p.add_argument("image"); p.add_argument("--id", nargs="+", required=True)
     p = sub.add_parser("renumber"); p.add_argument("pairs", nargs="+", help="SYNC_ID=N ...")
     p = sub.add_parser("remove-duplicates"); p.add_argument("--yes", action="store_true")
+    p = sub.add_parser("restore-tags"); p.add_argument("where"); p.add_argument("--only"); p.add_argument("--into")
+    p.add_argument("--yes", action="store_true")
     p = sub.add_parser("selfcheck", help="import everything the app needs at run time (used by the release build)"); p.add_argument("--out")
     a = ap.parse_args(argv)
 
     if a.cmd == "selfcheck":
         return _selfcheck(a.out)
+    if a.cmd == "restore-tags":
+        return _restore_tags(a.where, a.only, a.yes, a.into)
 
     if a.cmd in (None, "ui"):
         from .app import run
@@ -169,11 +177,26 @@ def main(argv=None):
     return 0
 
 
+def _restore_tags(where, only=None, apply=False, into=None):
+    import tagwriteback
+    try:
+        entries = (tagwriteback.legacy_entries(where, into) if into
+                   else tagwriteback.find_entries(where, config.REPORTS / "tag_backups"))
+    except FileNotFoundError as e:
+        print(e); return 1
+    if not entries: print(f"no tag backups found for {where}"); return 1
+    out = tagwriteback.restore_entries(entries, only=only, apply=apply, log=print)
+    for r in out:
+        print(f"  {r['action']:14s} {r['file']}" + (f"  ({r['why']})" if r.get("why") else "")
+              + (f"  -> {Path(r['restore_to']).name}" if r["restore_to"] != r["file"] and r["action"] != "skip" else ""))
+    return 0 if all(r["action"] != "skip" for r in out) else 1
+
+
 def _selfcheck(out=None):
     """Import every module the app loads when it talks to a device, so a build that left one out fails before release."""
     import importlib, traceback
     names = ["pomona.app", "pomona.server", "pomona.jobs", "pomona.library", "pomona.syncplan", "pomona.updater",
-             "ipodsession", "atcsync", "grappa", "plan", "tagclean", "tagwriteback", "albumcheck", "catalog", "cover", "lyricscheck", "mp3info",
+             "ipodsession", "atcsync", "grappa", "plan", "tagclean", "tagwriteback", "fsutil", "albumcheck", "catalog", "cover", "lyricscheck", "mp3info",
              "pymobiledevice3.usbmux", "pymobiledevice3.lockdown", "pymobiledevice3.services.afc", "mutagen.id3", "PIL.Image",
              "cryptography.hazmat.primitives.ciphers"]
     if os.name == "nt": names += ["webview", "webview.dom", "webview.platforms.edgechromium"]

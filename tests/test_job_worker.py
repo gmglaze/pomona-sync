@@ -62,7 +62,7 @@ def test_working_copies_are_removed_when_a_job_ends(tmp_path):
     m = jobs.Manager(fake_device=True)
     j = jobs.Job("send", "x", {})
     extra = tmp_path / "pomona_new_x"
-    dirs = [config.WORK / f"send_{j.stamp}", config.WORK / "selection" / str(j.id), config.WORK / "preview" / str(j.id), extra]
+    dirs = [config.WORK / f"send_{j.uid}", config.WORK / "selection" / str(j.id), config.WORK / "preview" / str(j.id), extra]
     for d in dirs: d.mkdir(parents=True); (d / "a.mp3").write_bytes(b"x")
     j.temp_paths.append(extra)
     m._clean_up(j)
@@ -73,7 +73,7 @@ def test_working_copies_stay_when_write_back_failed():
     from pomona import config, jobs
     m = jobs.Manager(fake_device=True)
     j = jobs.Job("send", "x", {}); j.keep_work = True
-    w = config.WORK / f"send_{j.stamp}"; w.mkdir(parents=True)
+    w = config.WORK / f"send_{j.uid}"; w.mkdir(parents=True)
     m._clean_up(j)
     assert w.exists()
 

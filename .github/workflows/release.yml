@@ -48,7 +48,7 @@ jobs:
           --exclude-module matplotlib --exclude-module tkinter
           --hidden-import plan --hidden-import atcsync --hidden-import grappa --hidden-import ipodsession
           --hidden-import tagclean --hidden-import tagwriteback --hidden-import albumcheck --hidden-import catalog
-          --hidden-import cover --hidden-import lyricscheck --hidden-import mp3info --hidden-import pomona._build
+          --hidden-import cover --hidden-import lyricscheck --hidden-import mp3info --hidden-import fsutil --hidden-import pomona._build
           Pomona.pyw
 
       - name: Smoke test the build
