@@ -9,8 +9,9 @@
   one and waits for the result.
 - Sending a CLEAN version over its explicit original (or back) always re-sends the audio, even when the two
   files are the same size. A clean edit re-encoded at the same bit rate can be, and before this the explicit audio
-  could have stayed on the iPod under the CLEAN title. Songs are only taken for "the same bytes" when their length
-  and bit rate match too.
+  could have stayed on the iPod under the CLEAN title. (rc.3 also asked a same-size song to have the same length,
+  which split renumbered songs that iTunes had synced into an add and a remove, losing their plays: their lengths on
+  the iPod can be seconds off. rc.5 drops that; a preview caught it before anything was sent.)
 - Mark explicit and Fix covers leave alone the songs this computer didn't sync (bought or added on the iPod), and
   say how many. Before, Mark explicit sent them with an id that names no song and read CHECK on every run.
 - Fake mode (POMONA_FAKE=1) works without a backup in a source checkout: a simulated iPod with a few made-up albums

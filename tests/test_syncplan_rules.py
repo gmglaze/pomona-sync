@@ -142,11 +142,13 @@ def test_the_same_file_size_never_hides_a_clean_switch():
     assert a[("replace", 1)]["reasons"] == ["clean version replaces the explicit one"]
 
 
-def test_the_same_bytes_need_the_same_length_and_bit_rate():
-    """A size match with other audio is a coincidence, not the same bytes: it doesn't pair a song with another's row."""
-    rows = [ipod(11, 4, "Other Song", size=900, ms=150000)]
-    a = by_n(run([local(1, "First Song")], rows, same_bytes={1: 900}))
-    assert ("add", 1) in a and a[("keep", 4)]["ipod_id"] == 11
+def test_the_same_bytes_pair_even_when_the_ipods_length_is_seconds_off():
+    """Seen on 28 Nov: songs iTunes synced carry lengths 1.3 to 5 s longer than the file's, with the file size
+    identical. A renumber (10 -> 30) must still pair them, keeping plays, not add one copy and remove the other."""
+    rows = [ipod(11, 10, "Lose Control", size=8533798, ms=212009, br=0, plays=5)]
+    a = by_n(run([local(30, "Lose Control", ms=210689, br=320)], rows, same_bytes={30: 8533798}))
+    assert a[("update", 30)]["ipod_id"] == 11 and a[("update", 30)]["fields"] == {"track": 30}
+    assert a[("update", 30)]["plays"] == 5 and set(a) == {("update", 30)}
 
 
 # ---- tracks the folder doesn't have -----------------------------------------------------------------------------

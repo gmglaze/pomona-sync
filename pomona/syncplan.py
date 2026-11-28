@@ -2,8 +2,9 @@
 
 Each folder track is paired with an iPod track by, in order: the same bytes (wherever it is numbered), the same
 audio (title and length), then the same track number. "The same bytes" can only mean the same file size, as that is
-all the iPod's database records, so it also needs the same length and bit rate; and it never outweighs a switch
-between CLEAN and not-CLEAN. Then for each folder track:
+all the iPod's database records. It can't be checked against the length either: for songs iTunes synced, the
+iPod's length can be seconds off the file's (5 s seen on a 3:29 song). So it never outweighs a switch between CLEAN
+and not-CLEAN. Then for each folder track:
   same     the iPod already has these bytes (by size), or the same audio with the same tags
   update   same audio (equal length and bit rate) but tags or cover differ: fix them in place, no audio re-sent
   replace  different audio: the old track goes, the new one comes in its slot, keeping date added and plays
@@ -97,7 +98,7 @@ def plan_album(cleaned: list, sizes: dict, ipod: list, remove_missing: bool = Fa
         for t in sorted(cleaned, key=lambda x: x["track"]):
             if t["path"] in pairs: continue
             cands = [x for x in free.values() if
-                     (rule == "bytes" and x["file_size"] in sizes.get(t["path"], set()) and same_audio(t, x)) or
+                     (rule == "bytes" and x["file_size"] in sizes.get(t["path"], set())) or
                      (rule == "audio" and title_key(x["title"]) == title_key(t["title"]) and same_audio(t, x)) or
                      (rule == "slot" and x["track"] == t["track"])]
             if not cands: continue
