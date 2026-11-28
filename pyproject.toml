@@ -54,7 +54,7 @@ omit = ["pomona/__main__.py"]
 
 [tool.coverage.report]
 # Raised at each gate of the review plan (40, 60, 75, 85); never lowered.
-fail_under = 60
+fail_under = 85
 skip_empty = true
 
 [tool.ruff]

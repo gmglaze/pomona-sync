@@ -1,9 +1,22 @@
-"""Test stand-in for the iPod (POMONA_FAKE=1): reads the latest real backup, records sessions, changes nothing.
-Used only to exercise the app and its UI without a device; its verdicts read CHECK because nothing really changes."""
-import asyncio, shutil, tempfile
+"""Test stand-in for the iPod (POMONA_FAKE=1), to exercise the app and its UI without a device.
+
+With a backup of a real iPod in the data folder, it imitates that iPod: the newest backup is read, sessions are
+recorded and nothing changes, so verdicts read CHECK. Without one (a fresh data folder, or CI), and when the source
+checkout's device simulator (tests/sim) is there, a simulated iPod with a few made-up albums stands in: Pomona's own
+session code runs against it, changes apply and verdicts read PASS. The simulated iPod lives in memory for as long
+as the app runs; the backups taken from it are marked, so they never count as a real iPod's."""
+import asyncio, contextlib, importlib.util, shutil, struct, sys, tempfile
 from pathlib import Path
 
+from . import config
 from .core import plan
+from .core.atcsync import SyncError, itunescdb_info, library_id_from_prefs
+from .core.ipodsession import Ipod, pull
+
+SIM_MARK = "simulated-ipod.txt"      # in every backup taken from the simulated iPod
+RUN_DELAY = 1.5                      # seconds a recorded session takes when imitating a backup
+_SIMULATOR = Path(__file__).resolve().parent.parent / "tests" / "sim"
+_devices = {}                        # data folder -> its simulated iPod
 
 
 class _Afc:
@@ -11,13 +24,82 @@ class _Afc:
     async def get_device_info(self): return {"FSTotalBytes": 256_000_000_000, "FSFreeBytes": 109_000_000_000}
 
 
+def simulator():
+    """The device simulator package (tests/sim) of a source checkout, or None (an installed build has no tests)."""
+    if getattr(sys, "frozen", False):
+        return None                  # an installed build never loads code from beside itself
+    loaded = sys.modules.get("sim")
+    if loaded is not None and Path(getattr(loaded, "__file__", "") or "").resolve().parent == _SIMULATOR:
+        return loaded
+    if not (_SIMULATOR / "__init__.py").is_file():
+        return None
+    name = "pomona_device_simulator"
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(name, _SIMULATOR / "__init__.py", submodule_search_locations=[str(_SIMULATOR)])
+        mod = importlib.util.module_from_spec(spec); sys.modules[name] = mod
+        try:
+            spec.loader.exec_module(mod)
+        except Exception:
+            del sys.modules[name]; raise
+    return sys.modules[name]
+
+
+def simulated_device():
+    """This data folder's simulated iPod (made on first use), or None without the simulator."""
+    key = str(config.DATA)
+    if key not in _devices:
+        sim = simulator()
+        if sim is None: return None
+        _devices[key] = sim.build_device(config.WORK, albums=sim.demo_albums())
+    return _devices[key]
+
+
+class SimulatedIpod(Ipod):
+    """The real Ipod (its sessions, signing and read-back), connected to the simulated iPod instead of USB. Only the
+    connection differs: the simulator's lockdown and AFC objects are used directly, so nothing global is patched (a
+    test may be patching pymobiledevice3 itself at the same time). The steps after connecting repeat Ipod's: the
+    backup, then the anchor checked against iTunes' copy before anything can be written."""
+
+    def __init__(self, bdir, log, device):
+        super().__init__(bdir, log)
+        self.sim = device
+
+    async def __aenter__(self):
+        self.ld = await self.sim.create_using_usbmux(serial=self.sim.serial, autopair=False)
+        self.device = {k: self.ld.all_values.get(k) for k in ("DeviceName", "ProductType", "ProductVersion")}
+        self._stack = contextlib.AsyncExitStack()
+        self.afc = await self._stack.enter_async_context(self.sim.afc_service(self.ld))
+        try:
+            await pull(self.afc, self.bdir)
+            (self.bdir / SIM_MARK).write_text("A backup of the simulated iPod (fake mode), not of a real device.\n", encoding="utf-8")
+            self.db = plan.read_db(self.bdir); cdb = itunescdb_info((self.bdir / "iTunesCDB").read_bytes())
+            self.libid = library_id_from_prefs((self.bdir / "iTunesPrefs").read_bytes())
+            self.artdb_next = struct.unpack_from("<I", (self.bdir / "ArtworkDB").read_bytes(), 0x1c)[0]
+            self.log(f"(test iPod) simulated iPod with {self.db['items']} songs; changes apply, nothing leaves this computer")
+            if str(cdb["anchors"]["Media"]) != self.db["anchor"]:
+                raise SyncError("iPod and iTunes' copy disagree on the anchor; stopping before any write")
+        except BaseException:
+            await self._stack.aclose(); raise
+        self.anchor = self.db["anchor"]
+        return self
+
+    async def reread(self, settle: float = 0.2) -> Path:
+        return await super().reread(settle)
+
+
 class FakeIpod:
     def __init__(self, bdir, log=print):
         self.bdir, self.log = Path(bdir), log
+        self._sim = None
 
     async def __aenter__(self):
         from .jobs import latest_backup
         src = latest_backup()
+        if src is None or (src / SIM_MARK).exists():
+            dev = simulated_device()
+            if dev is not None:
+                self._sim = SimulatedIpod(self.bdir, self.log, dev)
+                return await self._sim.__aenter__()
         if not src: raise RuntimeError("no backup to imitate")
         if self.bdir != src:
             shutil.copytree(src, self.bdir, dirs_exist_ok=True)
@@ -28,10 +110,12 @@ class FakeIpod:
         self.log(f"iPod {self.device['DeviceName']}: anchor {self.anchor} / iTunes copy {self.anchor}")
         return self
 
-    async def __aexit__(self, *a): pass
+    async def __aexit__(self, *a):
+        if self._sim is not None:
+            await self._sim.__aexit__(*a)
 
     async def run(self, ops, assets):
-        await asyncio.sleep(1.5)
+        await asyncio.sleep(RUN_DELAY)
         self.sessions.append(ops)
         self.log(f"(test iPod) session recorded: {len(ops)} operations, {len(assets)} assets; nothing sent")
         return {"uploaded": [], "art": [], "refused": [], "manifest": None}

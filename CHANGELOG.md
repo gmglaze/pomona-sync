@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Fake mode (POMONA_FAKE=1) works without a backup in a source checkout: a simulated iPod with a few made-up albums
+  stands in, and changes apply. With a real backup it still imitates that iPod and changes nothing. An installed
+  build never loads the simulator.
+- Development: a device simulator (tests/sim) built from a real iPod touch's database schema. Every device job
+  (refresh, send, replace, remove, renumber, fix_covers, flag_explicit) and the command line now run end to end in
+  CI and must reach PASS, and the checks that stop a job before it writes are tested too. Four problems it found
+  are recorded as expected failures until fixed. 627 tests; coverage 89%, gate raised to 85%.
 - Cover art from Apple's catalogue is fetched only from https addresses.
 - Python 3.12 is now the lowest supported version for running from source (Pomona.bat checks it).
 - Development: every GitHub Action is pinned to a commit, and each CI job gets only the permissions it needs; only
