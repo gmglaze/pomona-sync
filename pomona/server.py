@@ -1,5 +1,7 @@
 """Local API (127.0.0.1 only) shared by the desktop window, the command line and, later, the background service.
-Every /api call needs the session token (header X-Token, or ?t= for images), so web pages can't drive it."""
+Every /api call needs the session token (header X-Token, or ?t= for images), so web pages can't drive it. The token
+is never in a page: the window gets it in its URL fragment (#t=, which no request carries), scripts read it from
+app.port."""
 import gzip, json, logging, mimetypes, os, re, secrets, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -11,10 +13,15 @@ log = logging.getLogger("pomona")
 
 UI = Path(__file__).resolve().parent / "ui"
 MAX_BODY = 1 << 20          # 1 MB: the largest request the window ever sends is a list of paths
-# Sent with every response. frame-ancestors stops another page from framing the window (clickjacking); a full
-# script policy waits for the token to leave the page (review decision D1).
-SECURITY_HEADERS = {"Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'self'",
-                    "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"}
+# Sent with every response (contract C6). Scripts only from the app's own files: no inline script, no on...=
+# handlers, no eval, so markup that slips into a page (a tag value, a file name) can't run. Images from the app or
+# data: URLs (the review sheet's cover). Inline style attributes stay allowed: the UI sets row positions, bar widths
+# and theme swatches with them, and a style can't run code. frame-ancestors stops another page framing the window.
+CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; "
+       "base-uri 'self'; frame-ancestors 'none'")
+SECURITY_HEADERS = {"Content-Security-Policy": CSP, "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff",
+                    "Referrer-Policy": "no-referrer"}
+
 
 
 class App:
@@ -171,7 +178,7 @@ def make_handler(app: App):
             u = urlparse(self.path); q = parse_qs(u.query)
             if not self._host_ok(): return self._send(421, {"error": "wrong host"})
             if u.path in ("/", "/index.html"):
-                html = (UI / "index.html").read_text(encoding="utf-8").replace("{{TOKEN}}", app.token)
+                html = (UI / "index.html").read_text(encoding="utf-8")      # never the token (contract C6)
                 html = html.replace('<html lang="en">', f'<html lang="en" data-theme="{config.theme()}">')
                 return self._send(200, html.encode(), "text/html; charset=utf-8")
             if u.path.startswith("/static/"):
