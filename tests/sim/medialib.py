@@ -18,7 +18,14 @@ One difference from the device: the schema's item_to_container is a virtual tabl
 (ML3ContainerItemToContainer), which plain SQLite can't create, so here it is an ordinary table. Pomona never reads it.
 Nothing in the schema calls an Apple SQL function, so no stand-ins are registered."""
 
-import contextlib, datetime, hashlib, posixpath, re, shutil, sqlite3, tempfile
+import contextlib
+import datetime
+import hashlib
+import posixpath
+import re
+import shutil
+import sqlite3
+import tempfile
 from pathlib import Path
 
 SCHEMA = Path(__file__).resolve().parent.parent / "fixtures" / "medialibrary_schema.sql"

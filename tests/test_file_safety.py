@@ -1,14 +1,17 @@
 """Local file safety (WP2): atomic writes, unique per-job paths, tag backups that are never overwritten and restore
 exactly, a write-back that stops cleanly part-way, and a rules.json that is never lost."""
 
-import hashlib, json, os, shutil
+import hashlib
+import json
+import os
+import shutil
 from pathlib import Path
 
 import pytest
 from mutagen.id3 import ID3, TALB, TIT2, TPE1, TRCK
 
-from pomona.core import fsutil, tagwriteback
 from conftest import make_track
+from pomona.core import fsutil, tagwriteback
 
 
 def _sha(p: Path) -> str:

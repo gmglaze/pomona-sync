@@ -2,7 +2,12 @@
 find the one USB iPod, back up its music database, check the sync anchor against iTunes' copy, and hand out
 signed sync sessions that never move the anchor."""
 
-import asyncio, contextlib, os, socket, struct, tempfile
+import asyncio
+import contextlib
+import os
+import socket
+import struct
+import tempfile
 from pathlib import Path
 
 from . import plan

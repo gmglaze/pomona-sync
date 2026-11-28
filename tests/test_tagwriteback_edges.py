@@ -2,14 +2,18 @@
 byte for byte, files that are only a tag, every refusal before anything is written, the read-back check, backup
 folder numbering, old backups, and each reason a restore skips a file."""
 
-import hashlib, json, runpy, shutil, sys
+import hashlib
+import json
+import runpy
+import shutil
+import sys
 
 import pytest
 from mutagen.id3 import ID3, TALB, TIT2, TPE1, TRCK
 
 from conftest import make_track
-from pomona.core import fsutil, tagclean, tagwriteback
 from helpers_logic import ape, load_make_fixtures
+from pomona.core import fsutil, tagclean, tagwriteback
 
 mf = load_make_fixtures()
 AUDIO = mf.frame() * 4

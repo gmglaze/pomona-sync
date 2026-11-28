@@ -6,7 +6,13 @@ A hit is a reason to run the explicit-audio-cleaner detector, not proof: remixes
 published lyrics, and published lyrics can be incomplete. Apple's flag and this screen are both signals.
 """
 
-import hashlib, json, re, time, urllib.error, urllib.parse, urllib.request
+import hashlib
+import json
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 API = "https://lrclib.net/api"

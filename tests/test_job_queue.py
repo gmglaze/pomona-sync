@@ -1,6 +1,7 @@
 """The job queue: waiting for the iPod, cancelling, and surviving an app restart."""
 
-import json, time
+import json
+import time
 
 import pomona  # noqa: F401
 from pomona import config, jobs

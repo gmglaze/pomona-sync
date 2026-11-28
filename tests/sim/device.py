@@ -3,7 +3,11 @@ in memory by sim.afc.Tree; its music database is sim.medialib; its sync service 
 connection points Pomona's Ipod uses (usbmux.list_devices, lockdown.create_using_usbmux, AfcService) are methods
 here, so a test can plug the device in (sim.plug_in) and run the app's own jobs against it."""
 
-import datetime, posixpath, random, string, tempfile
+import datetime
+import posixpath
+import random
+import string
+import tempfile
 from pathlib import Path
 
 from pomona.core.mp3info import analyse

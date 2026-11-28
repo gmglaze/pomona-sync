@@ -1,13 +1,15 @@
 """The simulator itself (tests/sim): built from the real schema, read by Pomona's own readers, as strict as an iPod
 about signatures, and honest about what it doesn't know. If these fail, the device job tests prove nothing."""
 
-import random, re, sqlite3
+import random
+import re
+import sqlite3
 
 import pytest
 
 import sim
-from sim.medialib import SCHEMA, OpError, schema_sql
 from pomona.core import atcsync, grappa, plan
+from sim.medialib import SCHEMA, OpError, schema_sql
 
 
 def test_the_schema_fixture_is_ddl_only():
@@ -80,6 +82,7 @@ def test_the_device_side_signature_matches_pomonas_signing():
 
 def test_an_op_file_signed_wrongly_is_refused(sim_ipod, tmp_path, monkeypatch):
     import json
+
     from pomona import config, jobs
 
     config.RULES.write_text(
@@ -137,6 +140,7 @@ def test_track_artists_are_filed_case_blind_like_the_ipod(tmp_path):
 
 def test_a_session_stages_a_signed_op_file_that_the_device_consumes(sim_ipod, tmp_path):
     import asyncio
+
     from pomona.core import ipodsession
 
     t = sim_ipod.add_album(tracks=["First Song"])[0]

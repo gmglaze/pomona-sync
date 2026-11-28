@@ -6,7 +6,14 @@ The window gets the API token in its URL fragment (http://127.0.0.1:<port>/#t=<t
 to the server or in a Referer, the page reads it and clears it from the address, and the token is never in a page
 or the log. Paths dropped on the window or given to a launch are allowed for this run (server.App.allow)."""
 
-import json, logging, os, shutil, subprocess, sys, time, urllib.request
+import json
+import logging
+import os
+import shutil
+import subprocess
+import sys
+import time
+import urllib.request
 from pathlib import Path
 
 from . import config
@@ -39,7 +46,8 @@ def _hand_over(info, paths):
 
 def _setup_logging():
     """Everything goes to app.log in the data folder: our messages, pywebview's and any uncaught exception."""
-    import threading, traceback
+    import threading
+    import traceback
     from logging.handlers import RotatingFileHandler
 
     h = RotatingFileHandler(str(config.DATA / "app.log"), maxBytes=1_000_000, backupCount=2, encoding="utf-8")
@@ -288,7 +296,8 @@ def set_title_bar(hwnd, theme):
 def _taskbar_identity(hwnd, ico):
     """Tell Windows what a taskbar pin of this window should be: our app id, icon, name and a relaunch command
     (pythonw + Pomona.pyw), instead of the bare python.exe it would otherwise pin."""
-    import ctypes, uuid
+    import ctypes
+    import uuid
     from ctypes import POINTER, Structure, byref, c_ubyte, c_ulong, c_ushort, c_void_p
 
     class GUID(Structure):

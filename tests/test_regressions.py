@@ -6,14 +6,16 @@ while the marker is still there fails CI, so the tracker can't drift from the co
 
 No device and no network: a fake iPod, the silent fixture and a private data folder (conftest)."""
 
-import json, shutil, threading, time
+import json
+import shutil
+import threading
+import time
 from pathlib import Path
 
 import pytest
 from mutagen.id3 import ID3, TALB, TCON, TIT2, TPE1, TPE2, TRCK
 
 from conftest import make_track
-
 
 # ---- helpers ---------------------------------------------------------------------------------------------------
 

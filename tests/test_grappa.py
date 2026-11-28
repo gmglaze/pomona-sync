@@ -5,7 +5,8 @@ rustunes commit 70f7da8, MIT licence, see THIRD_PARTY_NOTICES.md). They are synt
 gives the 83-byte reply, its decoded plaintext, the derived HMAC key, an operation and the 21-byte sidecar the
 iPod expects for it, so every stage of the calculation is pinned, not only the end result."""
 
-import hashlib, hmac
+import hashlib
+import hmac
 
 import pytest
 

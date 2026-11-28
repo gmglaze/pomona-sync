@@ -5,12 +5,13 @@ Responses come from tests/fixtures/catalog/*.json, shaped like the public iTunes
 artists, albums and songs. urlopen is replaced for each test, and the rate limiter's clock is a fake one, so
 nothing is sent and nothing sleeps."""
 
-import os, urllib.error
+import os
+import urllib.error
 
 import pytest
 
-from pomona.core import catalog
 from helpers_logic import FakeClock, FakeHTTP, fixture_json, http_error, itunes_router
+from pomona.core import catalog
 
 
 @pytest.fixture

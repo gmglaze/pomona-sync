@@ -6,7 +6,15 @@ with tools/sign_release.py. A key pair, file and signature made by the reference
 the format stays compatible with `minisign -V` even where that tool isn't installed (CI).
 """
 
-import base64, hashlib, importlib.util, io, json, re, shutil, subprocess, sys
+import base64
+import hashlib
+import importlib.util
+import io
+import json
+import re
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest

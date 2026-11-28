@@ -2,13 +2,13 @@
 snapshot file, cover thumbnails, and the cover fetcher's cache, pause and retry logic with a stand-in for the
 iPod's file service (AFC)."""
 
-import asyncio, io
+import asyncio
+import io
 
 import pytest
 
 from conftest import jpeg
 from pomona import config, library
-
 
 # ---- dates -----------------------------------------------------------------------------------------------------
 

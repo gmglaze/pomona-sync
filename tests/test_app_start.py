@@ -2,7 +2,10 @@
 fails here rather than on someone's PC. Also: how the window gets the API token (in the URL fragment, never in a
 page or the log), and that a path dropped on the window or handed over by a second launch may be used this run."""
 
-import json, logging, sys, types
+import json
+import logging
+import sys
+import types
 from logging.handlers import RotatingFileHandler
 
 import pytest

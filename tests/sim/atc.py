@@ -19,7 +19,12 @@ handshake), extra_requests (asset ids of other tracks the iPod also asks for), g
 manifest_batch (requests sent a few at a time), unplug_after ("AssetManifest": the cable is pulled once the iPod has
 asked for the uploads)."""
 
-import hashlib, hmac, plistlib, posixpath, re, struct
+import hashlib
+import hmac
+import plistlib
+import posixpath
+import re
+import struct
 
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 

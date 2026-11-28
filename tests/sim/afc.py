@@ -3,7 +3,8 @@ shapes as pymobiledevice3's AfcService). The device's own moves (an upload filed
 deleted track's file) go straight to the Tree; everything Pomona does goes through FakeAfc and is logged, so a test
 can tell exactly what the host wrote."""
 
-import datetime, posixpath
+import datetime
+import posixpath
 
 WRITES = ("set_file_contents", "makedirs", "rename", "rm")
 

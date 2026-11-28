@@ -14,7 +14,13 @@ Our own rule: the Media anchor is kept at the value iTunes' copy expects
 (iTunesCDB dataset 11), so iTunes' next attach sees an unchanged iPod.
 """
 
-import asyncio, datetime, plistlib, random, string, struct, zlib
+import asyncio
+import datetime
+import plistlib
+import random
+import string
+import struct
+import zlib
 from pathlib import Path
 
 from .grappa import HOST_REQUEST, FixedHostSession

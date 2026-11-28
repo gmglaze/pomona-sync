@@ -9,7 +9,8 @@ Explicit policy (streaming badges alone are not proof):
 A title or filename already carrying EXPLICIT or CLEAN keeps it.
 """
 
-import re, urllib.request
+import re
+import urllib.request
 from pathlib import Path
 
 from . import catalog, lyricscheck, tagclean

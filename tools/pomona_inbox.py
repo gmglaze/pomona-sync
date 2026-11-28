@@ -11,7 +11,11 @@ Paths in the body are paths on the PC running Pomona. Prints the answer as JSON;
 ended done with PASS (or a status or cancel was answered), 1 when it was refused, failed or didn't PASS, 2 on timeout.
 """
 
-import argparse, json, secrets, sys, time
+import argparse
+import json
+import secrets
+import sys
+import time
 from pathlib import Path
 
 

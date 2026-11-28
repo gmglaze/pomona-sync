@@ -3,7 +3,15 @@ Every /api call needs the session token (header X-Token, or ?t= for images), so 
 is never in a page: the window gets it in its URL fragment (#t=, which no request carries), scripts read it from
 app.port. Paths on disk are used only inside the library roots or when picked, dropped or handed over this run."""
 
-import gzip, json, logging, mimetypes, os, re, secrets, threading, time
+import gzip
+import json
+import logging
+import mimetypes
+import os
+import re
+import secrets
+import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse

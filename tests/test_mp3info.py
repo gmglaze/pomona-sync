@@ -8,8 +8,8 @@ header the average over the counted frames."""
 
 import pytest
 
-from pomona.core import mp3info
 from helpers_logic import load_make_fixtures
+from pomona.core import mp3info
 
 mf = load_make_fixtures()
 

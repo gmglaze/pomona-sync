@@ -26,7 +26,9 @@
 
 Without --yes, send / replace / remove only show what they would do."""
 
-import argparse, os, time
+import argparse
+import os
+import time
 from pathlib import Path
 
 from . import config, jobs
@@ -146,8 +148,8 @@ def main(argv=None):
             port=getattr(a, "port", 0),
         )
     if a.cmd == "serve":
-        from .server import App, serve
         from .inbox import Inbox
+        from .server import App, serve
 
         app = App(fake=a.fake or bool(os.environ.get("POMONA_FAKE")))
         h = serve(app, a.port)
@@ -328,7 +330,8 @@ def _restore_tags(where, only=None, apply=False, into=None):
 
 def _selfcheck(out=None):
     """Import every module the app loads when it talks to a device, so a build that left one out fails before release."""
-    import importlib, traceback
+    import importlib
+    import traceback
 
     names = [
         "pomona.app",

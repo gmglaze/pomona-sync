@@ -2,7 +2,9 @@
 simulated iPod, so the window, the API and the command line can be tried, and tested in CI, without a device;
 with a real backup it still imitates that iPod and changes nothing."""
 
-import json, sys, time
+import json
+import sys
+import time
 
 import pytest
 

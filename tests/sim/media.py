@@ -1,7 +1,9 @@
 """Tiny MP3 files and covers for the simulator and the tests: the 1.5 s silent fixture with made-up tags, never real
 music. tests/conftest.py re-exports make_track and jpeg from here, so there is one way to build a test track."""
 
-import io, shutil, tempfile
+import io
+import shutil
+import tempfile
 from pathlib import Path
 
 FIXTURE = Path(__file__).resolve().parent.parent / "fixtures" / "silence.mp3"

@@ -5,8 +5,8 @@ from mutagen.id3 import (
     COMM,
     GEOB,
     ID3,
-    PRIV,
     POPM,
+    PRIV,
     TALB,
     TBPM,
     TCAT,
@@ -158,8 +158,9 @@ def test_values_normalised(tmp_path):
     tagclean.clean_album(src, tmp_path / "out", {})
     t = ID3(str(tmp_path / "out" / "01. Some Artist - Loaded.mp3"))
     assert str(t["TRCK"]) == "01" and str(t["TDRC"]) == "2024"
-    from PIL import Image
     import io
+
+    from PIL import Image
 
     assert max(Image.open(io.BytesIO(t.getall("APIC")[0].data)).size) <= 600
 

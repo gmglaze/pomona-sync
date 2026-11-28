@@ -9,7 +9,9 @@ On Windows a file another program has open (an antivirus scan, Explorer's previe
 moment with PermissionError; the swap is retried a few times before giving up.
 """
 
-import json, os, time
+import json
+import os
+import time
 from pathlib import Path
 
 RETRIES, RETRY_DELAY = 5, 0.2

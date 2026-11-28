@@ -13,7 +13,8 @@ and for each iPod track whose number is not in the folder:
   remove   only if the caller asks (remove_missing), since a partial folder would otherwise empty the album
 """
 
-import json, shutil
+import json
+import shutil
 from pathlib import Path
 
 from .core import plan

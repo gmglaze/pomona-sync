@@ -15,7 +15,11 @@ any file whose content changed since the write-back.
   python -m pomona.core.tagwriteback <cleaned folder> <source folder> <backup folder>
 """
 
-import datetime, hashlib, json, re, sys
+import datetime
+import hashlib
+import json
+import re
+import sys
 from pathlib import Path
 
 from . import fsutil

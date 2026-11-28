@@ -2,7 +2,8 @@
 session, its anchor moving during the handshake, another host staging files, requests for other tracks, an
 unplugged iPod, a library changed on the iPod itself, and covers read straight off the iPod."""
 
-import json, time
+import json
+import time
 
 import pytest
 
@@ -151,6 +152,7 @@ def test_the_cover_reader_closes_its_connection_when_reset(sim_ipod):
 
 def _pull(dev):
     import asyncio
+
     from pomona.core import ipodsession
 
     d = config.DATA / "pulled"

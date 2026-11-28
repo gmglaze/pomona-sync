@@ -3,12 +3,15 @@ shorter title), the cache, the rate limit and failures, and that the lyrics them
 
 Responses come from tests/fixtures/lyrics/*.json, shaped like lrclib's, with made-up songs and lines."""
 
-import json, os, urllib.error, urllib.parse
+import json
+import os
+import urllib.error
+import urllib.parse
 
 import pytest
 
-from pomona.core import lyricscheck
 from helpers_logic import FakeClock, FakeHTTP, fixture_json, http_error
+from pomona.core import lyricscheck
 
 
 @pytest.fixture

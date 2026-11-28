@@ -22,7 +22,13 @@ uses it, so a release that no installed copy would accept is never published.
 Exit code 0 when <file>.minisig was written, 1 when nothing was signed.
 """
 
-import argparse, base64, binascii, hashlib, os, sys, time
+import argparse
+import base64
+import binascii
+import hashlib
+import os
+import sys
+import time
 from pathlib import Path
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey

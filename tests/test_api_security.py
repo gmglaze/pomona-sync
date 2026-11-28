@@ -3,7 +3,13 @@ security headers and a strict Content-Security-Policy on every response, the tok
 only inside the library roots or picked, dropped or handed over this run. Through a real HTTP client against the
 real server (fake device), plus one check in a real browser when Chrome and playwright are installed."""
 
-import http.client, json, os, re, shutil, sys, types
+import http.client
+import json
+import os
+import re
+import shutil
+import sys
+import types
 from pathlib import Path
 from urllib.parse import urlparse
 

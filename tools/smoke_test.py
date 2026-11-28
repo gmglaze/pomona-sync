@@ -4,7 +4,10 @@ the app needs. Used by the release workflow and by the CI build check.
   python tools/smoke_test.py [dist/Pomona]
 """
 
-import os, subprocess, sys, tempfile
+import os
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
 

@@ -6,8 +6,8 @@ import pytest
 from mutagen.id3 import APIC, ID3, TALB, TCON, TIT2, TPE1, TPE2, TRCK, TSOA, TXXX, TYER
 
 from conftest import jpeg, make_track
-from pomona.core import tagclean
 from helpers_logic import ape, load_make_fixtures
+from pomona.core import tagclean
 
 mf = load_make_fixtures()
 AUDIO = mf.frame() * 3

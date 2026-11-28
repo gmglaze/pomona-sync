@@ -14,7 +14,9 @@ Losing the key means installed copies can't take signed updates from a new key: 
 of a build with the new public key. Keep a backup somewhere offline.
 """
 
-import os, secrets, sys
+import os
+import secrets
+import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))

@@ -6,7 +6,13 @@ checkout's device simulator (tests/sim) is there, a simulated iPod with a few ma
 session code runs against it, changes apply and verdicts read PASS. The simulated iPod lives in memory for as long
 as the app runs; the backups taken from it are marked, so they never count as a real iPod's."""
 
-import asyncio, contextlib, importlib.util, shutil, struct, sys, tempfile
+import asyncio
+import contextlib
+import importlib.util
+import shutil
+import struct
+import sys
+import tempfile
 from pathlib import Path
 
 from . import config

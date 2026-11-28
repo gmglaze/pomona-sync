@@ -7,7 +7,8 @@ functions, which PyInstaller's analysis can miss), rather than by a hand-kept li
   python tools/build_exe.py            (Windows, from the repo root, with pyinstaller installed)
 """
 
-import subprocess, sys
+import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent

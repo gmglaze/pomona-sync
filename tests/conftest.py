@@ -1,7 +1,10 @@
 """Shared test setup: the app's modules on the path, a private data folder, tiny MP3 albums built from a
 1.5 s silent fixture (no real music is ever used in tests), and a simulated iPod (sim_ipod, from tests/sim)."""
 
-import os, sys, urllib.error, urllib.request
+import os
+import sys
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 import pytest

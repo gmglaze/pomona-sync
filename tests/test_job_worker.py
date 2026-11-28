@@ -1,7 +1,8 @@
 """The job worker and registry (WP4): it can't be killed, the registry is safe to read from any thread, finished
 jobs don't pile up in memory, working copies go when a job ends, and the iTunes check isn't run on every poll."""
 
-import threading, time
+import threading
+import time
 
 import pytest
 

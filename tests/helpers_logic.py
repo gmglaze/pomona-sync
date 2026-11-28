@@ -4,7 +4,11 @@ fake HTTP layer that answers the catalogue and lyrics requests from recorded JSO
 No test using these touches the internet: the fake replaces urllib.request.urlopen for the test's duration, and any
 request it has no answer for fails as a network error would."""
 
-import importlib.util, io, json, urllib.error, urllib.parse
+import importlib.util
+import io
+import json
+import urllib.error
+import urllib.parse
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent

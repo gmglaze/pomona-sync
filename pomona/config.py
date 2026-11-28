@@ -9,7 +9,13 @@ Everything belongs to the user's data folder, %LOCALAPPDATA%\\Pomona (or POMONA_
   work\\, cache\\, art\\, snapshot\\   working copies, catalogue cache, cover cache, the latest library snapshot
 """
 
-import copy, json, logging, os, re, shutil, threading
+import copy
+import json
+import logging
+import os
+import re
+import shutil
+import threading
 from pathlib import Path
 
 from .core import fsutil

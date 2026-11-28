@@ -3,7 +3,8 @@ bytes, then the same audio by title and length, then the same slot) and how ties
 reasons shown for each action, keep and remove, split albums, value comparison, and reading the album's rows off a
 database copy (with the database calls replaced, so no device database is needed)."""
 
-import shutil, sqlite3
+import shutil
+import sqlite3
 
 import pytest
 

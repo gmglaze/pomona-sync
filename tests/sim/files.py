@@ -3,7 +3,9 @@ iTunesCDB (iTunes' own copy of the library, here only its root header and the da
 iTunesPrefs (the 1232-byte image that holds the library identity), iTunesPrefs.plist and the ArtworkDB header
 (its next record id). The layouts follow what pomona/core/atcsync.py and ipodsession.py read."""
 
-import plistlib, struct, zlib
+import plistlib
+import struct
+import zlib
 
 MHBD_HEADER = 0xF4
 MHSD_HEADER = 0x60

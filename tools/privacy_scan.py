@@ -11,7 +11,10 @@ Extra private patterns: one regular expression per line in the file named by POM
   python tools/privacy_scan.py [root]        exit 1 and list every hit, or exit 0 with "clean"
 """
 
-import os, re, subprocess, sys
+import os
+import re
+import subprocess
+import sys
 from pathlib import Path
 
 MAX_BYTES = 2 * 1024 * 1024

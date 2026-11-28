@@ -154,6 +154,7 @@ def test_device_commands_fail_cleanly_without_an_ipod(capsys):
 
 def test_send_without_yes_is_a_preview(capsys, tmp_path):
     from mutagen.id3 import TALB, TCON, TIT2, TPE1, TPE2, TRCK
+
     from conftest import make_track
 
     make_track(
@@ -174,6 +175,7 @@ def test_send_without_yes_is_a_preview(capsys, tmp_path):
 
 def test_audit_reports_and_fix_tags_without_yes_changes_nothing(capsys, tmp_path):
     from mutagen.id3 import ID3, TALB, TIT2, TPE1
+
     from conftest import make_track
 
     f = make_track(

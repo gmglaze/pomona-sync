@@ -22,7 +22,8 @@ Rules (preferences, 26 Nov 2026):
 - a missing cover can be supplied (defaults["cover_jpeg"], Apple's 600x600 cover)
 """
 
-import hashlib, re
+import hashlib
+import re
 from pathlib import Path
 
 POLICY_VERSION = 2
@@ -70,7 +71,7 @@ def from_filename(stem: str) -> dict:
 def read_tags(path):
     """The file's ID3 tag (an empty one if it has none), with a missing title, artist or track number filled from the
     "NN. Artist - Title" filename. The filled fields are listed in t._pomona_filled."""
-    from mutagen.id3 import ID3, ID3NoHeaderError, TIT2, TPE1, TRCK
+    from mutagen.id3 import ID3, TIT2, TPE1, TRCK, ID3NoHeaderError
 
     try:
         t = ID3(str(path))
@@ -252,7 +253,8 @@ def is_korean(names: list, kpop_artists: list) -> bool:
 
 
 def clean_album(folder: Path, out_dir: Path, defaults: dict = None) -> dict:
-    from mutagen.id3 import ID3, TALB, TPE2, TCON, TYER, TRCK, APIC, TSOA, TSO2, TIT2
+    from mutagen.id3 import APIC, ID3, TALB, TCON, TIT2, TPE2, TRCK, TSO2, TSOA, TYER
+
     from .cover import normalise
 
     p = plan_album(folder, defaults)

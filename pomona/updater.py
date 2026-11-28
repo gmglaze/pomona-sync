@@ -15,7 +15,20 @@
   environment variables (POMONA_UPDATE_TEST, POMONA_UPDATE_REPO) are ignored by an installed copy.
 """
 
-import base64, binascii, hashlib, json, logging, os, re, shutil, subprocess, sys, threading, time, urllib.error, urllib.request
+import base64
+import binascii
+import hashlib
+import json
+import logging
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey

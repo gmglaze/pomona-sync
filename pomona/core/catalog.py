@@ -6,7 +6,14 @@ clean editions, and any tracks missing from the folder. Responses are cached on 
 returns a result with "ok": False and the uploader carries on with its local rules.
 """
 
-import hashlib, json, re, time, unicodedata, urllib.error, urllib.parse, urllib.request
+import hashlib
+import json
+import re
+import time
+import unicodedata
+import urllib.error
+import urllib.parse
+import urllib.request
 from difflib import SequenceMatcher
 from pathlib import Path
 

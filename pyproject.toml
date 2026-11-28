@@ -60,14 +60,23 @@ skip_empty = true
 [tool.ruff]
 target-version = "py312"
 line-length = 120          # ruff format wraps to this; E501 holds the rest to it too
+# Where first-party modules live, for import sorting: the app, the test helpers (sim, conftest), the tools' own modules.
+src = [".", "tests", "tools"]
 
 [tool.ruff.format]
 # The defaults: double quotes, spaces, magic trailing commas kept, each file's own line endings kept.
 line-ending = "auto"
 
 [tool.ruff.lint]
-# A starting set that the code passes today, so CI stops new problems; WP8 widens it after the reformat.
-select = ["F", "E9", "PLE", "B006", "B008", "B017"]
+# The review's rule set (WP8), which the code passes; each family was switched on with its fixes.
+select = [
+  "F",       # pyflakes: undefined names, unused imports and variables
+  "E9",      # syntax errors
+  "PLE",     # pylint errors
+  "B006", "B008", "B017",
+  "I",       # import sorting
+  "E401",    # one import per line
+]
 
 [tool.bandit]
 # Security lint, run in CI as: bandit -c pyproject.toml -r pomona

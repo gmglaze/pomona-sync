@@ -1,7 +1,9 @@
 """Pomona planning: read a copy of the iPod's Music database and build operation lists.
 Pure functions, no device access, so they can be tested offline on any database copy."""
 
-import shutil, sqlite3, tempfile
+import shutil
+import sqlite3
+import tempfile
 from pathlib import Path
 
 from .atcsync import permanent_path, random_pid

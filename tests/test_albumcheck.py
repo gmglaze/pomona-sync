@@ -12,9 +12,9 @@ import pytest
 from mutagen.id3 import APIC, TALB, TCON, TDRC, TIT2, TPE1, TPE2, TRCK
 
 from conftest import jpeg, make_track
+from helpers_logic import FakeClock
 from pomona import config
 from pomona.core import albumcheck, catalog, lyricscheck
-from helpers_logic import FakeClock
 
 RULES = config.default_rules()
 

@@ -5,7 +5,9 @@ Copyright (c) the rustunes authors). The calculation itself was distilled by
 rustunes from the public go-tunes project; see the rustunes docs, chapter 02
 section 11.4. Uses only standard AES-128, CBC, HMAC and SHA-1."""
 
-import hmac, hashlib
+import hashlib
+import hmac
+
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 HOST_REQUEST = bytes(

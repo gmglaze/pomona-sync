@@ -1,7 +1,8 @@
 """The automation inbox (pomona/inbox.py): requests as files, off until switched on, checked as the API checks a
 request, run once, and answered in the outbox. Ends with a real send through the inbox to the simulated iPod."""
 
-import json, time
+import json
+import time
 from pathlib import Path
 
 import pytest

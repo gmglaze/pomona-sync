@@ -3,11 +3,17 @@ plus a disk cache of album covers read from the iPod on demand.
 
 Ids (pids) are 64-bit and are sent to the UI as strings, since JavaScript numbers can't hold them."""
 
-import asyncio, collections, datetime, json, re, shutil, threading
+import asyncio
+import collections
+import datetime
+import json
+import re
+import shutil
+import threading
 from pathlib import Path
 
-from .core import plan
 from . import config
+from .core import plan
 
 ART_BASES = ["iTunes_Control/iTunes/Artwork/Originals", "iTunes_Control/Artwork/Originals"]
 _MAC = datetime.datetime(2001, 1, 1)
@@ -226,6 +232,7 @@ class ArtFetcher:
 
 def _thumb(data: bytes, side: int = 360, quality: int = 85) -> bytes:
     import io
+
     from PIL import Image
 
     try:

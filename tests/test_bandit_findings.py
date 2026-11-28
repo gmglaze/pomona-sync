@@ -94,6 +94,7 @@ def test_a_catalogue_answer_cached_before_the_hash_change_is_still_found(tmp_pat
 
 def test_a_lyrics_answer_cached_before_the_hash_change_is_still_found(tmp_path):
     import hashlib
+
     from pomona.core import lyricscheck
 
     key = hashlib.sha1("example artist|first song|2".encode()).hexdigest()[:20]
@@ -106,6 +107,7 @@ def test_ipod_album_reads_each_tracks_format_and_extras_from_the_database(monkey
     # bandit B608: these two queries built their IN (...) list into the SQL text. The ids now go in as one bound
     # parameter; ids at both ends of SQLite's 64-bit range must still match exactly.
     import sqlite3
+
     from pomona import syncplan
     from pomona.core import plan
 

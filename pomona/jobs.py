@@ -4,7 +4,20 @@ moves the sync anchor. Previews (no iPod needed) run beside the queue.
 Device jobs: refresh, send (new album, or update an album already on the iPod), replace, remove.
 Every device job backs up the iPod's database first, reads the iPod back afterwards and verifies."""
 
-import asyncio, datetime, itertools, json, logging, os, queue, secrets, shutil, subprocess, tempfile, threading, time, traceback
+import asyncio
+import datetime
+import itertools
+import json
+import logging
+import os
+import queue
+import secrets
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+import traceback
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -502,6 +515,7 @@ class Manager:
         (or the single), never a remix's art for an original (titles must match exactly, remix text included).
         params {"images": {sync_id: image path}} sets (or replaces) covers from your own image files instead."""
         import urllib.request
+
         from .core import catalog
 
         async with self._ipod(job) as ip:

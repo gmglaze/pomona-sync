@@ -2,7 +2,8 @@
 signing and checks, a scripted iPod that applies what it is sent, and a read-back that shows the change.
 No iPod and no network. The catalogue and lyrics checks are switched off, as they would be offline."""
 
-import hashlib, json
+import hashlib
+import json
 from pathlib import Path
 
 import pytest
@@ -217,8 +218,9 @@ def test_set_covers_from_an_image_file(sim_ipod, tmp_path):
     passed(j)
     for t in sim_ipod.tracks():
         assert t["art"] and t["art"] != olds[t["sync_id"]]
-        from PIL import Image as I
         import io
+
+        from PIL import Image as I
 
         assert I.open(io.BytesIO(sim_ipod.cover(t["sync_id"]))).size == (600, 600)  # shrunk to the 600x600 rule
     clean_session(sim_ipod)
