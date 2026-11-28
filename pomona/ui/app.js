@@ -350,7 +350,8 @@ function handlePaths(paths, target) {
 
 /* ---------- preview, review, send ---------- */
 async function startPreview(folder, opts = {}) {
-  const j = await api("preview", {folder, ...opts});
+  let j;
+  try { j = await api("preview", {folder, ...opts}); } catch (e) { return toast(e.message, "bad"); }
   S.watching.add(j.id); toast(`Checking ${opts.files ? opts.files.length + " song" + (opts.files.length > 1 ? "s" : "") + " from " : ""}${folder.split(/[\\/]/).pop()}…`); poll();
 }
 async function finished(j) {
@@ -436,7 +437,7 @@ function confirmCover(ids, img, album) {
     ${canSend() ? "" : `<p class="dim small">${S.status?.itunes_running ? "Quit iTunes first." : "Plug in the iPod first."}</p>`}`, m => {
     $("#mc", m).onclick = closeModal;
     $("#mo", m).onclick = async () => { closeModal(); const images = Object.fromEntries(ids.map(i => [i, img]));
-      const j = await api("fix_covers", {images}); S.watching.add(j.id); toast(j.title + "…"); poll(); };
+      try { const j = await api("fix_covers", {images}); S.watching.add(j.id); toast(j.title + "…"); poll(); } catch (e) { toast(e.message, "bad"); } };
   });
 }
 function confirmReplace(id, file) {
@@ -445,7 +446,8 @@ function confirmReplace(id, file) {
     <p>with <b>${esc(file.split(/[\\/]/).pop())}</b>. It takes the same slot in the same album, keeps the date added and plays, and gets its cover. Its tags are cleaned to match the album and written back to the file.</p>
     <div class="btns"><button id="mc">Cancel</button><button class="primary" id="mo" ${canSend() ? "" : "disabled"}>Replace</button></div>`, m => {
     $("#mc", m).onclick = closeModal;
-    $("#mo", m).onclick = async () => { closeModal(); const j = await api("replace", {id, file}); S.watching.add(j.id); toast("Replacing…"); poll(); };
+    $("#mo", m).onclick = async () => { closeModal();
+      try { const j = await api("replace", {id, file}); S.watching.add(j.id); toast("Replacing…"); poll(); } catch (e) { toast(e.message, "bad"); } };
   });
 }
 

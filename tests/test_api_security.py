@@ -1,14 +1,14 @@
 """The local API's guards (WP3): only its own Host, only its own Origin for POSTs, a capped body, checked settings,
-security headers and a strict Content-Security-Policy on every response, and the token in no served page. Through
-a real HTTP client against the real server (fake device), plus one check in a real browser when Chrome and
-playwright are installed."""
-import http.client, json, re, shutil
+security headers and a strict Content-Security-Policy on every response, the token in no served page, and paths
+only inside the library roots or picked, dropped or handed over this run. Through a real HTTP client against the
+real server (fake device), plus one check in a real browser when Chrome and playwright are installed."""
+import http.client, json, os, re, shutil, sys, types
 from pathlib import Path
 from urllib.parse import urlparse
 
 import pytest
 
-from pomona import config, library
+from pomona import config, jobs, library
 
 
 def _raw(port, method, path, body=b"", headers=None):
@@ -135,6 +135,180 @@ def test_the_page_has_no_inline_script_or_event_handlers():
         text = (ui / name).read_text(encoding="utf-8")
         assert not re.findall(r"<[a-zA-Z][^<>]*\son[a-z]+\s*=", text), name
         assert "javascript:" not in text.lower(), name
+
+
+# ---- paths: the library roots, or what was picked, dropped or handed over this run (decision P1) ---------------
+
+@pytest.fixture
+def places(tmp_path, monkeypatch):
+    """A library root holding one album folder, and an album folder outside it; nothing runs on the fake device."""
+    lib, outside = tmp_path / "Music", tmp_path / "Elsewhere" / "Album Two"
+    (lib / "Album One").mkdir(parents=True); outside.mkdir(parents=True)
+    config.RULES.write_text(json.dumps({"library_roots": [str(lib)]}), encoding="utf-8")
+    monkeypatch.setattr(jobs.Manager, "_device_ready", lambda self: (False, "the iPod isn't plugged in"))
+    return lib, outside
+
+
+def _post(req, app, path, body, **headers):
+    return req(path, data=json.dumps(body).encode(), headers={"X-Token": app.token, "Content-Type": "application/json", **headers})
+
+
+def _path_requests(folder: Path):
+    """Every API request that names a path on disk, all of them inside folder (the files needn't exist)."""
+    song, image = folder / "01 Intro.mp3", folder / "cover.jpg"
+    return [("/api/preview", {"folder": str(folder)}),
+            ("/api/preview", {"folder": str(folder), "files": [song.name]}),
+            ("/api/send", {"folder": str(folder)}),
+            ("/api/send", {"folder": str(folder), "files": [song.name]}),
+            ("/api/replace", {"id": "5", "file": str(song)}),
+            ("/api/fix_covers", {"images": {"5": str(image), "6": str(image)}}),
+            ("/api/reveal", {"path": str(song)})]
+
+
+def _quiet(app):
+    app.jobs.previews.submit = lambda *a, **k: None       # checks are accepted but never run
+
+
+def test_paths_outside_the_library_roots_are_refused(api, places):
+    app, port, req = api
+    lib, outside = places; _quiet(app)
+    for path, body in _path_requests(outside):
+        code, _, out = _post(req, app, path, body)
+        assert code == 403, (path, body, code, out)
+        assert str(outside) in json.loads(out)["error"], out          # names the folder, in plain words
+    assert app.jobs.list_jobs() == [], "nothing may be queued for a refused path"
+
+
+def test_paths_inside_the_library_roots_are_accepted(api, places):
+    app, port, req = api
+    lib, outside = places; _quiet(app)
+    for path, body in _path_requests(lib / "Album One"):
+        code, _, out = _post(req, app, path, body)
+        assert code == 200, (path, body, code, out)
+
+
+@pytest.mark.parametrize("trick", ["dotdot", "relative", "symlink"])
+def test_paths_that_only_look_inside_the_roots_are_refused(api, places, trick):
+    app, port, req = api
+    lib, outside = places; _quiet(app)
+    if trick == "dotdot":
+        folder = os.path.join(str(lib), "..", "Elsewhere", "Album Two")
+    elif trick == "relative":
+        folder = os.path.join("Music", "Album One")
+    else:
+        link = lib / "Linked"
+        try:
+            os.symlink(outside, link, target_is_directory=True)
+        except (OSError, NotImplementedError) as e:
+            pytest.skip(f"no symlinks here: {e}")
+        folder = str(link)
+    code, _, out = _post(req, app, "/api/preview", {"folder": folder})
+    assert code == 403, out
+
+
+def test_file_names_must_be_plain_names(api, places):
+    app, port, req = api
+    lib, outside = places; _quiet(app)
+    for bad in (["../../Elsewhere/Album Two/01 Intro.mp3"], ["sub/01 Intro.mp3"], ["sub\\01 Intro.mp3"], [".."], [5], "01 Intro.mp3"):
+        code, _, out = _post(req, app, "/api/preview", {"folder": str(lib / "Album One"), "files": bad})
+        assert code in (400, 403), (bad, code, out)
+    for bad in ({"folder": 5}, {"folder": None}, {"folder": "C:\\x\x00"}, {}):
+        assert _post(req, app, "/api/preview", bad)[0] == 400, bad
+    assert _post(req, app, "/api/fix_covers", {"images": ["not", "a", "map"]})[0] == 400
+    assert app.jobs.list_jobs() == []
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows paths ignore letter case")
+def test_letter_case_does_not_matter_on_windows(api, places):
+    app, port, req = api
+    lib, outside = places; _quiet(app)
+    assert _post(req, app, "/api/preview", {"folder": str(lib / "Album One").upper()})[0] == 200
+
+
+class _Dialogs:
+    """The window's native file dialogs (pywebview), answering with what the user would pick."""
+    def __init__(self, answer): self.answer, self.asked = answer, []
+    def create_file_dialog(self, kind, **kw): self.asked.append(kind); return self.answer
+
+
+def _fake_webview(monkeypatch):
+    fake = types.ModuleType("webview")
+    fake.FileDialog = types.SimpleNamespace(FOLDER="folder", OPEN="open")
+    monkeypatch.setitem(sys.modules, "webview", fake)
+
+
+def test_a_folder_picked_in_the_window_is_accepted_for_this_run(api, places, monkeypatch):
+    app, port, req = api
+    lib, outside = places; _quiet(app); _fake_webview(monkeypatch)
+    sibling = outside.parent / "Album Three"; sibling.mkdir()
+    app.window = _Dialogs((str(outside),))
+    code, _, out = _post(req, app, "/api/pick", {"kind": "folder"})
+    assert code == 200 and json.loads(out)["path"] == str(outside)
+    for path, body in _path_requests(outside):
+        assert _post(req, app, path, body)[0] == 200, (path, body)
+    assert _post(req, app, "/api/preview", {"folder": str(sibling)})[0] == 403        # only what was picked
+
+
+def test_songs_picked_in_the_window_are_accepted_but_not_their_whole_folder(api, places, monkeypatch):
+    app, port, req = api
+    lib, outside = places; _quiet(app); _fake_webview(monkeypatch)
+    songs = [str(outside / "01 Intro.mp3"), str(outside / "02 Outro.mp3")]
+    app.window = _Dialogs(tuple(songs))
+    code, _, out = _post(req, app, "/api/pick", {"kind": "files"})
+    assert code == 200 and json.loads(out)["path"] == songs
+    assert _post(req, app, "/api/preview", {"folder": str(outside), "files": ["01 Intro.mp3", "02 Outro.mp3"]})[0] == 200
+    assert _post(req, app, "/api/replace", {"id": "5", "file": songs[1]})[0] == 200
+    assert _post(req, app, "/api/preview", {"folder": str(outside), "files": ["03 Other.mp3"]})[0] == 403
+    assert _post(req, app, "/api/preview", {"folder": str(outside)})[0] == 403
+
+
+def test_an_image_picked_in_the_window_can_become_a_cover(api, places, monkeypatch):
+    app, port, req = api
+    lib, outside = places; _fake_webview(monkeypatch)
+    image = str(outside / "front.png")
+    app.window = _Dialogs((image,))
+    assert json.loads(_post(req, app, "/api/pick", {"kind": "image"})[2])["path"] == image
+    assert _post(req, app, "/api/fix_covers", {"images": {"5": image}})[0] == 200
+    assert _post(req, app, "/api/fix_covers", {"images": {"5": image, "6": str(outside / "back.png")}})[0] == 403
+
+
+def test_a_cancelled_dialog_allows_nothing(api, places, monkeypatch):
+    app, port, req = api
+    lib, outside = places; _quiet(app); _fake_webview(monkeypatch)
+    app.window = _Dialogs(None)
+    assert json.loads(_post(req, app, "/api/pick", {"kind": "folder"})[2])["path"] is None
+    assert _post(req, app, "/api/preview", {"folder": str(outside)})[0] == 403
+
+
+def test_paths_dropped_on_the_window_are_accepted_for_this_run(api, places):
+    app, port, req = api
+    lib, outside = places; _quiet(app)
+    app.allow([str(outside)])                                  # what the desktop shell's drop handler does
+    for path, body in _path_requests(outside):
+        assert _post(req, app, path, body)[0] == 200, (path, body)
+
+
+def test_names_dropped_in_a_browser_resolve_only_under_the_roots(api, places):
+    app, port, req = api
+    lib, outside = places; _quiet(app)
+    names = ["Album One", "../Elsewhere/Album Two", "..", "Not There", str(outside)]
+    code, _, out = _post(req, app, "/api/resolve", {"names": names})
+    got = {x["name"]: x["path"] for x in json.loads(out)}
+    assert code == 200 and Path(got["Album One"]) == lib / "Album One"
+    assert [got[n] for n in names[1:]] == [None, None, None, None]
+    assert _post(req, app, "/api/preview", {"folder": got["Album One"]})[0] == 200
+
+
+def test_a_second_launch_hands_over_its_paths(api, places):
+    """A folder dropped on the shortcut while the window is open: the new launch posts it to /api/open (no Origin,
+    like any program that isn't a web page). A page can't do that, even the window itself."""
+    app, port, req = api
+    lib, outside = places; _quiet(app)
+    assert _post(req, app, "/api/open", {"paths": [str(outside)]}, Origin=f"http://127.0.0.1:{port}")[0] == 403
+    assert _post(req, app, "/api/preview", {"folder": str(outside)})[0] == 403
+    assert _post(req, app, "/api/open", {"paths": [str(outside), 7]})[0] == 200
+    assert app.status()["pending_paths"] == [str(outside)]
+    assert _post(req, app, "/api/preview", {"folder": str(outside)})[0] == 200
 
 
 # ---- the real page in a real browser (skipped where Chrome or playwright isn't installed) --------------------

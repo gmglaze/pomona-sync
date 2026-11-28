@@ -1,7 +1,7 @@
 """Local API (127.0.0.1 only) shared by the desktop window, the command line and, later, the background service.
 Every /api call needs the session token (header X-Token, or ?t= for images), so web pages can't drive it. The token
 is never in a page: the window gets it in its URL fragment (#t=, which no request carries), scripts read it from
-app.port."""
+app.port. Paths on disk are used only inside the library roots or when picked, dropped or handed over this run."""
 import gzip, json, logging, mimetypes, os, re, secrets, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -23,6 +23,41 @@ SECURITY_HEADERS = {"Content-Security-Policy": CSP, "X-Frame-Options": "DENY", "
                     "Referrer-Policy": "no-referrer"}
 
 
+class PathRefused(Exception):
+    """A path the API won't use: outside the library roots, and not picked, dropped or handed over this run."""
+
+
+def _real(p: str) -> str:
+    """A path as the file system sees it: absolute, links and .. resolved, and on Windows in one letter case."""
+    return os.path.normcase(os.path.realpath(p))
+
+
+def _within(path: str, top: str) -> bool:
+    return path == top or path.startswith(top.rstrip(os.sep) + os.sep)
+
+
+def _plain_name(n) -> bool:
+    """A file or folder name on its own: no folder part, no .., no drive."""
+    return isinstance(n, str) and n not in ("", ".", "..") and not any(c in n for c in "/\\\x00") and n[1:2] != ":"
+
+
+def _paths_in(kind: str, body: dict) -> list:
+    """The paths on disk a request names; each is checked (App.check_paths) before anything is queued or opened."""
+    if kind in ("preview", "send"):
+        folder, files = body.get("folder"), body.get("files")
+        if not isinstance(folder, str): raise ValueError("folder must be a path")
+        if not files: return [folder]
+        if not isinstance(files, list) or not all(_plain_name(f) for f in files):
+            raise ValueError("files must be the names of songs in the folder")
+        return [os.path.join(folder, f) for f in files]
+    if kind == "replace": return [body.get("file")]
+    if kind == "fix_covers":
+        images = body.get("images") or {}
+        if not isinstance(images, dict): raise ValueError("images must map song ids to image files")
+        return list(images.values())
+    if kind == "reveal": return [body.get("path")]
+    return []
+
 
 class App:
     def __init__(self, fake=False, watch=True):
@@ -34,13 +69,15 @@ class App:
         self.on_theme = None        # set by the desktop shell: recolours the title bar when the theme changes
         self.pending = []           # paths handed over by a second launch or a drop
         self.fake = fake
+        self._chosen = set()        # real paths chosen this run (picked, dropped, handed over): see allowed()
+        self._lock = threading.Lock()
         if watch: self.jobs.watch()
 
     # ---- actions ---------------------------------------------------------------------------------------
     def status(self):
         s = self.jobs.snapshot or {}
         active = [j.view() for j in self.jobs.list_jobs() if j.state in jobs.ACTIVE]
-        pend, self.pending = self.pending, []
+        with self._lock: pend, self.pending = self.pending, []
         from .updater import current_version
         return {"version": current_version(), "device": self.jobs.device, "itunes_running": jobs.itunes_running(),
                 "rules_problem": config.rules_problem(),
@@ -98,13 +135,54 @@ class App:
             raise ValueError(kind)
         return self.jobs.submit(j).view()
 
+    # ---- paths the API may use (review decision P1) ----------------------------------------------------------
+    def allow(self, paths) -> list:
+        """Remember paths the user chose this run (picked in a dialog, dropped on the window, given at start-up or by
+        a second launch): the API may then use them and anything inside them. Returns the ones it took."""
+        took = [p for p in paths or [] if isinstance(p, str) and "\x00" not in p and os.path.isabs(p)]
+        with self._lock: self._chosen.update(_real(p) for p in took)
+        return took
+
+    def hand_in(self, paths):
+        """Paths from a second launch or the command line: allowed for this run and shown in the window."""
+        took = self.allow(paths)
+        with self._lock: self.pending.extend(took)
+        return took
+
+    def _tops(self) -> list:
+        with self._lock: tops = list(self._chosen)
+        return tops + [_real(str(r)) for r in config.library_roots()]
+
+    def allowed(self, path, tops=None) -> bool:
+        """True if path is inside a library root or inside something chosen this run (after following links)."""
+        try:
+            if not isinstance(path, str) or not os.path.isabs(path): return False
+            real = _real(path)
+            tops = self._tops() if tops is None else tops
+        except (OSError, ValueError):
+            return False
+        return any(_within(real, t) for t in tops)
+
+    def check_paths(self, paths):
+        """ValueError for something that isn't a path; PathRefused, naming the folder, for one the API may not use."""
+        tops = None
+        for path in paths:
+            if not isinstance(path, str) or not path.strip() or "\x00" in path: raise ValueError("a path must be text")
+            tops = self._tops() if tops is None else tops
+            if not self.allowed(path, tops):
+                folder = path if os.path.isdir(path) or not os.path.splitext(path)[1] else os.path.dirname(path)
+                raise PathRefused(f"{folder} is outside your music folders. Pick it with Import or drag it onto the window, "
+                                  "or add it to library_roots in rules.json.")
+
     def resolve(self, names):
-        """Browser drops give names only: find those folders/files under the library roots."""
-        roots = [Path(r) for r in config.rules().get("library_roots") or [Path.home() / "Music"]]
-        out = []
+        """Browser drops give names only: find those folders/files directly under the library roots. A name is only
+        ever a name (no folder part, no ..), so this can't reach outside the roots."""
+        if not isinstance(names, list): raise ValueError("names must be a list")
+        roots, out = config.library_roots(), []
         for n in names:
-            hit = next((str(r / n) for r in roots if (r / n).exists()), None)
+            hit = next((str(r / n) for r in roots if (r / n).exists()), None) if _plain_name(n) else None
             out.append({"name": n, "path": hit})
+        self.allow([o["path"] for o in out if o["path"]])
         return out
 
     def pick(self, kind):
@@ -119,10 +197,12 @@ class App:
             r = self.window.create_file_dialog(opener, file_types=("Images (*.jpg;*.jpeg;*.png)",))
         elif kind == "files":
             r = self.window.create_file_dialog(opener, allow_multiple=True, file_types=("MP3 files (*.mp3)",))
-            return list(r) if r else None
         else:
             r = self.window.create_file_dialog(opener, file_types=("MP3 files (*.mp3)",))
-        return r[0] if r else None
+        r = [r] if isinstance(r, str) else list(r or [])
+        chosen = self.allow(r if kind == "files" else r[:1])       # picked in a native dialog: usable this run
+        if kind == "files": return chosen or None
+        return chosen[0] if chosen else None
 
 
 def make_handler(app: App):
@@ -220,7 +300,9 @@ def make_handler(app: App):
                 return self._send(413 if n > MAX_BODY else 400, {"error": "request body too large" if n > MAX_BODY else "bad length"})
             try:
                 body = json.loads(self.rfile.read(n) or b"{}")
+                if not isinstance(body, dict): raise ValueError("the request body must be a JSON object")
                 kind = u.path[len("/api/"):]
+                app.check_paths(_paths_in(kind, body))           # before anything is queued or opened
                 if kind == "settings":
                     config.save_settings(body.get("settings", {}))
                     if body.get("settings", {}).get("theme") and app.on_theme:
@@ -238,13 +320,17 @@ def make_handler(app: App):
                     app.updater.check_soon(); return self._send(200, {"result": "checking"})
                 if kind == "resolve": return self._send(200, app.resolve(body.get("names", [])))
                 if kind == "pick": return self._send(200, {"path": app.pick(body.get("kind", "folder"))})
-                if kind == "open":
-                    app.pending.extend(body.get("paths", [])); return self._send(200, {"ok": True})
+                if kind == "open":       # a second launch (a program, so no Origin); never a page, not even the window
+                    if self.headers.get("Origin") is not None:
+                        return self._send(403, {"error": "only another launch of Pomona can hand over paths"})
+                    app.hand_in(body.get("paths") or []); return self._send(200, {"ok": True})
                 if kind == "reveal":
                     p = Path(body["path"])
                     if os.name == "nt" and p.exists():
                         import subprocess; subprocess.Popen(["explorer", "/select,", str(p)])
                     return self._send(200, {"ok": True})
+            except PathRefused as e:
+                return self._send(403, {"error": str(e)})
             except Exception as e:
                 return self._send(400, {"error": f"{type(e).__name__}: {e}"})
             return self._send(404, {"error": "not found"})

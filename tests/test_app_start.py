@@ -1,6 +1,6 @@
 """Start the desktop window code with a stand-in for pywebview, so a broken start-up (such as a missing function)
 fails here rather than on someone's PC. Also: how the window gets the API token (in the URL fragment, never in a
-page or the log)."""
+page or the log), and that a path dropped on the window or handed over by a second launch may be used this run."""
 import json, logging, sys, types
 from logging.handlers import RotatingFileHandler
 
@@ -78,3 +78,39 @@ def test_the_browser_fallback_gets_the_token_in_the_url_fragment(monkeypatch):
     appmod.run([], fake=True, port=0)
     info = json.loads((config.DATA / "app.port").read_text())
     assert opened == [f"http://127.0.0.1:{info['port']}/#t={info['token']}"]
+
+
+def test_a_drop_on_the_window_is_handed_to_the_page_and_allowed(desktop, tmp_path):
+    folder, song = tmp_path / "Elsewhere" / "Album Two", tmp_path / "Other" / "01 Intro.mp3"
+    appmod.run([], fake=True, port=0)
+    app, w = desktop["app"], desktop["window"]
+    assert not app.allowed(str(folder)) and not app.allowed(str(song))
+    [on_drop] = w.drop_target.events.drop.handlers
+    on_drop({"dataTransfer": {"files": [{"pywebviewFullPath": str(folder)}, {"pywebviewFullPath": str(song)}, {"name": "x"}]}})
+    assert app.allowed(str(folder)) and app.allowed(str(folder / "01 Intro.mp3")) and app.allowed(str(song))
+    assert not app.allowed(str(song.parent / "02 Other.mp3"))
+    assert w.js[-1] == f"window.pomonaDropped && window.pomonaDropped({json.dumps([str(folder), str(song)])})"
+
+
+def test_paths_given_at_start_up_are_allowed_and_shown(desktop, tmp_path):
+    folder = tmp_path / "Elsewhere" / "Album Two"
+    appmod.run([str(folder)], fake=True, port=0)
+    app = desktop["app"]
+    assert app.allowed(str(folder)) and app.status()["pending_paths"] == [str(folder)]
+
+
+def test_a_relative_path_at_start_up_is_made_absolute(desktop, tmp_path, monkeypatch):
+    (tmp_path / "Album Two").mkdir()
+    monkeypatch.chdir(tmp_path)
+    appmod.run(["Album Two"], fake=True, port=0)
+    app = desktop["app"]
+    assert app.status()["pending_paths"] == [str(tmp_path / "Album Two")] and app.allowed(str(tmp_path / "Album Two"))
+
+
+def test_a_second_launch_hands_its_paths_to_the_running_window(api, monkeypatch, tmp_path):
+    app, port, req = api
+    folder = tmp_path / "Elsewhere" / "Album Two"
+    monkeypatch.setattr(appmod, "_running_instance", lambda: {"port": port, "token": app.token})
+    monkeypatch.setattr(appmod, "_setup_logging", lambda: None)
+    appmod.run([str(folder)], fake=True)
+    assert app.allowed(str(folder)) and app.status()["pending_paths"] == [str(folder)]

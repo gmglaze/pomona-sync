@@ -4,7 +4,7 @@ the running window. Without pywebview the same UI opens in an Edge app window.
 
 The window gets the API token in its URL fragment (http://127.0.0.1:<port>/#t=<token>): a fragment is never sent
 to the server or in a Referer, the page reads it and clears it from the address, and the token is never in a page
-or the log."""
+or the log. Paths dropped on the window or given to a launch are allowed for this run (server.App.allow)."""
 import json, logging, os, shutil, subprocess, sys, time, urllib.request
 from pathlib import Path
 
@@ -79,7 +79,7 @@ def _own_window(title: str):
 
 def run(paths=None, fake=False, port=0):
     _setup_logging()
-    paths = [str(Path(p)) for p in (paths or [])]
+    paths = [os.path.abspath(p) for p in (paths or [])]      # as this launch sees them (a second one has its own folder)
     info = _running_instance()
     if info:
         if paths: _hand_over(info, paths)
@@ -106,7 +106,7 @@ def run(paths=None, fake=False, port=0):
     httpd = serve(app, port)
     url = f"http://127.0.0.1:{httpd.server_address[1]}/"
     window_url = f"{url}#t={app.token}"         # the token travels only in the fragment (contract C6)
-    app.pending.extend(paths)
+    app.hand_in(paths)
     log.info("serving %s (fake=%s)", url, fake)   # never the token
     try:
         import webview
@@ -132,7 +132,7 @@ def run(paths=None, fake=False, port=0):
             w.events.loaded.wait(60)
             def on_drop(e):
                 files = (e.get("dataTransfer") or {}).get("files") or []
-                got = [f.get("pywebviewFullPath") for f in files if f.get("pywebviewFullPath")]
+                got = app.allow([f.get("pywebviewFullPath") for f in files if f.get("pywebviewFullPath")])
                 log.info("dropped %d item(s)", len(got))
                 if got: w.evaluate_js(f"window.pomonaDropped && window.pomonaDropped({json.dumps(got)})")
             w.dom.get_element("#drop").events.drop += DOMEventHandler(on_drop, True, False)
