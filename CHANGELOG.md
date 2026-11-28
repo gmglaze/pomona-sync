@@ -4,6 +4,13 @@
 
 First public version, renamed from its working title.
 
+1.0.0-rc.6:
+
+- The full version (for example v1.0.0-rc.6) shows under the name in the sidebar and in app.log.
+- A smaller build: libraries the app never loads (video codecs, an interactive Python shell and its code-completion
+  data) are left out, so the installer is smaller and updates install faster. The release build now runs
+  `Pomona.exe selfcheck`, which imports everything the app needs, and refuses to publish a build that misses one.
+
 1.0.0-rc.5: the same code as rc.4, published so an installed rc.4 can prove that it updates itself.
 
 New in 1.0.0-rc.4:

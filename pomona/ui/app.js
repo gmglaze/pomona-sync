@@ -62,6 +62,7 @@ function coverHtml(tok, label, extra = "") {
 async function poll() {
   try {
     const st = await api("status"); S.status = st; renderDevice(); renderActBadge(st.active || []); renderUpdate(st.update);
+    const ver = $("#ver"); if (ver && st.version && ver.textContent !== "v" + st.version) ver.textContent = "v" + st.version;
     if (st.pending_paths && st.pending_paths.length) handlePaths(st.pending_paths);
     if (st.active.length || S.watching.size || S.view === "activity") {
       S.jobs = await api("jobs");

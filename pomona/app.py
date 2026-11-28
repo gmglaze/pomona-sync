@@ -52,8 +52,8 @@ def _setup_logging():
             import ctypes; admin = bool(ctypes.windll.shell32.IsUserAnAdmin())
         except Exception:
             pass
-    from . import __version__
-    log.info("Pomona %s, %s, Python %s, pywebview %s, administrator: %s", __version__,
+    from .updater import current_version
+    log.info("Pomona %s, %s, Python %s, pywebview %s, administrator: %s", current_version(),
              "installed" if getattr(sys, "frozen", False) else "from source", sys.version.split()[0], pvv, admin)
 
 

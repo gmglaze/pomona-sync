@@ -10,4 +10,6 @@ os.chdir(HERE)
 
 from pomona.cli import main  # noqa: E402
 
-sys.exit(main(["ui"] + sys.argv[1:]) or 0)
+args = sys.argv[1:]
+# the window by default (paths dropped on the shortcut are album folders); "selfcheck" is for the release build
+sys.exit(main(args if args[:1] == ["selfcheck"] else ["ui"] + args) or 0)

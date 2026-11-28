@@ -204,3 +204,4 @@ label.opt{display:flex;gap:9px;align-items:flex-start;padding:9px 0;color:var(--
 .upd small{font-weight:400;opacity:.8;font-size:11.5px}
 .upd.busy{background:transparent;color:var(--text);border:1px dashed var(--accent);cursor:default}
 .upd.hidden{display:none}
+.brand small.ver{display:block;font-size:10.5px;opacity:.75;font-variant-numeric:tabular-nums}

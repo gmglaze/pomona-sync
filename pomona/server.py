@@ -29,7 +29,8 @@ class App:
         s = self.jobs.snapshot or {}
         active = [j.view() for j in self.jobs.jobs.values() if j.state in jobs.ACTIVE]
         pend, self.pending = self.pending, []
-        return {"version": __version__, "device": self.jobs.device, "itunes_running": jobs.itunes_running(),
+        from .updater import current_version
+        return {"version": current_version(), "device": self.jobs.device, "itunes_running": jobs.itunes_running(),
                 "snapshot": {k: s.get(k) for k in ("taken", "stats", "device", "space", "anchor")} if s else None,
                 "active": active, "pending_paths": pend, "fake": self.fake,
                 "update": self.updater.view() if self.updater else None}
