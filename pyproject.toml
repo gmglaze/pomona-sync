@@ -77,6 +77,11 @@ select = [
   "I",       # import sorting
   "UP",      # pyupgrade: the Python 3.12 spelling of things
   "RUF",     # ruff's own rules (implicit Optional, unused noqa and unpacked names, ambiguous characters)
+  "SIM",     # simpler spellings of the same thing
+]
+ignore = [
+  "SIM105",  # try/except/pass -> contextlib.suppress: WP14 first decides each silent except (log it or narrow
+             # it); a suppress() would hide them from S110, which WP14 counts down to zero
 ]
 # Rules that a later package switches on, kept here so their noqa comments in the code are not "unused" until then.
 external = ["BLE001", "S110"]

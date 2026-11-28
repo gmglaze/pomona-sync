@@ -64,7 +64,7 @@ def _v(i, k):
 
 
 def test_host_request_is_the_one_the_vectors_were_made_for():
-    assert grappa.HOST_REQUEST == bytes.fromhex(REQUEST) and len(grappa.HOST_REQUEST) == 84
+    assert bytes.fromhex(REQUEST) == grappa.HOST_REQUEST and len(grappa.HOST_REQUEST) == 84
 
 
 @pytest.mark.parametrize("i", range(len(VECTORS)))

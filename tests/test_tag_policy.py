@@ -97,7 +97,7 @@ def album(tmp_path):
 
 
 def keys(p):
-    return {k.split(":")[0] for k in ID3(str(p)).keys()}
+    return {k.split(":")[0] for k in ID3(str(p))}
 
 
 def test_allowlist_removes_everything_unsupported(tmp_path):

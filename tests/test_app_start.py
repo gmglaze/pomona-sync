@@ -7,6 +7,7 @@ import logging
 import sys
 import types
 from logging.handlers import RotatingFileHandler
+from pathlib import Path
 
 import pytest
 
@@ -92,7 +93,9 @@ def test_the_window_gets_the_token_in_the_url_fragment_only(desktop):
     app, info = desktop["app"], json.loads((config.DATA / "app.port").read_text())
     assert desktop["window"].url == f"http://127.0.0.1:{info['port']}/#t={app.token}"
     logs = [h.baseFilename for h in logging.getLogger().handlers if isinstance(h, RotatingFileHandler)]
-    assert logs and all(app.token not in open(f, encoding="utf-8").read() for f in logs), "the token must not be logged"
+    assert logs and all(app.token not in Path(f).read_text(encoding="utf-8") for f in logs), (
+        "the token must not be logged"
+    )
 
 
 def test_the_browser_fallback_gets_the_token_in_the_url_fragment(monkeypatch):

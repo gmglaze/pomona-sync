@@ -171,7 +171,7 @@ class SimDevice:
                     s.get("genre", genre),
                     s.get("year", year),
                 )
-                t_cover = s["cover"] if "cover" in s else art
+                t_cover = s.get("cover", art)
                 audio = s.get("audio") or media.song_bytes(
                     title=s["title"],
                     artist=t_artist,
