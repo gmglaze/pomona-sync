@@ -3,6 +3,7 @@ Every /api call needs the session token (header X-Token, or ?t= for images), so 
 is never in a page: the window gets it in its URL fragment (#t=, which no request carries), scripts read it from
 app.port. Paths on disk are used only inside the library roots or when picked, dropped or handed over this run."""
 
+import functools
 import gzip
 import json
 import logging
@@ -14,6 +15,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import NamedTuple
 from urllib.parse import parse_qs, urlparse
 
 from . import config, jobs, library
@@ -77,6 +79,26 @@ def _paths_in(kind: str, body: dict) -> list:
     if kind == "reveal":
         return [body.get("path")]
     return []
+
+
+def _count(n: int, word: str) -> str:
+    return f"{n} {word}{'s' if n != 1 else ''}"
+
+
+def _what(body: dict) -> str:
+    """What a check or send is about, for its title: the folder's name, or "3 songs from <name>"."""
+    what = Path(body.get("folder") or "").name
+    if body.get("files"):
+        what = f"{_count(len(body['files']), 'song')} from {what}"
+    return what
+
+
+def _fix_covers_title(body: dict) -> str:
+    if body.get("images"):
+        name = Path(next(iter(body["images"].values()))).name
+        return f"Set the cover of {_count(len(body['images']), 'song')} from {name}"
+    n = len(body.get("ids") or [])
+    return f"Find covers for {n or 'all'} song{'s' if n != 1 else ''} without one"
 
 
 class App:
@@ -149,10 +171,7 @@ class App:
     def submit(self, kind, body, source=None):
         """Queue a job the API offers; source (e.g. "automation") is shown after its title in Activity."""
         J = jobs.Job
-        what = Path(body.get("folder") or "").name
-        if body.get("files"):
-            n = len(body["files"])
-            what = f"{n} song{'s' if n != 1 else ''} from {what}"
+        what = _what(body)
         if kind == "preview":
             j = J("preview", f"Check {what}", body, device=False)
         elif kind == "send":
@@ -160,24 +179,13 @@ class App:
         elif kind == "replace":
             j = J("replace", f"Replace a track with {Path(body['file']).name}", body)
         elif kind == "remove":
-            n = len(body["ids"])
-            j = J("remove", f"Remove {n} track{'s' if n != 1 else ''}", body)
+            j = J("remove", f"Remove {_count(len(body['ids']), 'track')}", body)
         elif kind == "refresh":
             j = J("refresh", "Read the iPod's library", {})
         elif kind == "flag_explicit":
             j = J("flag_explicit", "Flag explicit and clean songs on the iPod", body)
         elif kind == "fix_covers":
-            if body.get("images"):
-                n = len(body["images"])
-                j = J(
-                    "fix_covers",
-                    f"Set the cover of {n} song{'s' if n != 1 else ''} "
-                    f"from {Path(next(iter(body['images'].values()))).name}",
-                    body,
-                )
-            else:
-                n = len(body.get("ids") or [])
-                j = J("fix_covers", f"Find covers for {n or 'all'} song{'s' if n != 1 else ''} without one", body)
+            j = J("fix_covers", _fix_covers_title(body), body)
         else:
             raise ValueError(kind)
         if source:
@@ -265,176 +273,269 @@ class App:
         return chosen[0] if chosen else None
 
 
-def make_handler(app: App):
-    class H(BaseHTTPRequestHandler):
-        server_version = "Pomona"
+# ---- the HTTP side -------------------------------------------------------------------------------------------------
 
-        def log_message(self, *a):  # quiet
+
+class Reply(NamedTuple):
+    """A response, as Handler._send takes it."""
+
+    code: int
+    body: object = b""
+    ctype: str = "application/json"
+    gz: bool = False
+    cache: bool = False
+
+
+NOT_FOUND = {"error": "not found"}
+
+
+def _settings_view() -> dict:
+    return {"settings": config.settings(), "rules": config.rule_switches()}
+
+
+def _page() -> Reply:
+    """The window's page, in the saved theme (an allowed name only: config.theme). Never the token (contract C6)."""
+    html = (UI / "index.html").read_text(encoding="utf-8")
+    html = html.replace('<html lang="en">', f'<html lang="en" data-theme="{config.theme()}">')
+    return Reply(200, html.encode(), "text/html; charset=utf-8")
+
+
+def _static_file(rel: str) -> Reply:
+    """A file of the UI folder, and nothing outside it (.. and links are resolved first)."""
+    f = (UI / rel).resolve()
+    if UI in f.parents and f.is_file():
+        return Reply(200, f.read_bytes(), mimetypes.guess_type(f.name)[0] or "application/octet-stream", gz=True)
+    return Reply(404, NOT_FOUND)
+
+
+# GET /api/...: each route gets the app and the query string, and returns a Reply.
+GET_ROUTES = {
+    "/api/status": lambda app, q: Reply(200, app.status()),
+    "/api/library": lambda app, q: Reply(200, app.library(), gz=True),
+    "/api/settings": lambda app, q: Reply(200, _settings_view()),
+    "/api/jobs": lambda app, q: Reply(200, [j.view() for j in reversed(app.jobs.list_jobs())][:50]),
+}
+
+
+def _api_get(app: App, path: str, q: dict) -> Reply | None:
+    """The reply to an authorised GET of an /api/ path, or None for a path the API doesn't have."""
+    route = GET_ROUTES.get(path)
+    if route:
+        return route(app, q)
+    if path.startswith("/api/art/"):  # a cover, by artwork token; ?s= asks for a small square
+        f = app.art_file(path.rsplit("/", 1)[1], int((q.get("s") or ["0"])[0] or 0))
+        return Reply(200, f.read_bytes(), "image/jpeg", cache=True) if f else Reply(404, {"error": "no cover"})
+    m = re.fullmatch(r"/api/jobs/(\d+)", path)
+    if m:
+        j = app.jobs.get_job(int(m.group(1)))
+        return Reply(200, j.view(full=True)) if j else Reply(404, {"error": "no such job"})
+    return None
+
+
+# POST /api/<kind>: each route gets the app and the request's JSON object (its paths already checked), and returns
+# a Reply. The job kinds go to App.submit.
+API_JOB_KINDS = ("preview", "send", "replace", "remove", "refresh", "flag_explicit", "fix_covers")
+
+
+def _post_job(app: App, body: dict, kind: str) -> Reply:
+    return Reply(200, app.submit(kind, body))
+
+
+def _post_settings(app: App, body: dict) -> Reply:
+    config.save_settings(body.get("settings", {}))
+    if body.get("settings", {}).get("theme") and app.on_theme:
+        try:
+            app.on_theme(body["settings"]["theme"])
+        except Exception:
             pass
+    if body.get("rules"):
+        config.save_rule_switches(body["rules"])
+    if app.updater and ({"update_channel", "update_minutes"} & set(body.get("settings", {}))):
+        app.updater.check_soon()
+    return Reply(200, _settings_view())
 
-        def _send(self, code, body=b"", ctype="application/json", gz=False, cache=False):
-            if isinstance(body, (dict, list)):
-                body = json.dumps(body, default=str).encode()
-            if gz and "gzip" in (self.headers.get("Accept-Encoding") or "") and len(body) > 2048:
-                body = gzip.compress(body, 5)
-                self.send_response(code)
-                self.send_header("Content-Encoding", "gzip")
-            else:
-                self.send_response(code)
-            self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "max-age=86400" if cache else "no-store")
-            for k, v in SECURITY_HEADERS.items():
-                self.send_header(k, v)
-            self.end_headers()
-            self.wfile.write(body)
 
-        def _origins(self):
-            port = self.server.server_address[1]
-            return {f"127.0.0.1:{port}", f"localhost:{port}"}
+def _post_update(app: App, body: dict) -> Reply:
+    if not app.updater:
+        return Reply(200, {"result": "updates are off in this mode"})
+    if body.get("action") == "apply":
+        return Reply(200, {"result": app.updater.apply()})
+    app.updater.check_soon()
+    return Reply(200, {"result": "checking"})
 
-        def _host_ok(self):
-            """Only requests addressed to this server by its own name: a web page that rebinds its own domain to
-            127.0.0.1 (DNS rebinding) still sends its domain as Host, so it is refused before it reads anything."""
-            return (self.headers.get("Host") or "").lower() in self._origins()
 
-        def _origin_ok(self):
-            """A POST from a page must come from the window itself (no Origin: the command line and scripts)."""
-            o = self.headers.get("Origin")
-            return o is None or o.lower() in {f"http://{h}" for h in self._origins()}
+def _post_open(app: App, body: dict) -> Reply:
+    app.hand_in(body.get("paths") or [])
+    return Reply(200, {"ok": True})
 
-        def _authed(self, q):
-            return secrets.compare_digest(self.headers.get("X-Token") or (q.get("t") or [""])[0], app.token)
 
-        def do_GET(self):
-            self._timed(self._get)
+def _post_reveal(app: App, body: dict) -> Reply:
+    p = Path(body["path"])
+    if os.name == "nt" and p.exists():
+        import subprocess
 
-        def do_POST(self):
-            self._timed(self._post)
+        subprocess.Popen(["explorer", "/select,", str(p)])
+    return Reply(200, {"ok": True})
 
-        def _timed(self, fn):
-            t0 = time.time()
-            try:
-                fn()
-            finally:
-                dt = time.time() - t0
-                if dt > 1.0:
-                    log.info("slow request %s %s: %.1f s", self.command, urlparse(self.path).path, dt)
 
-        def _get(self):
-            u = urlparse(self.path)
-            q = parse_qs(u.query)
-            if not self._host_ok():
-                return self._send(421, {"error": "wrong host"})
-            if u.path in ("/", "/index.html"):
-                html = (UI / "index.html").read_text(encoding="utf-8")  # never the token (contract C6)
-                html = html.replace('<html lang="en">', f'<html lang="en" data-theme="{config.theme()}">')
-                return self._send(200, html.encode(), "text/html; charset=utf-8")
-            if u.path.startswith("/static/"):
-                f = (UI / u.path[len("/static/") :]).resolve()
-                if UI in f.parents and f.is_file():
-                    return self._send(
-                        200, f.read_bytes(), mimetypes.guess_type(f.name)[0] or "application/octet-stream", gz=True
-                    )
-                return self._send(404, {"error": "not found"})
-            if not u.path.startswith("/api/"):
-                return self._send(404, {"error": "not found"})
-            if not self._authed(q):
-                return self._send(403, {"error": "forbidden"})
-            try:
-                if u.path == "/api/status":
-                    return self._send(200, app.status())
-                if u.path == "/api/library":
-                    return self._send(200, app.library(), gz=True)
-                if u.path == "/api/settings":
-                    return self._send(200, {"settings": config.settings(), "rules": config.rule_switches()})
-                if u.path.startswith("/api/art/"):
-                    size = int((q.get("s") or ["0"])[0] or 0)
-                    f = app.art_file(u.path.rsplit("/", 1)[1], size)
-                    return (
-                        self._send(200, f.read_bytes(), "image/jpeg", cache=True)
-                        if f
-                        else self._send(404, {"error": "no cover"})
-                    )
-                if u.path == "/api/jobs":
-                    return self._send(200, [j.view() for j in reversed(app.jobs.list_jobs())][:50])
-                m = re.fullmatch(r"/api/jobs/(\d+)", u.path)
-                if m:
-                    j = app.jobs.get_job(int(m.group(1)))
-                    return self._send(200, j.view(full=True)) if j else self._send(404, {"error": "no such job"})
-            except Exception as e:
-                return self._send(500, {"error": f"{type(e).__name__}: {e}"})
-            return self._send(404, {"error": "not found"})
+POST_ROUTES = {
+    "settings": _post_settings,
+    **{kind: functools.partial(_post_job, kind=kind) for kind in API_JOB_KINDS},
+    "cancel": lambda app, body: Reply(200, {"ok": app.jobs.cancel(int(body["id"]))}),
+    "update": _post_update,
+    "resolve": lambda app, body: Reply(200, app.resolve(body.get("names", []))),
+    "pick": lambda app, body: Reply(200, {"path": app.pick(body.get("kind", "folder"))}),
+    "open": _post_open,
+    "reveal": _post_reveal,
+}
+# Routes only another program may call: a second launch of Pomona sends no Origin. Any request carrying one (a web
+# page, even the window itself) is refused.
+PROGRAMS_ONLY = {"open"}
 
-        def _post(self):
-            u = urlparse(self.path)
-            if not self._host_ok():
-                return self._send(421, {"error": "wrong host"})
-            if not self._origin_ok():
-                return self._send(403, {"error": "forbidden origin"})
-            if not self._authed({}):
-                return self._send(403, {"error": "forbidden"})
-            try:
-                n = int(self.headers.get("Content-Length") or 0)
-            except ValueError:
-                n = -1
-            if not 0 <= n <= MAX_BODY:
-                self.close_connection = True
-                return self._send(
-                    413 if n > MAX_BODY else 400, {"error": "request body too large" if n > MAX_BODY else "bad length"}
-                )
-            try:
-                body = json.loads(self.rfile.read(n) or b"{}")
-                if not isinstance(body, dict):
-                    raise ValueError("the request body must be a JSON object")
-                kind = u.path[len("/api/") :]
-                app.check_paths(_paths_in(kind, body))  # before anything is queued or opened
-                if kind == "settings":
-                    config.save_settings(body.get("settings", {}))
-                    if body.get("settings", {}).get("theme") and app.on_theme:
-                        try:
-                            app.on_theme(body["settings"]["theme"])
-                        except Exception:
-                            pass
-                    if body.get("rules"):
-                        config.save_rule_switches(body["rules"])
-                    if app.updater and ({"update_channel", "update_minutes"} & set(body.get("settings", {}))):
-                        app.updater.check_soon()
-                    return self._send(200, {"settings": config.settings(), "rules": config.rule_switches()})
-                if kind in ("preview", "send", "replace", "remove", "refresh", "flag_explicit", "fix_covers"):
-                    return self._send(200, app.submit(kind, body))
-                if kind == "cancel":
-                    return self._send(200, {"ok": app.jobs.cancel(int(body["id"]))})
-                if kind == "update":
-                    if not app.updater:
-                        return self._send(200, {"result": "updates are off in this mode"})
-                    if body.get("action") == "apply":
-                        return self._send(200, {"result": app.updater.apply()})
-                    app.updater.check_soon()
-                    return self._send(200, {"result": "checking"})
-                if kind == "resolve":
-                    return self._send(200, app.resolve(body.get("names", [])))
-                if kind == "pick":
-                    return self._send(200, {"path": app.pick(body.get("kind", "folder"))})
-                if kind == "open":  # a second launch (a program, so no Origin); never a page, not even the window
-                    if self.headers.get("Origin") is not None:
-                        return self._send(403, {"error": "only another launch of Pomona can hand over paths"})
-                    app.hand_in(body.get("paths") or [])
-                    return self._send(200, {"ok": True})
-                if kind == "reveal":
-                    p = Path(body["path"])
-                    if os.name == "nt" and p.exists():
-                        import subprocess
 
-                        subprocess.Popen(["explorer", "/select,", str(p)])
-                    return self._send(200, {"ok": True})
-            except PathRefused as e:
-                return self._send(403, {"error": str(e)})
-            except Exception as e:
-                return self._send(400, {"error": f"{type(e).__name__}: {e}"})
-            return self._send(404, {"error": "not found"})
+def _content_length(value) -> int:
+    """A request's Content-Length; -1 when it isn't a number, so the length check refuses it."""
+    try:
+        return int(value or 0)
+    except ValueError:
+        return -1
 
-    return H
+
+def _json_object(raw: bytes) -> dict:
+    body = json.loads(raw or b"{}")
+    if not isinstance(body, dict):
+        raise ValueError("the request body must be a JSON object")
+    return body
+
+
+class Handler(BaseHTTPRequestHandler):
+    """The API's HTTP handler; make_handler gives it the app. Every check runs here, in this order, before a route
+    is called:
+
+    GET   1. Host is this server by its own name (127.0.0.1:<port> or localhost:<port>), else 421
+          2. the page and /static/ files need nothing more
+          3. any other path outside /api/ is 404
+          4. the token (X-Token, or ?t= for images), else 403
+          5. the route (GET_ROUTES, covers, job details); an unknown path is 404, an error in a route 500
+    POST  1. Host as above, else 421
+          2. no Origin (a program) or this server's own, else 403
+          3. the token in X-Token (never the query string), else 403
+          4. Content-Length a number from 0 to MAX_BODY, else 400 or 413 (and the connection is closed)
+          5. the body a JSON object, else 400
+          6. every path it names usable (App.check_paths), else 400 or 403
+          7. PROGRAMS_ONLY routes: no Origin at all, else 403
+          8. the route (POST_ROUTES); an unknown kind is 404, an error in a route 400
+    Every response carries SECURITY_HEADERS."""
+
+    server_version = "Pomona"
+    app: App  # set by make_handler
+
+    def log_message(self, *a):  # quiet
+        pass
+
+    def _send(self, code, body=b"", ctype="application/json", gz=False, cache=False):
+        if isinstance(body, (dict, list)):
+            body = json.dumps(body, default=str).encode()
+        if gz and "gzip" in (self.headers.get("Accept-Encoding") or "") and len(body) > 2048:
+            body = gzip.compress(body, 5)
+            self.send_response(code)
+            self.send_header("Content-Encoding", "gzip")
+        else:
+            self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "max-age=86400" if cache else "no-store")
+        for k, v in SECURITY_HEADERS.items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _origins(self):
+        port = self.server.server_address[1]
+        return {f"127.0.0.1:{port}", f"localhost:{port}"}
+
+    def _host_ok(self):
+        """Only requests addressed to this server by its own name: a web page that rebinds its own domain to
+        127.0.0.1 (DNS rebinding) still sends its domain as Host, so it is refused before it reads anything."""
+        return (self.headers.get("Host") or "").lower() in self._origins()
+
+    def _origin_ok(self):
+        """A POST from a page must come from the window itself (no Origin: the command line and scripts)."""
+        o = self.headers.get("Origin")
+        return o is None or o.lower() in {f"http://{h}" for h in self._origins()}
+
+    def _authed(self, q):
+        return secrets.compare_digest(self.headers.get("X-Token") or (q.get("t") or [""])[0], self.app.token)
+
+    def do_GET(self):
+        self._timed(self._get)
+
+    def do_POST(self):
+        self._timed(self._post)
+
+    def _timed(self, fn):
+        t0 = time.time()
+        try:
+            fn()
+        finally:
+            dt = time.time() - t0
+            if dt > 1.0:
+                log.info("slow request %s %s: %.1f s", self.command, urlparse(self.path).path, dt)
+
+    def _get(self):
+        u = urlparse(self.path)
+        q = parse_qs(u.query)
+        if not self._host_ok():
+            return self._send(421, {"error": "wrong host"})
+        if u.path in ("/", "/index.html"):
+            return self._send(*_page())
+        if u.path.startswith("/static/"):
+            return self._send(*_static_file(u.path[len("/static/") :]))
+        if not u.path.startswith("/api/"):
+            return self._send(404, NOT_FOUND)
+        if not self._authed(q):
+            return self._send(403, {"error": "forbidden"})
+        try:
+            reply = _api_get(self.app, u.path, q)
+            if reply is not None:
+                return self._send(*reply)
+        except Exception as e:
+            return self._send(500, {"error": f"{type(e).__name__}: {e}"})
+        return self._send(404, NOT_FOUND)
+
+    def _post(self):
+        u = urlparse(self.path)
+        if not self._host_ok():
+            return self._send(421, {"error": "wrong host"})
+        if not self._origin_ok():
+            return self._send(403, {"error": "forbidden origin"})
+        if not self._authed({}):
+            return self._send(403, {"error": "forbidden"})
+        n = _content_length(self.headers.get("Content-Length"))
+        if not 0 <= n <= MAX_BODY:
+            self.close_connection = True
+            return self._send(
+                413 if n > MAX_BODY else 400, {"error": "request body too large" if n > MAX_BODY else "bad length"}
+            )
+        try:
+            body = _json_object(self.rfile.read(n))
+            kind = u.path[len("/api/") :]
+            self.app.check_paths(_paths_in(kind, body))  # before anything is queued or opened
+            route = POST_ROUTES.get(kind)
+            if route is not None:
+                if kind in PROGRAMS_ONLY and self.headers.get("Origin") is not None:
+                    return self._send(403, {"error": "only another launch of Pomona can hand over paths"})
+                return self._send(*route(self.app, body))
+        except PathRefused as e:
+            return self._send(403, {"error": str(e)})
+        except Exception as e:
+            return self._send(400, {"error": f"{type(e).__name__}: {e}"})
+        return self._send(404, NOT_FOUND)
+
+
+def make_handler(app: App):
+    """The handler class for one app's server."""
+    return type("H", (Handler,), {"app": app})
 
 
 def serve(app: App, port: int = 0) -> ThreadingHTTPServer:

@@ -1,0 +1,111 @@
+"""The local API's routing tables (WP13 moved the routes into GET_ROUTES and POST_ROUTES, with every check made in
+one place, Handler._get and Handler._post, before a route is called). Every route in the tables gets the same
+guards, so one added later is covered here without a new test; and the small helpers the handler uses."""
+
+import http.client
+import json
+
+import pytest
+
+from pomona import server
+
+
+def _raw(port, method, path, body=b"", headers=None):
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    c.putrequest(method, path, skip_host=True, skip_accept_encoding=True)
+    for k, v in (headers or {}).items():
+        c.putheader(k, v)
+    c.endheaders(body or None)
+    r = c.getresponse()
+    out = r.status, r.read()
+    c.close()
+    return out
+
+
+POST_KINDS = sorted(server.POST_ROUTES)
+GET_PATHS = [*sorted(server.GET_ROUTES), "/api/art/tok", "/api/jobs/1"]
+
+
+def test_the_tables_hold_the_routes_the_window_uses():
+    assert set(server.API_JOB_KINDS) <= set(server.POST_ROUTES)
+    assert {"settings", "cancel", "update", "resolve", "pick", "open", "reveal"} <= set(server.POST_ROUTES)
+    assert set(server.GET_ROUTES) == {"/api/status", "/api/library", "/api/settings", "/api/jobs"}
+    assert set(server.PROGRAMS_ONLY) == {"open"}
+
+
+def test_every_get_route_needs_its_own_host_and_the_token(api):
+    app, port, _req = api
+    host = f"127.0.0.1:{port}"
+    for path in GET_PATHS:
+        assert _raw(port, "GET", path, headers={"Host": host})[0] == 403, path
+        assert _raw(port, "GET", path, headers={"Host": host, "X-Token": "not it"})[0] == 403, path
+        assert _raw(port, "GET", path, headers={"Host": f"attacker.example:{port}", "X-Token": app.token})[0] == 421
+
+
+def test_every_post_route_needs_its_host_its_origin_the_token_and_a_sane_length(api):
+    app, port, _req = api
+    ok = {"Host": f"127.0.0.1:{port}", "X-Token": app.token, "Content-Type": "application/json"}
+    sized = {**ok, "Content-Length": "2"}
+    no_token = {k: v for k, v in sized.items() if k != "X-Token"}
+    for kind in POST_KINDS:
+        path, body = f"/api/{kind}", b"{}"
+        assert _raw(port, "POST", path, body, {**sized, "Host": f"attacker.example:{port}"})[0] == 421, kind
+        assert _raw(port, "POST", path, body, {**sized, "Origin": "http://attacker.example"})[0] == 403, kind
+        assert _raw(port, "POST", path, body, no_token)[0] == 403, kind
+        assert _raw(port, "POST", f"{path}?t={app.token}", body, no_token)[0] == 403, kind  # never from the query
+        assert _raw(port, "POST", path, headers={**ok, "Content-Length": str(server.MAX_BODY + 1)})[0] == 413, kind
+        assert _raw(port, "POST", path, headers={**ok, "Content-Length": "-1"})[0] == 400, kind
+    assert app.jobs.list_jobs() == []  # nothing was queued
+
+
+def test_a_programs_only_route_refuses_any_origin_after_reading_the_body(api):
+    """The no-Origin rule for /api/open comes after the body is read, as before: a bad body is a 400 first."""
+    app, port, _req = api
+    h = {"Host": f"127.0.0.1:{port}", "X-Token": app.token, "Origin": f"http://127.0.0.1:{port}"}
+    assert _raw(port, "POST", "/api/open", b"{}", {**h, "Content-Length": "2"})[0] == 403
+    assert _raw(port, "POST", "/api/open", b"{x", {**h, "Content-Length": "2"})[0] == 400
+    del h["Origin"]
+    assert _raw(port, "POST", "/api/open", b"{}", {**h, "Content-Length": "2"})[0] == 200
+
+
+def test_api_get_answers_none_for_a_path_it_does_not_have(api):
+    app, _port, _req = api
+    for path in ("/api/nothing", "/api/jobs/x", "/api/jobs/1/", "/api/status/", "/api/"):
+        assert server._api_get(app, path, {}) is None, path
+    assert server._api_get(app, "/api/jobs/424242", {}) == server.Reply(404, {"error": "no such job"})
+    assert server._api_get(app, "/api/art/none", {"s": ["50"]}) == server.Reply(404, {"error": "no cover"})
+    with pytest.raises(ValueError):
+        server._api_get(app, "/api/art/none", {"s": ["big"]})  # the handler answers 500
+
+
+@pytest.mark.parametrize(
+    "value, n", [(None, 0), ("", 0), ("0", 0), ("12", 12), (" 7 ", 7), ("-3", -3), ("abc", -1), ("1.5", -1)]
+)
+def test_content_length(value, n):
+    assert server._content_length(value) == n
+
+
+def test_the_body_must_be_a_json_object():
+    assert server._json_object(b"") == {} and server._json_object(b'{"a": 1}') == {"a": 1}
+    for bad in (b"[1]", b'"x"', b"null", b"3"):
+        with pytest.raises(ValueError, match="JSON object"):
+            server._json_object(bad)
+    with pytest.raises(json.JSONDecodeError):
+        server._json_object(b"{not json")
+
+
+def test_job_titles():
+    assert server._count(1, "song") == "1 song" and server._count(0, "track") == "0 tracks"
+    assert server._what({"folder": "/x/Album One"}) == "Album One"
+    assert server._what({"folder": "/x/Album One", "files": ["a", "b"]}) == "2 songs from Album One"
+    assert server._what({}) == ""
+    assert server._fix_covers_title({"images": {"1": "/x/front.jpg"}}) == "Set the cover of 1 song from front.jpg"
+    assert server._fix_covers_title({"ids": ["1", "2"]}) == "Find covers for 2 songs without one"
+    assert server._fix_covers_title({"ids": ["1"]}) == "Find covers for 1 song without one"
+    assert server._fix_covers_title({}) == "Find covers for all songs without one"
+
+
+def test_each_handler_class_serves_its_own_app():
+    a, b = object(), object()
+    ha, hb = server.make_handler(a), server.make_handler(b)
+    assert ha.app is a and hb.app is b and issubclass(ha, server.Handler) and ha is not hb
