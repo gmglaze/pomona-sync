@@ -54,10 +54,10 @@ MAX_LIST = 8 * 1024 * 1024
 # version is on the Releases page. Changing this key locks out every installed copy until it is reinstalled by hand.
 NO_KEY = "NO-RELEASE-SIGNING-KEY-YET"
 PUBLIC_KEY = "RWRaK0SrlI6td/pRTwIC3/D4iY2aQYGWxQbrL0OfkMQICwWcwF/FhLyU"
-# The staging key: signs release candidates with no approval (the staging-signing environment). Trusted only by a copy
-# on the staging channel and only for a tag with a pre-release part (v1.2.0-rc.1). NO_KEY: release candidates need
-# the release key too.
-STAGING_KEY = NO_KEY
+# The staging key (key id EC17266BC29BB81C, made 28 Nov 2026): signs release candidates with no approval (the
+# staging-signing environment). Trusted only by a copy on the staging channel and only for a tag with a pre-release
+# part (v1.2.0-rc.1). With NO_KEY, release candidates would need the release key too.
+STAGING_KEY = "RWQcuJvCayYX7Ah1oWFUxAljvtDbX23xvfK0pX0TAnEOOQaEH4mP6/Xd"
 
 
 class SignatureError(ValueError):

@@ -666,3 +666,9 @@ def test_the_release_workflow_signs_candidates_and_releases_in_separate_environm
     wf = (Path(__file__).resolve().parent.parent / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     assert "environment: ${{ contains(github.ref_name, '-') && 'staging-signing' || 'release-signing' }}" in wf
     assert "secrets.MINISIGN_STAGING_KEY || secrets.MINISIGN_SECRET_KEY" in wf and "--check-app-key" in wf
+
+
+def test_the_staging_key_in_the_code_is_the_maintainers_and_not_the_release_key():
+    assert SHIPPED_STAGING_KEY != updater.NO_KEY and SHIPPED_STAGING_KEY != SHIPPED_KEY
+    key_id, _ = updater.public_key(SHIPPED_STAGING_KEY)
+    assert key_id[::-1].hex().upper() == "EC17266BC29BB81C"
