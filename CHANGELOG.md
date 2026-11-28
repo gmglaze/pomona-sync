@@ -4,6 +4,11 @@
 
 First public version, renamed from its working title.
 
+Staging fixes in 1.0.0-rc.3:
+
+- rc.2 would not start (a window set-up function was deleted by mistake). Restored, and two new checks would have
+  caught it: a code check in CI for undefined names, and a test that starts the window code with a stand-in for pywebview.
+
 Staging fixes in 1.0.0-rc.2:
 
 - Drag and drop no longer freezes the installed window: only the drop itself is handed to the desktop shell, from the

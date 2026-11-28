@@ -29,6 +29,8 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12", cache: pip }
       - run: python -m pip install -r requirements.txt -r requirements-dev.txt
+      - name: Code check (undefined names and similar)
+        run: python tools/check_code.py
       - name: Import check
         run: python -c "import pomona.cli, pomona.server, pomona.jobs, pomona.app, pomona.library, pomona.syncplan; import ipodsession, atcsync, grappa; print('imports ok')"
         env: { POMONA_DATA: "${{ runner.temp }}/pomona-data" }

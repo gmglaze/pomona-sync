@@ -122,6 +122,34 @@ def run(paths=None, fake=False, port=0):
         except Exception:
             log.exception("drag and drop could not be set up")
 
+    def set_icon():
+        """Title-bar and taskbar icon (pywebview's own icon option is GTK/Qt only, so this goes through Win32)."""
+        if os.name != "nt": return
+        try:
+            import ctypes
+            ico = str(Path(__file__).resolve().parent / "ui" / "pomona.ico")
+            u = ctypes.windll.user32
+            u.LoadImageW.restype = ctypes.c_void_p; u.FindWindowW.restype = ctypes.c_void_p
+            hwnd = None
+            for _ in range(40):
+                hwnd = _own_window("Pomona")
+                if hwnd: break
+                time.sleep(0.1)
+            if not hwnd: return
+            big = u.LoadImageW(None, ico, 1, 256, 256, 0x10)       # IMAGE_ICON, LR_LOADFROMFILE
+            small = u.LoadImageW(None, ico, 1, 16, 16, 0x10)
+            u.SendMessageW(ctypes.c_void_p(hwnd), 0x80, 1, ctypes.c_void_p(big))    # WM_SETICON, ICON_BIG
+            u.SendMessageW(ctypes.c_void_p(hwnd), 0x80, 0, ctypes.c_void_p(small))  # ICON_SMALL
+        except Exception as e:
+            log.warning("icon not set: %s", e); return
+        try:
+            _taskbar_identity(hwnd, ico)
+        except Exception as e:
+            log.warning("taskbar identity not set: %s", e)
+        app.hwnd = hwnd
+        app.on_theme = lambda t: set_title_bar(hwnd, t)
+        set_title_bar(hwnd, config.settings().get("theme", "midnight"))
+
     window.events.closing += on_closing
     window.events.shown += set_icon
     webview.start(bind, window, private_mode=False, storage_path=str(config.DATA / "webview"))
