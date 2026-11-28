@@ -183,7 +183,6 @@ function renderAlbum(el) {
     ck.onchange = () => { ck.checked ? S.sel.add(id) : S.sel.delete(id); upd(); };
     $(".rep", r).onclick = async () => { const p = await pick("file"); if (p) confirmReplace(id, p); };
     $(".del", r).onclick = () => confirmRemove([id]);
-    r.addEventListener("drop", () => { S.lastDropTarget = id; }, true);
   });
   $("#all").onchange = e => { ts.forEach(s => e.target.checked ? S.sel.add(s.id) : S.sel.delete(s.id)); $$(".ck", el).forEach(c => c.checked = e.target.checked); upd(); };
   $("#delsel").onclick = () => confirmRemove([...S.sel]);
@@ -290,13 +289,27 @@ function promptPath(label) {
     <input type="text" id="mp" placeholder="C:\\Users\\you\\Music\\..."><div class="btns"><button id="mc">Cancel</button><button class="primary" id="mo">OK</button></div>`,
     m => { $("#mc", m).onclick = () => { closeModal(); res(null); }; $("#mo", m).onclick = () => { const v = $("#mp", m).value.trim(); closeModal(); res(v || null); }; $("#mp", m).focus(); }));
 }
-let dragDepth = 0;
+/* While something is dragged over the window, the overlay takes the drop (so the desktop shell only has to watch
+   one small element); the row under the pointer is found through the overlay, for "drop an MP3 on a song". */
+let dragDepth = 0, dragTimer = null, dragXY = null;
+function dropOff() { dragDepth = 0; dragXY = null; clearTimeout(dragTimer); $("#drop").classList.remove("on"); }
+function rowAt(x, y) {
+  for (const el of document.elementsFromPoint(x, y)) {
+    const r = el.closest && el.closest("tr[data-id], .vt-row");
+    if (r) return r.dataset.id;
+  }
+  return null;
+}
 window.addEventListener("dragenter", e => { e.preventDefault(); dragDepth++; $("#drop").classList.add("on"); }, true);
-window.addEventListener("dragleave", e => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) $("#drop").classList.remove("on"); }, true);
-window.addEventListener("dragover", e => e.preventDefault(), true);
+window.addEventListener("dragleave", e => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) dropOff(); }, true);
+window.addEventListener("dragover", e => {
+  e.preventDefault(); dragXY = [e.clientX, e.clientY];
+  clearTimeout(dragTimer); dragTimer = setTimeout(dropOff, 1500);     // a drag that ends outside the window never says so
+}, true);
 window.addEventListener("drop", async e => {
-  e.preventDefault(); dragDepth = 0; $("#drop").classList.remove("on");
-  const row = e.target.closest && e.target.closest("tr[data-id], .vt-row"); S.lastDropTarget = row ? row.dataset.id : null;
+  e.preventDefault();
+  S.lastDropTarget = dragXY ? rowAt(dragXY[0], dragXY[1]) : null;   // read under the overlay, before it goes away
+  dropOff();
   if (window.pywebview) return;               // the desktop shell delivers full paths via pomonaDropped
   const names = [...(e.dataTransfer.files || [])].map(f => f.name);
   if (!names.length) return;
@@ -305,6 +318,7 @@ window.addEventListener("drop", async e => {
   if (found.some(f => !f.path)) toast(`Couldn't locate ${found.filter(f => !f.path).map(f => f.name).join(", ")} under your music folders. In the desktop window drops work from anywhere.`, "bad");
   if (ok.length) handlePaths(ok);
 }, true);
+window.addEventListener("keydown", e => { if (e.key === "Escape" && $("#drop").classList.contains("on")) dropOff(); });
 window.pomonaDropped = paths => handlePaths(paths, S.lastDropTarget);
 function handlePaths(paths, target) {
   const mp3s = paths.filter(p => /\.mp3$/i.test(p)), dirs = paths.filter(p => !/\.[a-z0-9]{2,4}$/i.test(p));

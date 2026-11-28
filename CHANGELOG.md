@@ -4,6 +4,15 @@
 
 First public version, renamed from its working title.
 
+Staging fixes in 1.0.0-rc.2:
+
+- Drag and drop no longer freezes the installed window: only the drop itself is handed to the desktop shell, from the
+  drop overlay, instead of every drag event with the whole page attached. The overlay hides itself if a drag ends
+  outside the window, and Esc closes it. It now says "Drop album folders or songs here".
+- The installer recognises the Microsoft Store versions of iTunes and Apple Devices.
+- Closing the window ends the app (nothing keeps running in the background).
+- app.log records pywebview's messages, uncaught errors, slow requests and start-up details.
+
 - Album sync without iTunes, in one pass: add, fix tags in place, replace audio (keeping date added and plays),
   remove; split albums rebuilt as one; partial selections leave the album's other songs alone.
 - Tag policy v2 (an allowlist): the supported set is always populated, everything else removed; lyrics, composer

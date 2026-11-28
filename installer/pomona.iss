@@ -51,15 +51,31 @@ Filename: "{app}\Pomona.exe"; Description: "Open Pomona"; Flags: nowait postinst
 
 [Code]
 function AppleDeviceServicePresent(): Boolean;
+var
+  Names: TArrayOfString;
+  I: Integer;
 begin
-  Result := RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\Apple Mobile Device Service');
+  { iTunes or Apple Mobile Device Support installed from Apple's site register a classic Windows service }
+  Result := RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\Apple Mobile Device Service') or
+            RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\AppleMobileDeviceService');
+  if Result then Exit;
+  { the Microsoft Store versions of iTunes and Apple Devices carry the service inside their app package }
+  if RegGetSubkeyNames(HKCU, 'Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages', Names) then
+    for I := 0 to GetArrayLength(Names) - 1 do
+      if (Pos('AppleInc.iTunes', Names[I]) = 1) or (Pos('AppleInc.AppleDevices', Names[I]) = 1) or
+         (Pos('AppleInc.AppleMobileDeviceSupport', Names[I]) = 1) then
+      begin
+        Result := True;
+        Exit;
+      end;
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
 begin
   if (CurPageID = wpReady) and not AppleDeviceServicePresent() then
-    MsgBox('Pomona talks to your device through Apple Mobile Device Service, which is installed with iTunes or the ' +
-           'Apple Devices app. It isn''t on this computer yet.' + #13#10#13#10 +
-           'You can finish installing Pomona now and add iTunes or Apple Devices (Microsoft Store) afterwards.',
+    MsgBox('Setup could not find iTunes or the Apple Devices app on this computer. Pomona talks to your device through ' +
+           'Apple Mobile Device Service, which comes with either of them.' + #13#10#13#10 +
+           'If one of them is installed, you can ignore this. Otherwise you can finish installing Pomona now and add ' +
+           'iTunes or Apple Devices (Microsoft Store) afterwards.',
            mbInformation, MB_OK);
 end;

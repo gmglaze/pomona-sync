@@ -126,7 +126,7 @@ table.tracks{width:100%;border-collapse:collapse}
 .empty b{font:600 18px var(--head);color:var(--text)}
 /* drop overlay */
 #drop{position:fixed;inset:0;background:var(--overlay);display:none;align-items:center;justify-content:center;z-index:50;pointer-events:none}
-#drop.on{display:flex}
+#drop.on{display:flex;pointer-events:auto}
 #drop>div{border:2px dashed var(--accent);border-radius:22px;padding:46px 60px;display:flex;flex-direction:column;align-items:center;gap:10px;max-width:520px;text-align:center}
 #drop i{width:40px;height:40px;color:var(--accent)} #drop b{font:600 22px var(--head)} #drop span{color:var(--muted)}
 /* review sheet */

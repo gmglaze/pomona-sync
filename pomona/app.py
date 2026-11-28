@@ -28,8 +28,53 @@ def _hand_over(info, paths):
     urllib.request.urlopen(req, timeout=3).read()
 
 
+def _setup_logging():
+    """Everything goes to app.log in the data folder: our messages, pywebview's and any uncaught exception."""
+    import threading, traceback
+    from logging.handlers import RotatingFileHandler
+    h = RotatingFileHandler(str(config.DATA / "app.log"), maxBytes=1_000_000, backupCount=2, encoding="utf-8")
+    h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
+    root = logging.getLogger(); root.setLevel(logging.INFO)
+    if not any(isinstance(x, RotatingFileHandler) for x in root.handlers): root.addHandler(h)
+    pv = logging.getLogger("pywebview")
+    if h not in pv.handlers: pv.addHandler(h)
+    sys.excepthook = lambda t, v, tb: log.error("uncaught: %s", "".join(traceback.format_exception(t, v, tb)))
+    threading.excepthook = lambda a: log.error("uncaught in thread %s: %s", a.thread.name if a.thread else "?",
+                                               "".join(traceback.format_exception(a.exc_type, a.exc_value, a.exc_traceback)))
+    try:
+        import importlib.metadata as md
+        pvv = md.version("pywebview")
+    except Exception:
+        pvv = "?"
+    admin = None
+    if os.name == "nt":
+        try:
+            import ctypes; admin = bool(ctypes.windll.shell32.IsUserAnAdmin())
+        except Exception:
+            pass
+    from . import __version__
+    log.info("Pomona %s, %s, Python %s, pywebview %s, administrator: %s", __version__,
+             "installed" if getattr(sys, "frozen", False) else "from source", sys.version.split()[0], pvv, admin)
+
+
+def _own_window(title: str):
+    """This process's top-level window with that title (FindWindow alone can find an Explorer window of the same name)."""
+    import ctypes
+    from ctypes import wintypes
+    u = ctypes.windll.user32; me = os.getpid(); found = []
+    proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def cb(hwnd, _):
+        pid = wintypes.DWORD(); u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if pid.value == me and u.IsWindowVisible(hwnd):
+            n = u.GetWindowTextLengthW(hwnd); buf = ctypes.create_unicode_buffer(n + 1); u.GetWindowTextW(hwnd, buf, n + 1)
+            if buf.value == title: found.append(hwnd); return False
+        return True
+    u.EnumWindows(proc(cb), 0)
+    return found[0] if found else None
+
+
 def run(paths=None, fake=False, port=0):
-    logging.basicConfig(filename=str(config.DATA / "app.log"), level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    _setup_logging()
     paths = [str(Path(p)) for p in (paths or [])]
     info = _running_instance()
     if info:
@@ -64,47 +109,29 @@ def run(paths=None, fake=False, port=0):
         return True
 
     def bind(w):
-        def noop(e): pass
-        def on_drop(e):
-            files = (e.get("dataTransfer") or {}).get("files") or []
-            got = [f.get("pywebviewFullPath") for f in files if f.get("pywebviewFullPath")]
-            if got: w.evaluate_js(f"window.pomonaDropped && window.pomonaDropped({json.dumps(got)})")
-        doc = w.dom.document
-        doc.events.dragenter += DOMEventHandler(noop, True, False)
-        doc.events.dragover += DOMEventHandler(noop, True, False, debounce=500)
-        doc.events.drop += DOMEventHandler(on_drop, True, False)
-
-    def set_icon():
-        """Title-bar and taskbar icon (pywebview's own icon option is GTK/Qt only, so this goes through Win32)."""
-        if os.name != "nt": return
+        t0 = time.time()
         try:
-            import ctypes
-            ico = str(Path(__file__).resolve().parent / "ui" / "pomona.ico")
-            u = ctypes.windll.user32
-            u.LoadImageW.restype = ctypes.c_void_p; u.FindWindowW.restype = ctypes.c_void_p
-            hwnd = None
-            for _ in range(40):
-                hwnd = u.FindWindowW(None, "Pomona")
-                if hwnd: break
-                time.sleep(0.1)
-            if not hwnd: return
-            big = u.LoadImageW(None, ico, 1, 256, 256, 0x10)       # IMAGE_ICON, LR_LOADFROMFILE
-            small = u.LoadImageW(None, ico, 1, 16, 16, 0x10)
-            u.SendMessageW(ctypes.c_void_p(hwnd), 0x80, 1, ctypes.c_void_p(big))    # WM_SETICON, ICON_BIG
-            u.SendMessageW(ctypes.c_void_p(hwnd), 0x80, 0, ctypes.c_void_p(small))  # ICON_SMALL
-        except Exception as e:
-            log.warning("icon not set: %s", e); return
-        try:
-            _taskbar_identity(hwnd, ico)
-        except Exception as e:
-            log.warning("taskbar identity not set: %s", e)
-        app.hwnd = hwnd
-        app.on_theme = lambda t: set_title_bar(hwnd, t)
-        set_title_bar(hwnd, config.settings().get("theme", "midnight"))
+            w.events.loaded.wait(60)
+            def on_drop(e):
+                files = (e.get("dataTransfer") or {}).get("files") or []
+                got = [f.get("pywebviewFullPath") for f in files if f.get("pywebviewFullPath")]
+                log.info("dropped %d item(s)", len(got))
+                if got: w.evaluate_js(f"window.pomonaDropped && window.pomonaDropped({json.dumps(got)})")
+            w.dom.get_element("#drop").events.drop += DOMEventHandler(on_drop, True, False)
+            log.info("drop target ready in %.1f s", time.time() - t0)
+        except Exception:
+            log.exception("drag and drop could not be set up")
 
     window.events.closing += on_closing
     window.events.shown += set_icon
     webview.start(bind, window, private_mode=False, storage_path=str(config.DATA / "webview"))
+    log.info("window closed")
+    try:
+        app.jobs._save_queue()
+    except Exception:
+        pass
+    logging.shutdown()
+    os._exit(0)
 
 
 APP_ID = "Pomona.MusicSync"

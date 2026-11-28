@@ -1,11 +1,13 @@
 """Local API (127.0.0.1 only) shared by the desktop window, the command line and, later, the background service.
 Every /api call needs the session token (header X-Token, or ?t= for images), so web pages can't drive it."""
-import gzip, json, mimetypes, os, re, secrets, threading
+import gzip, json, logging, mimetypes, os, re, secrets, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from . import __version__, config, jobs, library
+
+log = logging.getLogger("pomona")
 
 UI = Path(__file__).resolve().parent / "ui"
 
@@ -128,6 +130,20 @@ def make_handler(app: App):
             return secrets.compare_digest(self.headers.get("X-Token") or (q.get("t") or [""])[0], app.token)
 
         def do_GET(self):
+            self._timed(self._get)
+
+        def do_POST(self):
+            self._timed(self._post)
+
+        def _timed(self, fn):
+            t0 = time.time()
+            try:
+                fn()
+            finally:
+                dt = time.time() - t0
+                if dt > 1.0: log.info("slow request %s %s: %.1f s", self.command, urlparse(self.path).path, dt)
+
+        def _get(self):
             u = urlparse(self.path); q = parse_qs(u.query)
             if u.path in ("/", "/index.html"):
                 html = (UI / "index.html").read_text(encoding="utf-8").replace("{{TOKEN}}", app.token)
@@ -158,7 +174,7 @@ def make_handler(app: App):
                 return self._send(500, {"error": f"{type(e).__name__}: {e}"})
             return self._send(404, {"error": "not found"})
 
-        def do_POST(self):
+        def _post(self):
             u = urlparse(self.path)
             if not self._authed({}): return self._send(403, {"error": "forbidden"})
             try:
