@@ -17,6 +17,17 @@ def load_make_fixtures():
     return mod
 
 
+def ape(header=False, items=b"\x05\x00\x00\x00\x00\x00\x00\x00Title\x00Hello") -> bytes:
+    """An APEv2 tag: optional header, the items, then the footer (whose size counts items + footer)."""
+    size = len(items) + 32
+    flags = (1 << 31) if header else 0
+    def block(is_header):
+        f = flags | ((1 << 29) if is_header else 0)
+        return b"APETAGEX" + (2000).to_bytes(4, "little") + size.to_bytes(4, "little") + (1).to_bytes(4, "little") \
+            + f.to_bytes(4, "little") + bytes(8)
+    return (block(True) if header else b"") + items + block(False)
+
+
 def fixture_json(*parts):
     return json.loads(FIXTURES.joinpath(*parts).read_text(encoding="utf-8"))
 

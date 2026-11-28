@@ -251,9 +251,10 @@ def test_country_and_switches_come_from_the_rules(tmp_path, stubs):
     calls = stubs(apple_album({1: ("First Song!", "notExplicit")}), lyrics=check)
     opts, _, _ = run(src, rules(catalog__country="gb", catalog__apply_titles=False))
     assert calls["album"][0][3] == "gb" and opts["titles"] == {}
-    calls = stubs(apple_album({1: ("First Song!", "notExplicit")}), lyrics=check)
+    check = lyrics_by_title()
+    stubs(apple_album({1: ("First Song!", "notExplicit")}), lyrics=check)
     _, s, log = run(src, rules(lyrics_check__enabled=False))
-    assert s["lyrics"] == {} and "lyrics" not in log.split("explicit:")[0]
+    assert s["lyrics"] == {} and check.calls == [] and not any(line.startswith("lyrics") for line in log.splitlines())
 
 
 def test_titles_differing_only_by_a_marker_are_not_changed(tmp_path, stubs):

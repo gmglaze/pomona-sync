@@ -6,21 +6,10 @@ from mutagen.id3 import APIC, ID3, TALB, TCON, TIT2, TPE1, TPE2, TRCK, TSOA, TXX
 
 from conftest import jpeg, make_track
 from pomona.core import tagclean
-from helpers_logic import load_make_fixtures
+from helpers_logic import ape, load_make_fixtures
 
 mf = load_make_fixtures()
 AUDIO = mf.frame() * 3
-
-
-def ape(header=False, items=b"\x05\x00\x00\x00\x00\x00\x00\x00Title\x00Hello") -> bytes:
-    """An APEv2 tag: optional header, the items, then the footer (whose size counts items + footer)."""
-    size = len(items) + 32
-    flags = (1 << 31) if header else 0
-    def block(is_header):
-        f = flags | ((1 << 29) if is_header else 0)
-        return b"APETAGEX" + (2000).to_bytes(4, "little") + size.to_bytes(4, "little") + (1).to_bytes(4, "little") \
-            + f.to_bytes(4, "little") + bytes(8)
-    return (block(True) if header else b"") + items + block(False)
 
 
 # ---- audio_region ----------------------------------------------------------------------------------------------
