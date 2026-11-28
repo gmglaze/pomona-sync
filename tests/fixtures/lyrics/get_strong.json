@@ -1,0 +1,11 @@
+{
+ "id": 9001,
+ "name": "First Song",
+ "trackName": "First Song",
+ "artistName": "Example Artist",
+ "albumName": "Album One",
+ "duration": 200.0,
+ "instrumental": false,
+ "plainLyrics": "Made-up line one, no bad words\nThis shit again on a damn long road\nWhat the hell, la la la\nShit, the end",
+ "syncedLyrics": "[00:01.00] Made-up line one, no bad words\n[00:02.00] This shit again on a damn long road\n[00:03.00] What the hell, la la la\n[00:04.00] Shit, the end"
+}
