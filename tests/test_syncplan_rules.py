@@ -134,9 +134,19 @@ def test_a_switch_between_clean_and_not_clean_is_new_audio(new, old, cr, action,
     assert (a["reasons"][0] if a["reasons"] else None) == why
 
 
-def test_identical_bytes_never_count_as_a_clean_switch():
-    a = by_n(run([local(1, "Song CLEAN")], [ipod(11, 1, "Song", size=900)], same_bytes={1: 900}))
-    assert a[("update", 1)]["fields"] == {"title": "Song CLEAN"}
+def test_the_same_file_size_never_hides_a_clean_switch():
+    """A clean edit re-encoded at the same bit rate can match its explicit original in length AND file size (the
+    iPod records nothing more), so a size match must not leave the explicit audio under the CLEAN title."""
+    a = by_n(run([local(1, "Song CLEAN")], [ipod(11, 1, "Song EXPLICIT", size=900)], same_bytes={1: 900}))
+    assert a[("replace", 1)]["ipod_id"] == 11
+    assert a[("replace", 1)]["reasons"] == ["clean version replaces the explicit one"]
+
+
+def test_the_same_bytes_need_the_same_length_and_bit_rate():
+    """A size match with other audio is a coincidence, not the same bytes: it doesn't pair a song with another's row."""
+    rows = [ipod(11, 4, "Other Song", size=900, ms=150000)]
+    a = by_n(run([local(1, "First Song")], rows, same_bytes={1: 900}))
+    assert ("add", 1) in a and a[("keep", 4)]["ipod_id"] == 11
 
 
 # ---- tracks the folder doesn't have -----------------------------------------------------------------------------

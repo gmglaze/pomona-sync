@@ -1,8 +1,10 @@
 """Plan how to make an album on the iPod match a folder, in ONE sync session.
 
-Each folder track is paired with an iPod track by, in order: the exact bytes (wherever it is numbered), the same
-audio (title and length), then the same track number. Then for each folder track:
-  same     the iPod already has these exact bytes, or the same audio with the same tags
+Each folder track is paired with an iPod track by, in order: the same bytes (wherever it is numbered), the same
+audio (title and length), then the same track number. "The same bytes" can only mean the same file size, as that is
+all the iPod's database records, so it also needs the same length and bit rate; and it never outweighs a switch
+between CLEAN and not-CLEAN. Then for each folder track:
+  same     the iPod already has these bytes (by size), or the same audio with the same tags
   update   same audio (equal length and bit rate) but tags or cover differ: fix them in place, no audio re-sent
   replace  different audio: the old track goes, the new one comes in its slot, keeping date added and plays
   add      the iPod has no track with this number
@@ -95,7 +97,7 @@ def plan_album(cleaned: list, sizes: dict, ipod: list, remove_missing: bool = Fa
         for t in sorted(cleaned, key=lambda x: x["track"]):
             if t["path"] in pairs: continue
             cands = [x for x in free.values() if
-                     (rule == "bytes" and x["file_size"] in sizes.get(t["path"], set())) or
+                     (rule == "bytes" and x["file_size"] in sizes.get(t["path"], set()) and same_audio(t, x)) or
                      (rule == "audio" and title_key(x["title"]) == title_key(t["title"]) and same_audio(t, x)) or
                      (rule == "slot" and x["track"] == t["track"])]
             if not cands: continue
@@ -109,9 +111,11 @@ def plan_album(cleaned: list, sizes: dict, ipod: list, remove_missing: bool = Fa
         base = {"n": t["track"], "title": t["title"], "path": t["path"], "ipod_id": old["sync_id"], "ipod_title": old["title"],
                 "plays": old["play_count_user"] or 0}
         identical = old["file_size"] in sizes.get(t["path"], set())
-        # A clean edit has the same length and bit rate as its explicit original, so length alone can't tell them
-        # apart: a switch between CLEAN and not-CLEAN always means new audio (a harmless re-send if it was only a retag).
-        swap = not identical and _is_clean(t["title"]) != _is_clean(old["title"], old.get("content_rating"))
+        # A clean edit has the same length and bit rate as its explicit original, and re-encoded at the same bit rate
+        # its file can have the same size too, so neither length nor size can tell them apart: a switch between CLEAN
+        # and not-CLEAN always means new audio (a harmless re-send if it was only a retag). Taking it for the same
+        # bytes would leave the explicit audio on the iPod under the CLEAN title.
+        swap = _is_clean(t["title"]) != _is_clean(old["title"], old.get("content_rating"))
         if swap:
             why = "clean version replaces the explicit one" if _is_clean(t["title"]) else "explicit original replaces the clean version"
             actions.append({**base, "action": "replace", "reasons": [why]}); continue

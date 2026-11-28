@@ -356,7 +356,10 @@ class Manager:
                                     join item_store s using(item_pid) where i.media_type = 8""").fetchall()
             finally:
                 c.close(); shutil.rmtree(tmp, ignore_errors=True)
-            todo = [(sid, t, plan.content_rating(t)) for sid, t, cr in rows if plan.content_rating(t) and plan.content_rating(t) != (cr or 0)]
+            wrong = [(sid, t, plan.content_rating(t)) for sid, t, cr in rows if plan.content_rating(t) and plan.content_rating(t) != (cr or 0)]
+            todo = [x for x in wrong if x[0]]        # sync id 0: a song this computer didn't sync, which it can't address
+            if len(todo) < len(wrong):
+                job.say(f"{len(wrong) - len(todo)} songs this computer didn't sync are left alone")
             job.tracks = len(todo)
             if job.params.get("ids"): todo = [x for x in todo if str(x[0]) in {str(i) for i in job.params["ids"]}]
             if not todo:
@@ -395,7 +398,7 @@ class Manager:
                 c.close(); shutil.rmtree(tmp, ignore_errors=True)
             images = {str(k): v for k, v in (job.params.get("images") or {}).items()}
             want = set(images) or {str(i) for i in job.params.get("ids") or []}
-            missing = [t for t in rows if str(t["sync_id"]) in images or (not images and not t["art_token"] and (not want or str(t["sync_id"]) in want))]
+            missing = [t for t in rows if t["sync_id"] and (str(t["sync_id"]) in images or (not images and not t["art_token"] and (not want or str(t["sync_id"]) in want)))]
             if images and len(missing) != len(images): raise SyncError(f"{len(images) - len(missing)} of the songs are no longer on the iPod")
             before_art = {t["sync_id"]: t["art_token"] for t in missing}
             job.tracks = len(missing)

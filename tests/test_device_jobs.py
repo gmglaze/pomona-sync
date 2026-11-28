@@ -314,9 +314,9 @@ def test_send_only_the_selected_songs(sim_ipod, tmp_path):
     clean_session(sim_ipod)
 
 
-@pytest.mark.xfail(strict=True, reason="syncplan.plan_album pairs songs by file size alone (its 'exact bytes' rule): a "
-                                        "different song of the same size is updated in place under the new title, keeping "
-                                        "the old song's audio, and the send still reads PASS")
+@pytest.mark.xfail(strict=True, reason="the iPod records only a song's file size, so a different song with the same "
+                                        "size, length and bit rate (under another title and number) is still taken for "
+                                        "it; closing this needs a record of the audio each sync id was sent with")
 def test_a_different_song_of_the_same_file_size_is_not_taken_for_it(sim_ipod, tmp_path):
     from pomona.core.tagclean import audio_region
     src = album_folder(tmp_path / "Album One", ["First Song", "Second Song"])
@@ -378,12 +378,26 @@ def test_a_job_about_songs_no_longer_on_the_ipod_stops_before_writing(sim_ipod, 
     assert sim_ipod.sessions == [] and sim_ipod.tree.host_writes() == []
 
 
-@pytest.mark.xfail(strict=True, reason="jobs._job_flag_explicit doesn't skip songs the computer didn't sync (sync_id 0, e.g. "
-                                        "bought on the iPod): it sends update_track with pid 0, which names no track, and "
-                                        "the job reads CHECK on every run")
 def test_flag_explicit_leaves_songs_the_computer_didnt_sync_alone(sim_ipod):
-    sim_ipod.add_album(tracks=["Loud Song EXPLICIT"])
+    """A song with sync id 0 (bought or added on the iPod) can't be addressed by this computer: it is left alone and
+    said so, rather than sent as pid 0 (which names no song) and read back as a failure on every run."""
+    mine = sim_ipod.add_album(tracks=["Loud Song EXPLICIT"])
     sim_ipod.add_album(album="Bought Album", cover=None, tracks=[{"title": "Bought Song EXPLICIT", "sync_id": 0}])
     j, _ = run("flag_explicit", {})
     assert all(o.get("pid") != 0 for o in sim_ipod.sessions[-1].ops[1:])
     passed(j)
+    assert sim_ipod.track(mine[0]["sync_id"])["content_rating"] == 1
+    assert j.result == {"flagged": 1, "of": 1}
+    assert any("1 songs this computer didn't sync are left alone" in line for line in j.log)
+
+
+def test_fix_covers_leaves_songs_the_computer_didnt_sync_alone(sim_ipod):
+    art = jpeg((500, 500), (10, 160, 60))
+    sim_ipod.add_album(album="Album One", tracks=[{"title": "First Song", "cover": art}])
+    mine = sim_ipod.add_album(album="Best Of", cover=None, tracks=["First Song"])
+    sim_ipod.add_album(album="Bought Album", cover=None, tracks=[{"title": "First Song", "sync_id": 0}])
+    j, _ = run("fix_covers", {})
+    passed(j)
+    assert all(o.get("pid") != 0 for o in sim_ipod.sessions[-1].ops[1:])
+    assert sim_ipod.cover(mine[0]["sync_id"]) == art
+    assert j.result == {"fixed": 1, "found": 1, "missing": 1}

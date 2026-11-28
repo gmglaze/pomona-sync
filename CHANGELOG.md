@@ -2,13 +2,20 @@
 
 ## Unreleased
 
+- Sending a CLEAN version over its explicit original (or back) always re-sends the audio, even when the two
+  files are the same size. A clean edit re-encoded at the same bit rate can be, and before this the explicit audio
+  could have stayed on the iPod under the CLEAN title. Songs are only taken for "the same bytes" when their length
+  and bit rate match too.
+- Mark explicit and Fix covers leave alone the songs this computer didn't sync (bought or added on the iPod), and
+  say how many. Before, Mark explicit sent them with an id that names no song and read CHECK on every run.
 - Fake mode (POMONA_FAKE=1) works without a backup in a source checkout: a simulated iPod with a few made-up albums
   stands in, and changes apply. With a real backup it still imitates that iPod and changes nothing. An installed
   build never loads the simulator.
 - Development: a device simulator (tests/sim) built from a real iPod touch's database schema. Every device job
   (refresh, send, replace, remove, renumber, fix_covers, flag_explicit) and the command line now run end to end in
-  CI and must reach PASS, and the checks that stop a job before it writes are tested too. Four problems it found
-  are recorded as expected failures until fixed. 627 tests; coverage 89%, gate raised to 85%.
+  CI and must reach PASS, and the checks that stop a job before it writes are tested too. Of the four problems it
+  found, two are fixed (above), one is closed for the clean-edit case that matters (above), and the staging cleanup
+  and the cover reader's connection wait for the device session work. 630 tests; coverage 89%, gate raised to 85%.
 - Cover art from Apple's catalogue is fetched only from https addresses.
 - Python 3.12 is now the lowest supported version for running from source (Pomona.bat checks it).
 - Development: every GitHub Action is pinned to a commit, and each CI job gets only the permissions it needs; only

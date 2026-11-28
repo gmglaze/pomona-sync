@@ -34,9 +34,10 @@ def test_same_audio_retag_is_an_update_not_a_resend():
     assert a[1]["action"] == "update" and a[1]["fields"]["title"] == "Logic (feat. X)"
 
 
-def test_identical_bytes_with_new_marker_is_only_tags():
+def test_the_same_size_with_a_new_clean_marker_is_new_audio():
+    """The iPod knows only the file size, which a clean edit can share with its original: a CLEAN switch re-sends."""
     a = plan([local(5, "Lace CLEAN")], [ipod(5, "Lace")], identical={5})
-    assert a[5]["action"] == "update"
+    assert a[5]["action"] == "replace"
 
 
 def test_renumber_in_place():
