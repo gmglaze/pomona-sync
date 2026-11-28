@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 (on staging as 1.1.0-rc.1, 28 Nov 2026)
 
-Development: every push now runs ruff, the tests with a coverage gate (45% to start, raised at each review gate),
+Development: every push now runs ruff, the tests with a coverage gate (55%, up from 31% before these fixes, raised at each review gate),
 and the full Windows build with the exe's selfcheck, so a module the build leaves out shows up before a release.
 The release and the check share tools/build_exe.py, which lists the core modules itself.
 The engine is now a real subpackage, `pomona.core` (`from pomona.core import plan`), instead of flat modules
