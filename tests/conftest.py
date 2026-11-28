@@ -60,6 +60,27 @@ def no_background_watch(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_leftover_device_jobs(monkeypatch):
+    """Every job a test queues is cancelled when the test ends. Tests hold device jobs in the queue by faking an
+    unplugged iPod; once that stand-in is undone, a fake-mode app always has its iPod, so a held job would run
+    later, inside another test and its data folder (seen in CI on 28 Nov: a queued job made a simulated iPod for
+    the next test's data folder)."""
+    from pomona import jobs
+
+    queued = []
+    real_submit = jobs.Manager.submit
+
+    def submit(self, job):
+        queued.append(job)
+        return real_submit(self, job)
+
+    monkeypatch.setattr(jobs.Manager, "submit", submit)
+    yield
+    for job in queued:
+        job.cancelled = True
+
+
+@pytest.fixture(autouse=True)
 def no_background_inbox(monkeypatch):
     """Like the watcher: the window start-up test starts the full app, and a real inbox thread left running would
     read later tests' requests. Tests drive the inbox with poll_once(); test_inbox.py starts the loop itself."""
