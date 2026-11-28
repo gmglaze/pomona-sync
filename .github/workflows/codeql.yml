@@ -1,0 +1,35 @@
+name: CodeQL
+
+# GitHub's code scanning for the Python app and the window's JavaScript (pomona/ui) and the site. Results go to the
+# repository's Security tab and to pull requests.
+on:
+  push:
+    branches: [main, stage]
+  pull_request:
+    branches: [main, stage]
+  schedule:
+    - cron: "23 5 * * 1"   # Mondays 05:23 UTC: new queries find old code too
+
+permissions: {}
+
+jobs:
+  analyze:
+    name: analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write   # upload the results to code scanning
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, javascript-typescript]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none   # both are interpreted: nothing to build
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: "/language:${{ matrix.language }}"

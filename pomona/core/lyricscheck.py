@@ -63,7 +63,7 @@ def _short(title: str) -> str:
 def check(artist: str, title: str, album: str, duration: float, cache_dir: Path) -> dict:
     """-> {"found", "instrumental", "strong", "mild", "labels", "match"}; never the lyrics."""
     cache_dir = Path(cache_dir); cache_dir.mkdir(parents=True, exist_ok=True)
-    key = hashlib.sha1(f"{artist}|{_short(title)}|{round(duration or 0)}".lower().encode()).hexdigest()[:20]
+    key = hashlib.sha1(f"{artist}|{_short(title)}|{round(duration or 0)}".lower().encode(), usedforsecurity=False).hexdigest()[:20]
     f = cache_dir / f"lyr_{key}.json"
     if f.exists() and time.time() - f.stat().st_mtime < 30 * 86400:
         return json.loads(f.read_text(encoding="utf-8"))

@@ -22,7 +22,7 @@ _last = 0.0
 
 def get_json(url: str, cache_dir: Path, max_age_days: float = 30, timeout: float = 12) -> dict:
     cache_dir = Path(cache_dir); cache_dir.mkdir(parents=True, exist_ok=True)
-    f = cache_dir / (hashlib.sha1(url.encode()).hexdigest()[:20] + ".json")
+    f = cache_dir / (hashlib.sha1(url.encode(), usedforsecurity=False).hexdigest()[:20] + ".json")
     if f.exists() and time.time() - f.stat().st_mtime < max_age_days * 86400:
         return json.loads(f.read_text(encoding="utf-8"))
     global _last
@@ -57,6 +57,13 @@ def title_key(s: str) -> str:
 
 def album_key(s: str) -> str:
     return _key(EDITION.sub("", s or ""))
+
+
+def art600(url100) -> str | None:
+    """Apple's 600x600 cover URL from its 100x100 one, or None unless it is https: the caller fetches it with urlopen,
+    which would open a file: or ftp: URL just as readily (the answer may also come from the cache folder)."""
+    if not isinstance(url100, str) or not url100.lower().startswith("https://"): return None
+    return url100.replace("100x100bb", "600x600bb")
 
 
 def house_title(apple_name: str) -> str:
@@ -140,11 +147,10 @@ def lookup_album(album_artist: str, album: str, local: list, cache_dir: Path, co
             res["reason"] = f"only {len(m)} of {len(local)} tracks matched the closest catalogue album ({c.get('collectionName')})"; return res
         same = [x for _, x in scored if album_key(x.get("collectionName", "")) == album_key(c.get("collectionName", ""))]
         kinds = {x.get("collectionExplicitness") for x in same} | {"cleaned" for a in songs if a.get("trackExplicitness") == "cleaned"}
-        art = c.get("artworkUrl100", "")
         res.update(ok=True, collection={
             "id": c["collectionId"], "name": c.get("collectionName"), "artist": c.get("artistName"), "genre": c.get("primaryGenreName"),
             "year": (c.get("releaseDate") or "")[:4] or None, "explicitness": c.get("collectionExplicitness"),
-            "songs": len(songs), "url": c.get("collectionViewUrl"), "artwork600": art.replace("100x100bb", "600x600bb") if art else None},
+            "songs": len(songs), "url": c.get("collectionViewUrl"), "artwork600": art600(c.get("artworkUrl100"))},
             editions={"explicit": "explicit" in kinds, "clean": "cleaned" in kinds},
             tracks={n: {"apple_number": a.get("trackNumber"), "apple_title": a.get("trackName"), "title": house_title(a.get("trackName", "")),
                         "explicit": a.get("trackExplicitness"), "explicit_original": a.get("trackExplicitness") in ("explicit", "cleaned"),
@@ -177,7 +183,7 @@ def lookup_tracks(local: list, cache_dir: Path, country: str = "us") -> dict:
                                      "explicit": pick.get("trackExplicitness"), "explicit_original": bool(kinds & {"explicit", "cleaned"}),
                                      "both_editions": "cleaned" in kinds or {"explicit", "notExplicit"} <= kinds,
                                      "genre": pick.get("primaryGenreName"), "album": pick.get("collectionName"),
-                                     "artwork600": (pick.get("artworkUrl100") or "").replace("100x100bb", "600x600bb") or None}
+                                     "artwork600": art600(pick.get("artworkUrl100"))}
         res["ok"] = bool(res["tracks"])
         if not res["ok"]: res["reason"] = "no tracks found in Apple's catalogue"
         return res

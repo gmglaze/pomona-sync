@@ -6,40 +6,68 @@ on:
   pull_request:
     branches: [main, stage]
 
-permissions:
-  contents: read
+# Nothing by default; each job asks for what it needs (read access to the code, here).
+permissions: {}
 
 jobs:
   privacy:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: { python-version: "3.12" }
       - run: python tools/privacy_scan.py
 
   lint:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12", cache: pip }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: requirements-dev.txt }
       - run: python -m pip install -r requirements-dev.txt
       - name: Code check (undefined names and similar)
         run: python tools/check_code.py
       - name: Ruff (the rule set in pyproject.toml)
         run: python -m ruff check pomona tools tests
+      - name: Bandit, the security lint (each skip is explained in pyproject.toml)
+        run: python -m bandit -c pyproject.toml -r pomona -q
+
+  audit:
+    # Known vulnerabilities (PyPI's advisory data) in the exact versions the release build installs.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: requirements-dev.txt }
+      - run: python -m pip install -r requirements-dev.txt
+      - name: pip-audit of requirements-lock.txt (read as written, nothing installed)
+        run: python -m pip_audit -r requirements-lock.txt --disable-pip --strict --progress-spinner off
 
   test:
+    # Every Python the app supports (pyproject requires-python), on both systems. The installer ships 3.12.
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest]
+        python: ["3.12", "3.13"]
+    name: test (${{ matrix.os }}, Python ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12", cache: pip }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "${{ matrix.python }}", cache: pip, cache-dependency-path: "requirements*.txt" }
       - run: python -m pip install -r requirements.txt -r requirements-dev.txt
       - name: Import check
         run: python -c "import pomona.cli, pomona.server, pomona.jobs, pomona.app, pomona.library, pomona.syncplan; from pomona.core import ipodsession, atcsync, grappa, fsutil; print('imports ok')"
@@ -47,20 +75,25 @@ jobs:
       - name: Tests, with branch coverage (the gate is in pyproject.toml)
         run: python -m pytest -q --cov=pomona --cov-branch --cov-report=term --cov-report=xml
         env: { POMONA_DATA: "${{ runner.temp }}/pomona-data" }
-      - uses: actions/upload-artifact@v4
-        if: matrix.os == 'ubuntu-latest'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
         with: { name: coverage-xml, path: coverage.xml, retention-days: 14 }
 
   build:
-    # The release build on every push: PyInstaller, then the exe's own selfcheck. A module the build leaves out
-    # fails here, days before a release would.
+    # The release build on every push: the release's own lock file, PyInstaller, then the exe's own selfcheck. A
+    # module the build leaves out, or a lock file that no longer installs, fails here, days before a release would.
     runs-on: windows-latest
     needs: test
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12", cache: pip }
-      - run: python -m pip install -r requirements.txt pyinstaller
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        # pip 25.3 or later hash-checks build tools through --build-constraint (docs/RELEASING.md, "The lock file")
+        with: { python-version: "3.12", pip-version: "26.3", cache: pip, cache-dependency-path: requirements-lock.txt }
+      - name: Install the release's locked dependencies (every file hash-checked)
+        run: python -m pip install --require-hashes --build-constraint requirements-lock.txt -r requirements-lock.txt
       - name: Stamp the build
         shell: pwsh
         run: '"BUILD_VERSION = `"0.0.0-ci.${{ github.run_number }}`"" | Out-File -FilePath pomona/_build.py -Encoding utf8'
