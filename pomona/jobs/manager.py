@@ -7,7 +7,6 @@ import json
 import logging
 import queue
 import shutil
-import tempfile
 import threading
 import time
 import traceback
@@ -636,99 +635,6 @@ class Manager:
             "checks": {k: checks.get(k) for k in ("flags", "notes")},
         }
 
-    # ---- single tracks ---------------------------------------------------------------------------------------
-    async def _job_replace(self, job):
-        new, tid = Path(job.params["file"]), str(job.params["id"])
-        if not new.is_file():  # noqa: ASYNC240 - WP15 moves file I/O out of the device session
-            raise SyncError(f"not a file: {new}")
-        async with self._ipod(job) as ip:
-            allrows = plan.find_items(ip.bdir)
-            old = next((t for t in allrows if str(t["sync_id"]) == tid), None)
-            if not old:
-                raise SyncError("that track is no longer on the iPod")
-            album_rows = [t for t in allrows if t["album_pid"] == old["album_pid"]]
-            stage = Path(tempfile.mkdtemp(prefix="pomona_new_"))
-            job.temp_paths.append(stage)
-            shutil.copy2(new, stage / new.name)
-            work = config.WORK / f"replace_{job.uid}"
-            rules = config.rules()
-            opts, _checks = albumcheck.decide(
-                stage,
-                rules,
-                genre_arg=job.params.get("genre"),
-                library_genre=lambda a: jobs.library_genre(ip.bdir, a),
-                cache_dir=config.CACHE,
-                log=job.say,
-            )
-            opts.update(album=old["album"], album_artist=old["album_artist"], track_override=old["track"])
-            if not opts.get("genre"):  # fall back to the album's own genre on the iPod
-                lg = syncplan.ipod_album(ip.bdir, old["album"], old["album_artist"])
-                gs = [t["genre"] for t in lg if t.get("genre")]
-                if gs:
-                    opts["genre"] = max(set(gs), key=gs.count)
-            if work.exists():
-                shutil.rmtree(work)
-            rep = tagclean.clean_album(stage, work, opts)
-            rows = plan.read_album_folder(work)
-            r = rows[0]
-            job.say(
-                f"  out: {old['album']} #{old['track']:02d} {old['title']} "
-                f"({jobs._mmss(old['total_time_ms'])}, {old['play_count_user'] or 0} plays)"
-            )
-            job.say(
-                f"  in:  #{r['track']:02d} {r['title']} - {r['artist']} "
-                f"({jobs._mmss(r['total_time_ms'])}, {r['bit_rate']} kbps)"
-            )
-            carry = {} if job.params.get("new_date") else {r["path"]: jobs._carry(old)}
-            alloc = plan.art_id_allocator(ip.db, ip.artdb_next, state_file=config.state_file())
-            ins, assets, _ = plan.plan_inserts(
-                ip.db,
-                rows,
-                art_alloc=alloc,
-                album_pid=old["album_pid"],
-                track_count=old["track_count"] or 0,
-                carry=carry,
-            )
-            ops = plan.plan_deletes(ip.db, [old]) + ins[1:]
-            await ip.run(ops, assets)
-            d = await ip.reread()
-            try:
-                after = [t for t in plan.find_items(d) if t["album_pid"] == old["album_pid"]]
-                db2 = plan.read_db(d)
-                await pipeline.snapshot(self, d, ip)
-            finally:
-                shutil.rmtree(d, ignore_errors=True)
-            now = [t for t in after if t["track"] == old["track"]]
-            ok = (
-                len(now) == 1
-                and now[0]["title"] == r["title"]
-                and str(now[0]["sync_id"]) != tid
-                and len(after) == len(album_rows)
-                and db2["anchor"] == ip.anchor
-            )
-            job.verdict = "PASS" if ok else "CHECK"
-            job.say(
-                f"on the iPod: #{old['track']:02d} is now '{now[0]['title'] if now else 'MISSING'}' "
-                f"({'cover' if now and now[0]['art_token'] else 'no cover'}); anchor {db2['anchor']} -> {job.verdict}"
-            )
-            if ok and rules.get("write_back_to_source", True):
-                try:
-                    tagwriteback.write_back(
-                        work,
-                        new.parent,
-                        jobs.tag_backup_dir(job),
-                        names={t["out_file"]: t["file"] for t in rep["tracks"]},
-                        log=job.say,
-                    )
-                except Exception as e:
-                    job.keep_work = True
-                    job.say(
-                        f"write-back failed ({e}); the iPod is fine. Close any app using the file and replace again."
-                    )
-            shutil.rmtree(stage, ignore_errors=True)
-        config.prune_backups()
-        return {"tag_report": rep}
-
     # ---- device presence ------------------------------------------------------------------------------------
     def poll_device(self):
         if self.fake:
@@ -775,21 +681,3 @@ class Manager:
                 time.sleep(every)
 
         threading.Thread(target=loop, daemon=True, name="watch").start()
-
-
-def _carry(old: dict) -> dict:
-    return {
-        "date_added": plan.mac_time(old["date_added"]),
-        "stats": {
-            "play_count_user": int(old["play_count_user"] or 0),
-            "play_count_recent": int(old["play_count_recent"] or 0),
-            "skip_count_user": int(old["skip_count_user"] or 0),
-            "skip_count_recent": int(old["skip_count_recent"] or 0),
-            "has_been_played": bool(old["has_been_played"]),
-        },
-    }
-
-
-def _mmss(ms):
-    s = int((ms or 0) / 1000)
-    return f"{s // 60}:{s % 60:02d}"

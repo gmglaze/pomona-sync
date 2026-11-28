@@ -4,6 +4,7 @@ moves the sync anchor. Previews (no iPod needed) run beside the queue.
 Device jobs: refresh, send (new album, or update an album already on the iPod), replace, remove.
 Every device job backs up the iPod's database first, reads the iPod back afterwards and verifies.
 
+  album.py    album work shared by send, replace and the preview
   model.py    a Job, the kinds of job (contract C4) and their unique ids (C2)
   host.py     the computer's side: whether iTunes is open, the latest backup, an artist's usual genre
   manager.py  the Manager: the device queue, the preview pool, the registry (C5), the carried-over queue, the watcher
@@ -16,8 +17,10 @@ import subprocess as subprocess  # jobs.subprocess, as before the split: a test 
 
 from ..core.atcsync import SyncError as SyncError
 from ..core.ipodsession import Ipod as Ipod
+from .album import carry as _carry
+from .album import mmss as _mmss
 from .host import IS_WINDOWS, _itunes, _itunes_lock, itunes_running, latest_backup, library_genre
-from .manager import Manager, _carry, _mmss
+from .manager import Manager
 from .model import (
     ACTIVE,
     CARRY_KINDS,
