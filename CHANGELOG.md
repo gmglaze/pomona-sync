@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Cover art from Apple's catalogue is fetched only from https addresses.
+- Python 3.12 is now the lowest supported version for running from source (Pomona.bat checks it).
+- Development: every GitHub Action is pinned to a commit, and each CI job gets only the permissions it needs; only
+  the release job may write. The installer is built only from a hashed lock file (requirements-lock.txt, Windows,
+  Python 3.12), with Inno Setup 6.7.4 pinned by SHA-256, and CI's Windows build installs the same lock on every push.
+  CI adds CodeQL (Python and JavaScript), bandit and pip-audit, and runs the tests on Python 3.12 and 3.13 on
+  Windows and Linux. Dependabot proposes weekly grouped updates.
 - The window gets the API token in its address fragment (#t=), which is never sent to the server; the token is in
   no page or log any more (defect 2). Every response sends a strict Content-Security-Policy: scripts only from the
   app's own files, no inline script, event handlers or eval, images only from the app or data: URLs, no framing
