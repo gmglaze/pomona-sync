@@ -61,7 +61,7 @@ function coverHtml(tok, label, extra = "") {
 /* ---------- status / device ---------- */
 async function poll() {
   try {
-    const st = await api("status"); S.status = st; renderDevice(); renderActBadge(st.active || []);
+    const st = await api("status"); S.status = st; renderDevice(); renderActBadge(st.active || []); renderUpdate(st.update);
     if (st.pending_paths && st.pending_paths.length) handlePaths(st.pending_paths);
     if (st.active.length || S.watching.size || S.view === "activity") {
       S.jobs = await api("jobs");
@@ -432,9 +432,32 @@ function confirmReplace(id, file) {
   });
 }
 
+
+/* ---------- updates ---------- */
+function renderUpdate(u) {
+  const b = $("#btn-update"); if (!b) return;
+  const show = u && ["ready", "downloading", "available"].includes(u.state) && u.latest;
+  b.classList.toggle("hidden", !show); if (!show) return;
+  b.classList.toggle("busy", u.state !== "ready" || u.after_sync);
+  b.innerHTML = u.after_sync ? `Updating to ${esc(u.latest)}<small>as soon as the current sync is done</small>`
+    : u.state === "ready" ? `Update ready: ${esc(u.latest)}<small>Click to restart with it</small>`
+    : u.state === "downloading" ? `Downloading ${esc(u.latest)}<small>${u.progress || 0}%</small>`
+    : `${esc(u.latest)} is available<small>Install it from the Releases page</small>`;
+  b.onclick = u.state === "ready" && !u.after_sync ? async () => {
+    const r = await api("update", {action: "apply"});
+    if (r.result !== "installing") toast(r.result === "after the current sync" ? "Pomona will update when the current sync is done." : r.result);
+  } : null;
+}
+
 /* ---------- settings ---------- */
 const THEMES = [["midnight", "Midnight", "#102A43", "#E8A33D"], ["graphite", "Graphite", "#222226", "#0A84FF"], ["daylight", "Daylight", "#FFFFFF", "#FA2D48"],
                 ["aurora", "Aurora", "#1E1633", "#C084FC"], ["forest", "Forest", "#15241F", "#34D399"]];
+function updLine() {
+  const u = (S.status || {}).update; if (!u) return "";
+  const when = u.checked ? new Date(u.checked * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}) : "not yet";
+  const st = u.state === "error" ? `Last check failed: ${u.error}` : u.latest ? `${u.latest} found` : "You have the latest";
+  return `Pomona ${u.current}. ${st} (checked ${when}). Automatic: every ${u.channel === "staging" ? "5 minutes" : "4 hours"}.`;
+}
 async function openSettings() {
   const cur = await api("settings");
   const st = cur.settings, ru = cur.rules;
@@ -449,7 +472,17 @@ async function openSettings() {
     ${tog("catalog", "Check albums against Apple's catalogue", "Official titles, explicit flags, missing tracks.")}
     ${tog("fetch_cover", "Use Apple's cover when an album has none", "Exact album matches only.")}
     ${tog("lyrics", "Screen published lyrics for explicit words", "Counts only; lyrics are never stored or shown.")}
+    <p>Updates</p>
+    <div class="set-row"><span>Release channel<small>Production gets full releases. Staging also gets test builds before they are released.</small></span>
+      <select id="s-ch">${[["production", "Production"], ["staging", "Staging (test builds)"]].map(([v, l]) => `<option value="${v}" ${(st.update_channel || "production") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+    <div class="set-row"><span>Check for updates<small id="s-upd-line">${updLine()}</small></span>
+      <span class="row2" style="gap:8px;flex:0 0 auto"><select id="s-um">${[[0, "Automatic"], [5, "Every 5 minutes"], [60, "Every hour"], [240, "Every 4 hours"], [1440, "Once a day"]].map(([v, l]) => `<option value="${v}" ${+(st.update_minutes || 0) === v ? "selected" : ""}>${l}</option>`).join("")}</select>
+      <button id="s-chk">Check now</button></span></div>
     <div class="btns"><button class="primary" id="s-done">Done</button></div>`, m => {
+    $("#s-ch", m).onchange = e => api("settings", {settings: {update_channel: e.target.value}});
+    $("#s-um", m).onchange = e => api("settings", {settings: {update_minutes: +e.target.value}});
+    $("#s-chk", m).onclick = async () => { await api("update", {action: "check"}); $("#s-upd-line", m).textContent = "Checking…";
+      setTimeout(() => { const l = $("#s-upd-line", m); if (l) l.textContent = updLine(); }, 4000); };
     m.classList.add("wide");
     $$(".sw", m).forEach(x => x.onclick = async () => { $$(".sw", m).forEach(y => y.classList.remove("on")); x.classList.add("on");
       document.documentElement.dataset.theme = x.dataset.k; await api("settings", {settings: {theme: x.dataset.k}}); });

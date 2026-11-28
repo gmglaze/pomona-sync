@@ -9,6 +9,7 @@ and no tracking.
 |---|---|---|---|
 | Apple's public iTunes Search API | artist, album and song names | official titles, explicit flags, genre, a missing cover | Settings: "Check albums against Apple's catalogue" |
 | lrclib.net | artist, song and album name, song length | counting strong words in the published lyrics (the lyrics are never stored or shown) | Settings: "Screen published lyrics for explicit words" |
+| GitHub (api.github.com) | nothing about you: a request for the list of Pomona releases, with the app version | automatic updates | Settings: Updates |
 
 Your device's library, your files and folder names stay on your computer. Device database backups, reports and
 caches live in `%LOCALAPPDATA%\Pomona`.

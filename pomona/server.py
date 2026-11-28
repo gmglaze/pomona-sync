@@ -18,6 +18,7 @@ class App:
         self.fetcher = library.ArtFetcher() if not fake else None
         self.jobs = jobs.Manager(art=self.fetcher, fake_device=fake, wait_for_device=True, keep_queue=True)
         self.window = None          # set by the desktop shell (pywebview) for native dialogs
+        self.updater = None         # set by the desktop shell: updates from GitHub Releases
         self.on_theme = None        # set by the desktop shell: recolours the title bar when the theme changes
         self.pending = []           # paths handed over by a second launch or a drop
         self.fake = fake
@@ -30,7 +31,8 @@ class App:
         pend, self.pending = self.pending, []
         return {"version": __version__, "device": self.jobs.device, "itunes_running": jobs.itunes_running(),
                 "snapshot": {k: s.get(k) for k in ("taken", "stats", "device", "space", "anchor")} if s else None,
-                "active": active, "pending_paths": pend, "fake": self.fake}
+                "active": active, "pending_paths": pend, "fake": self.fake,
+                "update": self.updater.view() if self.updater else None}
 
     def library(self):
         s = self.jobs.snapshot or {"songs": [], "albums": []}
@@ -187,10 +189,15 @@ def make_handler(app: App):
                         try: app.on_theme(body["settings"]["theme"])
                         except Exception: pass
                     if body.get("rules"): config.save_rule_switches(body["rules"])
+                    if app.updater and ({"update_channel", "update_minutes"} & set(body.get("settings", {}))): app.updater.check_soon()
                     return self._send(200, {"settings": config.settings(), "rules": config.rule_switches()})
                 if kind in ("preview", "send", "replace", "remove", "refresh", "flag_explicit", "fix_covers"):
                     return self._send(200, app.submit(kind, body))
                 if kind == "cancel": return self._send(200, {"ok": app.jobs.cancel(int(body["id"]))})
+                if kind == "update":
+                    if not app.updater: return self._send(200, {"result": "updates are off in this mode"})
+                    if body.get("action") == "apply": return self._send(200, {"result": app.updater.apply()})
+                    app.updater.check_soon(); return self._send(200, {"result": "checking"})
                 if kind == "resolve": return self._send(200, app.resolve(body.get("names", [])))
                 if kind == "pick": return self._send(200, {"path": app.pick(body.get("kind", "folder"))})
                 if kind == "open":

@@ -69,7 +69,8 @@ def prune_backups():
 
 
 DEFAULTS = {"theme": "midnight", "auto_refresh_minutes": 5, "show_plays": False,
-            "song_sort": {"k": "album", "dir": 1}, "album_sort": "artist"}
+            "song_sort": {"k": "album", "dir": 1}, "album_sort": "artist",
+            "update_channel": "production", "update_minutes": 0}   # 0: 5 minutes on staging, 4 hours on production
 
 
 def settings() -> dict:

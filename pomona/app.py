@@ -85,7 +85,20 @@ def run(paths=None, fake=False, port=0):
             import ctypes; ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
         except Exception:
             pass
+    from .updater import Updater, installed
+    pre = Updater()
+    if not fake and installed() and pre.ready_installer():   # downloaded earlier: install it before the window opens
+        log.info("start-up update: %s", pre.apply("start-up"))   # when it installs, this process ends here
+    pre.cleanup()
     app = App(fake=fake)
+    def quit_for_update():
+        log.info("closing for the update")
+        try: app.jobs._save_queue()
+        except Exception: pass
+        logging.shutdown(); os._exit(0)
+    app.updater = Updater(busy=lambda: any(j.device and j.state == "running" for j in app.jobs.jobs.values()),
+                          exit_app=quit_for_update)
+    if not fake: app.updater.start()
     httpd = serve(app, port)
     url = f"http://127.0.0.1:{httpd.server_address[1]}/"
     app.pending.extend(paths)

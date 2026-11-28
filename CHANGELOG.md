@@ -4,6 +4,14 @@
 
 First public version, renamed from its working title.
 
+New in 1.0.0-rc.4:
+
+- Automatic updates from GitHub Releases: checked at start-up and then every 4 hours (production) or 5 minutes
+  (staging), downloaded in the background and verified against the published SHA-256, installed silently at the next
+  start-up or when you click the update button. Never during a sync. Settings: release channel, how often to check,
+  Check now.
+- Each release publishes Pomona-Setup.exe.sha256 next to the installer; each build knows its full version.
+
 Staging fixes in 1.0.0-rc.3:
 
 - rc.2 would not start (a window set-up function was deleted by mistake). Restored, and two new checks would have

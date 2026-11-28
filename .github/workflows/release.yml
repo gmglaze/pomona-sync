@@ -31,6 +31,13 @@ jobs:
       - run: python -m pytest -q
         env: { POMONA_DATA: "${{ runner.temp }}/pomona-data" }
 
+      - name: Stamp the build with its full version
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}".TrimStart("v")
+          "BUILD_VERSION = `"$tag`"" | Out-File -FilePath pomona/_build.py -Encoding utf8
+          Get-Content pomona/_build.py
+
       - name: Build the app
         run: >
           pyinstaller --noconfirm --windowed --name Pomona --icon pomona/ui/pomona.ico
@@ -39,7 +46,7 @@ jobs:
           --collect-all pymobiledevice3 --collect-all webview
           --hidden-import plan --hidden-import atcsync --hidden-import grappa --hidden-import ipodsession
           --hidden-import tagclean --hidden-import tagwriteback --hidden-import albumcheck --hidden-import catalog
-          --hidden-import cover --hidden-import lyricscheck --hidden-import mp3info
+          --hidden-import cover --hidden-import lyricscheck --hidden-import mp3info --hidden-import pomona._build
           Pomona.pyw
 
       - name: Smoke test the build
@@ -56,9 +63,14 @@ jobs:
           if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress; }
           & $iscc /DAppVersion=$env:APP_VERSION /DSourceDir=..\dist\Pomona installer\pomona.iss
           if (!(Test-Path dist/Pomona-Setup.exe)) { throw "no installer was built" }
+          $h = (Get-FileHash dist/Pomona-Setup.exe -Algorithm SHA256).Hash.ToLower()
+          "$h  Pomona-Setup.exe" | Out-File -FilePath dist/Pomona-Setup.exe.sha256 -Encoding ascii -NoNewline
+          Get-Content dist/Pomona-Setup.exe.sha256
 
       - uses: softprops/action-gh-release@v2
         with:
-          files: dist/Pomona-Setup.exe
+          files: |
+            dist/Pomona-Setup.exe
+            dist/Pomona-Setup.exe.sha256
           prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: true

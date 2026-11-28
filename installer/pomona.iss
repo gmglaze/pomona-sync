@@ -48,8 +48,15 @@ Name: "{usersendto}\Pomona"; Filename: "{app}\Pomona.exe"; Tasks: sendto
 
 [Run]
 Filename: "{app}\Pomona.exe"; Description: "Open Pomona"; Flags: nowait postinstall skipifsilent
+; a silent update started by Pomona itself (/RELAUNCH=1) reopens the app when it is done
+Filename: "{app}\Pomona.exe"; Flags: nowait; Check: IsRelaunch
 
 [Code]
+function IsRelaunch(): Boolean;
+begin
+  Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
+end;
+
 function AppleDeviceServicePresent(): Boolean;
 var
   Names: TArrayOfString;

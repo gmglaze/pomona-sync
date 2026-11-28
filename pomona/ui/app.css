@@ -197,3 +197,10 @@ label.opt{display:flex;gap:9px;align-items:flex-start;padding:9px 0;color:var(--
 .imp-menu button{display:grid;grid-template-columns:20px 1fr;grid-template-rows:auto auto;column-gap:10px;text-align:left;background:none;border:0;padding:8px 10px;border-radius:7px;color:var(--text)}
 .imp-menu button:hover{background:var(--hover)} .imp-menu button svg{grid-row:1 / span 2;width:18px;height:18px;align-self:center;color:var(--muted)}
 .imp-menu small{grid-column:2;color:var(--dim);font-size:11.5px}
+
+/* update button (sidebar) */
+.upd{display:flex;flex-direction:column;align-items:flex-start;gap:1px;width:100%;margin-bottom:8px;padding:8px 12px;border-radius:10px;border:0;
+  background:var(--accent);color:var(--on-accent,#102A43);font-weight:600;text-align:left;cursor:pointer}
+.upd small{font-weight:400;opacity:.8;font-size:11.5px}
+.upd.busy{background:transparent;color:var(--text);border:1px dashed var(--accent);cursor:default}
+.upd.hidden{display:none}

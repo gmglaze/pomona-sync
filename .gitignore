@@ -43,3 +43,6 @@ app.log
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# written by the release build
+pomona/_build.py
