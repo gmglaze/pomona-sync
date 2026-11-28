@@ -24,7 +24,7 @@
   pomona renumber SYNC_ID=N ...            fix track numbers in place
   pomona remove-duplicates [--yes]         remove exact second copies inside albums
 
-Without --yes, send / replace / remove only show what they would do."""
+Without --yes, send / replace / remove only show what they would do."""  # noqa: E501 - argparse prints this as written
 
 import argparse
 import os
@@ -164,7 +164,8 @@ def main(argv=None):
         d = m.poll_device()
         s = m.snapshot
         print(
-            f"iPod: {'connected' if d['connected'] else 'not connected'}{' (' + d['error'] + ')' if d.get('error') else ''}; "
+            f"iPod: {'connected' if d['connected'] else 'not connected'}"
+            f"{' (' + d['error'] + ')' if d.get('error') else ''}; "
             f"iTunes running: {jobs.itunes_running()}"
         )
         if s:
@@ -183,7 +184,8 @@ def main(argv=None):
         if a.album:
             for t in sorted(_find(s, album=a.album), key=lambda t: t["track"]):
                 print(
-                    f"{t['track']:3d}  {t['title'][:48]:48s}  {t['artist'][:28]:28s}  {_fmt(t['ms']):>6s}  {'' if t['art'] else 'no cover'}  id {t['id']}"
+                    f"{t['track']:3d}  {t['title'][:48]:48s}  {t['artist'][:28]:28s}  "
+                    f"{_fmt(t['ms']):>6s}  {'' if t['art'] else 'no cover'}  id {t['id']}"
                 )
             return 0
         rows = s["albums"]
@@ -275,7 +277,8 @@ def main(argv=None):
         by = {x["id"]: x for x in s["songs"]}
         for i in ids:
             print(
-                f"  {'removing' if a.yes else 'would remove'} extra copy: {by[i]['album']} #{by[i]['track']:02d} {by[i]['title']}"
+                f"  {'removing' if a.yes else 'would remove'} extra copy: "
+                f"{by[i]['album']} #{by[i]['track']:02d} {by[i]['title']}"
             )
         if not ids:
             print("no duplicate copies")
@@ -291,7 +294,8 @@ def main(argv=None):
             return 1
         for t in hits:
             print(
-                f"  {'removing' if a.yes else 'would remove'}: {t['album']} #{t['track']:02d} {t['title']} - {t['artist']}"
+                f"  {'removing' if a.yes else 'would remove'}: "
+                f"{t['album']} #{t['track']:02d} {t['title']} - {t['artist']}"
             )
         if not hits:
             print("nothing matches")
@@ -329,7 +333,8 @@ def _restore_tags(where, only=None, apply=False, into=None):
 
 
 def _selfcheck(out=None):
-    """Import every module the app loads when it talks to a device, so a build that left one out fails before release."""
+    """Import every module the app loads when it talks to a device,
+    so a build that left one out fails before release."""
     import importlib
     import traceback
 

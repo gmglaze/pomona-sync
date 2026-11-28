@@ -326,13 +326,17 @@ class SimDevice:
         )
         rows = self.query(
             """
-            select s.sync_id, i.item_pid, e.title, ia.item_artist, a.album, i.album_pid, aa.album_artist, g.genre, e.year,
-                   i.track_number, e.content_rating, e.total_time_ms, e.file_size, b.path || '/' || e.location, st.play_count_user,
-                   i.date_added, (select t.artwork_token from artwork_token t where t.entity_pid=i.item_pid and t.entity_type=0),
-                   (select bt.available_artwork_token from best_artwork_token bt where bt.entity_pid=i.item_pid and bt.entity_type=0
+            select s.sync_id, i.item_pid, e.title, ia.item_artist, a.album, i.album_pid, aa.album_artist, g.genre,
+                   e.year, i.track_number, e.content_rating, e.total_time_ms, e.file_size,
+                   b.path || '/' || e.location, st.play_count_user, i.date_added,
+                   (select t.artwork_token from artwork_token t where t.entity_pid=i.item_pid and t.entity_type=0),
+                   (select bt.available_artwork_token from best_artwork_token bt
+                      where bt.entity_pid=i.item_pid and bt.entity_type=0
                       and bt.available_artwork_token != ''), i.media_type, e.bpm
-            from item i join item_extra e using(item_pid) join item_store s using(item_pid) left join album a on a.album_pid=i.album_pid
-            left join album_artist aa on aa.album_artist_pid=i.album_artist_pid left join item_artist ia on ia.item_artist_pid=i.item_artist_pid
+            from item i join item_extra e using(item_pid) join item_store s using(item_pid)
+            left join album a on a.album_pid=i.album_pid
+            left join album_artist aa on aa.album_artist_pid=i.album_artist_pid
+            left join item_artist ia on ia.item_artist_pid=i.item_artist_pid
             left join genre g on g.genre_id=i.genre_id left join item_stats st using(item_pid)
             left join base_location b on b.base_location_id=i.base_location_id
             where ? is null or a.album = ? order by a.album, i.track_number""",
@@ -353,8 +357,10 @@ class SimDevice:
     def cover(self, sync_id):
         """The cover image the iPod shows for a track (bytes), or None."""
         r = self.query(
-            """select a.relative_path from item_store s join best_artwork_token bt on bt.entity_pid=s.item_pid and bt.entity_type=0
-                          join artwork a on a.artwork_token=bt.available_artwork_token where s.sync_id=? and s.sync_id != 0""",
+            """select a.relative_path from item_store s
+                          join best_artwork_token bt on bt.entity_pid=s.item_pid and bt.entity_type=0
+                          join artwork a on a.artwork_token=bt.available_artwork_token
+                          where s.sync_id=? and s.sync_id != 0""",
             int(sync_id),
         )
         return self.tree.files.get(artwork_path(r[0][0])) if r else None

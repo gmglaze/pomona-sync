@@ -62,7 +62,8 @@ class _Refused(Exception):
 
 
 def current_version() -> str:
-    """The full version of this build, e.g. 1.0.0-rc.4 (the release build writes _build.py); from source, __version__."""
+    """The full version of this build, e.g. 1.0.0-rc.4 (the release build writes _build.py);
+    from source, __version__."""
     try:
         from ._build import BUILD_VERSION
 
@@ -81,7 +82,8 @@ def parse(v: str):
 
 
 def pick(releases: list, channel: str):
-    """The newest release this channel may install that carries the installer, its checksum and its signature, or None."""
+    """The newest release this channel may install that carries the installer, its checksum and its signature,
+    or None."""
     best = None
     for r in releases or []:
         if r.get("draft"):
@@ -361,7 +363,8 @@ class Updater:
                 got += len(b)
                 if got > limit:
                     raise _Refused(
-                        f"the download of {tag} ran past {'its listed size' if listed else _mb(MAX_DOWNLOAD)}, so it was thrown away"
+                        f"the download of {tag} ran past {'its listed size' if listed else _mb(MAX_DOWNLOAD)}, "
+                        "so it was thrown away"
                     )
                 f.write(b)
                 h.update(b)

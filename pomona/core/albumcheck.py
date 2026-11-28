@@ -60,7 +60,8 @@ def decide(src: Path, rules: dict, genre_arg: str = None, library_genre=None, ca
         lookups = [t for t in local if not (cr.get("skip_remixes_in_batches", True) and remix.search(t["title"]))]
         if per_track and len(lookups) < len(local):
             log(
-                f"Apple catalogue: looking up {len(lookups)} of {len(local)} tracks (DJ remixes and edits aren't in Apple's catalogue)"
+                f"Apple catalogue: looking up {len(lookups)} of {len(local)} tracks "
+                "(DJ remixes and edits aren't in Apple's catalogue)"
             )
         cat = (
             catalog.lookup_tracks(lookups, cache_dir, cr.get("country", "us"))
@@ -83,7 +84,8 @@ def decide(src: Path, rules: dict, genre_arg: str = None, library_genre=None, ca
                 "explicit and clean editions" if ed["explicit"] and ed["clean"] else (c.get("explicitness") or "?")
             )
             log(
-                f"Apple catalogue: matched {len(cat['tracks'])} of {len(local)} tracks of '{c['name']}' ({c['genre']}, {c['year']}, {edition})"
+                f"Apple catalogue: matched {len(cat['tracks'])} of {len(local)} tracks of '{c['name']}' "
+                f"({c['genre']}, {c['year']}, {edition})"
                 + (f"; not in this folder: {', '.join(cat['missing'])}" if cat["missing"] else "")
                 + (
                     f"; no match for track(s) {', '.join(f'{n:02d}' for n in cat['unmatched'])}"
@@ -113,7 +115,8 @@ def decide(src: Path, rules: dict, genre_arg: str = None, library_genre=None, ca
                 if per_track or both:
                     why = "Apple also sells a clean version" if (both or t.get("both_editions")) else "download batch"
                     f["flags"].append(
-                        f"{n:02d} {t['title']}: explicit in Apple's original; {why}, so run the explicit detector to tell which this copy is"
+                        f"{n:02d} {t['title']}: explicit in Apple's original; {why}, "
+                        "so run the explicit detector to tell which this copy is"
                     )
                 else:
                     f["explicit"].append(n)
@@ -145,7 +148,8 @@ def decide(src: Path, rules: dict, genre_arg: str = None, library_genre=None, ca
             strong_tracks += bool(r.get("strong"))
             if r.get("strong") and re.search(r"\bCLEAN\s*$", t["title"]):
                 f["notes"].append(
-                    f"{t['n']:02d} {title}: published lyrics have strong words; this copy is marked CLEAN, so not flagged"
+                    f"{t['n']:02d} {title}: published lyrics have strong words; "
+                    "this copy is marked CLEAN, so not flagged"
                 )
             if (
                 r.get("strong")
@@ -154,7 +158,8 @@ def decide(src: Path, rules: dict, genre_arg: str = None, library_genre=None, ca
                 and not any(x.startswith(f"{t['n']:02d} ") for x in f["flags"])
             ):
                 f["flags"].append(
-                    f"{t['n']:02d} {title}: published lyrics have {r['strong']} strong word(s) ({', '.join(x for x in r['labels'])}) "
+                    f"{t['n']:02d} {title}: published lyrics have {r['strong']} strong word(s) "
+                    f"({', '.join(x for x in r['labels'])}) "
                     "but Apple doesn't flag it; run the explicit detector"
                 )
         errs = sum(1 for x in f["lyrics"].values() if x.get("error"))

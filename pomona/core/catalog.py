@@ -1,6 +1,7 @@
 """Apple catalogue lookup for an album (the public iTunes Search API; no account or key).
 
-Finds the album (search, then the artist's full album list, since search can hide explicit editions), matches each local track by title, duration and track number, and returns Apple's official
+Finds the album (search, then the artist's full album list, since search can hide explicit editions), matches each
+local track by title, duration and track number, and returns Apple's official
 titles (in the house style), explicit flags, genre, release year, whether Apple sells both explicit and
 clean editions, and any tracks missing from the folder. Responses are cached on disk; any network trouble
 returns a result with "ok": False and the uploader carries on with its local rules.
@@ -103,16 +104,16 @@ def match_tracks(local: list, apple: list) -> dict:
     """local: [{"n", "title", "artist", "duration"}]; apple: song results. -> {local n: apple song}"""
     multi_disc = len({a.get("discNumber", 1) for a in apple}) > 1
     pairs = []
-    for l in local:
-        lguests = {_key(x) for x in re.split(r";|&|,", l.get("artist") or "")} - {""}
+    for lt in local:
+        lguests = {_key(x) for x in re.split(r";|&|,", lt.get("artist") or "")} - {""}
         for j, a in enumerate(apple):
-            ts = SequenceMatcher(None, title_key(l["title"]), title_key(a.get("trackName", ""))).ratio()
-            dd = abs((l.get("duration") or 0) - a.get("trackTimeMillis", 0) / 1000) if l.get("duration") else 99
+            ts = SequenceMatcher(None, title_key(lt["title"]), title_key(a.get("trackName", ""))).ratio()
+            dd = abs((lt.get("duration") or 0) - a.get("trackTimeMillis", 0) / 1000) if lt.get("duration") else 99
             ds = 1.0 if dd <= 2.5 else 0.5 if dd <= 6 else 0.0
-            num = 1.0 if (l["n"] == a.get("trackNumber") and not multi_disc) else 0.0
+            num = 1.0 if (lt["n"] == a.get("trackNumber") and not multi_disc) else 0.0
             guest = 1.0 if _guests(a.get("trackName", "")) & lguests else 0.0
             if ts >= 0.8 or (ts >= 0.5 and ds >= 0.5) or (num and ds == 1.0 and ts >= 0.3):
-                pairs.append((ts * 0.55 + ds * 0.25 + num * 0.1 + guest * 0.1, l["n"], j))
+                pairs.append((ts * 0.55 + ds * 0.25 + num * 0.1 + guest * 0.1, lt["n"], j))
     pairs.sort(reverse=True)
     used_l, used_a, out = set(), set(), {}
     for _score, n, j in pairs:
@@ -125,7 +126,8 @@ def match_tracks(local: list, apple: list) -> dict:
 
 
 def lookup_album(album_artist: str, album: str, local: list, cache_dir: Path, country: str = "us") -> dict:
-    """-> {"ok": bool, "reason", "collection": {...}, "editions": {...}, "tracks": {n: {...}}, "unmatched": [...], "missing": [...]}"""
+    """-> {"ok": bool, "reason", "collection": {...}, "editions": {...}, "tracks": {n: {...}},
+    "unmatched": [...], "missing": [...]}"""
     res = {"ok": False, "reason": None}
     try:
         cands = {}
@@ -211,7 +213,7 @@ def lookup_album(album_artist: str, album: str, local: list, cache_dir: Path, co
                 }
                 for n, a in m.items()
             },
-            unmatched=[l["n"] for l in local if l["n"] not in m],
+            unmatched=[lt["n"] for lt in local if lt["n"] not in m],
             missing=[
                 f"{a.get('trackNumber'):02d}. {house_title(a.get('trackName', ''))}"
                 for a in songs
@@ -229,25 +231,25 @@ def lookup_tracks(local: list, cache_dir: Path, country: str = "us") -> dict:
     Titles are only taken when they agree with the local title apart from case, punctuation and the feat. credit."""
     res = {"ok": False, "reason": None, "mode": "tracks", "tracks": {}, "unmatched": []}
     try:
-        for l in local:
-            artist = re.split(r";|&|,| x | feat\.? ", l.get("artist") or "", flags=re.I)[0].strip()
+        for lt in local:
+            artist = re.split(r";|&|,| x | feat\.? ", lt.get("artist") or "", flags=re.I)[0].strip()
             q = urllib.parse.urlencode(
-                {"term": f"{artist} {title_key(l['title'])}", "entity": "song", "country": country, "limit": 25}
+                {"term": f"{artist} {title_key(lt['title'])}", "entity": "song", "country": country, "limit": 25}
             )
             songs = [
                 s
                 for s in get_json(f"{API}/search?{q}", cache_dir).get("results", [])
                 if s.get("kind") == "song"
                 and artist_ok(artist, s.get("artistName", ""))
-                and title_key(s.get("trackName", "")) == title_key(l["title"])
-                and (not l.get("duration") or abs(l["duration"] - s.get("trackTimeMillis", 0) / 1000) <= 6)
+                and title_key(s.get("trackName", "")) == title_key(lt["title"])
+                and (not lt.get("duration") or abs(lt["duration"] - s.get("trackTimeMillis", 0) / 1000) <= 6)
             ]
             if not songs:
-                res["unmatched"].append(l["n"])
+                res["unmatched"].append(lt["n"])
                 continue
             kinds = {s.get("trackExplicitness") for s in songs}
             pick = next((s for s in songs if s.get("trackExplicitness") == "explicit"), songs[0])
-            res["tracks"][l["n"]] = {
+            res["tracks"][lt["n"]] = {
                 "apple_title": pick.get("trackName"),
                 "title": house_title(pick.get("trackName", "")),
                 "explicit": pick.get("trackExplicitness"),

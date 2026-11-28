@@ -68,7 +68,8 @@ def secret_key_text(seed: bytes, key_id: bytes) -> str:
 
 
 def load_secret_key(text: str):
-    """(key id, Ed25519PrivateKey) from a minisign secret key file's text or its base64 line; ValueError if it isn't one."""
+    """(key id, Ed25519PrivateKey) from a minisign secret key file's text or its base64 line;
+    ValueError if it isn't one."""
     lines = [
         ln.strip() for ln in (text or "").strip().splitlines() if ln.strip() and not ln.startswith("untrusted comment:")
     ]

@@ -48,14 +48,16 @@ def ipod_album(dbdir: Path, album: str, album_artist: str) -> list:
             fmt = {
                 pid: (br, sr)
                 for pid, br, sr in c.execute(
-                    "select item_pid, bit_rate, sample_rate from item_playback where item_pid in (select value from json_each(?))",
+                    "select item_pid, bit_rate, sample_rate from item_playback "
+                    "where item_pid in (select value from json_each(?))",
                     (pids,),
                 )
             }
             extra = {
                 pid: (g, y, b, cr)
                 for pid, g, y, b, cr in c.execute(
-                    """select i.item_pid, g.genre, e.year, e.bpm, e.content_rating from item i join item_extra e using(item_pid)
+                    """select i.item_pid, g.genre, e.year, e.bpm, e.content_rating
+                    from item i join item_extra e using(item_pid)
                     left join genre g on g.genre_id=i.genre_id where i.item_pid in (select value from json_each(?))""",
                     (pids,),
                 )
@@ -181,7 +183,10 @@ def plan_album(cleaned: list, sizes: dict, ipod: list, remove_missing: bool = Fa
             actions.append({**base, "action": "replace", "reasons": [why]})
             continue
         if not (identical or same_audio(t, old)):
-            why = f"different audio ({_mmss(old['total_time_ms'])} {old.get('bit_rate') or '?'} kbps on the iPod, {_mmss(t['total_time_ms'])} {t['bit_rate']} kbps here)"
+            why = (
+                f"different audio ({_mmss(old['total_time_ms'])} {old.get('bit_rate') or '?'} kbps on the iPod, "
+                f"{_mmss(t['total_time_ms'])} {t['bit_rate']} kbps here)"
+            )
             actions.append({**base, "action": "replace", "reasons": [why]})
             continue
         fields, reasons = {}, []

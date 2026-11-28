@@ -1,4 +1,5 @@
-"""The tag policy (allowlist, 27 Nov 2026): what survives, what is removed, what gets filled, and that it is idempotent."""
+"""The tag policy (allowlist, 27 Nov 2026): what survives, what is removed, what gets filled,
+and that it is idempotent."""
 
 from mutagen.id3 import (
     APIC,
@@ -36,26 +37,28 @@ from mutagen.id3 import (
 from conftest import jpeg, make_track
 from pomona.core import tagclean
 
-JUNK = lambda: [
-    TPUB(encoding=3, text="Label"),
-    TSRC(encoding=3, text="USABC2400001"),
-    TCOP(encoding=3, text="(c) Label"),
-    TLEN(encoding=3, text="999999"),
-    TIPL(encoding=3, people=[["producer", "X"]]),
-    TXXX(encoding=3, desc="P.M.E.D.I.A", text="x"),
-    TXXX(encoding=3, desc="Torrent Download", text="y"),
-    COMM(encoding=3, lang="eng", desc="", text="ripped by"),
-    PRIV(owner="Amazon", data=b"abc"),
-    WOAR(url="http://x"),
-    TPOS(encoding=3, text="1/2"),
-    TCMP(encoding=3, text="1"),
-    TIT1(encoding=3, text="grp"),
-    TCAT(encoding=3, text="podcast"),
-    TDES(encoding=3, text="d"),
-    TGID(encoding=3, text="id"),
-    GEOB(encoding=0, mime="application/x", filename="", desc="c2pa manifest store", data=b"z"),
-    POPM(email="a@b", rating=255, count=3),
-]
+
+def JUNK():
+    return [
+        TPUB(encoding=3, text="Label"),
+        TSRC(encoding=3, text="USABC2400001"),
+        TCOP(encoding=3, text="(c) Label"),
+        TLEN(encoding=3, text="999999"),
+        TIPL(encoding=3, people=[["producer", "X"]]),
+        TXXX(encoding=3, desc="P.M.E.D.I.A", text="x"),
+        TXXX(encoding=3, desc="Torrent Download", text="y"),
+        COMM(encoding=3, lang="eng", desc="", text="ripped by"),
+        PRIV(owner="Amazon", data=b"abc"),
+        WOAR(url="http://x"),
+        TPOS(encoding=3, text="1/2"),
+        TCMP(encoding=3, text="1"),
+        TIT1(encoding=3, text="grp"),
+        TCAT(encoding=3, text="podcast"),
+        TDES(encoding=3, text="d"),
+        TGID(encoding=3, text="id"),
+        GEOB(encoding=0, mime="application/x", filename="", desc="c2pa manifest store", data=b"z"),
+        POPM(email="a@b", rating=255, count=3),
+    ]
 
 
 def core(title, n, cover=True):

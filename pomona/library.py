@@ -34,17 +34,20 @@ def build_snapshot(dbdir: Path, device: dict = None, space: dict = None) -> dict
     c, tmp = plan.open_copy(Path(dbdir))
     try:
         rows = c.execute("""
-            select s.sync_id, i.item_pid, e.title, ia.item_artist, a.album, a.album_pid, aa.album_artist, g.genre, e.year,
-                   i.track_number, e.total_time_ms, e.file_size, i.date_added, st.play_count_user, e.bpm, e.content_rating,
-                   bt.available_artwork_token, b.path || '/' || e.location, i.media_type, st.date_played, i.disc_number
+            select s.sync_id, i.item_pid, e.title, ia.item_artist, a.album, a.album_pid, aa.album_artist, g.genre,
+                   e.year, i.track_number, e.total_time_ms, e.file_size, i.date_added, st.play_count_user, e.bpm,
+                   e.content_rating, bt.available_artwork_token, b.path || '/' || e.location, i.media_type,
+                   st.date_played, i.disc_number
             from item i join item_extra e using(item_pid) join item_store s using(item_pid)
-            left join album a on a.album_pid=i.album_pid left join album_artist aa on aa.album_artist_pid=a.album_artist_pid
+            left join album a on a.album_pid=i.album_pid
+            left join album_artist aa on aa.album_artist_pid=a.album_artist_pid
             left join item_artist ia on ia.item_artist_pid=i.item_artist_pid left join genre g on g.genre_id=i.genre_id
             left join item_stats st using(item_pid) left join base_location b on b.base_location_id=i.base_location_id
             left join best_artwork_token bt on bt.entity_pid=i.item_pid and bt.entity_type=0""").fetchall()
         art = dict(
             c.execute(
-                "select artwork_token, relative_path from artwork where relative_path is not null and artwork_source_type != 500"
+                "select artwork_token, relative_path from artwork where relative_path is not null "
+                "and artwork_source_type != 500"
             )
         )
         empty_albums = c.execute(

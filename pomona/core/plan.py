@@ -37,7 +37,8 @@ def read_db(dbdir: Path) -> dict:
         locs = {
             f"{bp}/{loc}".lower()
             for bp, loc in c.execute(
-                "select b.path, e.location from item i join item_extra e using(item_pid) join base_location b on b.base_location_id=i.base_location_id"
+                "select b.path, e.location from item i join item_extra e using(item_pid) "
+                "join base_location b on b.base_location_id=i.base_location_id"
             )
         }
         albums = c.execute("""select a.album_pid, a.album, aa.album_artist, a.sync_id,
@@ -71,7 +72,8 @@ def tracks_of_albums(dbdir: Path, album_like: str) -> list:
             for r in c.execute(
                 """select i.item_pid, s.sync_id, e.title, a.album, i.album_pid, b.path || '/' || e.location
                from item i join item_extra e using(item_pid) join item_store s using(item_pid)
-               join album a on a.album_pid=i.album_pid left join base_location b on b.base_location_id=i.base_location_id
+               join album a on a.album_pid=i.album_pid
+               left join base_location b on b.base_location_id=i.base_location_id
                where a.album like ? order by a.album, i.track_number""",
                 (album_like,),
             )
@@ -115,9 +117,11 @@ def broken_artwork(dbdir: Path) -> list:
         rows = c.execute("""select s.sync_id, i.item_pid, e.title, a.album, b.path || '/' || e.location,
                  (select t.artwork_token from artwork_token t where t.entity_pid=i.item_pid and t.entity_type=0 limit 1)
                  from item i join item_store s using(item_pid) join item_extra e using(item_pid)
-                 left join album a on a.album_pid=i.album_pid left join base_location b on b.base_location_id=i.base_location_id
+                 left join album a on a.album_pid=i.album_pid
+                 left join base_location b on b.base_location_id=i.base_location_id
                  where i.media_type=8 and s.sync_id != 0 and not exists (select 1 from best_artwork_token bt
-                   where bt.entity_pid=i.item_pid and bt.entity_type=0 and bt.available_artwork_token != '')""").fetchall()
+                   where bt.entity_pid=i.item_pid and bt.entity_type=0
+                   and bt.available_artwork_token != '')""").fetchall()
         out = []
         for sid, pid, title, album, path, tok in rows:
             has_row = (
@@ -330,13 +334,18 @@ def find_items(
     """iPod tracks by album / album artist / track number / title (SQL LIKE, case-insensitive)."""
     c, tmp = open_copy(dbdir)
     try:
-        q = """select i.item_pid, s.sync_id, e.title, ia.item_artist, a.album, a.album_pid, aa.album_artist, i.track_number,
-                      e.total_time_ms, e.file_size, b.path || '/' || e.location, i.date_added, e.track_count,
-                      st.play_count_user, st.play_count_recent, st.skip_count_user, st.skip_count_recent, st.has_been_played,
-                      (select bt.available_artwork_token from best_artwork_token bt where bt.entity_pid=i.item_pid and bt.entity_type=0)
-               from item i join item_extra e using(item_pid) join item_store s using(item_pid) join album a on a.album_pid=i.album_pid
-               left join album_artist aa on aa.album_artist_pid=a.album_artist_pid left join item_artist ia on ia.item_artist_pid=i.item_artist_pid
-               left join base_location b on b.base_location_id=i.base_location_id left join item_stats st using(item_pid) where 1=1"""
+        q = """select i.item_pid, s.sync_id, e.title, ia.item_artist, a.album, a.album_pid, aa.album_artist,
+                      i.track_number, e.total_time_ms, e.file_size, b.path || '/' || e.location, i.date_added,
+                      e.track_count, st.play_count_user, st.play_count_recent, st.skip_count_user,
+                      st.skip_count_recent, st.has_been_played,
+                      (select bt.available_artwork_token from best_artwork_token bt
+                         where bt.entity_pid=i.item_pid and bt.entity_type=0)
+               from item i join item_extra e using(item_pid) join item_store s using(item_pid)
+               join album a on a.album_pid=i.album_pid
+               left join album_artist aa on aa.album_artist_pid=a.album_artist_pid
+               left join item_artist ia on ia.item_artist_pid=i.item_artist_pid
+               left join base_location b on b.base_location_id=i.base_location_id
+               left join item_stats st using(item_pid) where 1=1"""
         args = []
         if album is not None:
             q += " and a.album = ?"
@@ -384,13 +393,16 @@ def check_album(dbdir: Path, album_name: str) -> dict:
             """select e.title, i.album_pid, ia.item_artist, i.track_number, p.duration, e.total_time_ms,
                  b.path || '/' || e.location, s.sync_id
                  from item i join item_extra e using(item_pid) join item_store s using(item_pid)
-                 join album a on a.album_pid=i.album_pid left join item_artist ia on ia.item_artist_pid=i.item_artist_pid
-                 left join item_playback p using(item_pid) left join base_location b on b.base_location_id=i.base_location_id
+                 join album a on a.album_pid=i.album_pid
+                 left join item_artist ia on ia.item_artist_pid=i.item_artist_pid
+                 left join item_playback p using(item_pid)
+                 left join base_location b on b.base_location_id=i.base_location_id
                  where a.album = ? order by i.track_number""",
             (album_name,),
         ).fetchall()
         aa = c.execute(
-            """select distinct aa.album_artist from album a join album_artist aa on aa.album_artist_pid=a.album_artist_pid
+            """select distinct aa.album_artist from album a
+                 join album_artist aa on aa.album_artist_pid=a.album_artist_pid
                  join item i on i.album_pid=a.album_pid where a.album=?""",
             (album_name,),
         ).fetchall()

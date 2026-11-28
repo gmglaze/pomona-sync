@@ -2,7 +2,8 @@
 
 Rules (preferences, 26 Nov 2026):
 - an ALLOWLIST (27 Nov 2026): only the supported frames survive; everything else (hidden / tracking frames, store and
-  label data, publisher, ISRC, length, podcast frames...) is removed, plus the APEv2 and ID3v1 blocks (the Desiccate pass)
+  label data, publisher, ISRC, length, podcast frames...) is removed, plus the APEv2 and ID3v1 blocks
+  (the Desiccate pass)
 - kept when present (his choice): lyrics, composer, sort fields; a file with no tag at all gets one, title, artist and
   track number taken from its "NN. Artist - Title" filename
 - clear disc number, compilation, content group, grouping, subtitle, every URL frame
@@ -50,7 +51,8 @@ def frame_allowed(key: str, keep: set) -> bool:
 
 
 def from_filename(stem: str) -> dict:
-    """Title, artist and track number from a filename like "05. Artist - Title", "05 - Artist - Title", "Artist - Title"."""
+    """Title, artist and track number from a filename like "05. Artist - Title", "05 - Artist - Title",
+    "Artist - Title"."""
     out = {}
     m = re.match(r"^\s*(\d{1,3})\s*(?:[.\-_)]\s*|\s+)(.*)$", stem)
     rest = stem
@@ -227,7 +229,8 @@ def split_artists(artist: str, seps=(";",)) -> list:
 
 
 def artist_without_credited_guests(artist: str, title: str, album_artist: str, seps=(";",)) -> str:
-    """Once a guest is credited in the title ('(feat. Guest Star)'), the artist field drops them: 'Nova; Guest Star' -> 'Nova'."""
+    """Once a guest is credited in the title ('(feat. Guest Star)'), the artist field drops them:
+    'Nova; Guest Star' -> 'Nova'."""
     m = re.search(r"[\(\[](?:feat\.?|ft\.?|featuring|with)\s+([^)\]]*)[\)\]]", title or "", re.I)
     if not m:
         return artist

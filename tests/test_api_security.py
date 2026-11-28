@@ -457,7 +457,11 @@ def test_the_window_works_under_the_csp_in_a_real_browser(api):
     )
     app.jobs.snapshot = library.load_snapshot()
     base = f"http://127.0.0.1:{port}/"
-    watch_csp = "window.__csp = []; document.addEventListener('securitypolicyviolation', e => window.__csp.push(e.violatedDirective + ' ' + e.blockedURI));"
+    watch_csp = (
+        "window.__csp = []; "
+        "document.addEventListener('securitypolicyviolation', "
+        "e => window.__csp.push(e.violatedDirective + ' ' + e.blockedURI));"
+    )
     with sync_api.sync_playwright() as p:
         try:
             browser = p.chromium.launch(executable_path=exe, headless=True)

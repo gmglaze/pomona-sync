@@ -330,8 +330,10 @@ def test_a_download_batch_is_looked_up_track_by_track_without_remixes(tmp_path, 
     assert "looking up 2 of 3 tracks (DJ remixes and edits aren't in Apple's catalogue)" in log
     assert "Apple catalogue (track by track): matched 2 of 2 looked up" in log
     assert s["flags"] == [
-        "01 First Song: explicit in Apple's original; download batch, so run the explicit detector to tell which this copy is",
-        "03 Third Song: explicit in Apple's original; Apple also sells a clean version, so run the explicit detector to tell which this copy is",
+        "01 First Song: explicit in Apple's original; download batch, so run the explicit detector "
+        "to tell which this copy is",
+        "03 Third Song: explicit in Apple's original; Apple also sells a clean version, so run the explicit detector "
+        "to tell which this copy is",
     ]
     assert opts["explicit"] == [] and opts["share_cover"] is False
     assert [c[0] for c in check.calls] == ["Example Artist", "Second Act", "Third Act"]  # each track's own first artist

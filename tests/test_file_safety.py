@@ -121,7 +121,10 @@ def test_round_trip_restores_every_file_byte_for_byte(tmp_path):
 def test_restore_by_music_folder_and_renamed_files(tmp_path):
     src = _album(tmp_path / "Album", n=2)
     before = {f.name: _sha(f) for f in src.glob("*.mp3")}
-    ren = lambda n: n.replace(".mp3", " EXPLICIT.mp3")
+
+    def ren(n):
+        return n.replace(".mp3", " EXPLICIT.mp3")
+
     cleaned = _cleaned(src, tmp_path, rename=ren)
     names = {ren(f.name): f.name for f in src.glob("*.mp3")}
     tagwriteback.write_back(cleaned, src, tmp_path / "tag_backups" / "j1", names=names, log=lambda m: None)

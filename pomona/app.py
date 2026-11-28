@@ -92,7 +92,8 @@ def _setup_logging():
 
 
 def _own_window(title: str):
-    """This process's top-level window with that title (FindWindow alone can find an Explorer window of the same name)."""
+    """This process's top-level window with that title
+    (FindWindow alone can find an Explorer window of the same name)."""
     import ctypes
     from ctypes import wintypes
 

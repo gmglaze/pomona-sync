@@ -157,7 +157,8 @@ def write_back(cleaned_dir: Path, source_dir: Path, backup_dir: Path, names: dic
         except Exception as e:
             done.append({"file": s.name, "changed": False, "error": f"{type(e).__name__}: {e}"})
             log(
-                f"write-back stopped at {s.name}: {e}; {sum(d['changed'] for d in done)} file(s) before it were written "
+                f"write-back stopped at {s.name}: {e}; "
+                f"{sum(d['changed'] for d in done)} file(s) before it were written "
                 f"and their old tags are in {backup_dir}"
             )
             raise WriteBackError(f"{s.name}: {e}", done) from e

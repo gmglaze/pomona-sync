@@ -114,12 +114,14 @@ class Database:
         self.tree.write(DB + "-shm", b"")
         with self.edit() as e:
             e.c.execute(
-                "insert into db_info (db_pid, primary_container_pid, media_folder_url, audio_language, subtitle_language) "
+                "insert into db_info (db_pid, primary_container_pid, media_folder_url, "
+                "audio_language, subtitle_language) "
                 "values (?, ?, '', 0, 0)",
                 (db_pid, container_pid),
             )
             e.c.execute(
-                "insert into container (container_pid, distinguished_kind, name, is_hidden) values (?, 0, 'Library', 1)",
+                "insert into container (container_pid, distinguished_kind, name, is_hidden) "
+                "values (?, 0, 'Library', 1)",
                 (container_pid,),
             )
             e.c.executemany(
@@ -252,7 +254,8 @@ class Edit:
             raise OpError("insert_track without an album_pid")
         if not self.c.execute("select 1 from album where album_pid=?", (pid,)).fetchone():
             self.c.execute(
-                "insert into album (album_pid, album, sort_album, album_artist_pid, album_year, sync_id) values (?, ?, ?, ?, ?, ?)",
+                "insert into album (album_pid, album, sort_album, album_artist_pid, album_year, sync_id) "
+                "values (?, ?, ?, ?, ?, ?)",
                 (pid, name or "", sort or name, album_artist_pid, int(year or 0), pid),
             )
         return pid
@@ -346,7 +349,8 @@ class Edit:
         )
         # after the item row: item_store's triggers set in_my_library and remote_location_id on it
         self.c.execute(
-            "insert into item_store (item_pid, sync_id, sync_in_my_library, sync_redownload_params) values (?, ?, 1, 'local')",
+            "insert into item_store (item_pid, sync_id, sync_in_my_library, sync_redownload_params) "
+            "values (?, ?, 1, 'local')",
             (pid, sync_id),
         )
         self.c.execute(
@@ -363,7 +367,8 @@ class Edit:
             ),
         )
         self.c.execute(
-            "insert into item_playback (item_pid, audio_format, bit_rate, sample_rate, duration) values (?, ?, ?, ?, ?)",
+            "insert into item_playback (item_pid, audio_format, bit_rate, sample_rate, duration) "
+            "values (?, ?, ?, ?, ?)",
             (
                 pid,
                 int(av.get("audio_format") or 0),
@@ -442,7 +447,8 @@ class Edit:
     def audio_path(self, pid):
         r = self.c.execute(
             """select b.path || '/' || e.location from item i join item_extra e using(item_pid)
-                              join base_location b on b.base_location_id=i.base_location_id where i.item_pid=? and e.location != ''""",
+                              join base_location b on b.base_location_id=i.base_location_id
+                              where i.item_pid=? and e.location != ''""",
             (pid,),
         ).fetchone()
         return r[0] if r else None
@@ -459,7 +465,8 @@ class Edit:
         """A new cover id: the token is there at once, the image (and the token the Music app shows) once it arrives."""
         self.c.execute("delete from artwork_token where entity_pid=? and entity_type=0", (pid,))
         self.c.execute(
-            "insert into artwork_token (artwork_token, artwork_source_type, artwork_type, entity_pid, entity_type) values (?, ?, ?, ?, 0)",
+            "insert into artwork_token (artwork_token, artwork_source_type, artwork_type, entity_pid, entity_type) "
+            "values (?, ?, ?, ?, 0)",
             (str(int(cache_id)), ART_SOURCE, ART_TYPE, pid),
         )
         self.c.execute(
@@ -478,12 +485,14 @@ class Edit:
         h = hashlib.sha1(image).hexdigest()
         rel = f"{h[:2]}/{h[2:]}"
         self.c.execute(
-            "insert or replace into artwork (artwork_token, artwork_source_type, relative_path, artwork_type) values (?, ?, ?, ?)",
+            "insert or replace into artwork (artwork_token, artwork_source_type, relative_path, artwork_type) "
+            "values (?, ?, ?, ?)",
             (token, ART_SOURCE, rel, ART_TYPE),
         )
         self.c.execute(
-            """insert or replace into best_artwork_token (entity_pid, entity_type, artwork_type, available_artwork_token,
-                          fetchable_artwork_token, fetchable_artwork_source_type) values (?, 0, ?, ?, ?, ?)""",
+            """insert or replace into best_artwork_token (entity_pid, entity_type, artwork_type,
+                          available_artwork_token, fetchable_artwork_token, fetchable_artwork_source_type)
+                          values (?, 0, ?, ?, ?, ?)""",
             (pid, ART_TYPE, token, token, ART_SOURCE),
         )
         return rel

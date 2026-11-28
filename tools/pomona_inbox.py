@@ -20,7 +20,8 @@ from pathlib import Path
 
 
 def request(data: Path, kind: str, body: dict, wait: float = 600.0, poll: float = 1.0, rid: str = None) -> dict:
-    """Drop one request and return the last answer: the job's end, or "refused", or the latest one when wait runs out."""
+    """Drop one request and return the last answer: the job's end, or "refused",
+    or the latest one when wait runs out."""
     port = json.loads((data / "app.port").read_text(encoding="utf-8"))
     rid = rid or f"{time.strftime('%Y%m%d_%H%M%S')}_{secrets.token_hex(3)}"
     inbox, outbox = data / "automation" / "inbox", data / "automation" / "outbox"

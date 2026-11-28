@@ -457,11 +457,13 @@ class Manager:
 
     # ---- iPod-only fixes -----------------------------------------------------------------------------------
     async def _job_flag_explicit(self, job):
-        """Set the iPod's own explicit / clean flag (the Music app's E badge) from the EXPLICIT / CLEAN title markers."""
+        """Set the iPod's own explicit / clean flag (the Music app's E badge)
+        from the EXPLICIT / CLEAN title markers."""
         async with self._ipod(job) as ip:
             c, tmp = plan.open_copy(ip.bdir)
             try:
-                rows = c.execute("""select s.sync_id, e.title, e.content_rating from item i join item_extra e using(item_pid)
+                rows = c.execute("""select s.sync_id, e.title, e.content_rating
+                                    from item i join item_extra e using(item_pid)
                                     join item_store s using(item_pid) where i.media_type = 8""").fetchall()
             finally:
                 c.close()
@@ -482,7 +484,8 @@ class Manager:
                 job.verdict = "PASS"
                 return {"flagged": 0}
             job.say(
-                f"flagging {sum(1 for x in todo if x[2] == 1)} explicit and {sum(1 for x in todo if x[2] == 2)} clean songs on the iPod"
+                f"flagging {sum(1 for x in todo if x[2] == 1)} explicit and "
+                f"{sum(1 for x in todo if x[2] == 2)} clean songs on the iPod"
             )
             ops = [plan.db_info_op(ip.db)] + [
                 {"operation": "update_track", "pid": int(sid), "item": {"content_rating": cr}} for sid, _, cr in todo
@@ -655,7 +658,8 @@ class Manager:
             )
             job.verdict = "PASS" if ok == len(found) and db2["anchor"] == ip.anchor else "CHECK"
             job.say(
-                f"covers added to {ok} of {len(found)}; {len(missing) - len(found)} still without; anchor {db2['anchor']} -> {job.verdict}"
+                f"covers added to {ok} of {len(found)}; {len(missing) - len(found)} still without; "
+                f"anchor {db2['anchor']} -> {job.verdict}"
             )
         config.prune_backups()
         return {"fixed": ok, "found": len(found), "missing": len(missing)}
@@ -680,7 +684,8 @@ class Manager:
         for img in list(src.glob("*.jpg")) + list(src.glob("*.jpeg")) + list(src.glob("*.png")):
             shutil.copy2(img, stage / img.name)
         job.say(
-            f"{len(files)} selected song{'s' if len(files) != 1 else ''} from {src.name}; the album's other songs on the iPod stay as they are"
+            f"{len(files)} selected song{'s' if len(files) != 1 else ''} from {src.name}; "
+            "the album's other songs on the iPod stay as they are"
         )
         return stage
 
@@ -710,7 +715,8 @@ class Manager:
         if partial:
             if pl["mode"] == "update" and not pl["album_id"]:
                 raise SyncError(
-                    f"'{rep['album']}' is split into several albums on the iPod; drop the whole album folder to rebuild it as one"
+                    f"'{rep['album']}' is split into several albums on the iPod; "
+                    "drop the whole album folder to rebuild it as one"
                 )
             for a in pl["actions"]:
                 if a["action"] == "keep":
@@ -737,7 +743,8 @@ class Manager:
         folders = [f for f in folders if any(f.glob("*.mp3"))]
         job.tracks = sum(len(list(f.glob("*.mp3"))) for f in folders)
         job.say(
-            f"{'fixing' if job.params.get('write') else 'checking'} {len(folders)} album folder{'s' if len(folders) != 1 else ''}, "
+            f"{'fixing' if job.params.get('write') else 'checking'} {len(folders)} "
+            f"album folder{'s' if len(folders) != 1 else ''}, "
             f"{job.tracks} songs, against tag policy v{tagclean.POLICY_VERSION}"
             + ("" if job.params.get("full") else " (offline)")
         )
@@ -788,7 +795,8 @@ class Manager:
             job.say(line)
             out.append(entry)
         job.say(
-            f"{totals['songs_changed']} of {totals['songs']} songs need changes in {totals['folders']} folders; {totals['problems']} folder(s) with a problem"
+            f"{totals['songs_changed']} of {totals['songs']} songs need changes in {totals['folders']} folders; "
+            f"{totals['problems']} folder(s) with a problem"
             + (
                 f"; {totals['written']} songs fixed, old tags saved in {tag_backup_dir(job)}"
                 if job.params.get("write")
@@ -996,9 +1004,10 @@ class Manager:
                 problems.append(f"anchor moved to {db2['anchor']}")
             job.verdict = "PASS" if not problems else "CHECK"
             job.say(
-                f"on the iPod: '{rep['album']}' {len(after)} tracks in {len({t['album_pid'] for t in after})} album(s); "
-                f"covers {sum(1 for t in after if t['art_token'])}/{len(after)}; anchor {db2['anchor']} -> {job.verdict}"
-                + (f" ({'; '.join(problems[:6])})" if problems else "")
+                f"on the iPod: '{rep['album']}' {len(after)} "
+                f"tracks in {len({t['album_pid'] for t in after})} album(s); "
+                f"covers {sum(1 for t in after if t['art_token'])}/{len(after)}; "
+                f"anchor {db2['anchor']} -> {job.verdict}" + (f" ({'; '.join(problems[:6])})" if problems else "")
             )
             wb = None
             if job.verdict == "PASS" and rules.get("write_back_to_source", True):
@@ -1038,7 +1047,8 @@ class Manager:
             gone_files = [t["path"] for t in targets if t["path"] and not await ip.afc.exists(t["path"])]
             job.verdict = "PASS" if not left and db2["anchor"] == ip.anchor else "CHECK"
             job.say(
-                f"removed {len(targets) - len(left)} of {len(targets)}; files removed {len(gone_files)}; anchor {db2['anchor']} -> {job.verdict}"
+                f"removed {len(targets) - len(left)} of {len(targets)}; files removed {len(gone_files)}; "
+                f"anchor {db2['anchor']} -> {job.verdict}"
             )
         config.prune_backups()
         return {"removed": len(targets) - len(left)}
@@ -1078,10 +1088,12 @@ class Manager:
             rows = plan.read_album_folder(work)
             r = rows[0]
             job.say(
-                f"  out: {old['album']} #{old['track']:02d} {old['title']} ({_mmss(old['total_time_ms'])}, {old['play_count_user'] or 0} plays)"
+                f"  out: {old['album']} #{old['track']:02d} {old['title']} "
+                f"({_mmss(old['total_time_ms'])}, {old['play_count_user'] or 0} plays)"
             )
             job.say(
-                f"  in:  #{r['track']:02d} {r['title']} - {r['artist']} ({_mmss(r['total_time_ms'])}, {r['bit_rate']} kbps)"
+                f"  in:  #{r['track']:02d} {r['title']} - {r['artist']} "
+                f"({_mmss(r['total_time_ms'])}, {r['bit_rate']} kbps)"
             )
             carry = {} if job.params.get("new_date") else {r["path"]: _carry(old)}
             alloc = plan.art_id_allocator(ip.db, ip.artdb_next, state_file=config.state_file())

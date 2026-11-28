@@ -171,7 +171,8 @@ class App:
                 n = len(body["images"])
                 j = J(
                     "fix_covers",
-                    f"Set the cover of {n} song{'s' if n != 1 else ''} from {Path(next(iter(body['images'].values()))).name}",
+                    f"Set the cover of {n} song{'s' if n != 1 else ''} "
+                    f"from {Path(next(iter(body['images'].values()))).name}",
                     body,
                 )
             else:
