@@ -156,3 +156,19 @@ def test_the_result_reads_both_editions_titles_and_what_is_missing():
     assert r["editions"] == {"explicit": True, "clean": True}  # a cleaned song says so too
     r = catalog._album_result(c, songs, m, scored[:1], LOCAL)
     assert r["editions"] == {"explicit": True, "clean": False}
+
+
+def test_pair_score_weighs_title_then_length_number_and_guest():
+    from pytest import approx
+
+    lt = {"n": 1, "title": "First Song", "duration": 1.5}
+    assert catalog._pair_score(lt, set(), song(1, "First Song"), False) == approx(0.55 + 0.25 + 0.1)
+    assert catalog._pair_score(lt, set(), song(1, "First Song"), True) == approx(0.55 + 0.25)  # numbers mean nothing
+    assert catalog._pair_score(lt, set(), song(2, "First Song", ms=5000), False) == approx(0.55 + 0.125)
+    assert catalog._pair_score(lt, set(), song(2, "First Song", ms=9000), False) == approx(0.55)
+    guest = catalog._pair_score(lt, {"guest star"}, song(2, "First Song (feat. Guest Star)", ms=99000), False)
+    assert guest == approx(0.55 + 0.1)
+    assert catalog._pair_score(lt, set(), song(1, "Something Else Entirely", ms=99000), False) is None
+    # a title only 0.7 alike needs the length too, and a track without a length never has it
+    assert catalog._pair_score(lt, set(), song(5, "First Tune"), False) == approx(0.7 * 0.55 + 0.25)
+    assert catalog._pair_score({**lt, "duration": None}, set(), song(5, "First Tune"), False) is None
