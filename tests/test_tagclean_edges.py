@@ -255,3 +255,24 @@ def test_cleaning_stops_if_the_audio_would_change(tmp_path, monkeypatch):
     monkeypatch.setattr(tagclean, "audio_region", drifting)
     with pytest.raises(RuntimeError, match="audio changed during tagging"):
         tagclean.clean_album(tmp_path / "a", tmp_path / "out", {})
+
+
+def test_a_second_id3v1_block_in_front_of_the_last_is_a_tag_not_audio(tmp_path):
+    """Seen on 28 Nov in a real file: an empty ID3v1 block, then a full one. The tagger drops only the last, and the
+    check counted only one, so the cleaner stopped with "audio changed during tagging" though no audio changed."""
+    p = make_track(tmp_path / "a", "01.mp3", song(1), id3v1=True)
+    b = p.read_bytes()
+    p.write_bytes(b[:-128] + b"TAG" + b"\0" * 125 + b[-128:])           # the empty block goes in front of the full one
+    src = p.read_bytes()
+    assert tagclean.audio_region(src) == tagclean.audio_region(b)       # both blocks are tags
+    rep = tagclean.clean_album(tmp_path / "a", tmp_path / "out", {})
+    out = (tmp_path / "out" / "01.mp3").read_bytes()
+    assert out[-128:-125] != b"TAG" and tagclean.audio_region(out) == tagclean.audio_region(src)
+    assert "removed 1 more ID3v1 block(s)" in rep["tracks"][0]["changes"]
+
+
+def test_v1_tail_counts_every_block_but_never_past_the_front_tag():
+    tag = b"TAG" + b"\0" * 125
+    assert tagclean.v1_tail(b"x" * 10 + tag + tag) == 10
+    assert tagclean.v1_tail(tag, start=0) == 0 and tagclean.v1_tail(tag, start=1) == 128
+    assert tagclean.v1_tail(b"audio") == 5

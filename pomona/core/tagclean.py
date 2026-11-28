@@ -77,13 +77,23 @@ def read_tags(path):
     return t
 
 
+def v1_tail(b: bytes, start: int = 0) -> int:
+    """Where the ID3v1 blocks at the end begin. Usually one; some tools leave a second (often empty) block in front of
+    the one they append, so every 128-byte "TAG" block at the end counts (seen on 28 Nov in a real file)."""
+    end = len(b)
+    while end - start >= 128 and b[end - 128:end - 125] == b"TAG":
+        end -= 128
+    return end
+
+
 def audio_region(b: bytes) -> bytes:
+    """The bytes between the tags. Before 1.1.0-rc.5 only the last ID3v1 block was discounted, so a file with two
+    stopped the cleaner ("audio changed during tagging"); such a file never reached write-back, so no tag backup
+    was made under the old rule that the new one would read differently."""
     start = 0
     if b[:3] == b"ID3":
         start = 10 + ((b[6] << 21) | (b[7] << 14) | (b[8] << 7) | b[9]) + (10 if b[5] & 0x10 else 0)
-    end = len(b)
-    if end >= 128 and b[end - 128:end - 125] == b"TAG":
-        end -= 128
+    end = v1_tail(b, start)
     ape = b.rfind(b"APETAGEX", max(start, end - 65536), end)
     if ape != -1 and ape + 32 <= end:
         size = int.from_bytes(b[ape + 12:ape + 16], "little"); flags = int.from_bytes(b[ape + 20:ape + 24], "little")
@@ -296,7 +306,11 @@ def clean_album(folder: Path, out_dir: Path, defaults: dict = None) -> dict:
             APEv2(str(dst)).delete(str(dst)); changes.append("removed APEv2 block")
         except Exception:
             pass
-        if src[-128:-125] == b"TAG": changes.append("removed ID3v1 block")   # save(v1=0) drops it
+        if src[-128:-125] == b"TAG":                     # save(v1=0) drops the last block; drop any left in front of it
+            changes.append("removed ID3v1 block")
+            out = dst.read_bytes(); keep = v1_tail(out)
+            if keep < len(out):
+                dst.write_bytes(out[:keep]); changes.append(f"removed {(len(out) - keep) // 128} more ID3v1 block(s)")
         if hashlib.sha256(audio_region(src)).digest() != hashlib.sha256(audio_region(dst.read_bytes())).digest():
             raise RuntimeError(f"{f.name}: audio changed during tagging; stopping")
         after = {k: (str(v)[:80] if not k.startswith("APIC") else f"{v.mime} {len(v.data)} bytes") for k, v in ID3(str(dst)).items()}

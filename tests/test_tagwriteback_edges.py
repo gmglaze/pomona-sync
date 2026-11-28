@@ -257,3 +257,11 @@ def test_make_track_files_round_trip(tmp_path):
     p = make_track(tmp_path / "a", "01.mp3", [TIT2(encoding=3, text="x")], v2_version=4, id3v1=True)
     b = p.read_bytes()
     assert tagwriteback.restore(tagwriteback.make_backup(b, p.name), b) == b
+
+
+def test_a_file_with_two_id3v1_blocks_round_trips(tmp_path):
+    p = make_track(tmp_path / "a", "01.mp3", [TIT2(encoding=3, text="x")], v2_version=3, id3v1=True)
+    b = p.read_bytes(); b = b[:-128] + b"TAG" + b"\0" * 125 + b[-128:]
+    head, audio, tail = tagwriteback.split(b)
+    assert len(tail) == 256 and audio == tagclean.audio_region(b)
+    assert tagwriteback.restore(tagwriteback.make_backup(b, p.name), head + audio) == b     # tags gone, audio kept

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A file ending in two ID3v1 blocks (some tools leave an empty one in front of the one they add) no longer stops
+  the send with "audio changed during tagging". Both count as tags, and the cleaned copy drops them all.
 - An automation inbox, off until you turn on "Accept automation requests" in Settings. A script or agent that can
   reach Pomona's data folder but not its local API (Claude's shell on this PC, for one) can send jobs as files and
   read the outcome. Each request gets the API's own checks (this run's token, job kinds only, your music folders
