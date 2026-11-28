@@ -5,15 +5,19 @@ on:
   push:
     tags: ["v*"]
 
+# Read-only by default; only the job that publishes the release may write to the repository.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
     runs-on: windows-latest
+    permissions:
+      contents: write   # softprops/action-gh-release creates the release and uploads its files
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }   # nothing here pushes with git
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: { python-version: "3.12", cache: pip }
 
       - name: Tag matches the app version
@@ -55,7 +59,7 @@ jobs:
           "$h  Pomona-Setup.exe" | Out-File -FilePath dist/Pomona-Setup.exe.sha256 -Encoding ascii -NoNewline
           Get-Content dist/Pomona-Setup.exe.sha256
 
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           files: |
             dist/Pomona-Setup.exe
