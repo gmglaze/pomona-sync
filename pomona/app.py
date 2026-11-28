@@ -255,13 +255,13 @@ def theme_colors(theme):
     import re
 
     css = (Path(__file__).resolve().parent / "ui" / "app.css").read_text(encoding="utf-8")
-    m = re.search(r'\[data-theme="%s"\]\s*\{([^}]*)\}' % re.escape(theme), css) or re.search(
+    m = re.search(r'\[data-theme="' + re.escape(theme) + r'"\]\s*\{([^}]*)\}', css) or re.search(
         r'\[data-theme="midnight"\]\s*\{([^}]*)\}', css
     )
     block = m.group(1) if m else ""
 
     def var(n, d):
-        v = re.search(r"--%s:\s*(#[0-9A-Fa-f]{6})" % n, block)
+        v = re.search("--" + n + r":\s*(#[0-9A-Fa-f]{6})", block)
         return v.group(1) if v else d
 
     bg, fg = var("side", "#0E2033"), var("text", "#E8EFF6")

@@ -175,7 +175,7 @@ class AtcSession:
         op_bytes = plistlib.dumps(
             {
                 "revision": revision,
-                "timestamp": datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None),
+                "timestamp": datetime.datetime.now(datetime.UTC).replace(tzinfo=None),
                 "operations": operations,
             },
             fmt=plistlib.FMT_BINARY,
@@ -277,10 +277,8 @@ class AtcSession:
 
 def permanent_path(taken_paths: set) -> str:
     while True:
-        p = "iTunes_Control/Music/F%02d/%s.mp3" % (
-            random.randrange(50),
-            "".join(random.choice(string.ascii_uppercase) for _ in range(4)),
-        )
+        folder, name = random.randrange(50), "".join(random.choice(string.ascii_uppercase) for _ in range(4))
+        p = f"iTunes_Control/Music/F{folder:02d}/{name}.mp3"
         if p.lower() not in taken_paths:
             taken_paths.add(p.lower())
             return p

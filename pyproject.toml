@@ -76,6 +76,7 @@ select = [
   "B006", "B008", "B017",
   "I",       # import sorting
   "E401",    # one import per line
+  "UP",      # pyupgrade: the Python 3.12 spelling of things
 ]
 
 [tool.bandit]

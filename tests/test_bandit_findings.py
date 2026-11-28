@@ -97,7 +97,7 @@ def test_a_lyrics_answer_cached_before_the_hash_change_is_still_found(tmp_path):
 
     from pomona.core import lyricscheck
 
-    key = hashlib.sha1("example artist|first song|2".encode()).hexdigest()[:20]
+    key = hashlib.sha1(b"example artist|first song|2").hexdigest()[:20]
     cached = {"found": True, "instrumental": False, "strong": 0, "mild": 0, "labels": [], "match": "cached"}
     (tmp_path / f"lyr_{key}.json").write_text(json.dumps(cached))
     assert lyricscheck.check("Example Artist", "First Song", "Album One", 1.5, tmp_path) == cached

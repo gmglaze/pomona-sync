@@ -235,7 +235,7 @@ def plan_inserts(
     album_pid = album_pid or random_pid(taken)
     import datetime
 
-    now = now or datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None, microsecond=0)
+    now = now or datetime.datetime.now(datetime.UTC).replace(tzinfo=None, microsecond=0)
     taken_paths = set(db["locations"])
     ops, assets, n = [db_info_op(db)], {}, (len(tracks) if track_count is None else track_count)
     for t in tracks:

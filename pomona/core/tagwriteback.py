@@ -152,7 +152,7 @@ def write_back(cleaned_dir: Path, source_dir: Path, backup_dir: Path, names: dic
                 },
             )
             if target.read_bytes() != cb:
-                raise IOError(f"{target.name}: written file does not read back as the cleaned copy")
+                raise OSError(f"{target.name}: written file does not read back as the cleaned copy")
             done.append({"file": s.name, "renamed_to": renamed, "changed": True, "verified": True})
         except Exception as e:
             done.append({"file": s.name, "changed": False, "error": f"{type(e).__name__}: {e}"})
