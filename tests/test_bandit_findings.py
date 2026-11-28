@@ -1,5 +1,6 @@
 """Findings from bandit (the security lint in CI) that were fixed in the code rather than skipped.
 Each test pins the behaviour the fix must keep, or the one it adds. Names are made up."""
+import json
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -48,3 +49,20 @@ def test_an_https_cover_still_gets_the_600_pixel_url(monkeypatch, tmp_path):
     assert catalog.lookup_album("Example Artist", "Album One", LOCAL, tmp_path)["collection"]["artwork600"] == want
     assert {t["artwork600"] for t in catalog.lookup_tracks(LOCAL, tmp_path)["tracks"].values()} == {want}
 
+
+def test_a_catalogue_answer_cached_before_the_hash_change_is_still_found(tmp_path):
+    # bandit B324: the cache file name is a SHA-1 of the URL. Marking it usedforsecurity=False must not change the
+    # name, or every cached answer would be fetched again.
+    import hashlib
+    url = f"{catalog.API}/search?term=Example+Artist+Album+One"
+    (tmp_path / (hashlib.sha1(url.encode()).hexdigest()[:20] + ".json")).write_text(json.dumps({"results": ["cached"]}))
+    assert catalog.get_json(url, tmp_path) == {"results": ["cached"]}       # no network: conftest refuses it
+
+
+def test_a_lyrics_answer_cached_before_the_hash_change_is_still_found(tmp_path):
+    import hashlib
+    from pomona.core import lyricscheck
+    key = hashlib.sha1("example artist|first song|2".encode()).hexdigest()[:20]
+    cached = {"found": True, "instrumental": False, "strong": 0, "mild": 0, "labels": [], "match": "cached"}
+    (tmp_path / f"lyr_{key}.json").write_text(json.dumps(cached))
+    assert lyricscheck.check("Example Artist", "First Song", "Album One", 1.5, tmp_path) == cached

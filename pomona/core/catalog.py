@@ -22,7 +22,7 @@ _last = 0.0
 
 def get_json(url: str, cache_dir: Path, max_age_days: float = 30, timeout: float = 12) -> dict:
     cache_dir = Path(cache_dir); cache_dir.mkdir(parents=True, exist_ok=True)
-    f = cache_dir / (hashlib.sha1(url.encode()).hexdigest()[:20] + ".json")
+    f = cache_dir / (hashlib.sha1(url.encode(), usedforsecurity=False).hexdigest()[:20] + ".json")
     if f.exists() and time.time() - f.stat().st_mtime < max_age_days * 86400:
         return json.loads(f.read_text(encoding="utf-8"))
     global _last
