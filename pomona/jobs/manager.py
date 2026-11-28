@@ -284,63 +284,6 @@ class Manager:
         return False
 
     # ---- iPod-only fixes -----------------------------------------------------------------------------------
-    async def _job_flag_explicit(self, job):
-        """Set the iPod's own explicit / clean flag (the Music app's E badge)
-        from the EXPLICIT / CLEAN title markers."""
-        async with self._ipod(job) as ip:
-            c, tmp = plan.open_copy(ip.bdir)
-            try:
-                rows = c.execute("""select s.sync_id, e.title, e.content_rating
-                                    from item i join item_extra e using(item_pid)
-                                    join item_store s using(item_pid) where i.media_type = 8""").fetchall()
-            finally:
-                c.close()
-                shutil.rmtree(tmp, ignore_errors=True)
-            wrong = [
-                (sid, t, plan.content_rating(t))
-                for sid, t, cr in rows
-                if plan.content_rating(t) and plan.content_rating(t) != (cr or 0)
-            ]
-            todo = [x for x in wrong if x[0]]  # sync id 0: a song this computer didn't sync, which it can't address
-            if len(todo) < len(wrong):
-                job.say(f"{len(wrong) - len(todo)} songs this computer didn't sync are left alone")
-            job.tracks = len(todo)
-            if job.params.get("ids"):
-                todo = [x for x in todo if str(x[0]) in {str(i) for i in job.params["ids"]}]
-            if not todo:
-                job.say("every EXPLICIT / CLEAN song is already flagged on the iPod")
-                job.verdict = "PASS"
-                return {"flagged": 0}
-            job.say(
-                f"flagging {sum(1 for x in todo if x[2] == 1)} explicit and "
-                f"{sum(1 for x in todo if x[2] == 2)} clean songs on the iPod"
-            )
-            ops = [plan.db_info_op(ip.db)] + [
-                {"operation": "update_track", "pid": int(sid), "item": {"content_rating": cr}} for sid, _, cr in todo
-            ]
-            await ip.run(ops, {})
-            d = await ip.reread()
-            try:
-                c, tmp = plan.open_copy(d)
-                try:
-                    after = dict(
-                        c.execute(
-                            "select s.sync_id, e.content_rating from item_extra e join item_store s using(item_pid)"
-                        ).fetchall()
-                    )
-                finally:
-                    c.close()
-                    shutil.rmtree(tmp, ignore_errors=True)
-                db2 = plan.read_db(d)
-                await pipeline.snapshot(self, d, ip)
-            finally:
-                shutil.rmtree(d, ignore_errors=True)
-            ok = sum(1 for sid, _, cr in todo if after.get(sid) == cr)
-            job.verdict = "PASS" if ok == len(todo) and db2["anchor"] == ip.anchor else "CHECK"
-            job.say(f"flag set on {ok} of {len(todo)} songs; anchor {db2['anchor']} -> {job.verdict}")
-        config.prune_backups()
-        return {"flagged": ok, "of": len(todo)}
-
     async def _job_fix_covers(self, job):
         """Give cover-less songs a cover: the same song elsewhere on the iPod first, then Apple's art for the album
         (or the single), never a remix's art for an original (titles must match exactly, remix text included).

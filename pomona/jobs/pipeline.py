@@ -119,6 +119,16 @@ def _verdict(job, ip, anchor, check: Check):
 
 
 # ---- the iPod's library, as the window shows it ------------------------------------------------------------------
+def query(dbdir, sql: str) -> list:
+    """Rows from a copy of the iPod's database in dbdir (read from a scratch copy, so the folder is never changed)."""
+    c, tmp = plan.open_copy(dbdir)
+    try:
+        return c.execute(sql).fetchall()
+    finally:
+        c.close()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 async def space(ip) -> dict:
     try:
         info = await ip.afc.get_device_info()
