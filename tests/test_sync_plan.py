@@ -57,3 +57,17 @@ def test_new_song_added_and_missing_kept():
 def test_remove_missing_only_when_asked():
     rows = syncplan.plan_album([local(1, "one")], {"/f/1.mp3": {1}}, [ipod(1, "one"), ipod(3, "three")], remove_missing=True)
     assert {a["n"]: a["action"] for a in rows["actions"]}[3] == "remove"
+
+
+def test_a_title_that_only_lost_a_trailing_space_is_updated():
+    """The iPod kept 'Second Song ' (with the space); the folder's cleaned title is trimmed. It must be an update,
+    or the after-send check sees a different title and reports CHECK while nothing was sent."""
+    a = plan([local(2, "Second Song")], [ipod(2, "Second Song ")])
+    assert a[2]["action"] == "update" and a[2]["fields"]["title"] == "Second Song"
+    assert syncplan.same_value("title", "Second Song", "Second Song")
+    assert not syncplan.same_value("title", "Second Song", "Second Song ")
+
+
+def test_other_fields_still_ignore_surrounding_spaces():
+    assert syncplan.same_value("genre", "Pop ", "Pop") and syncplan.same_value("artist", "Nova McKay ", "nova mckay")
+    assert syncplan.same_value("title", None, "") and syncplan.same_value("year", 2026, "2026")

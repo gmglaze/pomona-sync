@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A title whose only change is a space removed from the end now reaches the iPod; before, the update was
+  skipped and the album's send ended with CHECK.
+
 Fixes from the 27 Nov code review (see tests/test_regressions.py):
 
 - The local API only answers requests addressed to its own name (127.0.0.1 or localhost and its port), so a web

@@ -46,12 +46,26 @@ def _norm(v):
     return str(v).strip()
 
 
+def _shown(v):
+    """A value as the plan's reasons show it: trimmed, except a string whose only difference is its spaces."""
+    if v in (None, "", 0): return None
+    return v if isinstance(v, str) and v != v.strip() else str(v).strip()
+
+
 # The iPod files artists by a case-blind key: "Nova McKay" lands on an existing "Nova Mckay" row,
 # so a case-only artist change can never take. Compare artists without case.
 CASE_BLIND = {"artist"}
 
 
+# Titles are compared exactly, spaces included: the cleaned copy's title is trimmed, so an iPod title that still
+# ends in a space ("Second Song ") is an update that takes, not a "same" that the after-send check then
+# reports as a mismatch.
+EXACT = {"title"}
+
+
 def same_value(k, a, b):
+    if k in EXACT:
+        return (str(a) if _norm(a) else None) == (str(b) if _norm(b) else None)
     a, b = _norm(a), _norm(b)
     if k in CASE_BLIND and a and b: return a.casefold() == b.casefold()
     return a == b
@@ -105,9 +119,9 @@ def plan_album(cleaned: list, sizes: dict, ipod: list, remove_missing: bool = Fa
             actions.append({**base, "action": "replace", "reasons": [why]}); continue
         fields, reasons = {}, []
         for k_local, k_ipod in META:
-            a, b = _norm(t.get(k_local)), _norm(old.get(k_ipod))
-            if a and not same_value(k_local, a, b):
-                fields[k_local] = t[k_local]; reasons.append(f"{k_local}: {b!r} -> {a!r}")
+            a, b = t.get(k_local), old.get(k_ipod)
+            if _norm(a) and not same_value(k_local, a, b):
+                fields[k_local] = t[k_local]; reasons.append(f"{k_local}: {_shown(b)!r} -> {_shown(a)!r}")
         if old["track"] != t["track"]:
             fields["track"] = t["track"]; reasons.append(f"track number: {old['track']} -> {t['track']}")
         if t.get("has_cover") and not old.get("art_token"):
