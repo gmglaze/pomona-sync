@@ -3,7 +3,6 @@
 import json
 import time
 
-import pomona  # noqa: F401
 from pomona import config, jobs
 
 

@@ -1,6 +1,5 @@
 """The album sync planner: matching a folder to the iPod and choosing same / update / replace / add / keep."""
 
-import pomona  # noqa: F401
 from pomona import syncplan
 
 

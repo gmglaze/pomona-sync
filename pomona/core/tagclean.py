@@ -33,10 +33,6 @@ CORE_FRAMES = {"TIT2", "TPE1", "TPE2", "TALB", "TRCK", "TYER", "TDRC", "TCON", "
 OPTIONAL_FRAMES = {"lyrics": {"USLT"}, "composer": {"TCOM"}, "sort": {"TSOP", "TSOA", "TSO2", "TSOT", "TSOC"}}
 DEFAULT_OPTIONAL = ("lyrics", "composer", "sort")
 KEEP_TXXX = {"ITUNESADVISORY"}
-# the old blocklist, kept only so reports can say which removals are new under the allowlist
-STRIP = re.compile(
-    r"^(PRIV|GEOB|UFID|TXXX|COMM|NCON|MCDI|TENC|TSSE|TPOS|TCMP|TIT1|GRP1|TIT3|W[A-Z0-9]{3}|TDAT|TIME|TRDA|TDTG|TDEN|TDOR|TORY|TOFN|PCNT|POPM)"
-)
 
 
 def allowed_frames(optional=DEFAULT_OPTIONAL) -> set:
