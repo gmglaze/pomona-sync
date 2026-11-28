@@ -5,6 +5,10 @@ from pathlib import Path
 
 import pytest
 
+# Before anything imports pomona.config (which creates its data folders at import): never the real
+# %LOCALAPPDATA%\Pomona, even for a test module that imports the app at collection time.
+os.environ.setdefault("POMONA_DATA", str(Path(__import__("tempfile").gettempdir()) / "pomona-tests-data"))
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "silence.mp3"
