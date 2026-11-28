@@ -127,35 +127,10 @@ def run(paths=None, fake=False, port=0):
             _hand_over(info, paths)
         log.info("handed %s to the running window", paths)
         return
-    if os.name == "nt":  # its own taskbar identity, so Windows shows Pomona's icon rather than Python's
-        try:
-            import ctypes
-
-            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
-        except Exception:
-            pass
-    from .updater import Updater, installed
-
-    pre = Updater()
-    if not fake and installed() and pre.ready_installer():  # downloaded earlier: install it before the window opens
-        log.info("start-up update: %s", pre.apply("start-up"))  # when it installs, this process ends here
-    pre.cleanup()
+    _set_app_id()
+    _install_waiting_update(fake)  # when it installs, this process ends there
     app = App(fake=fake)
-
-    def quit_for_update():
-        log.info("closing for the update")
-        try:
-            app.jobs._save_queue()
-        except Exception:
-            pass
-        logging.shutdown()
-        os._exit(0)
-
-    app.updater = Updater(
-        busy=lambda: any(j.device and j.state == "running" for j in app.jobs.list_jobs()), exit_app=quit_for_update
-    )
-    if not fake:
-        app.updater.start()
+    _attach_updater(app, fake)
     httpd = serve(app, port)
     from .inbox import Inbox
 
@@ -175,6 +150,62 @@ def run(paths=None, fake=False, port=0):
         "Pomona", window_url, width=1320, height=860, min_size=(1000, 640), background_color=theme_colors(theme)[0]
     )
     app.window = window
+    window.events.closing += _close_guard(app, window)
+    window.events.shown += _icon_setter(app)
+    webview.start(
+        _drop_binder(app, DOMEventHandler), window, private_mode=False, storage_path=str(config.DATA / "webview")
+    )
+    _save_and_exit(app, "window closed")
+
+
+def _set_app_id():
+    """Windows: the process's own taskbar identity, so Windows shows Pomona's icon rather than Python's."""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
+    except Exception:
+        pass
+
+
+def _install_waiting_update(fake):
+    """An update downloaded earlier is installed before the window opens (installed builds only); then the update
+    folder's leftovers are tidied."""
+    from .updater import Updater, installed
+
+    pre = Updater()
+    if not fake and installed() and pre.ready_installer():
+        log.info("start-up update: %s", pre.apply("start-up"))  # when it installs, this process ends here
+    pre.cleanup()
+
+
+def _attach_updater(app, fake):
+    """The app's updater: it waits while a device job runs, and quits the app (queue saved) to install."""
+    from .updater import Updater
+
+    app.updater = Updater(
+        busy=lambda: any(j.device and j.state == "running" for j in app.jobs.list_jobs()),
+        exit_app=lambda: _save_and_exit(app, "closing for the update"),
+    )
+    if not fake:
+        app.updater.start()
+
+
+def _save_and_exit(app, why):
+    """End the process: log why, keep the job queue for the next start, flush the log."""
+    log.info(why)
+    try:
+        app.jobs._save_queue()
+    except Exception:
+        pass
+    logging.shutdown()
+    os._exit(0)
+
+
+def _close_guard(app, window):
+    """The window's closing handler: while a device job runs, closing asks first."""
 
     def on_closing():
         busy = [j for j in app.jobs.list_jobs() if j.device and j.state == "running"]
@@ -184,6 +215,13 @@ def run(paths=None, fake=False, port=0):
                 "A sync with the iPod is running. Closing now can leave it unfinished. Quit anyway?",
             )
         return True
+
+    return on_closing
+
+
+def _drop_binder(app, DOMEventHandler):
+    """webview.start's function: once the page has loaded, paths dropped on the window's drop area are allowed for
+    this run and handed to the page."""
 
     def bind(w):
         t0 = time.time()
@@ -202,29 +240,22 @@ def run(paths=None, fake=False, port=0):
         except Exception:
             log.exception("drag and drop could not be set up")
 
+    return bind
+
+
+def _icon_setter(app):
+    """The window's shown handler: title-bar and taskbar icon, taskbar identity and the themed title bar
+    (pywebview's own icon option is GTK/Qt only, so this goes through Win32)."""
+
     def set_icon():
-        """Title-bar and taskbar icon (pywebview's own icon option is GTK/Qt only, so this goes through Win32)."""
         if os.name != "nt":
             return
         try:
-            import ctypes
-
             ico = str(Path(__file__).resolve().parent / "ui" / "pomona.ico")
-            u = ctypes.windll.user32
-            u.LoadImageW.restype = ctypes.c_void_p
-            u.FindWindowW.restype = ctypes.c_void_p
-            hwnd = None
-            for _ in range(40):
-                hwnd = _own_window("Pomona")
-                if hwnd:
-                    break
-                time.sleep(0.1)
+            hwnd = _wait_for_own_window("Pomona")
             if not hwnd:
                 return
-            big = u.LoadImageW(None, ico, 1, 256, 256, 0x10)  # IMAGE_ICON, LR_LOADFROMFILE
-            small = u.LoadImageW(None, ico, 1, 16, 16, 0x10)
-            u.SendMessageW(ctypes.c_void_p(hwnd), 0x80, 1, ctypes.c_void_p(big))  # WM_SETICON, ICON_BIG
-            u.SendMessageW(ctypes.c_void_p(hwnd), 0x80, 0, ctypes.c_void_p(small))  # ICON_SMALL
+            _set_window_icon(hwnd, ico)
         except Exception as e:
             log.warning("icon not set: %s", e)
             return
@@ -236,16 +267,29 @@ def run(paths=None, fake=False, port=0):
         app.on_theme = lambda t: set_title_bar(hwnd, t)
         set_title_bar(hwnd, config.settings().get("theme", "midnight"))
 
-    window.events.closing += on_closing
-    window.events.shown += set_icon
-    webview.start(bind, window, private_mode=False, storage_path=str(config.DATA / "webview"))
-    log.info("window closed")
-    try:
-        app.jobs._save_queue()
-    except Exception:
-        pass
-    logging.shutdown()
-    os._exit(0)
+    return set_icon
+
+
+def _wait_for_own_window(title, tries=40, pause=0.1):
+    """This process's window with that title, waiting up to tries x pause seconds for it to appear; None if not."""
+    for _ in range(tries):
+        hwnd = _own_window(title)
+        if hwnd:
+            return hwnd
+        time.sleep(pause)
+    return None
+
+
+def _set_window_icon(hwnd, ico):
+    import ctypes
+
+    u = ctypes.windll.user32
+    u.LoadImageW.restype = ctypes.c_void_p
+    u.FindWindowW.restype = ctypes.c_void_p
+    big = u.LoadImageW(None, ico, 1, 256, 256, 0x10)  # IMAGE_ICON, LR_LOADFROMFILE
+    small = u.LoadImageW(None, ico, 1, 16, 16, 0x10)
+    u.SendMessageW(ctypes.c_void_p(hwnd), 0x80, 1, ctypes.c_void_p(big))  # WM_SETICON, ICON_BIG
+    u.SendMessageW(ctypes.c_void_p(hwnd), 0x80, 0, ctypes.c_void_p(small))  # ICON_SMALL
 
 
 APP_ID = "Pomona.MusicSync"
