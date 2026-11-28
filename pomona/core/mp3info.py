@@ -24,6 +24,12 @@ def _hdr(b, pos):
     length = (144000 * br // sr + pad) if ver == 3 else (72000 * br // sr + pad)
     return {"ver": ver, "br": br, "sr": sr, "len": length, "mono": mode == 3, "spf": 1152 if ver == 3 else 576}
 
+def _locks(b, pos, h, end):
+    """The first frame counts only if the next header follows right after it (or the audio ends there), so a stray
+    sync in junk before the audio can't set the file's format."""
+    nxt = _hdr(b, pos + h["len"]) if pos + h["len"] < end else h
+    return nxt is not None and (nxt["ver"], nxt["sr"]) == (h["ver"], h["sr"])
+
 def analyse(path):
     b = Path(path).read_bytes()
     pos = _id3_end(b); end = len(b)
@@ -31,6 +37,7 @@ def analyse(path):
     first = None; frames = 0; audio_bytes = 0; vbr_header = False; skipped = 0
     while pos < end:
         h = _hdr(b, pos)
+        if h is not None and first is None and not _locks(b, pos, h, end): h = None
         if h is None or pos + h["len"] > end + 1:
             nxt = b.find(b"\xff", pos + 1, end)
             if nxt < 0: break

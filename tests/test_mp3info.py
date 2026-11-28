@@ -98,13 +98,13 @@ def test_a_single_frame_file_is_one_frame(tmp_path):
     assert (got["frames"], got["samples"], got["total_time_ms"]) == (1, 1152, 26)
 
 
-@pytest.mark.xfail(strict=True, reason="mp3info locks on to the first frame sync it sees without checking that a "
-                                       "second header follows, so a stray sync in junk sets the format (review: "
-                                       "Database planning)")
 def test_a_false_sync_in_junk_before_the_audio_is_not_a_frame(mp3s):
-    got = mp3info.analyse(mp3s["false_sync_before"]["path"])
+    """Junk holding a valid-looking MPEG-2 mono header just before the real 44.1 kHz stereo frames: the walker only
+    locks on where a second header follows, so the junk is skipped instead of setting the format (and swallowing
+    the first real frame)."""
+    b = mp3s["false_sync_before"]; got = mp3info.analyse(b["path"])
     assert (got["audio_format"], got["sample_rate"], got["channels"], got["bit_rate"]) == (301, 44100, 2, 128)
-    assert got["frames"] == 8
+    assert got["frames"] == 8 and got["skipped_bytes"] == len(b["spec"]["junk"])
 
 
 # ---- the header parser -----------------------------------------------------------------------------------------
