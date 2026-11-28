@@ -59,7 +59,11 @@ skip_empty = true
 
 [tool.ruff]
 target-version = "py312"
-line-length = 160          # a starting point; the reformat (review WP8) brings this down
+line-length = 120          # ruff format wraps to this; E501 holds the rest to it too
+
+[tool.ruff.format]
+# The defaults: double quotes, spaces, magic trailing commas kept, each file's own line endings kept.
+line-ending = "auto"
 
 [tool.ruff.lint]
 # A starting set that the code passes today, so CI stops new problems; WP8 widens it after the reformat.
