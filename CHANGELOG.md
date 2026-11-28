@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Updates are signed. An installed copy runs only an installer signed with the maintainer's release key (minisign),
+  checked when it is downloaded and again right before it runs, as well as against its published SHA-256. Each
+  release waits as a draft until the maintainer approves its signing on GitHub, so nothing is offered before then.
+  Builds before this one take this release without a signature; from this one on, every update needs it.
 - A file ending in two ID3v1 blocks (some tools leave an empty one in front of the one they add) no longer stops
   the send with "audio changed during tagging". Both count as tags, and the cleaned copy drops them all.
 - An automation inbox, off until you turn on "Accept automation requests" in Settings. A script or agent that can

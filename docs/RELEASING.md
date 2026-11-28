@@ -19,6 +19,26 @@ session/<date>-<topic>  ->  stage  ->  main
 - **Version.** `pomona/__init__.py` holds `__version__`; the release workflow refuses a tag that doesn't match it.
   Add the release's notes to `CHANGELOG.md` in the same pull request.
 
+## Signed releases
+
+Installed copies run only an installer signed with the maintainer's release key (minisign, Ed25519). The app holds
+only the public half (`PUBLIC_KEY` in `pomona/updater.py`), so a release that anyone else publishes, even with the
+repository's own token, is never installed.
+
+- **The tag's run stops for approval.** The build job tests and builds the installer and makes a **draft** release.
+  The sign job runs in the `release-signing` environment, which needs the maintainer's approval (GitHub Actions,
+  the run's **Review deployments**, then **Approve**). Approve only a run for a tag you pushed yourself. The job checks
+  the installer's hash against the build's, signs it with the `MINISIGN_SECRET_KEY` environment secret, verifies
+  the signature with the key built into the app, uploads `Pomona-Setup.exe.minisig` and publishes the release.
+  Until then, nothing is offered to installed copies.
+- **The environment.** `release-signing` has the maintainer as required reviewer (self-review allowed), accepts only
+  tags matching `v*`, and holds the one secret `MINISIGN_SECRET_KEY`: the two lines of the secret key file.
+- **The key.** It was made once with `tools/gen_signing_key.py` and is kept off synced and shared folders, with an
+  offline backup. A lost or replaced key locks every installed copy out of updates until it is reinstalled by hand
+  from a build with the new `PUBLIC_KEY`, so a new key is a last resort (a leaked key, for one).
+- **Checking a release by hand:** `minisign -Vm Pomona-Setup.exe -P <PUBLIC_KEY>` shows the trusted comment, which
+  names the file and the tag it was signed for.
+
 ## Privacy gate
 
 `tools/privacy_scan.py` runs in CI and before every push. It refuses device database copies, tag backups, music
