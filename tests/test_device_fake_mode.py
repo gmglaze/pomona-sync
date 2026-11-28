@@ -77,7 +77,7 @@ def test_the_simulator_loads_by_path_when_tests_are_not_on_the_path(monkeypatch)
 
 
 def test_the_api_in_fake_mode_reads_and_changes_the_simulated_ipod(api):
-    app, port, req = api
+    app, _port, req = api
     hdr = {"X-Token": app.token, "Content-Type": "application/json"}
 
     def wait(job_id):

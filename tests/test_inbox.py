@@ -114,7 +114,7 @@ def test_a_request_runs_once(box, lib):
 
 
 def test_an_unreadable_file_name_still_gets_an_answer(box):
-    app, ib = box
+    _app, ib = box
     folder, _ = inbox.folders()
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "..odd name!.json").write_text("not json", encoding="utf-8")
@@ -183,7 +183,7 @@ def test_files_must_be_plain_names(box, lib):
 
 
 def test_not_json_and_not_an_object_are_refused(box):
-    app, ib = box
+    _app, ib = box
     folder, _ = inbox.folders()
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "a.json").write_text("{", encoding="utf-8")

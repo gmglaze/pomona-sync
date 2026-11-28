@@ -814,7 +814,7 @@ class Manager:
             raise SyncError(f"not a folder: {src}")
         dbdir = latest_backup()
         work = config.WORK / "preview" / f"{job.id}"
-        _, _, checks, rep, rows, names, ip_rows, pl = self._prepare(
+        _, _, checks, rep, rows, names, _ip_rows, pl = self._prepare(
             job, src, dbdir, work, job.params.get("remove_missing", False)
         )
         art = None
@@ -868,7 +868,7 @@ class Manager:
             raise SyncError(f"not a folder: {src}")
         async with self._ipod(job) as ip:
             work = config.WORK / f"send_{job.uid}"
-            rules, opts, checks, rep, rows, names, ip_rows, pl = self._prepare(
+            rules, _opts, checks, rep, rows, names, ip_rows, pl = self._prepare(
                 job, src, ip.bdir, work, job.params.get("remove_missing", False)
             )
             rebuild = not pl.get("partial") and (
@@ -1068,7 +1068,7 @@ class Manager:
             shutil.copy2(new, stage / new.name)
             work = config.WORK / f"replace_{job.uid}"
             rules = config.rules()
-            opts, checks = albumcheck.decide(
+            opts, _checks = albumcheck.decide(
                 stage,
                 rules,
                 genre_arg=job.params.get("genre"),

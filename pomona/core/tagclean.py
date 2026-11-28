@@ -156,7 +156,7 @@ def _txt(t, k):
     return str(t[k].text[0]).strip() if k in t and t[k].text and str(t[k].text[0]).strip() else None
 
 
-def plan_album(folder: Path, defaults: dict = None) -> dict:
+def plan_album(folder: Path, defaults: dict | None = None) -> dict:
     """Read the album and decide album-level values. defaults may give genre / album_artist."""
     defaults = defaults or {}
     files = sorted(Path(folder).glob("*.mp3"))
@@ -187,7 +187,7 @@ def plan_album(folder: Path, defaults: dict = None) -> dict:
     genre_fill = defaults.get("genre") or (counts.most_common(1)[0][0] if counts else None)
     if genre is None and genre_fill is None:
         issues.append("genre missing on every track; give a default")
-    year = years.pop() if len(years) == 1 and list(years)[0].isdigit() else None  # years may differ per track
+    year = years.pop() if len(years) == 1 and next(iter(years)).isdigit() else None  # years may differ per track
     sort_album = common("TSOA")
     sort_aa = common("TSO2")
     return {
@@ -251,7 +251,7 @@ def is_korean(names: list, kpop_artists: list) -> bool:
     return False
 
 
-def clean_album(folder: Path, out_dir: Path, defaults: dict = None) -> dict:
+def clean_album(folder: Path, out_dir: Path, defaults: dict | None = None) -> dict:
     from mutagen.id3 import APIC, ID3, TALB, TCON, TIT2, TPE2, TRCK, TSO2, TSOA, TYER
 
     from .cover import normalise

@@ -42,7 +42,7 @@ def get_json(url: str, cache_dir: Path, max_age_days: float = 30, timeout: float
         return json.loads(f.read_text(encoding="utf-8"))
     global _last
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
-    for wait in RETRY_WAITS + (None,):
+    for wait in (*RETRY_WAITS, None):
         gap = time.time() - _last
         if gap < MIN_GAP:
             time.sleep(MIN_GAP - gap)  # Apple allows roughly 20 requests a minute
@@ -60,7 +60,7 @@ def get_json(url: str, cache_dir: Path, max_age_days: float = 30, timeout: float
 
 
 def straight(s: str) -> str:
-    return (s or "").replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"')
+    return (s or "").replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"')  # noqa: RUF001 - the curly quotes it straightens
 
 
 def _key(s: str) -> str:

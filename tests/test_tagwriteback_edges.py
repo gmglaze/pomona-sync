@@ -85,7 +85,7 @@ def test_backup_and_restore_keep_apev2_and_id3v1_tails(tmp_path):
     src = _song(tmp_path / "Album", "01 Song.mp3", "old title", tails=ape_tail() + mf.id3v1())
     original = src.read_bytes()
     blob = tagwriteback.make_backup(original, src.name, source=str(src))
-    meta, head, tail = tagwriteback.read_backup(blob)
+    meta, _head, tail = tagwriteback.read_backup(blob)
     assert meta["tail"] == len(ape_tail()) + 128 and tail.endswith(
         b"TAG" + b"Example Title".ljust(30, b"\0") + bytes(95)
     )
@@ -155,7 +155,7 @@ def test_a_missing_source_stops_before_any_write(tmp_path):
     before = _state(src)
     (src / "03 Song.mp3").unlink()
     before.pop("03 Song.mp3")
-    with pytest.raises(FileNotFoundError, match="no source file for 03 Song.mp3"):
+    with pytest.raises(FileNotFoundError, match=r"no source file for 03 Song\.mp3"):
         tagwriteback.write_back(clean, src, tmp_path / "bk", **quiet)
     assert _state(src) == before and not (tmp_path / "bk").exists()
 

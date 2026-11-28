@@ -20,16 +20,16 @@ from .device import FakeLockdown, MuxDevice, SimDevice
 from .media import FIXTURE, album_folder, jpeg, make_track, song_bytes, song_frames
 
 __all__ = [
-    "SimDevice",
+    "FIXTURE",
     "FakeLockdown",
     "MuxDevice",
-    "build_device",
-    "plug_in",
-    "demo_albums",
-    "FIXTURE",
+    "SimDevice",
     "album_folder",
+    "build_device",
+    "demo_albums",
     "jpeg",
     "make_track",
+    "plug_in",
     "song_bytes",
     "song_frames",
 ]

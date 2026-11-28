@@ -31,14 +31,14 @@ def _raw(port, method, path, body=b"", headers=None):
 
 
 def test_its_own_names_are_accepted(api):
-    app, port, req = api
+    app, port, _req = api
     for host in (f"127.0.0.1:{port}", f"localhost:{port}", f"LOCALHOST:{port}"):
         code, _, body = _raw(port, "GET", "/", headers={"Host": host})
         assert code == 200 and b'<script src="/static/app.js">' in body and app.token.encode() not in body, host
 
 
 def test_a_missing_or_portless_host_is_refused(api):
-    app, port, req = api
+    app, port, _req = api
     assert _raw(port, "GET", "/api/status", headers={"X-Token": app.token})[0] == 421
     assert _raw(port, "GET", "/", headers={"Host": "127.0.0.1"})[0] == 421
 
@@ -55,7 +55,7 @@ def test_same_origin_and_scripts_can_post(api):
 
 
 def test_oversized_and_bad_lengths_are_refused(api):
-    app, port, req = api
+    app, port, _req = api
     h = {"Host": f"127.0.0.1:{port}", "X-Token": app.token, "Content-Type": "application/json"}
     assert _raw(port, "POST", "/api/settings", headers={**h, "Content-Length": str(2 << 20)})[0] == 413
     assert _raw(port, "POST", "/api/settings", headers={**h, "Content-Length": "-5"})[0] == 400
@@ -63,7 +63,7 @@ def test_oversized_and_bad_lengths_are_refused(api):
 
 
 def test_headers_on_static_files_and_errors(api):
-    app, port, req = api
+    _app, _port, req = api
     for path in ("/static/app.js", "/nowhere", "/api/status"):
         _, h, _ = req(path)
         h = {k.lower(): v for k, v in h.items()}
@@ -115,7 +115,7 @@ def test_good_settings_are_saved():
 def test_a_tampered_settings_file_cannot_put_markup_in_the_page(api):
     from pomona import config
 
-    app, port, req = api
+    _app, _port, req = api
     config.SETTINGS.write_text(json.dumps({"theme": '"><script>alert(1)</script>'}), encoding="utf-8")
     _, _, html = req("/")
     assert "<script>alert(1)" not in html and 'data-theme="midnight"' in html
@@ -127,7 +127,7 @@ def test_a_tampered_settings_file_cannot_put_markup_in_the_page(api):
 def test_the_token_is_in_no_served_page(api):
     """The window gets the token in its URL fragment, which no request carries: no page, file or error the server
     sends (to anyone, with or without the token) contains it."""
-    app, port, req = api
+    app, _port, req = api
     for path in (
         "/",
         "/index.html",
@@ -231,8 +231,8 @@ def _quiet(app):
 
 
 def test_paths_outside_the_library_roots_are_refused(api, places):
-    app, port, req = api
-    lib, outside = places
+    app, _port, req = api
+    _lib, outside = places
     _quiet(app)
     for path, body in _path_requests(outside):
         code, _, out = _post(req, app, path, body)
@@ -242,8 +242,8 @@ def test_paths_outside_the_library_roots_are_refused(api, places):
 
 
 def test_paths_inside_the_library_roots_are_accepted(api, places):
-    app, port, req = api
-    lib, outside = places
+    app, _port, req = api
+    lib, _outside = places
     _quiet(app)
     for path, body in _path_requests(lib / "Album One"):
         code, _, out = _post(req, app, path, body)
@@ -252,7 +252,7 @@ def test_paths_inside_the_library_roots_are_accepted(api, places):
 
 @pytest.mark.parametrize("trick", ["dotdot", "relative", "symlink"])
 def test_paths_that_only_look_inside_the_roots_are_refused(api, places, trick):
-    app, port, req = api
+    app, _port, req = api
     lib, outside = places
     _quiet(app)
     if trick == "dotdot":
@@ -271,8 +271,8 @@ def test_paths_that_only_look_inside_the_roots_are_refused(api, places, trick):
 
 
 def test_file_names_must_be_plain_names(api, places):
-    app, port, req = api
-    lib, outside = places
+    app, _port, req = api
+    lib, _outside = places
     _quiet(app)
     for bad in (
         ["../../Elsewhere/Album Two/01 Intro.mp3"],
@@ -292,8 +292,8 @@ def test_file_names_must_be_plain_names(api, places):
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows paths ignore letter case")
 def test_letter_case_does_not_matter_on_windows(api, places):
-    app, port, req = api
-    lib, outside = places
+    app, _port, req = api
+    lib, _outside = places
     _quiet(app)
     assert _post(req, app, "/api/preview", {"folder": str(lib / "Album One").upper()})[0] == 200
 
@@ -316,8 +316,8 @@ def _fake_webview(monkeypatch):
 
 
 def test_a_folder_picked_in_the_window_is_accepted_for_this_run(api, places, monkeypatch):
-    app, port, req = api
-    lib, outside = places
+    app, _port, req = api
+    _lib, outside = places
     _quiet(app)
     _fake_webview(monkeypatch)
     sibling = outside.parent / "Album Three"
@@ -331,8 +331,8 @@ def test_a_folder_picked_in_the_window_is_accepted_for_this_run(api, places, mon
 
 
 def test_songs_picked_in_the_window_are_accepted_but_not_their_whole_folder(api, places, monkeypatch):
-    app, port, req = api
-    lib, outside = places
+    app, _port, req = api
+    _lib, outside = places
     _quiet(app)
     _fake_webview(monkeypatch)
     songs = [str(outside / "01 Intro.mp3"), str(outside / "02 Outro.mp3")]
@@ -348,8 +348,8 @@ def test_songs_picked_in_the_window_are_accepted_but_not_their_whole_folder(api,
 
 
 def test_an_image_picked_in_the_window_can_become_a_cover(api, places, monkeypatch):
-    app, port, req = api
-    lib, outside = places
+    app, _port, req = api
+    _lib, outside = places
     _fake_webview(monkeypatch)
     image = str(outside / "front.png")
     app.window = _Dialogs((image,))
@@ -359,8 +359,8 @@ def test_an_image_picked_in_the_window_can_become_a_cover(api, places, monkeypat
 
 
 def test_a_cancelled_dialog_allows_nothing(api, places, monkeypatch):
-    app, port, req = api
-    lib, outside = places
+    app, _port, req = api
+    _lib, outside = places
     _quiet(app)
     _fake_webview(monkeypatch)
     app.window = _Dialogs(None)
@@ -369,8 +369,8 @@ def test_a_cancelled_dialog_allows_nothing(api, places, monkeypatch):
 
 
 def test_paths_dropped_on_the_window_are_accepted_for_this_run(api, places):
-    app, port, req = api
-    lib, outside = places
+    app, _port, req = api
+    _lib, outside = places
     _quiet(app)
     app.allow([str(outside)])  # what the desktop shell's drop handler does
     for path, body in _path_requests(outside):
@@ -378,7 +378,7 @@ def test_paths_dropped_on_the_window_are_accepted_for_this_run(api, places):
 
 
 def test_names_dropped_in_a_browser_resolve_only_under_the_roots(api, places):
-    app, port, req = api
+    app, _port, req = api
     lib, outside = places
     _quiet(app)
     names = ["Album One", "../Elsewhere/Album Two", "..", "Not There", str(outside)]
@@ -393,7 +393,7 @@ def test_a_second_launch_hands_over_its_paths(api, places):
     """A folder dropped on the shortcut while the window is open: the new launch posts it to /api/open (no Origin,
     like any program that isn't a web page). A page can't do that, even the window itself."""
     app, port, req = api
-    lib, outside = places
+    _lib, outside = places
     _quiet(app)
     assert _post(req, app, "/api/open", {"paths": [str(outside)]}, Origin=f"http://127.0.0.1:{port}")[0] == 403
     assert _post(req, app, "/api/preview", {"folder": str(outside)})[0] == 403
@@ -420,7 +420,7 @@ def test_the_window_works_under_the_csp_in_a_real_browser(api):
     exe = _chrome()
     if not exe:
         pytest.skip("no Chrome or Chromium on this machine")
-    app, port, req = api
+    app, port, _req = api
     library.save_snapshot(
         {
             "taken": "2026-11-28T10:00:00",

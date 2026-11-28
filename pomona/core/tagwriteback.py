@@ -51,7 +51,7 @@ def split(b: bytes):
     return b[:i], a, b[i + len(a) :]
 
 
-def make_backup(src: bytes, name: str, renamed_to: str = None, source: str = None) -> bytes:
+def make_backup(src: bytes, name: str, renamed_to: str | None = None, source: str | None = None) -> bytes:
     head, audio, tail = split(src)
     meta = {
         "file": name,
@@ -67,7 +67,7 @@ def make_backup(src: bytes, name: str, renamed_to: str = None, source: str = Non
 
 
 def read_backup(blob: bytes):
-    magic = next((m for m in (MAGIC,) + OLD_MAGICS if blob.startswith(m)), None)
+    magic = next((m for m in (MAGIC, *OLD_MAGICS) if blob.startswith(m)), None)
     if not magic:
         raise ValueError("not a Pomona tag backup")
     rest = blob[len(magic) :]
@@ -112,7 +112,7 @@ def _manifest_add(backup_dir: Path, entry: dict):
     fsutil.atomic_write_json(f, m)
 
 
-def write_back(cleaned_dir: Path, source_dir: Path, backup_dir: Path, names: dict = None, log=print) -> list:
+def write_back(cleaned_dir: Path, source_dir: Path, backup_dir: Path, names: dict | None = None, log=print) -> list:
     """Copy each cleaned file over its source; names maps a cleaned file name to its source name when the cleaner
     renamed it (EXPLICIT added), and the source is renamed to match. Every file is checked first; nothing is
     written if any check fails. If a write fails part-way, WriteBackError says which files were already done."""
@@ -222,7 +222,7 @@ def find_entries(where, backups_root: Path) -> list:
     return list(newest.values())
 
 
-def restore_entries(entries: list, only: str = None, apply: bool = False, log=print) -> list:
+def restore_entries(entries: list, only: str | None = None, apply: bool = False, log=print) -> list:
     """Put back the old tags of each entry (dry run unless apply). A file that changed since its write-back (its
     SHA-256 isn't the one recorded after the write) is left alone."""
     out = []

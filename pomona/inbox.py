@@ -176,7 +176,7 @@ class Inbox:
             self._write(rid, {"state": "done", "kind": "cancel", "cancelled": self.app.jobs.cancel(jid)})
             return
         if kind not in JOB_KINDS:
-            raise Refused(f"kind must be one of {', '.join(JOB_KINDS + ('status', 'cancel'))}, not {kind!r}")
+            raise Refused(f"kind must be one of {', '.join((*JOB_KINDS, 'status', 'cancel'))}, not {kind!r}")
         with self._lock:
             if len(self.open) >= MAX_OPEN:
                 raise Refused(f"{MAX_OPEN} inbox jobs are already waiting; try again later")

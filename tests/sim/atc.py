@@ -108,7 +108,7 @@ class FakeAtc:
     async def close(self):
         self.s.closed = True
 
-    def _send(self, command: str, session: int, params: dict = None):
+    def _send(self, command: str, session: int, params: dict | None = None):
         msg = {"Command": command, "Session": session}
         if params is not None:
             msg["Params"] = params

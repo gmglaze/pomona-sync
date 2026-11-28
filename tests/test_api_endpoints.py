@@ -11,7 +11,7 @@ def _post(req, app, path, body):
 
 
 def test_status_and_library(api):
-    app, port, req = api
+    app, _port, req = api
     library.save_snapshot({"taken": "t", "songs": [{"id": "1"}], "albums": [], "stats": {"songs": 1}})
     app.jobs.snapshot = library.load_snapshot()
     code, _, body = req("/api/status", headers={"X-Token": app.token})
@@ -22,14 +22,14 @@ def test_status_and_library(api):
 
 
 def test_every_api_route_needs_the_token(api):
-    app, port, req = api
+    _app, _port, req = api
     for path in ("/api/status", "/api/library", "/api/settings", "/api/jobs", "/api/jobs/1"):
         assert req(path)[0] == 403, path
     assert req("/api/refresh", data=b"{}")[0] == 403
 
 
 def test_settings_round_trip(api):
-    app, port, req = api
+    app, _port, req = api
     code, _, body = _post(req, app, "/api/settings", {"settings": {"theme": "aurora"}, "rules": {"lyrics": False}})
     assert (
         code == 200
@@ -42,13 +42,13 @@ def test_settings_round_trip(api):
 
 
 def test_jobs_list_detail_and_cancel(api, monkeypatch):
-    app, port, req = api
+    app, _port, req = api
     monkeypatch.setattr(jobs.Manager, "_device_ready", lambda self: (False, "the iPod isn't plugged in"))
     code, _, body = _post(req, app, "/api/remove", {"ids": ["5", "6"]})
     j = json.loads(body)
     assert code == 200 and j["kind"] == "remove" and j["title"] == "Remove 2 tracks"
     code, _, body = req("/api/jobs", headers={"X-Token": app.token})
-    assert [x["id"] for x in json.loads(body)][0] == j["id"]
+    assert next(x["id"] for x in json.loads(body)) == j["id"]
     code, _, body = req(f"/api/jobs/{j['id']}", headers={"X-Token": app.token})
     assert code == 200 and json.loads(body)["params"] == {"ids": ["5", "6"]}
     assert req("/api/jobs/999999", headers={"X-Token": app.token})[0] == 404
@@ -62,7 +62,7 @@ def test_jobs_list_detail_and_cancel(api, monkeypatch):
 
 
 def test_bad_requests_get_clear_errors(api):
-    app, port, req = api
+    app, _port, req = api
     assert _post(req, app, "/api/bogus", {})[0] == 404
     code, _, body = _post(req, app, "/api/remove", {})
     assert code == 400 and "error" in json.loads(body)
@@ -73,17 +73,17 @@ def test_bad_requests_get_clear_errors(api):
 
 
 def test_resolve_finds_dropped_names_under_the_library_roots(api, tmp_path):
-    app, port, req = api
+    app, _port, req = api
     (tmp_path / "Music" / "Album A").mkdir(parents=True)
     config.RULES.write_text(json.dumps({"library_roots": [str(tmp_path / "Music")]}), encoding="utf-8")
-    code, _, body = _post(req, app, "/api/resolve", {"names": ["Album A", "Not There"]})
+    _code, _, body = _post(req, app, "/api/resolve", {"names": ["Album A", "Not There"]})
     got = {x["name"]: x["path"] for x in json.loads(body)}
     assert got["Album A"].endswith("Album A") and got["Not There"] is None
 
 
 def test_static_files_and_traversal(api):
-    app, port, req = api
-    code, h, body = req("/static/app.js")
+    _app, _port, req = api
+    code, h, _body = req("/static/app.js")
     assert code == 200 and "javascript" in {k.lower(): v for k, v in h.items()}["content-type"]
     assert req("/static/../server.py")[0] == 404
     assert req("/static/%2e%2e/server.py")[0] == 404
@@ -91,6 +91,6 @@ def test_static_files_and_traversal(api):
 
 
 def test_update_route_without_an_updater(api):
-    app, port, req = api
+    app, _port, req = api
     code, _, body = _post(req, app, "/api/update", {"action": "check"})
     assert code == 200 and "off" in json.loads(body)["result"]

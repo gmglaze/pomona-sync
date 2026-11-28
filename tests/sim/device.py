@@ -25,7 +25,8 @@ FOLDERS = (
     STAGING,
     "Airlock/Media",
     "iTunes_Control/iTunes/Artwork/Originals",
-) + tuple(f"iTunes_Control/Music/F{i:02d}" for i in range(50))
+    *(f"iTunes_Control/Music/F{i:02d}" for i in range(50)),
+)
 
 
 class MuxDevice:
@@ -300,7 +301,7 @@ class SimDevice:
         with self.db.read() as c:
             return c.execute(sql, args).fetchall()
 
-    def tracks(self, album: str = None) -> list:
+    def tracks(self, album: str | None = None) -> list:
         """Every track in the database (or one album's), as dicts, in album and track order."""
         keys = (
             "sync_id",

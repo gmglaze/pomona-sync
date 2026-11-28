@@ -40,7 +40,9 @@ def _first_artist(a: str) -> str:
     return re.split(r";|&|,| x | feat\.? ", a or "", flags=re.I)[0].strip()
 
 
-def decide(src: Path, rules: dict, genre_arg: str = None, library_genre=None, cache_dir: Path = None, log=print):
+def decide(
+    src: Path, rules: dict, genre_arg: str | None = None, library_genre=None, cache_dir: Path | None = None, log=print
+):
     src = Path(src)
     cache_dir = Path(cache_dir or src / "_cache")
     p0 = tagclean.plan_album(src)
@@ -196,7 +198,7 @@ def decide(src: Path, rules: dict, genre_arg: str = None, library_genre=None, ca
             + (f", and tracks without one get '{p0['genre_fill']}'" if sum(p0["genres"].values()) < len(local) else "")
         )
     elif not genre:
-        lib, seen = library_genre(p0["album_artist"] or "") if library_genre else (None, [])
+        lib, _seen = library_genre(p0["album_artist"] or "") if library_genre else (None, [])
         apple = cat["collection"]["genre"] if cat and cat["ok"] and not per_track else None
         genre = kpop(lib) if lib else ("K-Pop" if korean else (kpop(apple) if apple else None))
         src_ = (

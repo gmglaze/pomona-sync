@@ -187,11 +187,11 @@ def test_download_batches_do_not_share_covers(tmp_path):
 def test_explicit_flag_follows_title_marker(tmp_path):
     src = tmp_path / "src"
     make_track(
-        src, "01. A - Song EXPLICIT.mp3", core("Song EXPLICIT", 1) + [TXXX(encoding=3, desc="ITUNESADVISORY", text="0")]
+        src, "01. A - Song EXPLICIT.mp3", [*core("Song EXPLICIT", 1), TXXX(encoding=3, desc="ITUNESADVISORY", text="0")]
     )
     make_track(src, "02. A - Other CLEAN.mp3", core("Other CLEAN", 2))
-    make_track(src, "03. A - Flagged.mp3", core("Flagged", 3) + [TXXX(encoding=3, desc="ITUNESADVISORY", text="1")])
-    make_track(src, "04. A - Plain.mp3", core("Plain", 4) + [TXXX(encoding=3, desc="ITUNESADVISORY", text="0")])
+    make_track(src, "03. A - Flagged.mp3", [*core("Flagged", 3), TXXX(encoding=3, desc="ITUNESADVISORY", text="1")])
+    make_track(src, "04. A - Plain.mp3", [*core("Plain", 4), TXXX(encoding=3, desc="ITUNESADVISORY", text="0")])
     tagclean.clean_album(src, tmp_path / "out", {})
     adv = {p.name: tagclean.advisory(ID3(str(p))) for p in (tmp_path / "out").glob("*.mp3")}
     # a file flagged explicit only by its advisory tag counts as explicit: EXPLICIT goes into its title and filename

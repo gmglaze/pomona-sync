@@ -139,7 +139,7 @@ def test_a_relative_path_at_start_up_is_made_absolute(desktop, tmp_path, monkeyp
 
 
 def test_a_second_launch_hands_its_paths_to_the_running_window(api, monkeypatch, tmp_path):
-    app, port, req = api
+    app, port, _req = api
     folder = tmp_path / "Elsewhere" / "Album Two"
     monkeypatch.setattr(appmod, "_running_instance", lambda: {"port": port, "token": app.token})
     monkeypatch.setattr(appmod, "_setup_logging", lambda: None)

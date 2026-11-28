@@ -108,7 +108,7 @@ def trusted_comment(file_name: str, tag=None, when=None) -> str:
     parts = [f"timestamp:{int(time.time() if when is None else when)}", f"file:{file_name}"]
     if tag:
         parts.append(f"tag:{tag}")
-    return "\t".join(parts + ["hashed"])
+    return "\t".join([*parts, "hashed"])
 
 
 def _sign_digest(digest: bytes, secret_text: str, trusted: str, untrusted=None) -> str:

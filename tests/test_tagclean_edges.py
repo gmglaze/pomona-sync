@@ -76,7 +76,7 @@ def test_marker_order_title_then_filename_then_advisory_then_list(tmp_path):
     base = [TIT2(encoding=3, text="Song"), TRCK(encoding=3, text="4")]
     assert tagclean._marker(_one(tmp_path, "04 Song EXPLICIT.mp3", [TIT2(encoding=3, text="Song CLEAN")])) == "CLEAN"
     assert tagclean._marker(_one(tmp_path, "04 Song CLEAN.mp3", base)) == "CLEAN"
-    adv = _one(tmp_path, "04 Song a.mp3", base + [TXXX(encoding=3, desc="ITUNESADVISORY", text="2")])
+    adv = _one(tmp_path, "04 Song a.mp3", [*base, TXXX(encoding=3, desc="ITUNESADVISORY", text="2")])
     assert tagclean._marker(adv, explicit=[4]) == "CLEAN"
     plain = _one(tmp_path, "04 Song b.mp3", base)
     assert tagclean._marker(plain, explicit=[4]) == "EXPLICIT" and tagclean._marker(plain, explicit=[5]) is None
@@ -281,7 +281,7 @@ def test_a_marker_without_renaming(tmp_path):
 
 def test_guest_credit_moves_from_artist_to_title(tmp_path):
     make_track(
-        tmp_path / "a", "01.mp3", song(1)[:1] + [TPE1(encoding=3, text="Example Artist; Guest Star")] + song(1)[2:]
+        tmp_path / "a", "01.mp3", [*song(1)[:1], TPE1(encoding=3, text="Example Artist; Guest Star"), *song(1)[2:]]
     )
     rep = tagclean.clean_album(tmp_path / "a", tmp_path / "out", {})
     t = ID3(str(tmp_path / "out" / "01.mp3"))

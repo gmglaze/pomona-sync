@@ -245,7 +245,7 @@ def test_strong_lyrics_on_a_track_already_handled_add_no_second_flag(tmp_path, s
         ),
         lyrics=lyrics_by_title(default=strong()),
     )
-    opts, s, _ = run(src)
+    _opts, s, _ = run(src)
     assert [f[:3] for f in s["flags"]] == ["01 ", "02 "]  # one flag each: Apple's
     assert all("Apple also sells" in f for f in s["flags"])
 
@@ -374,7 +374,7 @@ def test_when_the_catalogue_is_not_asked(tmp_path, stubs, why):
         src = album(tmp_path / "a", [(1, "First Song", None, None)], aa=None)
         r = RULES
     calls = stubs()
-    opts, s, _ = run(src, r)
+    _opts, s, _ = run(src, r)
     assert calls == {"album": [], "tracks": []} and s["catalog"] is None
 
 

@@ -169,7 +169,7 @@ def test_send_without_yes_is_a_preview(capsys, tmp_path):
             TCON(encoding=3, text="Pop"),
         ],
     )
-    rc, out = run(capsys, "send", str(tmp_path / "Album"))
+    _rc, out = run(capsys, "send", str(tmp_path / "Album"))
     assert "dry run: add --yes to send" in out
 
 
@@ -184,9 +184,9 @@ def test_audit_reports_and_fix_tags_without_yes_changes_nothing(capsys, tmp_path
         [TIT2(encoding=3, text="One"), TPE1(encoding=3, text="A"), TALB(encoding=3, text="Album")],
     )
     before = f.read_bytes()
-    rc, out = run(capsys, "audit", str(tmp_path / "Album"), "--verbose")
+    _rc, out = run(capsys, "audit", str(tmp_path / "Album"), "--verbose")
     assert "songs need changes" in out
-    rc, out = run(capsys, "fix-tags", str(tmp_path / "Album"))
+    _rc, out = run(capsys, "fix-tags", str(tmp_path / "Album"))
     assert "dry run" in out and f.read_bytes() == before
     assert str(ID3(str(f))["TIT2"]) == "One"
 

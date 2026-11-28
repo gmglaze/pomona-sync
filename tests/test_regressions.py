@@ -118,14 +118,14 @@ def test_defect_2_foreign_host_is_refused(api):
 
 def test_defect_2_the_token_is_in_no_served_page(api):
     """The window gets the token in its URL fragment (contract C6); no page or file the server sends contains it."""
-    app, port, req = api
+    app, _port, req = api
     for path in ("/", "/index.html", "/static/index.html", "/static/app.js"):
         code, _, body = req(path)
         assert code == 200 and app.token not in body, path
 
 
 def test_defect_2_foreign_origin_cannot_post(api):
-    app, port, req = api
+    app, _port, req = api
     code, _, _ = req(
         "/api/refresh",
         data=b"{}",
@@ -159,7 +159,7 @@ def test_defect_3_bad_queued_kind_does_not_kill_the_worker():
 
 
 def test_defect_4_theme_is_validated_and_never_written_raw(api):
-    app, port, req = api
+    app, _port, req = api
     payload = '"><img src=x onerror=alert(1)><x y="'
     code, _, _ = req(
         "/api/settings",
@@ -204,7 +204,7 @@ def test_defect_6_jobs_created_together_get_their_own_paths():
 
 
 def test_defect_7_security_headers(api):
-    app, port, req = api
+    app, _port, req = api
     for path, hdr in (("/", {}), ("/api/status", {"X-Token": app.token})):
         _, h, _ = req(path, headers=hdr)
         h = {k.lower(): v for k, v in h.items()}

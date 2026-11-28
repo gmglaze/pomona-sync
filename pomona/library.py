@@ -30,7 +30,7 @@ def _iso(mac_seconds):
         return None
 
 
-def build_snapshot(dbdir: Path, device: dict = None, space: dict = None) -> dict:
+def build_snapshot(dbdir: Path, device: dict | None = None, space: dict | None = None) -> dict:
     c, tmp = plan.open_copy(Path(dbdir))
     try:
         rows = c.execute("""

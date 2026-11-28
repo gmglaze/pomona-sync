@@ -83,7 +83,7 @@ def tracks_of_albums(dbdir: Path, album_like: str) -> list:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def art_id_allocator(db: dict, artworkdb_next: int = 0, state_file: Path = None):
+def art_id_allocator(db: dict, artworkdb_next: int = 0, state_file: Path | None = None):
     """Cover cache ids are host-assigned. Ours start at 1,000,000, far above iTunes' own counter
     (ArtworkDB nextRecordID, 20721 on 26 Nov 2026), and are never reused: a high-water mark is kept
     in state_file, so a deleted track's id (whose image the iPod may still cache) is not handed out again."""
@@ -329,7 +329,11 @@ def mac_time(seconds):
 
 
 def find_items(
-    dbdir: Path, album: str = None, album_artist: str = None, track: int = None, title_like: str = None
+    dbdir: Path,
+    album: str | None = None,
+    album_artist: str | None = None,
+    track: int | None = None,
+    title_like: str | None = None,
 ) -> list:
     """iPod tracks by album / album artist / track number / title (SQL LIKE, case-insensitive)."""
     c, tmp = open_copy(dbdir)

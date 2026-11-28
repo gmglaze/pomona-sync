@@ -51,9 +51,9 @@ def L(n, title, duration=None, artist="Example Artist"):
         ("First Song [ft. Guest]", "first song"),
         ("First Song (with Guest)", "first song"),
         ("First Song featuring Guest Star", "first song"),
-        ("Don’t Stop", "don t stop"),
+        ("Don’t Stop", "don t stop"),  # noqa: RUF001 - a curly apostrophe, as Apple writes one
         ("Don't Stop!", "don t stop"),
-        ("ＦＵＬＬ　ＷＩＤＴＨ", "full width"),
+        ("ＦＵＬＬ　ＷＩＤＴＨ", "full width"),  # noqa: RUF001 - full-width letters fold to plain ones
         ("Clean", "clean"),  # a song called Clean keeps its name
         ("", ""),
         (None, ""),
@@ -88,7 +88,7 @@ def test_album_key(raw, key):
         ("Second Song [feat. Guest Star]", "Second Song (feat. Guest Star)"),
         ("Second Song [with Guest]", "Second Song (with Guest)"),
         ("Second Song (feat. Guest Star)", "Second Song (feat. Guest Star)"),
-        ("Don’t “Stop” ‘Now’", "Don't \"Stop\" 'Now'"),
+        ("Don’t “Stop” ‘Now’", "Don't \"Stop\" 'Now'"),  # noqa: RUF001 - curly quotes become straight ones
         ("Song [Live]", "Song [Live]"),
     ],
 )
