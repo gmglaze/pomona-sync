@@ -1,6 +1,9 @@
 name: Release
 
 # A tag like v1.1.0-rc.1 (on stage) publishes a pre-release; v1.1.0 (on main) publishes a release.
+# The build job makes a draft release; the sign job, which waits for the maintainer's approval in the
+# release-signing environment, adds the installer's signature and publishes it. Installed copies take only
+# signed installers, so nothing is offered to them before that approval.
 on:
   push:
     tags: ["v*"]
@@ -55,6 +58,16 @@ jobs:
           "$h  Pomona-Setup.exe" | Out-File -FilePath dist/Pomona-Setup.exe.sha256 -Encoding ascii -NoNewline
           Get-Content dist/Pomona-Setup.exe.sha256
 
+      - name: Hand the installer to the sign job
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: |
+            dist/Pomona-Setup.exe
+            dist/Pomona-Setup.exe.sha256
+          if-no-files-found: error
+          retention-days: 30   # as long as an approval can wait
+
       - uses: softprops/action-gh-release@v2
         with:
           files: |
@@ -62,3 +75,41 @@ jobs:
             dist/Pomona-Setup.exe.sha256
           prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: true
+          draft: true   # published by the sign job, with the signature
+
+  sign:
+    # Only this job can read MINISIGN_SECRET_KEY: it is a secret of the release-signing environment, which requires
+    # the maintainer's approval for every run. Approve only a run for a tag you pushed yourself.
+    needs: build
+    runs-on: ubuntu-latest
+    environment: release-signing
+    permissions:
+      contents: write   # add the signature to the draft release and publish it
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/download-artifact@v4
+        with: { name: installer, path: dist }
+
+      - name: The installer is the one the build checked
+        working-directory: dist
+        run: sha256sum --check --strict Pomona-Setup.exe.sha256
+
+      - run: python -m pip install "cryptography==50.0.2"
+
+      - name: Sign the installer (and check it with the key built into the app)
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+          TAG: ${{ github.ref_name }}
+          POMONA_DATA: ${{ runner.temp }}/pomona-data   # --check-app-key imports the app's updater
+        run: python tools/sign_release.py dist/Pomona-Setup.exe --tag "$TAG" --check-app-key
+
+      - name: Add the signature to the release and publish it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release upload "$TAG" dist/Pomona-Setup.exe.minisig --clobber --repo "$GITHUB_REPOSITORY"
+          gh release edit "$TAG" --draft=false --repo "$GITHUB_REPOSITORY"
