@@ -1,6 +1,6 @@
-"""Shared test setup: the app's modules on the path, a private data folder, and tiny MP3 albums built from a
-1.5 s silent fixture (no real music is ever used in tests)."""
-import io, os, shutil, sys, urllib.error, urllib.request
+"""Shared test setup: the app's modules on the path, a private data folder, tiny MP3 albums built from a
+1.5 s silent fixture (no real music is ever used in tests), and a simulated iPod (sim_ipod, from tests/sim)."""
+import os, sys, urllib.error, urllib.request
 from pathlib import Path
 
 import pytest
@@ -11,7 +11,12 @@ os.environ.setdefault("POMONA_DATA", str(Path(__import__("tempfile").gettempdir(
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-FIXTURE = Path(__file__).resolve().parent / "fixtures" / "silence.mp3"
+
+# make_track and jpeg live with the simulator (tests/sim/media.py), which seeds the iPod with the same tracks;
+# they stay importable from here (from conftest import make_track).
+from sim.media import FIXTURE, jpeg, make_track  # noqa: E402
+
+__all__ = ["FIXTURE", "jpeg", "make_track"]
 
 
 @pytest.fixture(autouse=True)
@@ -45,26 +50,6 @@ def no_internet(monkeypatch):
     yield
 
 
-def jpeg(size=(1200, 1200), colour=(200, 40, 40)) -> bytes:
-    from PIL import Image
-    b = io.BytesIO(); Image.new("RGB", size, colour).save(b, "JPEG"); return b.getvalue()
-
-
-def make_track(folder: Path, name: str, frames=(), v2_version=3, id3v1=False) -> Path:
-    """Copy the silent fixture to folder/name and give it the given mutagen frames (none: an untagged file)."""
-    folder.mkdir(parents=True, exist_ok=True)
-    p = folder / name
-    shutil.copy(FIXTURE, p)
-    if frames:
-        from mutagen.id3 import ID3
-        t = ID3()
-        for f in frames: t.add(f)
-        t.save(str(p), v2_version=v2_version)
-    if id3v1:
-        with open(p, "ab") as fh: fh.write(b"TAG" + b"\0" * 125)
-    return p
-
-
 @pytest.fixture
 def api():
     """A real local API on a random port (fake device, no watcher), and a small HTTP client for it."""
@@ -83,3 +68,15 @@ def api():
             return e.code, dict(e.headers), e.read().decode("utf-8", "replace")
     yield app, port, req
     httpd.shutdown(); httpd.server_close()
+
+
+@pytest.fixture
+def sim_ipod(monkeypatch, tmp_path):
+    """A simulated iPod touch on USB, with an empty library (contract C7; see tests/sim). pomona.core.ipodsession.Ipod
+    finds it through pymobiledevice3's usual entry points, so jobs.Manager() runs the real device jobs against it.
+    Seed it first with sim_ipod.add_album(...); read it back with sim_ipod.tracks(). iTunes is never reported open,
+    so a test on a computer that has it running behaves the same."""
+    import sim
+    from pomona import jobs
+    monkeypatch.setattr(jobs, "itunes_running", lambda *a, **k: False)
+    return sim.plug_in(monkeypatch, sim.build_device(tmp_path))
