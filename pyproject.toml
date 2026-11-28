@@ -73,7 +73,7 @@ select = [
   "F",       # pyflakes: undefined names, unused imports and variables
   "E9",      # syntax errors
   "PLE",     # pylint errors
-  "B006", "B008", "B017",
+  "B",       # bugbear: likely bugs and design problems
   "I",       # import sorting
   "E401",    # one import per line
   "UP",      # pyupgrade: the Python 3.12 spelling of things

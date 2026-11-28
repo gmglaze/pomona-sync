@@ -67,7 +67,7 @@ def tracks_of_albums(dbdir: Path, album_like: str) -> list:
     c, tmp = open_copy(dbdir)
     try:
         return [
-            dict(zip(("item_pid", "sync_id", "title", "album", "album_pid", "path"), r))
+            dict(zip(("item_pid", "sync_id", "title", "album", "album_pid", "path"), r, strict=True))
             for r in c.execute(
                 """select i.item_pid, s.sync_id, e.title, a.album, i.album_pid, b.path || '/' || e.location
                from item i join item_extra e using(item_pid) join item_store s using(item_pid)
@@ -371,7 +371,7 @@ def find_items(
             "has_been_played",
             "art_token",
         )
-        return [dict(zip(keys, r)) for r in c.execute(q + " order by a.album, i.track_number", args)]
+        return [dict(zip(keys, r, strict=True)) for r in c.execute(q + " order by a.album, i.track_number", args)]
     finally:
         c.close()
         shutil.rmtree(tmp, ignore_errors=True)
@@ -399,7 +399,13 @@ def check_album(dbdir: Path, album_name: str) -> dict:
             "albums": len({r[1] for r in rows}),
             "album_artists": [r[0] for r in aa],
             "rows": [
-                dict(zip(("title", "album_pid", "artist", "track", "duration", "total_time_ms", "path", "sync_id"), r))
+                dict(
+                    zip(
+                        ("title", "album_pid", "artist", "track", "duration", "total_time_ms", "path", "sync_id"),
+                        r,
+                        strict=True,
+                    )
+                )
                 for r in rows
             ],
         }

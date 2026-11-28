@@ -82,7 +82,7 @@ def test_sidecar_is_a_masked_hmac_sha1_of_the_exact_bytes(i):
     d = _v(i, "decoded")
     mask = bytes(d[18 + j] ^ grappa.TAG_XOR[j] for j in range(20))
     tag = hmac.new(_v(i, "key"), _v(i, "operation"), hashlib.sha1).digest()
-    assert _v(i, "sidecar") == b"\x01" + bytes(a ^ b for a, b in zip(tag, mask))
+    assert _v(i, "sidecar") == b"\x01" + bytes(a ^ b for a, b in zip(tag, mask, strict=True))
     assert grappa.FixedHostSession(_v(i, "reply")).tag_mask == mask
 
 

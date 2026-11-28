@@ -141,7 +141,7 @@ def test_a_shorter_title_is_tried_when_the_full_one_is_unknown(tmp_path, lrclib)
     http = lrclib(get={"Second Song": None}, search={"Second Song": fixture_json("lyrics", "search_rows.json")})
     r = lyricscheck.check("Example Artist", "Second Song (Live Version)", "Live Album", 182, tmp_path)
     assert r["found"] and r["match"]["id"] == 9013
-    assert [(p, q["track_name"]) for p, q in zip(_paths(http), http.queries())] == [
+    assert [(p, q["track_name"]) for p, q in zip(_paths(http), http.queries(), strict=True)] == [
         ("get", "Second Song (Live Version)"),
         ("search", "Second Song (Live Version)"),
         ("get", "Second Song"),

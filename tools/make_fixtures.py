@@ -238,6 +238,6 @@ if __name__ == "__main__":
     )
     built = build_all(out)
     total = sum(b["path"].stat().st_size for b in built.values())
-    for name, b in built.items():
+    for b in built.values():
         print(f"{b['path'].stat().st_size:7d}  {b['path'].name}")
     print(f"{len(built)} files, {total} bytes in {out}")

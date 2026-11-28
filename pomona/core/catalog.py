@@ -115,7 +115,7 @@ def match_tracks(local: list, apple: list) -> dict:
                 pairs.append((ts * 0.55 + ds * 0.25 + num * 0.1 + guest * 0.1, l["n"], j))
     pairs.sort(reverse=True)
     used_l, used_a, out = set(), set(), {}
-    for score, n, j in pairs:
+    for _score, n, j in pairs:
         if n in used_l or j in used_a:
             continue
         used_l.add(n)

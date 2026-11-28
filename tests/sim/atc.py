@@ -57,7 +57,7 @@ class Grappa:
 
     def expected(self, op_bytes: bytes) -> bytes:
         tag = hmac.new(self.key, op_bytes, hashlib.sha1).digest()
-        return b"\x01" + bytes(t ^ m for t, m in zip(tag, self.mask))
+        return b"\x01" + bytes(t ^ m for t, m in zip(tag, self.mask, strict=True))
 
 
 class Session:

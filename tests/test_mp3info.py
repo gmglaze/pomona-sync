@@ -64,7 +64,7 @@ KEYS = (
 @pytest.mark.parametrize("name", sorted(EXPECTED))
 def test_analyse_known_answers(mp3s, name):
     got = mp3info.analyse(mp3s[name]["path"])
-    assert {k: got[k] for k in KEYS} == dict(zip(KEYS, EXPECTED[name]))
+    assert {k: got[k] for k in KEYS} == dict(zip(KEYS, EXPECTED[name], strict=True))
 
 
 @pytest.mark.parametrize("name", ["vbr_xing", "vbr_vbri", "mono_xing", "mpeg2_mono_xing"])

@@ -132,7 +132,7 @@ def write_back(cleaned_dir: Path, source_dir: Path, backup_dir: Path, names: dic
     todo = [p for p in plan if not (p[3] == p[4] and p[2] == p[1])]
     done = [{"file": s.name, "changed": False} for c, s, target, cb, sb in plan if (cb == sb and target == s)]
     album = _album_dir(backup_dir, source_dir) if todo else None
-    for c, s, target, cb, sb in todo:
+    for _c, s, target, cb, sb in todo:
         renamed = target.name if target != s else None
         try:
             bak = album / (s.name + ".tagbak")

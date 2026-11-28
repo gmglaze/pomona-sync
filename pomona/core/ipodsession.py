@@ -47,7 +47,7 @@ class Ipod:
             raise SyncError(
                 "can't reach Apple's device service (Apple Mobile Device Service, installed with iTunes). "
                 f"Restart Windows or start the service, then try again. ({type(e).__name__}: {e})"
-            )
+            ) from e
         usb = [x for x in devs if str(x.connection_type).upper().startswith("USB")]
         if len(usb) != 1:
             raise SyncError(f"expected one USB device, found {len(usb)}")

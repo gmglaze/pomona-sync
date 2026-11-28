@@ -367,7 +367,7 @@ def clean_album(folder: Path, out_dir: Path, defaults: dict = None) -> dict:
         if trk != new_trk:
             changes.append(f"TRCK: {trk!r} -> {new_trk!r}")
         t.setall("TRCK", [TRCK(encoding=3, text=new_trk)])
-        for k, keep, cls in (("TSOA", p["keep_sort_album"], TSOA), ("TSO2", p["keep_sort_aa"], TSO2)):
+        for k, keep, _cls in (("TSOA", p["keep_sort_album"], TSOA), ("TSO2", p["keep_sort_aa"], TSO2)):
             if k in t and keep is None:
                 changes.append(f"removed {k} (not identical across album)")
                 t.delall(k)

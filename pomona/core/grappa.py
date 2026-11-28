@@ -125,4 +125,4 @@ class FixedHostSession:
         if not (0 < len(operation) <= MAX_OPERATION_BYTES):
             raise ValueError("operation length out of range")
         tag = hmac.new(self.key, operation, hashlib.sha1).digest()
-        return b"\x01" + bytes(t ^ m for t, m in zip(tag, self.tag_mask))
+        return b"\x01" + bytes(t ^ m for t, m in zip(tag, self.tag_mask, strict=True))

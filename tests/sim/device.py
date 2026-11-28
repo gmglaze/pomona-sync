@@ -341,7 +341,7 @@ class SimDevice:
         )
         out = []
         for r in rows:
-            t = dict(zip(keys, r))
+            t = dict(zip(keys, r, strict=True))
             t["date_added"] = datetime.datetime(2001, 1, 1) + datetime.timedelta(seconds=t["date_added"] or 0)
             t["has_file"] = bool(t["path"]) and self.tree.exists(t["path"])
             out.append(t)

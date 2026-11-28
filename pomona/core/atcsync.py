@@ -53,7 +53,9 @@ def itunescdb_info(cdb: bytes) -> dict:
     while off + 16 <= len(data) and data[off : off + 4] == b"mhsd":
         h, tot, typ = struct.unpack_from("<III", data, off + 4)
         if typ == 11:
-            anchors = dict(zip(("Media", "Ringtone", "VoiceMemo", "Book"), struct.unpack_from("<4I", data, off + h)))
+            anchors = dict(
+                zip(("Media", "Ringtone", "VoiceMemo", "Book"), struct.unpack_from("<4I", data, off + h), strict=True)
+            )
         off += tot
     if anchors is None:
         raise SyncError("iTunesCDB has no anchor dataset")
