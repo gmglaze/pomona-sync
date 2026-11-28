@@ -37,10 +37,13 @@ jobs:
         run: python -m ruff check pomona tools tests
 
   test:
+    # Every Python the app supports (pyproject requires-python), on both systems. The installer ships 3.12.
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest]
+        python: ["3.12", "3.13"]
+    name: test (${{ matrix.os }}, Python ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -48,7 +51,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with: { python-version: "3.12", cache: pip }
+        with: { python-version: "${{ matrix.python }}", cache: pip }
       - run: python -m pip install -r requirements.txt -r requirements-dev.txt
       - name: Import check
         run: python -c "import pomona.cli, pomona.server, pomona.jobs, pomona.app, pomona.library, pomona.syncplan; from pomona.core import ipodsession, atcsync, grappa, fsutil; print('imports ok')"
@@ -57,7 +60,7 @@ jobs:
         run: python -m pytest -q --cov=pomona --cov-branch --cov-report=term --cov-report=xml
         env: { POMONA_DATA: "${{ runner.temp }}/pomona-data" }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
         with: { name: coverage-xml, path: coverage.xml, retention-days: 14 }
 
   build:

@@ -8,7 +8,7 @@ dynamic = ["version"]
 description = "Pomona Music Sync: load MP3 albums onto an iPod touch's own Music app without iTunes, in one pass, with your tags cleaned first."
 readme = "README.md"
 license = "GPL-3.0-only"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 dependencies = [
   "pymobiledevice3>=4.14",
   "mutagen>=1.47",
@@ -18,6 +18,9 @@ dependencies = [
 ]
 classifiers = [
   "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
   "Operating System :: Microsoft :: Windows",
   "Topic :: Multimedia :: Sound/Audio",
 ]
@@ -55,7 +58,7 @@ fail_under = 55
 skip_empty = true
 
 [tool.ruff]
-target-version = "py310"
+target-version = "py312"
 line-length = 160          # a starting point; the reformat (review WP8) brings this down
 
 [tool.ruff.lint]
