@@ -1,7 +1,7 @@
 """The kinds of job. A device kind is a DeviceJob (jobs/pipeline.py) that only plans and verifies; a local kind
 (no iPod) is a function of the manager and the job that returns the job's result."""
 
-from . import fix_covers, flag_explicit, refresh, remove, renumber, replace
+from . import fix_covers, flag_explicit, refresh, remove, renumber, replace, send
 
 DEVICE = {  # kind -> DeviceJob subclass
     "fix_covers": fix_covers.FixCovers,
@@ -10,5 +10,6 @@ DEVICE = {  # kind -> DeviceJob subclass
     "remove": remove.Remove,
     "renumber": renumber.Renumber,
     "replace": replace.Replace,
+    "send": send.Send,
 }
 LOCAL = {}  # kind -> function(manager, job) -> result

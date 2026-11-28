@@ -13,10 +13,10 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from .. import config, jobs, library, syncplan
-from ..core import albumcheck, cover, fsutil, plan, tagclean, tagwriteback
+from .. import config, jobs, library
+from ..core import albumcheck, cover, fsutil, tagclean, tagwriteback
 from ..core.atcsync import SyncError
-from . import kinds, pipeline
+from . import album, kinds, pipeline
 from .model import Job
 
 log = logging.getLogger("pomona")
@@ -272,65 +272,11 @@ class Manager:
         return False
 
     # ---- album: preview and send ---------------------------------------------------------------------------
-    def _selection(self, job, src: Path) -> Path:
-        """A drop of some songs, not the whole folder: params["files"] names them. Copies of just those songs (and the
-        folder's images) go to a staging folder that the checks and the cleaner read; write-back still targets the
-        real files, since the cleaned copies keep the source names."""
-        files = job.params.get("files") or []
-        if not files:
-            return src
-        missing = [f for f in files if not (src / f).is_file()]
-        if missing:
-            raise SyncError(f"not found in {src.name}: {', '.join(missing)}")
-        stage = config.WORK / "selection" / f"{job.id}"
-        if stage.exists():
-            shutil.rmtree(stage)
-        stage.mkdir(parents=True)
-        for f in files:
-            shutil.copy2(src / f, stage / f)
-        for img in list(src.glob("*.jpg")) + list(src.glob("*.jpeg")) + list(src.glob("*.png")):
-            shutil.copy2(img, stage / img.name)
-        job.say(
-            f"{len(files)} selected song{'s' if len(files) != 1 else ''} from {src.name}; "
-            "the album's other songs on the iPod stay as they are"
-        )
-        return stage
-
     def _prepare(self, job, src: Path, dbdir: Path, work: Path, remove_missing=False):
-        partial = bool(job.params.get("files"))
-        if partial:
-            remove_missing = False  # a selection never removes the songs it leaves out
-        src = self._selection(job, src)
-        rules = config.rules()
         lg = (lambda a: jobs.library_genre(dbdir, a)) if dbdir else None
-        opts, checks = albumcheck.decide(
-            src, rules, genre_arg=job.params.get("genre"), library_genre=lg, cache_dir=config.CACHE, log=job.say
-        )
-        if work.exists():
-            shutil.rmtree(work)
-        rep = tagclean.clean_album(src, work, opts)
-        rows = plan.read_album_folder(work)
-        names = {t["out_file"]: t["file"] for t in rep["tracks"]}
-        sizes = {}
-        for r in rows:
-            p = Path(r["path"])
-            sizes[r["path"]] = {p.stat().st_size, (src / names.get(p.name, p.name)).stat().st_size}
-            r["has_cover"] = bool(cover.front_cover(p.read_bytes()))
-        ip_rows = syncplan.ipod_album(dbdir, rep["album"], rep["album_artist"]) if dbdir else []
-        pl = syncplan.plan_album(rows, sizes, ip_rows, remove_missing=remove_missing)
-        job.tracks = len(rows) + sum(1 for a in pl["actions"] if a["action"] == "remove")
-        if partial:
-            if pl["mode"] == "update" and not pl["album_id"]:
-                raise SyncError(
-                    f"'{rep['album']}' is split into several albums on the iPod; "
-                    "drop the whole album folder to rebuild it as one"
-                )
-            for a in pl["actions"]:
-                if a["action"] == "keep":
-                    a["reasons"] = ["not in this selection"]
-            checks["notes"] = [n for n in checks.get("notes") or [] if not n.startswith("Apple's album also has")]
-            pl["partial"] = len(rows)
-        return rules, opts, checks, rep, rows, names, ip_rows, pl
+        prep = album.prepare(job, src, work, lg, job.say)
+        ip_rows, pl = album.plan_against(job, prep, dbdir, remove_missing)
+        return prep.rules, prep.opts, prep.checks, prep.rep, prep.rows, prep.names, ip_rows, pl
 
     def _job_audit(self, job):
         """The mp3tag / Desiccate replacement for library folders: check (and with write=True fix in place) every album
@@ -469,170 +415,6 @@ class Manager:
             "checks": {k: checks.get(k) for k in ("flags", "notes", "titles", "explicit")},
             "catalog": (checks.get("catalog") or {}).get("collection"),
             "snapshot_from": dbdir.name if dbdir else None,
-        }
-
-    async def _job_send(self, job):
-        src = Path(job.params["folder"])
-        if not src.is_dir():  # noqa: ASYNC240 - WP15 moves file I/O out of the device session
-            raise SyncError(f"not a folder: {src}")
-        async with self._ipod(job) as ip:
-            work = config.WORK / f"send_{job.uid}"
-            rules, _opts, checks, rep, rows, names, ip_rows, pl = self._prepare(
-                job, src, ip.bdir, work, job.params.get("remove_missing", False)
-            )
-            rebuild = not pl.get("partial") and (
-                bool(job.params.get("rebuild")) or (pl["mode"] == "update" and not pl["album_id"])
-            )
-            db = ip.db
-            alloc = plan.art_id_allocator(db, ip.artdb_next, state_file=config.state_file())
-            by_path = {r["path"]: r for r in rows}
-            ops, assets, expect_gone = [plan.db_info_op(db)], {}, set()
-            if pl["mode"] == "new" or rebuild:
-                carry = {}
-                if rebuild:
-                    job.say(
-                        f"rebuilding '{rep['album']}' as ONE album ({len(ip_rows)} tracks on the iPod"
-                        + (", currently split" if not pl["album_id"] else "")
-                        + "); dates added and plays are kept"
-                    )
-                    old_by_n = {}
-                    for t in ip_rows:
-                        old_by_n.setdefault(t["track"], t)
-                    for r in rows:
-                        o = old_by_n.get(r["track"])
-                        if o:
-                            carry[r["path"]] = jobs._carry(o)
-                    ops += plan.plan_deletes(db, ip_rows)[1:]
-                    expect_gone = {t["sync_id"] for t in ip_rows}
-                elif any(a[1] == rep["album"] and a[2] == rep["album_artist"] and a[4] > 0 for a in db["albums"]):
-                    raise SyncError(f"'{rep['album']}' is already on the iPod")
-                ins, a2, meta = plan.plan_inserts(db, rows, art_alloc=alloc, carry=carry)
-                ops += ins[1:]
-                assets.update(a2)
-                album_pid = meta["album_pid"]
-            else:
-                album_pid = pl["album_id"]
-                acts = pl["actions"]
-                dels = [a for a in acts if a["action"] in ("replace", "remove")]
-                old = {t["sync_id"]: t for t in ip_rows}
-                if dels:
-                    ops += plan.plan_deletes(db, [old[a["ipod_id"]] for a in dels])[1:]
-                    expect_gone = {a["ipod_id"] for a in dels}
-                new_rows = [by_path[a["path"]] for a in acts if a["action"] in ("add", "replace")]
-                if new_rows:
-                    carry = {a["path"]: jobs._carry(old[a["ipod_id"]]) for a in acts if a["action"] == "replace"}
-                    tc = max((t["track_count"] or 0) for t in ip_rows) if ip_rows else 0
-                    ins, a2, _ = plan.plan_inserts(
-                        db, new_rows, art_alloc=alloc, album_pid=album_pid, track_count=tc, carry=carry
-                    )
-                    ops += ins[1:]
-                    assets.update(a2)
-                for a in acts:
-                    if a["action"] != "update":
-                        continue
-                    r, item = by_path[a["path"]], {}
-                    f = a["fields"]
-                    if "title" in f:
-                        item.update(title=r["title"], sort_name=r["sort_title"] or r["title"])
-                    if "artist" in f:
-                        item.update(artist=r["artist"], sort_artist=r["sort_artist"] or r["artist"])
-                    for k in ("genre", "year", "bpm"):
-                        if k in f:
-                            item[k] = r[k]
-                    if "track" in f:
-                        item["track_number"] = r["track"]
-                    if "content_rating" in f:
-                        item["content_rating"] = r["content_rating"]
-                    if f.get("cover"):
-                        jpg, _ = cover.normalise(cover.front_cover(Path(r["path"]).read_bytes()))  # noqa: ASYNC240 - WP15 moves file I/O out of the device session
-                        item.update(artwork_cache_id=alloc(), artwork_checksum=len(jpg) + 1)
-                        assets[str(a["ipod_id"])] = {"audio": None, "art": jpg}
-                    ops.append({"operation": "update_track", "pid": int(a["ipod_id"]), "item": item})
-            n_ops = len(ops) - 1
-            if not n_ops:
-                job.say("nothing to change: the iPod already matches the folder")
-                job.verdict = "PASS"
-                await pipeline.snapshot(self, ip.bdir, ip)
-                return {"plan": pl, "ops": 0}
-            for a in assets.values():
-                if a.get("audio") and await ip.afc.exists(a["audio"][1]):
-                    raise SyncError(f"permanent path already exists: {a['audio'][1]}")
-            kinds = {}
-            for o in ops[1:]:
-                kinds[o["operation"]] = kinds.get(o["operation"], 0) + 1
-            mb = sum(Path(a["audio"][0]).stat().st_size for a in assets.values() if a.get("audio")) // 1048576  # noqa: ASYNC240 - WP15 moves file I/O out of the device session
-            job.say(f"sending: {kinds} ({mb} MB of audio)")
-            session = await ip.run(ops, assets)
-            d = await ip.reread()
-            try:
-                after = syncplan.ipod_album(d, rep["album"], rep["album_artist"])
-                db2 = plan.read_db(d)
-                leftover = [s for s in expect_gone if s in {t["sync_id"] for t in plan.find_items(d)}]
-                await pipeline.snapshot(self, d, ip)
-            finally:
-                shutil.rmtree(d, ignore_errors=True)
-            want = {r["track"]: r for r in rows}
-            got = {}
-            for t in after:
-                got.setdefault(t["track"], []).append(t)
-            problems = []
-            if len({t["album_pid"] for t in after}) != 1:
-                problems.append(f"{len({t['album_pid'] for t in after})} albums")
-            for n, r in want.items():
-                g = got.get(n, [])
-                if len(g) != 1:
-                    problems.append(f"#{n}: {len(g)} tracks")
-                    continue
-                if g[0]["title"] != r["title"]:
-                    problems.append(f"#{n}: title {g[0]['title']!r}")
-                if r["has_cover"] and not g[0]["art_token"]:
-                    problems.append(f"#{n}: no cover")
-            if leftover:
-                problems.append(f"{len(leftover)} old track(s) still listed")
-            if pl["mode"] == "update" and not rebuild:  # every in-place fix must have taken
-                by_id = {t["sync_id"]: t for t in after}
-                for a in pl["actions"]:
-                    if a["action"] != "update":
-                        continue
-                    t, r = by_id.get(a["ipod_id"]), by_path[a["path"]]
-                    if not t:
-                        problems.append(f"#{a['n']}: updated track missing")
-                        continue
-                    for k in a["fields"]:
-                        ok = (
-                            bool(t.get("art_token"))
-                            if k == "cover"
-                            else t["track"] == r["track"]
-                            if k == "track"
-                            else syncplan.same_value(k, t.get(k), r.get(k))
-                        )
-                        if not ok:
-                            problems.append(f"#{a['n']}: {k} did not update")
-            if db2["anchor"] != ip.anchor:
-                problems.append(f"anchor moved to {db2['anchor']}")
-            job.verdict = "PASS" if not problems else "CHECK"
-            job.say(
-                f"on the iPod: '{rep['album']}' {len(after)} "
-                f"tracks in {len({t['album_pid'] for t in after})} album(s); "
-                f"covers {sum(1 for t in after if t['art_token'])}/{len(after)}; "
-                f"anchor {db2['anchor']} -> {job.verdict}" + (f" ({'; '.join(problems[:6])})" if problems else "")
-            )
-            wb = None
-            if job.verdict == "PASS" and rules.get("write_back_to_source", True):
-                try:
-                    wb = tagwriteback.write_back(work, src, jobs.tag_backup_dir(job), names=names, log=job.say)
-                except Exception as e:
-                    job.keep_work = True
-                    job.say(f"write-back failed ({e}); the iPod is fine. Close any app using the files and send again.")
-        config.prune_backups()
-        return {
-            "plan": pl,
-            "ops": kinds,
-            "session": session,
-            "problems": problems,
-            "write_back": wb,
-            "tag_report": rep,
-            "checks": {k: checks.get(k) for k in ("flags", "notes")},
         }
 
     # ---- device presence ------------------------------------------------------------------------------------

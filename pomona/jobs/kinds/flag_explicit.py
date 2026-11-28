@@ -5,18 +5,23 @@ from ...core import plan
 from ..pipeline import Check, DeviceJob, Ops, query
 
 
+def _wrong(dbdir) -> list:
+    """(sync id, title, the flag its title's marker asks for) for each song whose flag on the iPod is wrong."""
+    rows = query(
+        dbdir,
+        """select s.sync_id, e.title, e.content_rating from item i join item_extra e using(item_pid)
+           join item_store s using(item_pid) where i.media_type = 8""",
+    )
+    return [
+        (sid, t, plan.content_rating(t))
+        for sid, t, cr in rows
+        if plan.content_rating(t) and plan.content_rating(t) != (cr or 0)
+    ]
+
+
 class FlagExplicit(DeviceJob):
     async def plan(self, ip):
-        rows = query(
-            ip.bdir,
-            """select s.sync_id, e.title, e.content_rating from item i join item_extra e using(item_pid)
-               join item_store s using(item_pid) where i.media_type = 8""",
-        )
-        wrong = [
-            (sid, t, plan.content_rating(t))
-            for sid, t, cr in rows
-            if plan.content_rating(t) and plan.content_rating(t) != (cr or 0)
-        ]
+        wrong = _wrong(ip.bdir)
         todo = [x for x in wrong if x[0]]  # sync id 0: a song this computer didn't sync, which it can't address
         if len(todo) < len(wrong):
             self.say(f"{len(wrong) - len(todo)} songs this computer didn't sync are left alone")
