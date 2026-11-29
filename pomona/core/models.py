@@ -16,6 +16,9 @@ from typing import Any, Literal, NotRequired, Protocol, TypedDict
 # shape is someone else's, so its values stay untyped here, at the boundary.
 JSONObject = dict[str, Any]
 
+# A message the iPod sends in a sync session (a binary plist, as plistlib reads it): Apple's keys and values.
+Plist = dict[str, Any]
+
 # What a job or a step says as it goes: print on the command line, Job.say in the app.
 Log = Callable[[str], object]
 
