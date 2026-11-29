@@ -87,6 +87,7 @@ until you open it.
 ```
 pip install -r requirements.txt -r requirements-dev.txt
 python -m pytest
+python -m mypy                              # the type check: strict on pomona/core (settings in pyproject.toml)
 python tools/privacy_scan.py
 set POMONA_FAKE=1 & python -m pomona ui     # test mode: imitates a device from your latest backup, sends nothing
 ```

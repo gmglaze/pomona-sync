@@ -7,8 +7,8 @@ session/<date>-<topic>  ->  stage  ->  main
 ```
 
 - **Session branches.** Each piece of work happens on its own branch, `session/YYYYMMDD-topic`. Every push runs CI:
-  the privacy scan, the code check, ruff and bandit, the tests (Python 3.12 and 3.13 on Windows and Linux, with the
-  coverage gate), pip-audit of the lock file, and the Windows build from the lock file. CodeQL scans pushes to
+  the privacy scan, the code check, ruff, mypy and bandit, the tests (Python 3.12 and 3.13 on Windows and Linux, with
+  the coverage gate), pip-audit of the lock file, and the Windows build from the lock file. CodeQL scans pushes to
   `stage` and `main`, pull requests, and the whole repo once a week.
 - **stage.** Session branches merge into `stage` by pull request once CI is green. Cloudflare Pages publishes the
   `site/` folder from `stage` as the staging site. A tag like `v1.1.0-rc.1` on `stage` builds the installer and
