@@ -27,9 +27,12 @@ FILES = [
 
 
 async def pull(afc: Afc, d: Path) -> None:
-    d.mkdir(parents=True, exist_ok=True)  # noqa: ASYNC240 - WP15 moves file I/O out of the device session
+    """Copy the iPod's database files into d. Each file (the database can be tens of MB) is written off the event
+    loop, so the device connection is served meanwhile."""
+    d.mkdir(parents=True, exist_ok=True)  # noqa: ASYNC240 - one folder, made in a moment; the files are written off the loop
     for f in FILES:
-        (d / Path(f).name).write_bytes(await afc.get_file_contents(f))
+        data = await afc.get_file_contents(f)
+        await asyncio.to_thread((d / Path(f).name).write_bytes, data)
 
 
 class Ipod:

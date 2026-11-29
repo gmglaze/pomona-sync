@@ -145,9 +145,10 @@ class AtcSession:
         return msg
 
     async def until(self, wanted: set[str], timeout: float) -> Plist:  # noqa: ASYNC109 - the device session API (WP5) takes its wait limits this way
-        t_end = asyncio.get_event_loop().time() + timeout
+        loop = asyncio.get_running_loop()
+        t_end = loop.time() + timeout
         while True:
-            left = t_end - asyncio.get_event_loop().time()
+            left = t_end - loop.time()
             if left <= 0:
                 raise SyncError(f"timed out waiting for {sorted(wanted)}")
             msg = await self.recv(left)
