@@ -11,7 +11,7 @@ set "PYL="
 where py >nul 2>&1 && set "PYL=py -3"
 if not defined PYL where python >nul 2>&1 && set "PYL=python"
 if not defined PYL goto :nopython
-%PYL% -c "import sys; sys.exit(sys.version_info < (3, 12))" >nul 2>&1 || goto :nopython
+%PYL% -c "import sys; sys.exit(sys.version_info < (3, 14))" >nul 2>&1 || goto :nopython
 echo First run: setting up Pomona's Python environment (once, a few minutes)...
 %PYL% -m venv "%VENV%" || goto :failed
 :check
@@ -24,7 +24,7 @@ echo Installing the components Pomona needs...
 start "" "%VENV%\Scripts\pythonw.exe" "%HERE%Pomona.pyw" %*
 exit /b 0
 :nopython
-echo Pomona needs Python 3.12 or newer to run from source: https://www.python.org/downloads/windows/
+echo Pomona needs Python 3.14 or newer to run from source: https://www.python.org/downloads/windows/
 echo (Or use the installer from the Releases page, which needs nothing else.)
 pause
 exit /b 1

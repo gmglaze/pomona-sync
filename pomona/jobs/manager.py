@@ -24,7 +24,7 @@ log = logging.getLogger(__name__)
 
 class Manager:
     _jobs: dict[int, Job]  # the registry (contract C5): id -> job, behind _jobs_lock
-    q: "queue.Queue[Job]"  # the device queue
+    q: queue.Queue[Job]  # the device queue
     snapshot: LibrarySnapshot | None  # the iPod's library as last read
     device: dict[str, object]  # connected, name, checked, error (and count): what the window shows
     db_stamp: list[tuple[object, str] | None]  # the database files' size and time at the last refresh

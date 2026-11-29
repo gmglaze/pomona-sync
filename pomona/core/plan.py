@@ -168,7 +168,7 @@ def plan_deletes(db: IpodDb, tracks: Sequence[IpodRow]) -> list[Operation]:
     return ops
 
 
-def _txt(tags: "ID3", *ids: str) -> str | None:
+def _txt(tags: ID3, *ids: str) -> str | None:
     for i in ids:
         if i in tags and str(tags[i].text[0]).strip():
             return str(tags[i].text[0]).strip()

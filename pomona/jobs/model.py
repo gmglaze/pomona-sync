@@ -47,7 +47,7 @@ def new_uid() -> str:
     return f"{jobs.stamp()}_{secrets.token_hex(3)}"
 
 
-def tag_backup_dir(job: "Job") -> Path:
+def tag_backup_dir(job: Job) -> Path:
     return config.REPORTS / "tag_backups" / job.uid
 
 
@@ -101,7 +101,7 @@ class Job:
         if self.listener:
             self.listener(self, line)
 
-    listener: "Callable[[Job, str], object] | None" = None  # told every line (the inbox's reports)
+    listener: Callable[[Job, str], object] | None = None  # told every line (the inbox's reports)
 
     def view(self, full: bool = False) -> JobView:
         v: JobView = {

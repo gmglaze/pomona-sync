@@ -59,7 +59,7 @@ class DeviceJob:
 
     backup = True  # back up the iPod's database when the session opens (a plain read is not a backup)
 
-    def __init__(self, manager: "Manager", job: Job) -> None:
+    def __init__(self, manager: Manager, job: Job) -> None:
         self.manager, self.job = manager, job
         self.session: SyncSummary | None = None  # what the sync session reported
 
@@ -89,7 +89,7 @@ class DeviceJob:
         return {}
 
 
-async def run(manager: "Manager", job: Job, kind: type[DeviceJob]) -> dict[str, object]:
+async def run(manager: Manager, job: Job, kind: type[DeviceJob]) -> dict[str, object]:
     """Run one device job of the given kind, start to finish."""
     k = kind(manager, job)
     k.prepare()
@@ -105,7 +105,7 @@ async def run(manager: "Manager", job: Job, kind: type[DeviceJob]) -> dict[str, 
     return k.result()
 
 
-async def _read_back(manager: "Manager", ip: Ipod, k: DeviceJob) -> tuple[object, str]:
+async def _read_back(manager: Manager, ip: Ipod, k: DeviceJob) -> tuple[object, str]:
     """A fresh copy of the iPod's database after the session: the job's own read, the anchor, the new snapshot."""
     d, kept = await ip.reread(), False
     try:
@@ -165,7 +165,7 @@ async def space(ip: Ipod) -> dict[str, int]:
         return {}
 
 
-async def snapshot(manager: "Manager", dbdir: Path, ip: Ipod) -> LibraryStats:
+async def snapshot(manager: Manager, dbdir: Path, ip: Ipod) -> LibraryStats:
     """Build and save the library snapshot from a copy of the iPod's database; returns its stats."""
     snap = library.build_snapshot(dbdir, device=ip.device, space=await space(ip))
     library.save_snapshot(snap)

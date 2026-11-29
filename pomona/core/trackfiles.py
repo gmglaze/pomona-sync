@@ -138,7 +138,7 @@ class TrackFiles:
             self._cover[k] = front_cover(got if got is not None else Path(path))
         return self._cover[k]
 
-    def id3(self, path: StrPath) -> "ID3":
+    def id3(self, path: StrPath) -> ID3:
         """The file's ID3 tag as mutagen reads it (ID3(path)), from memory when the bytes are kept."""
         import io
 

@@ -77,7 +77,7 @@ def load_secret_key(text: str):
         raise ValueError("that isn't a minisign secret key (expected one base64 line)")
     try:
         raw = base64.b64decode(lines[0], validate=True)
-    except (binascii.Error, ValueError):
+    except binascii.Error, ValueError:
         raise ValueError("that isn't a minisign secret key (not base64)") from None
     if len(raw) != SECRET_KEY_BYTES or raw[:2] != b"Ed" or raw[4:6] != b"B2":
         raise ValueError("that isn't a minisign Ed25519 secret key")

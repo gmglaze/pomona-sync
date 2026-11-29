@@ -137,7 +137,7 @@ def installed() -> bool:
 def _b64(text: str, size: int, what: str) -> bytes:
     try:
         raw = base64.b64decode(text.strip(), validate=True)
-    except (binascii.Error, ValueError):
+    except binascii.Error, ValueError:
         raise SignatureError(f"the {what} isn't valid base64") from None
     if len(raw) != size:
         raise SignatureError(f"the {what} has the wrong length")
@@ -290,7 +290,7 @@ class Updater:
     def minutes(self) -> int:
         try:
             m = int(config.settings().get("update_minutes") or 0)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             m = 0
         return m if m > 0 else DEFAULT_MINUTES[self.channel()]
 

@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from ..manager import Manager
 
 
-def run(manager: "Manager", job: Job) -> dict[str, object]:
+def run(manager: Manager, job: Job) -> dict[str, object]:
     src = Path(job.params["folder"])
     if not src.is_dir():
         raise SyncError(f"not a folder: {src}")

@@ -21,7 +21,7 @@ from pathlib import Path
 class _Handle:
     """A file object that counts what is read through it, passing everything else straight on."""
 
-    def __init__(self, f, name: str, size: int, counter: "ReadCounter"):
+    def __init__(self, f, name: str, size: int, counter: ReadCounter):
         self._f, self._name, self._size, self._counter, self._got = f, name, size, counter, 0
         counter._open.append(self)
 

@@ -111,7 +111,7 @@ def _fix_covers_title(body: dict) -> str:
 
 class App:
     window: Any  # pywebview's window (untyped), set by the desktop shell for native dialogs
-    updater: "Updater | None"
+    updater: Updater | None
     on_theme: Callable[[str], object] | None
     hwnd: object  # the window's handle (Windows), set by the desktop shell
 
@@ -252,7 +252,7 @@ class App:
                 return False
             real = _real(path)
             tops = self._tops() if tops is None else tops
-        except (OSError, ValueError):
+        except OSError, ValueError:
             return False
         return any(_within(real, t) for t in tops)
 
