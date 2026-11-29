@@ -9,6 +9,7 @@ verifies, through the one pipeline in pipeline.py. Local jobs: preview, audit.
   pipeline.py  the device pipeline every device job runs through, and the DeviceJob a kind of job fills in
   kinds/       one module per kind of job: a device kind only plans and verifies; a local kind is a function
   album.py     album work shared by send, replace and the preview: preparing a folder, planning it, writing back
+  concerns.py  what about an import needs the owner before it is sent (an import with none goes straight on)
   model.py     a Job, the kinds of job (contract C4) and their unique ids (C2)
   host.py      the computer's side: whether iTunes is open, the latest backup, an artist's usual genre
 

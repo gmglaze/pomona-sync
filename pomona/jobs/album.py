@@ -1,7 +1,9 @@
 """Album work shared by the jobs that send music (send, replace) and the preview: preparing an album folder (a
 selection's staging copy, the catalogue and lyrics checks, the tag cleaner's copies), planning it against the iPod's
-copy of the album, what an old track passes on to the one that replaces it, and the write-back of the cleaned tags."""
+copy of the album, what the review sheet shows of it, what an old track passes on to the one that replaces it, and
+the write-back of the cleaned tags."""
 
+import base64
 import logging
 import shutil
 from collections.abc import Mapping
@@ -9,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from .. import config, jobs, syncplan
+from .. import config, jobs, library, syncplan
 from ..core import albumcheck, plan, tagclean, tagwriteback
 from ..core.atcsync import SyncError
 from ..core.models import (
@@ -18,6 +20,7 @@ from ..core.models import (
     Carry,
     CleanOptions,
     CleanReport,
+    Concern,
     GenreLookup,
     IpodRow,
     JSONObject,
@@ -139,6 +142,62 @@ def plan_against(
         prep.checks["notes"] = [n for n in prep.checks.get("notes") or [] if not n.startswith("Apple's album also has")]
         pl["partial"] = len(rows)
     return ip_rows, pl
+
+
+QUIET_CHANGES = ("removed GEOB", "removed PRIV", "removed MCDI")  # hidden tags every file sheds; not worth showing
+
+
+def shown_changes(changes: list[str]) -> list[str]:
+    """A file's tag changes as the window shows them: without the hidden tags every file sheds."""
+    return [c for c in changes if not c.startswith(QUIET_CHANGES)]
+
+
+def review(
+    job: Job, prep: Prepared, pl: AlbumPlan, folder: Path, snapshot_from: str | None, found: list[Concern]
+) -> dict[str, object]:
+    """What the review sheet shows of an album prepared and planned: a preview's result, and an import stopped for
+    the owner keeps the same. found: its concerns (jobs.concerns), the reasons it would stop or stopped."""
+    rep, checks = prep.rep, prep.checks
+    return {
+        "folder": str(folder),
+        "files": job.params.get("files") or None,
+        "album": rep["album"],
+        "album_artist": rep["album_artist"],
+        "genre": rep["genre"],
+        "year": rep["year"],
+        "cover": _cover(prep),
+        "tracks": _tracks(prep),
+        "plan": pl,
+        "checks": {k: checks.get(k) for k in ("flags", "notes", "titles", "explicit")},
+        "catalog": cat.get("collection") if (cat := checks.get("catalog")) else None,
+        "snapshot_from": snapshot_from,
+        "concerns": found,
+    }
+
+
+def _cover(prep: Prepared) -> str | None:
+    """The album's cover as the window shows it: the first cleaned copy's front cover, as a small data URL."""
+    for r in prep.rows:
+        data = prep.files.cover(r["path"])
+        if data:
+            return "data:image/jpeg;base64," + base64.b64encode(library._thumb(data, 300)).decode()
+    return None
+
+
+def _tracks(prep: Prepared) -> list[dict[str, object]]:
+    changes = {t["out_file"]: shown_changes(t["changes"]) for t in prep.rep["tracks"]}
+    return [
+        {
+            "n": r["track"],
+            "title": r["title"],
+            "artist": r["artist"],
+            "ms": r["total_time_ms"],
+            "kbps": r["bit_rate"],
+            "file": prep.names.get(Path(r["path"]).name, Path(r["path"]).name),
+            "changes": changes.get(Path(r["path"]).name, []),
+        }
+        for r in prep.rows
+    ]
 
 
 class LibraryGenre:

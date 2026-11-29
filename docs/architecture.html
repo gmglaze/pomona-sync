@@ -384,8 +384,8 @@ ul.entries>li{margin:7px 0}
 <div class="tablewrap"><table>
 <thead><tr><th>Table</th><th>Routes</th></tr></thead>
 <tbody>
-<tr><td><code>GET_ROUTES</code></td><td><code>/api/status</code>, <code>/api/library</code>, <code>/api/settings</code>, <code>/api/jobs</code> (the newest 50), plus <code>/api/art/&lt;token&gt;?s=&lt;size&gt;</code> (a cover) and <code>/api/jobs/&lt;id&gt;</code> (one job in full) in <code>_api_get</code></td></tr>
-<tr><td><code>POST_ROUTES</code></td><td><code>settings</code>, the seven job kinds in <code>API_JOB_KINDS</code> (preview, send, replace, remove, refresh, flag_explicit, fix_covers), <code>cancel</code>, <code>update</code>, <code>resolve</code>, <code>pick</code> (a native file dialog), <code>open</code> (paths from a second launch) and <code>reveal</code> (show a file in Explorer)</td></tr>
+<tr><td><code>GET_ROUTES</code></td><td><code>/api/status</code>, <code>/api/library</code>, <code>/api/settings</code>, <code>/api/jobs</code> (the newest 50), <code>/api/imports</code> (the import history), plus <code>/api/art/&lt;token&gt;?s=&lt;size&gt;</code> (a cover), <code>/api/jobs/&lt;id&gt;</code> (one job in full) and <code>/api/imports/&lt;uid&gt;</code> (one import, song by song) in <code>_api_get</code></td></tr>
+<tr><td><code>POST_ROUTES</code></td><td><code>settings</code>, the eight kinds in <code>API_JOB_KINDS</code> (preview, send, import, replace, remove, refresh, flag_explicit, fix_covers), <code>cancel</code>, <code>dismiss</code> (an import that needed the owner), <code>update</code>, <code>resolve</code>, <code>pick</code> (a native file dialog), <code>open</code> (paths from a second launch) and <code>reveal</code> (show a file in Explorer)</td></tr>
 </tbody>
 </table></div>
 <p>A new route goes into a table and gets every check for free; <code>tests/test_api_routes.py</code> runs the guards over every route in the tables.</p>
@@ -412,7 +412,7 @@ ul.entries>li{margin:7px 0}
 <tr><td>Size</td><td>at most 1 MB</td></tr>
 <tr><td>Id</td><td>a plain <code>id</code></td></tr>
 <tr><td>Open jobs</td><td>at most 20 inbox jobs open at once</td></tr>
-<tr><td>Kinds</td><td>only the seven job kinds (<code>inbox.JOB_KINDS</code>) plus <code>status</code> and <code>cancel</code> (of an inbox job). No settings, updates, dialogs or hand-overs.</td></tr>
+<tr><td>Kinds</td><td>only the eight kinds (<code>inbox.JOB_KINDS</code>, import among them) plus <code>status</code> and <code>cancel</code> (of an inbox job). No settings, updates, dialogs or hand-overs.</td></tr>
 <tr><td>Paths</td><td>files only inside your music folders (or chosen in the window this run), as for the API</td></tr>
 </tbody>
 </table></div>
@@ -451,6 +451,12 @@ ul.entries>li{margin:7px 0}
 </tbody>
 </table></div>
 <p>Device jobs run as asyncio coroutines (pymobiledevice3 is async): <code>Manager._run</code> calls <code>asyncio.run</code> on the job's pipeline, on the worker thread (or, through <code>run_now</code>, on the caller's). While one runs, the manager holds its <code>busy</code> lock and pauses the cover reader.</p>
+
+<h3 id="hands-off-import">Hands-off import (<code>pomona/jobs/concerns.py</code>, <code>pomona/imports.py</code>)</h3>
+<p>A drop or Import posts <code>/api/import</code> (the inbox takes the same kind). With the Settings switch <b>Import without review</b> on (the default, <code>import_without_review</code> in settings.json), <code>App.submit</code> queues a <code>send</code> titled "Import ..." with <code>params.auto = true</code>; with it off, a preview, and the review sheet opens first as before. <code>import</code> is not a job kind of its own: it becomes a send or a preview. An import of a whole folder mirrors it (<code>remove_missing</code>): the folder is the album, so songs gone from it leave the iPod too; an import of selected files never removes anything.</p>
+<p>An import is an ordinary send through the one device pipeline. After <code>Send.plan</code> has planned the album against the session's fresh backup, <code>jobs/concerns.py</code> decides whether anything needs the owner. With nothing, the send goes on unchanged: backup, one signed session, read-back, verdict, write-back. With a concern, nothing is sent: the job ends with the verdict <b>REVIEW</b>, its result holds <code>concerns</code> and a <code>review</code> of the same shape as a preview's result (<code>album.review</code>), and the window opens that in the review sheet. Sending it from the sheet is a reviewed send (no <code>auto</code>), which is never stopped.</p>
+<p>Concerns: albumcheck's flags for a song the import adds or replaces (Apple's explicit and clean editions, a download batch, strong words in the published lyrics); an album split on the iPod that needs a rebuild; two songs with one track number; and a preparation that stopped (the cleaner could not settle one album name, album artist or genre, a song has no number, a selection of a split album). Replacing songs with plays, removing songs, tag fixes and EXPLICIT added by the cleaner are not concerns.</p>
+<p>The history (<code>pomona/imports.py</code>) is read from <code>reports/send_&lt;uid&gt;.json</code> and the sends still queued or running: <code>GET /api/imports</code> lists them newest first with the outcome and the plan's counts; <code>GET /api/imports/&lt;uid&gt;</code> gives per song the plan's action and reasons, the tag changes written back, the file renamed and its <code>.tagbak</code>. An auto import that ended REVIEW, failed or CHECK needs the owner (<code>attention</code> in <code>/api/status</code>, the Imports badge) until <code>POST /api/dismiss</code> marks its report (<code>"dismissed"</code>, the file's age kept for housekeeping) or the same folder is imported again.</p>
 
 <h3 id="engine">The engine (<code>pomona/core/</code>)</h3>
 <p>Pure where it can be, with no imports from the app layer, and type-checked with mypy's strict flags.</p>
@@ -611,7 +617,7 @@ ul.entries>li{margin:7px 0}
 <figcaption>A send, step by step. The left lane is the user's folder, the middle lane Pomona and what it writes in the data folder, the right lane the iPod. Red lines are the checks that stop a job before it writes.</figcaption>
 </figure>
 <div class="step" id="send-request"><span class="num">0</span><h3>The request</h3>
-<p>A drop or Import in the window starts a <code>preview</code> job first (<code>jobs/kinds/preview.py</code>): the same preparation as below against the newest copy of the iPod's database (<code>jobs.latest_db</code>: the backup a session took as it opened, the read taken after one, or a refresh's read), shown as the review sheet. So a preview straight after a send shows what the send did. Confirming it posts <code>/api/send</code> (<code>{"folder", "files"?, "remove_missing"?, "rebuild"?}</code>), and the inbox reaches the same job. <code>Manager.submit</code> registers it, puts it on the device queue and saves <code>queue.json</code>. When its turn comes, <code>_await_device</code> holds it until exactly one iPod is on USB and iTunes is closed. (<code>pomona send &lt;folder&gt; --yes</code> makes the same job but runs it at once with <code>run_now</code>, and stops if the iPod isn't ready.)</p></div>
+<p>A drop or Import in the window posts <code>/api/import</code>: with Import without review on, the send below with <code>auto</code> (see <a href="#hands-off-import">Hands-off import</a>); with it off, a <code>preview</code> job first (<code>jobs/kinds/preview.py</code>): the same preparation as below against the newest copy of the iPod's database (<code>jobs.latest_db</code>: the backup a session took as it opened, the read taken after one, or a refresh's read), shown as the review sheet. So a preview straight after a send shows what the send did. Confirming it posts <code>/api/send</code> (<code>{"folder", "files"?, "remove_missing"?, "rebuild"?}</code>), and the inbox reaches the same job. <code>Manager.submit</code> registers it, puts it on the device queue and saves <code>queue.json</code>. When its turn comes, <code>_await_device</code> holds it until exactly one iPod is on USB and iTunes is closed. (<code>pomona send &lt;folder&gt; --yes</code> makes the same job but runs it at once with <code>run_now</code>, and stops if the iPod isn't ready.)</p></div>
 <div class="step" id="send-prepare"><span class="num">1</span><h3>Prepare</h3>
 <p>(<code>Send.prepare</code>, <code>album.selection</code>, <code>album.check</code>), before any connection to the iPod:</p>
 <ul>
@@ -833,7 +839,7 @@ ul.entries>li{margin:7px 0}
 <tr><td><code>jobs.LOCAL_KINDS</code></td><td>preview, audit (a frozenset)</td></tr>
 <tr><td><code>kinds.DEVICE</code>, <code>kinds.LOCAL</code></td><td>map each kind to its code; a test checks they match the two sets</td></tr>
 <tr><td><code>CARRY_KINDS</code></td><td>every device kind but refresh: the ones saved to <code>queue.json</code></td></tr>
-<tr><td><code>server.API_JOB_KINDS</code>, <code>inbox.JOB_KINDS</code></td><td>the seven the API and the inbox offer, kept in step by hand: renumber and audit are the command line's only</td></tr>
+<tr><td><code>server.API_JOB_KINDS</code>, <code>inbox.JOB_KINDS</code></td><td>the eight the API and the inbox offer, kept in step by hand: renumber and audit are the command line's only</td></tr>
 </tbody>
 </table></div>
 <p><code>Manager.submit</code> raises <code>ValueError</code> for a kind not in the set its job is for (device or local), and <code>run_now</code> for a kind in neither. <code>_restore_queue</code> skips and logs an unknown kind in <code>queue.json</code>.</p>
@@ -1007,7 +1013,7 @@ ul.entries>li{margin:7px 0}
 <tbody>
 <tr><td><code>rules.json</code></td><td>the user's tag rules: only the keys that differ from <code>pomona/default_rules.json</code>, including <code>library_roots</code></td><td>Settings switches (<code>config.save_rule_switches</code>), or the user</td></tr>
 <tr><td><code>rules.json.bad</code></td><td>a copy of a rules.json that doesn't parse; until it is fixed the defaults apply and Settings won't write</td><td><code>config.user_rules</code></td></tr>
-<tr><td><code>settings.json</code></td><td>window settings: theme, sorting, play counts shown or not, auto-refresh, update channel and interval, the inbox switch</td><td><code>config.save_settings</code> (each value checked first)</td></tr>
+<tr><td><code>settings.json</code></td><td>window settings: theme, sorting, play counts shown or not, auto-refresh, update channel and interval, the inbox switch, Import without review</td><td><code>config.save_settings</code> (each value checked first)</td></tr>
 <tr><td><code>state.json</code></td><td>the cover-id high-water mark, so a cover id is never reused</td><td><code>plan.art_id_allocator</code></td></tr>
 <tr><td><code>queue.json</code></td><td>iPod changes not yet run, carried over to the next start</td><td><code>Manager._save_queue</code></td></tr>
 <tr><td><code>backups/ipod_backup_&lt;uid&gt;/</code></td><td>the database files pulled before each write (the newest 10 are kept)</td><td><code>Ipod.__aenter__</code>, <code>config.prune_backups</code></td></tr>
