@@ -134,3 +134,15 @@ def test_the_verdict_needs_the_jobs_own_check_and_the_anchor(check, anchor, verd
     job = jobs.Job("renumber", "x", {})
     pipeline._verdict(job, types.SimpleNamespace(anchor="7"), anchor, check)
     assert job.verdict == verdict and job.log[-1].endswith(" " + said)
+
+
+def test_every_kind_of_job_has_its_module():
+    assert set(kinds.DEVICE) == jobs.DEVICE_KINDS and set(kinds.LOCAL) == jobs.LOCAL_KINDS
+    assert all(issubclass(k, pipeline.DeviceJob) for k in kinds.DEVICE.values())
+    assert all(callable(f) for f in kinds.LOCAL.values())
+
+
+def test_a_kind_without_a_module_fails_its_job_and_nothing_else(monkeypatch):
+    monkeypatch.delitem(kinds.LOCAL, "audit")
+    j = jobs.Manager(fake_device=True).run_now(jobs.Job("audit", "x", {}, device=False))
+    assert j.state == "failed" and j.error == "ValueError: unknown job kind: 'audit'"

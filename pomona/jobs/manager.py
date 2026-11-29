@@ -11,10 +11,9 @@ import threading
 import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 
 from .. import config, jobs, library
-from ..core import albumcheck, fsutil, tagclean, tagwriteback
+from ..core import fsutil
 from ..core.atcsync import SyncError
 from . import kinds, pipeline
 from .model import Job
@@ -217,8 +216,7 @@ class Manager:
             return lambda: pipeline.run(self, job, kinds.DEVICE[job.kind])
         if job.kind in kinds.LOCAL:
             return lambda: kinds.LOCAL[job.kind](self, job)
-        fn = getattr(self, f"_job_{job.kind}")  # a kind not yet moved to jobs/kinds
-        return lambda: fn(job)
+        raise ValueError(f"unknown job kind: {job.kind!r}")
 
     def _clean_up(self, job):
         """A job's working copies go when it ends (a full copy of every album sent used to stay in work forever):
@@ -270,92 +268,6 @@ class Manager:
             self.submit(jobs.Job("refresh", "Read the iPod's library (it changed)", {"auto": True}))
             return True
         return False
-
-    # ---- album: preview and send ---------------------------------------------------------------------------
-    def _job_audit(self, job):
-        """The mp3tag / Desiccate replacement for library folders: check (and with write=True fix in place) every album
-        folder against the tag policy. Offline unless full=True (Apple's catalogue and the lyrics screen add titles and
-        explicit flags). params: folder, recursive, write, full."""
-        root = Path(job.params["folder"])
-        if not root.is_dir():
-            raise SyncError(f"not a folder: {root}")
-        rules = config.rules()
-        if not job.params.get("full"):
-            rules = {
-                **rules,
-                "catalog": {**rules.get("catalog", {}), "enabled": False},
-                "lyrics_check": {"enabled": False},
-            }
-        folders = [root] if not job.params.get("recursive") else sorted({p.parent for p in root.rglob("*.mp3")})
-        folders = [f for f in folders if any(f.glob("*.mp3"))]
-        job.tracks = sum(len(list(f.glob("*.mp3"))) for f in folders)
-        job.say(
-            f"{'fixing' if job.params.get('write') else 'checking'} {len(folders)} "
-            f"album folder{'s' if len(folders) != 1 else ''}, "
-            f"{job.tracks} songs, against tag policy v{tagclean.POLICY_VERSION}"
-            + ("" if job.params.get("full") else " (offline)")
-        )
-        out, totals = [], {"folders": len(folders), "songs": 0, "songs_changed": 0, "problems": 0, "written": 0}
-        for i, src in enumerate(folders, 1):
-            work = config.WORK / "audit" / f"{job.id}_{i}"
-            entry = {"folder": str(src), "songs": 0, "changed": [], "problem": None}
-            try:
-                if work.exists():
-                    shutil.rmtree(work)
-                opts, _ = albumcheck.decide(src, rules, cache_dir=config.CACHE, log=lambda m: None)
-                rep = tagclean.clean_album(src, work, opts)
-                entry["album"], entry["album_artist"] = rep["album"], rep["album_artist"]
-                entry["songs"] = len(rep["tracks"])
-                for t in rep["tracks"]:
-                    ch = [c for c in t["changes"] if not c.startswith("WARNING")]
-                    if ch:
-                        entry["changed"].append({"file": t["file"], "out_file": t["out_file"], "changes": ch})
-                    warn = [c for c in t["changes"] if c.startswith("WARNING")]
-                    if warn:
-                        entry.setdefault("warnings", []).append(f"{t['file']}: {'; '.join(warn)}")
-                if job.params.get("write") and entry["changed"]:
-                    names = {t["out_file"]: t["file"] for t in rep["tracks"]}
-                    for t in rep["tracks"]:  # only the files that change are written back
-                        if not any(c["file"] == t["file"] for c in entry["changed"]):
-                            (work / t["out_file"]).unlink()
-                    try:
-                        wb = tagwriteback.write_back(
-                            work, src, jobs.tag_backup_dir(job), names=names, log=lambda m: None
-                        )
-                    except tagwriteback.WriteBackError as e:
-                        wb = e.done
-                        entry["problem"] = f"write-back stopped: {e}"
-                        totals["problems"] += 1
-                    entry["written"] = sum(1 for w in wb if w.get("verified"))
-                    totals["written"] += entry["written"]
-            except Exception as e:
-                entry["problem"] = f"{type(e).__name__}: {e}"
-                totals["problems"] += 1
-            finally:
-                shutil.rmtree(work, ignore_errors=True)
-            totals["songs"] += entry["songs"]
-            totals["songs_changed"] += len(entry["changed"])
-            line = f"  {src.name}: " + (
-                f"PROBLEM {entry['problem']}"
-                if entry["problem"]
-                else f"{len(entry['changed'])} of {entry['songs']} songs need changes"
-                + (f", {entry.get('written', 0)} fixed" if job.params.get("write") else "")
-            )
-            job.say(line)
-            out.append(entry)
-        job.say(
-            f"{totals['songs_changed']} of {totals['songs']} songs need changes in {totals['folders']} folders; "
-            f"{totals['problems']} folder(s) with a problem"
-            + (
-                f"; {totals['written']} songs fixed, old tags saved in {jobs.tag_backup_dir(job)}"
-                if job.params.get("write")
-                else ""
-            )
-        )
-        job.verdict = (
-            "PASS" if not totals["problems"] and (job.params.get("write") or not totals["songs_changed"]) else "CHECK"
-        )
-        return {"totals": totals, "folders": out, "policy_version": tagclean.POLICY_VERSION}
 
     # ---- device presence ------------------------------------------------------------------------------------
     def poll_device(self):
