@@ -11,6 +11,7 @@ import logging
 import pkgutil
 import re
 import time
+import tomllib
 import types
 import urllib.error
 from pathlib import Path
@@ -27,6 +28,7 @@ from pomona.core import albumcheck, atcsync, cover, tagclean
 from pomona.jobs import kinds, pipeline
 from sim.media import song_frames
 
+ROOT = Path(__file__).resolve().parent.parent
 # Importing pomona.__main__ would run the command line.
 MODULES = sorted(m.name for m in pkgutil.walk_packages(pomona.__path__, "pomona.") if m.name != "pomona.__main__")
 
@@ -456,3 +458,56 @@ def test_the_api_and_the_inbox_never_log_the_token(api, monkeypatch, caplog):
     assert "slow request GET /api/art/none" in text and "GET /api/art/none failed" in text  # the lines are there
     assert "POST /api/settings answered 400" in text and "request wrong refused" in text
     assert known not in text and wrong not in text
+
+
+# ---- the rules stay on, and every catch-all left says why ---------------------------------------------------------
+
+BROAD = {"Exception", "BaseException"}
+REASON = re.compile(r"#\s*(noqa: BLE001 - |broad on purpose: )\w")
+
+
+def _app_sources():
+    root = Path(pomona.__file__).parent
+    return [(p.relative_to(root.parent).as_posix(), p.read_text(encoding="utf-8")) for p in sorted(root.rglob("*.py"))]
+
+
+def _catches_everything(handler) -> bool:
+    t = handler.type
+    names = t.elts if isinstance(t, ast.Tuple) else [t]
+    return t is None or any(isinstance(n, ast.Name) and n.id in BROAD for n in names)
+
+
+def test_the_exception_rules_are_on_and_excuse_only_the_browser_test():
+    lint = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["ruff"]["lint"]
+    assert {"BLE001", "S110", "SIM"} <= set(lint["select"])
+    assert not {"BLE", "BLE001", "S110", "SIM", "SIM105"} & set(lint.get("ignore", []) + lint.get("external", []))
+    excused = {
+        f: rules for f, rules in lint.get("per-file-ignores", {}).items() if {"BLE001", "S110", "SIM105"} & set(rules)
+    }
+    assert excused == {"tests/test_api_security.py": ["BLE001"]}, excused
+
+
+def test_every_catch_all_left_in_the_app_says_why():
+    """A handler that catches everything and doesn't raise again carries its reason on the except line."""
+    unexplained = []
+    for name, src in _app_sources():
+        lines = src.splitlines()
+        for node in ast.walk(ast.parse(src)):
+            if isinstance(node, ast.ExceptHandler) and _catches_everything(node):
+                raises = any(isinstance(n, ast.Raise) for stmt in node.body for n in ast.walk(stmt))
+                if not raises and not REASON.search(lines[node.lineno - 1]):
+                    unexplained.append(f"{name}:{node.lineno}")
+    assert unexplained == []
+
+
+def test_nothing_in_the_app_suppresses_every_exception():
+    """contextlib.suppress(Exception) would get past both BLE001 and S110."""
+    found = [
+        f"{name}:{node.lineno}"
+        for name, src in _app_sources()
+        for node in ast.walk(ast.parse(src))
+        if isinstance(node, ast.Call)
+        and getattr(node.func, "attr", getattr(node.func, "id", None)) == "suppress"
+        and any(isinstance(a, ast.Name) and a.id in BROAD for a in node.args)
+    ]
+    assert found == []

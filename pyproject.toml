@@ -82,17 +82,17 @@ select = [
   "PGH",     # a noqa must name its rule
   "PIE", "T10", "LOG",  # small mistakes, leftover debugger calls, logging misuse (none today; they stay out)
   "C90",     # mccabe: no function over the complexity below (WP13); split a long one into named steps instead
+  "BLE001",  # no blind `except Exception` (WP14): catch what can really happen there, and log it. Where catching
+             # everything is right (a worker that must not die, an optional online check, a device or Win32 call),
+             # the line says why: `# noqa: BLE001 - <why>`, or `# broad on purpose: <why>` when the handler logs
+             # the traceback (exc_info), which ruff accepts without a noqa. tests/test_logging.py checks each reason.
+  "S110",    # no try/except/pass that hides an error (WP14): log it instead
 ]
-ignore = [
-  "SIM105",  # try/except/pass -> contextlib.suppress: WP14 first decides each silent except (log it or narrow
-             # it); a suppress() would hide them from S110, which WP14 counts down to zero
-]
+# SIM105 (try/except/pass -> contextlib.suppress) is on with SIM. A suppress(Exception) would get past BLE001 and
+# S110, so tests/test_logging.py refuses one in the app.
 # Not on yet: the package that owns the code switches each on, with its fixes (counts on 28 Nov 2026).
-#   BLE001, blind `except Exception` (44), and S110, try/except/pass (9): WP14, logging. SIM105 above goes with them.
 #   PLR2004, magic numbers in comparisons (46 in the app and tools, 155 in tests): no package owns it yet; WP13 is the
 #        natural one, for the app and tools only (tests compare with literal values on purpose).
-# Listed as external so the noqa comments already written for them stay valid ("used") until then.
-external = ["BLE001", "S110"]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 15
@@ -100,13 +100,15 @@ max-complexity = 15
 [tool.ruff.lint.per-file-ignores]
 # Captured protocol test vectors, each hex value whole on one line so it can be compared with the capture.
 "tests/test_grappa.py" = ["E501"]
+# The browser test skips when Chrome won't start here, whatever Playwright raises.
+"tests/test_api_security.py" = ["BLE001"]
 
 [tool.bandit]
 # Security lint, run in CI as: bandit -c pyproject.toml -r pomona
-# Reviewed 28 Nov 2026. Findings with a fix were fixed in the code (B324 cache keys, B608 SQL text, B310 cover URLs);
-# each test below is skipped for the reason given. Look again when the code a reason describes changes.
+# Reviewed 28 Nov 2026. Findings with a fix were fixed in the code (B324 cache keys, B608 SQL text, B310 cover URLs,
+# and B110 try/except/pass in WP14); each test below is skipped for the reason given. Look again when the code a
+# reason describes changes.
 skips = [
-  "B110",  # try/except/pass (10): a reliability issue, not a security one; WP14 makes each log or catch something specific
   "B305",  # AES-ECB in core/grappa.py: the iPod's sync protocol wraps one 16-byte key block that way; not our choice
   "B310",  # urlopen (9): fixed https bases (Apple, lrclib, GitHub's API), the app's own http://127.0.0.1 API, Apple
            # cover URLs that catalog.art600 passes only as https, and release files named by GitHub's API, which
