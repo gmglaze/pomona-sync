@@ -15,13 +15,14 @@ import time
 from pathlib import Path
 
 RETRIES, RETRY_DELAY = 5, 0.2
+StrPath = str | os.PathLike[str]  # a path as a string or a Path
 
 
 def _tmp_beside(path: Path) -> Path:
     return path.with_name(f".{path.name}.{os.getpid()}.tmp")
 
 
-def replace(src, dst, retries: int = RETRIES, delay: float = RETRY_DELAY):
+def replace(src: StrPath, dst: StrPath, retries: int = RETRIES, delay: float = RETRY_DELAY) -> None:
     """os.replace(src, dst), retried on PermissionError (Windows sharing violations)."""
     for i in range(retries):
         try:
@@ -33,7 +34,7 @@ def replace(src, dst, retries: int = RETRIES, delay: float = RETRY_DELAY):
             time.sleep(delay)
 
 
-def atomic_write_bytes(path, data: bytes):
+def atomic_write_bytes(path: StrPath, data: bytes) -> None:
     """Write data to path so that path always holds either its old content or all of data."""
     path = Path(path)
     tmp = _tmp_beside(path)
@@ -51,20 +52,20 @@ def atomic_write_bytes(path, data: bytes):
         raise
 
 
-def atomic_write_text(path, text: str, encoding: str = "utf-8"):
+def atomic_write_text(path: StrPath, text: str, encoding: str = "utf-8") -> None:
     atomic_write_bytes(path, text.encode(encoding))
 
 
-def atomic_write_json(path, obj, indent=1):
+def atomic_write_json(path: StrPath, obj: object, indent: int = 1) -> None:
     atomic_write_text(path, json.dumps(obj, indent=indent, ensure_ascii=False, default=str) + "\n")
 
 
-def atomic_copy(src, dst):
+def atomic_copy(src: StrPath, dst: StrPath) -> None:
     """Copy src over dst atomically (dst always whole: the old file or the full copy)."""
     atomic_write_bytes(dst, Path(src).read_bytes())
 
 
-def write_new(path, data: bytes):
+def write_new(path: StrPath, data: bytes) -> None:
     """Create path with data; refuse (FileExistsError) if it already exists. For backups that must never be
     overwritten."""
     with open(path, "xb") as f:
