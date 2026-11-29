@@ -100,9 +100,6 @@ max-complexity = 15
 [tool.ruff.lint.per-file-ignores]
 # Captured protocol test vectors, each hex value whole on one line so it can be compared with the capture.
 "tests/test_grappa.py" = ["E501"]
-# Manager._job_send (39) and _job_fix_covers (23) are over the limit; SA-7 is splitting jobs.py into a package
-# and removes this line when that lands.
-"pomona/jobs.py" = ["C901"]
 
 [tool.bandit]
 # Security lint, run in CI as: bandit -c pyproject.toml -r pomona

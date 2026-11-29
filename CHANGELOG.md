@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- A send now runs Apple's catalogue check, the lyrics screen and the tag cleaning before it connects to the iPod, so
+  the iPod's connection isn't held while they run, and their lines come before "backup saved" in the job's log. A
+  send that can't be prepared (a selected file missing, tags the cleaner refuses) stops before connecting, without
+  taking a backup. A folder without a genre still gets the artist's usual genre as the iPod has it now.
+- Development: `pomona/jobs.py` is now the `pomona/jobs/` package: the queue (`manager.py`), one device pipeline every
+  iPod job runs through (back up, plan, send, read back, snapshot, check the anchor and the job's own checks;
+  `pipeline.py`), and a small module per kind of job (`kinds/`). No function in it is above complexity 15 (the worst
+  was 84), and no file is excused from the complexity rule any more. 883 tests, coverage 92.1%.
 - The album check no longer crashes on a folder whose tracks carry different album names (KeyError 'collection')
   or on an unnumbered track whose lyrics have strong words (TypeError); the cleaner's own message, naming the
   problem, is what you see. A POST to the local API counts only on a path starting with /api/ (before, /api_settings

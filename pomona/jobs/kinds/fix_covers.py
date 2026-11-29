@@ -1,0 +1,170 @@
+"""fix_covers: give cover-less songs a cover: the same song elsewhere on the iPod first, then Apple's art for the album
+(or the single), never a remix's art for an original (titles must match exactly, remix text included).
+params {"images": {sync_id: image path}} sets (or replaces) covers from your own image files instead;
+params {"ids": [sync_id, ...]} limits the search to those songs."""
+
+import asyncio
+import urllib.request
+from pathlib import Path
+
+from ... import config
+from ...core import catalog, cover, plan
+from ...core.atcsync import SyncError
+from ..pipeline import Check, DeviceJob, Ops, query
+
+ARTWORK = ("iTunes_Control/iTunes/Artwork/Originals", "iTunes_Control/Artwork/Originals")
+
+
+def _fetch(url):
+    req = urllib.request.Request(url, headers={"User-Agent": catalog.UA})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return r.read()
+
+
+def _key(t):
+    return catalog.title_key(t["title"]), catalog.title_key(t["artist"])
+
+
+def _seconds(t):
+    return (t["total_time_ms"] or 0) / 1000
+
+
+class FixCovers(DeviceJob):
+    async def plan(self, ip):
+        rows = plan.find_items(ip.bdir)
+        self.images = {str(k): v for k, v in (self.job.params.get("images") or {}).items()}
+        self.missing = self._missing(rows)
+        if self.images and len(self.missing) != len(self.images):
+            raise SyncError(f"{len(self.images) - len(self.missing)} of the songs are no longer on the iPod")
+        self.before_art = {t["sync_id"]: t["art_token"] for t in self.missing}
+        self.job.tracks = len(self.missing)
+        self.found, self.why = {}, {}  # sync id -> cover bytes, and where they came from (in the order found)
+        await self._from_files_and_ipod(ip, rows)
+        await self._from_apple(rows)
+        for t in self.missing:
+            self.say(
+                f"  {t['album']} #{t['track'] or 0:02d} {t['title']}: "
+                + (self.why.get(t["sync_id"]) or "no cover found (update it from its folder)")
+            )
+        if not self.found:
+            self.job.verdict = "CHECK" if self.missing else "PASS"
+            return {"fixed": 0, "missing": len(self.missing)}
+        return self._ops(ip)
+
+    def _missing(self, rows):
+        """The songs to give a cover: those named in images, or else every song without one (of ids, if given).
+        Sync id 0 is a song this computer didn't sync, which it can't address."""
+        images = self.images
+        want = set(images) or {str(i) for i in self.job.params.get("ids") or []}
+        return [
+            t
+            for t in rows
+            if t["sync_id"]
+            and (
+                str(t["sync_id"]) in images
+                or (not images and not t["art_token"] and (not want or str(t["sync_id"]) in want))
+            )
+        ]
+
+    async def _from_files_and_ipod(self, ip, rows):
+        """Your own image files first, then the same song elsewhere on the iPod."""
+        rel = dict(query(ip.bdir, "select artwork_token, relative_path from artwork where relative_path is not null"))
+        donors = {}
+        for t in rows:
+            if t["art_token"] and str(t["art_token"]) in {str(k) for k in rel}:
+                donors.setdefault(_key(t), []).append(t)
+        relk = {str(k): v for k, v in rel.items()}
+        for t in self.missing:
+            sid = t["sync_id"]
+            if str(sid) in self.images:
+                src = Path(self.images[str(sid)])
+                self.found[sid] = src.read_bytes()  # noqa: ASYNC240 - WP15 moves file I/O out of the device session
+                self.why[sid] = f"your image {src.name}"
+                continue
+            hit = await self._same_song(ip, t, donors.get(_key(t), []), relk)
+            if hit:
+                self.found[sid], self.why[sid] = hit
+
+    async def _same_song(self, ip, t, donors, relk):
+        """The cover of the same song (title and artist) on another album, if the two are about as long."""
+        for d in donors:
+            if abs((d["total_time_ms"] or 0) - (t["total_time_ms"] or 0)) > 2500:
+                continue
+            for base in ARTWORK:
+                p = f"{base}/{relk[str(d['art_token'])]}"
+                if await ip.afc.exists(p):
+                    return await ip.afc.get_file_contents(p), f"same song in '{d['album']}'"
+        return None
+
+    async def _from_apple(self, rows):
+        """Apple's cover for each album that still has songs without one; failing that, each song's single."""
+        by_album = {}
+        for t in self.missing:
+            if t["sync_id"] not in self.found:
+                by_album.setdefault((t["album"], t["album_artist"]), []).append(t)
+        for (album, aa), ts in by_album.items():
+            if await self._album_cover(rows, album, aa, ts):
+                continue
+            for t in ts:
+                await self._single_cover(t)
+
+    async def _album_cover(self, rows, album, aa, ts) -> bool:
+        allin = [x for x in rows if x["album"] == album and x["album_artist"] == aa]
+        local = [
+            {"n": x["track"] or i + 1, "title": x["title"], "artist": x["artist"], "duration": _seconds(x)}
+            for i, x in enumerate(allin)
+        ]
+        res = await asyncio.to_thread(catalog.lookup_album, aa or (ts[0]["artist"] or ""), album, local, config.CACHE)
+        if not (res.get("ok") and res["collection"].get("artwork600")):
+            return False
+        try:
+            data = await asyncio.to_thread(_fetch, res["collection"]["artwork600"])
+            for t in ts:
+                self.found[t["sync_id"]] = data
+                self.why[t["sync_id"]] = f"Apple's cover for '{res['collection']['name']}'"
+            return True
+        except Exception as e:
+            self.say(f"  could not fetch Apple's cover for '{album}' ({e})")
+            return False
+
+    async def _single_cover(self, t):
+        one = [{"n": 1, "title": t["title"], "artist": t["artist"], "duration": _seconds(t)}]
+        r1 = await asyncio.to_thread(catalog.lookup_tracks, one, config.CACHE)
+        hit = (r1.get("tracks") or {}).get(1)
+        if hit and hit.get("artwork600"):
+            try:
+                self.found[t["sync_id"]] = await asyncio.to_thread(_fetch, hit["artwork600"])
+                self.why[t["sync_id"]] = f"Apple's cover for '{hit['album']}'"
+            except Exception:
+                pass
+
+    def _ops(self, ip):
+        alloc = plan.art_id_allocator(ip.db, ip.artdb_next, state_file=config.state_file())
+        ops, assets = [plan.db_info_op(ip.db)], {}
+        for sid, data in self.found.items():
+            jpg, _ = cover.normalise(data)
+            ops.append(
+                {
+                    "operation": "update_track",
+                    "pid": int(sid),
+                    "item": {"artwork_cache_id": alloc(), "artwork_checksum": len(jpg) + 1},
+                }
+            )
+            assets[str(sid)] = {"audio": None, "art": jpg}
+        return Ops(ops, assets)
+
+    def read_back(self, d):
+        return {t["sync_id"]: t for t in plan.find_items(d)}
+
+    async def verify(self, ip, after):
+        before = self.before_art
+        self.ok = sum(
+            1
+            for sid in self.found
+            if after.get(sid, {}).get("art_token") and (not before.get(sid) or after[sid]["art_token"] != before[sid])
+        )
+        found, missing = len(self.found), len(self.missing)
+        return Check(f"covers added to {self.ok} of {found}; {missing - found} still without", self.ok == found)
+
+    def result(self):
+        return {"fixed": self.ok, "found": len(self.found), "missing": len(self.missing)}
