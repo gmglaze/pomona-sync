@@ -11,7 +11,6 @@ import threading
 import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
-from typing import TYPE_CHECKING
 
 from .. import config, jobs, library
 from ..core import fsutil
@@ -19,10 +18,6 @@ from ..core.atcsync import SyncError
 from ..core.models import LibrarySnapshot
 from . import kinds, pipeline
 from .model import Job
-
-if TYPE_CHECKING:
-    from ..core.ipodsession import Ipod
-    from ..fakeipod import FakeIpod
 
 log = logging.getLogger("pomona")
 
@@ -246,7 +241,7 @@ class Manager:
                 log.warning("could not remove the working folder %s: %s", p, e)
 
     # ---- device -----------------------------------------------------------------------------------------
-    def _ipod(self, job: Job, backup: bool = True) -> "Ipod | FakeIpod":
+    def _ipod(self, job: Job, backup: bool = True):  # an Ipod, or the FakeIpod that stands in for one
         d = config.BACKUPS / f"ipod_backup_{job.uid}" if backup else config.SNAP / "db"  # a plain read is not a backup
         if self.fake:
             from ..fakeipod import FakeIpod

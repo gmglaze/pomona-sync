@@ -87,9 +87,10 @@ def read_tags(path: Path) -> "ID3":
     "NN. Artist - Title" filename. The filled fields are listed in t._pomona_filled."""
     from mutagen.id3 import ID3, TIT2, TPE1, TRCK, ID3NoHeaderError
 
+    filled: list[str]  # "no tag", then the fields taken from the name
     try:
         t = ID3(str(path))
-        filled: list[str] = []
+        filled = []
     except ID3NoHeaderError:
         t = ID3()
         filled = ["no tag"]
