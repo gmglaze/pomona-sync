@@ -80,20 +80,20 @@ def get_json(url: str, cache_dir: Path, max_age_days: float = 30, timeout: float
     return data
 
 
-def straight(s: str) -> str:
+def straight(s: str | None) -> str:
     return (s or "").replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"')  # noqa: RUF001 - the curly quotes it straightens
 
 
-def _key(s: str) -> str:
+def _key(s: str | None) -> str:
     s = unicodedata.normalize("NFKC", straight(s)).casefold()
     return re.sub(r"[^\w]+", " ", s).strip()
 
 
-def title_key(s: str) -> str:
+def title_key(s: str | None) -> str:
     return _key(FEAT.sub("", MARKER.sub("", s or "")))
 
 
-def album_key(s: str) -> str:
+def album_key(s: str | None) -> str:
     return _key(EDITION.sub("", s or ""))
 
 

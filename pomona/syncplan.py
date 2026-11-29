@@ -15,10 +15,13 @@ and for each iPod track whose number is not in the folder:
 
 import json
 import shutil
+from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import TypedDict, cast
 
 from .core import plan
 from .core.catalog import title_key
+from .core.models import AlbumPlan, FolderTrack, IpodRow, PlanAction, SendTrack
 from .core.tagclean import title_marker
 
 META = (
@@ -31,7 +34,7 @@ META = (
 )
 
 
-def ipod_album(dbdir: Path, album: str, album_artist: str) -> list:
+def ipod_album(dbdir: Path, album: str, album_artist: str | None) -> list[IpodRow]:
     """Tracks of the album on the iPod (exact name, then case-insensitive), with their audio format."""
     rows = plan.find_items(dbdir, album=album, album_artist=album_artist)
     if not rows:
@@ -71,13 +74,13 @@ def ipod_album(dbdir: Path, album: str, album_artist: str) -> list:
     return rows
 
 
-def _norm(v):
+def _norm(v: object) -> str | None:
     if v in (None, "", 0):
         return None
     return str(v).strip()
 
 
-def _shown(v):
+def _shown(v: object) -> str | None:
     """A value as the plan's reasons show it: trimmed, except a string whose only difference is its spaces."""
     if v in (None, "", 0):
         return None
@@ -95,7 +98,7 @@ CASE_BLIND = {"artist"}
 EXACT = {"title"}
 
 
-def same_value(k, a, b):
+def same_value(k: str, a: object, b: object) -> bool:
     if k in EXACT:
         return (str(a) if _norm(a) else None) == (str(b) if _norm(b) else None)
     a, b = _norm(a), _norm(b)
@@ -104,12 +107,14 @@ def same_value(k, a, b):
     return a == b
 
 
-def _is_clean(title, rating=0):
+def _is_clean(title: str | None, rating: int | None = 0) -> bool:
     m = title_marker(title)
     return m == "CLEAN" if m else int(rating or 0) == 2
 
 
-def plan_album(cleaned: list, sizes: dict, ipod: list, remove_missing: bool = False) -> dict:
+def plan_album(
+    cleaned: Sequence[SendTrack], sizes: Mapping[str, set[int]], ipod: Sequence[IpodRow], remove_missing: bool = False
+) -> AlbumPlan:
     """cleaned: plan.read_album_folder() rows of the cleaned copies (+ "has_cover");
     sizes: cleaned path -> set of byte sizes that count as identical (cleaned copy, source file);
     ipod: ipod_album() rows."""
@@ -125,7 +130,7 @@ def plan_album(cleaned: list, sizes: dict, ipod: list, remove_missing: bool = Fa
         }
     album_ids = {t["album_pid"] for t in ipod}
     pairs = _pairs(cleaned, sizes, ipod)
-    actions = [_track_action(t, pairs.get(t["path"]), sizes) for t in sorted(cleaned, key=lambda x: x["track"])]
+    actions = [_track_action(t, pairs.get(t["path"]), sizes) for t in sorted(cleaned, key=_slot)]
     actions += _leftover_actions(ipod, pairs, cleaned, remove_missing)
     split = len(album_ids) > 1
     return {
@@ -138,12 +143,28 @@ def plan_album(cleaned: list, sizes: dict, ipod: list, remove_missing: bool = Fa
     }
 
 
-def _same_audio(t: dict, x: dict) -> bool:
+def _slot(t: FolderTrack) -> int:
+    """A cleaned copy's track number, which the cleaner always writes (it refuses a file without one)."""
+    return cast(int, t["track"])
+
+
+class _Paired(TypedDict):
+    """What every action on a folder track paired with an iPod track has."""
+
+    n: int | None
+    title: str | None
+    path: str
+    ipod_id: int
+    ipod_title: str
+    plays: int
+
+
+def _same_audio(t: FolderTrack, x: IpodRow) -> bool:
     """A folder track t and an iPod track x hold the same audio: lengths within 60 ms, the same bit rate."""
     return abs((x["total_time_ms"] or 0) - t["total_time_ms"]) <= 60 and (x.get("bit_rate") or 0) == t["bit_rate"]
 
 
-def _pairable(rule: str, t: dict, x: dict, sizes: dict) -> bool:
+def _pairable(rule: str, t: SendTrack, x: IpodRow, sizes: Mapping[str, set[int]]) -> bool:
     if rule == "bytes":  # one of the sizes that count as these bytes
         return x["file_size"] in sizes.get(t["path"], set())
     if rule == "audio":  # the same title and the same audio
@@ -151,14 +172,14 @@ def _pairable(rule: str, t: dict, x: dict, sizes: dict) -> bool:
     return x["track"] == t["track"]  # "slot": the same track number
 
 
-def _pairs(cleaned: list, sizes: dict, ipod: list) -> dict:
+def _pairs(cleaned: Sequence[SendTrack], sizes: Mapping[str, set[int]], ipod: Sequence[IpodRow]) -> dict[str, IpodRow]:
     """local path -> the iPod row it replaces or updates. Each rule pairs what the one before left, in track order:
     1. the exact bytes, wherever they are numbered; 2. the same audio by title and length; 3. the same slot.
     Among several candidates, one in the same slot wins, then the closest length."""
     free = {t["sync_id"]: t for t in ipod}
-    pairs = {}
+    pairs: dict[str, IpodRow] = {}
     for rule in ("bytes", "audio", "slot"):
-        for t in sorted(cleaned, key=lambda x: x["track"]):
+        for t in sorted(cleaned, key=_slot):
             if t["path"] in pairs:
                 continue
             cands = [x for x in free.values() if _pairable(rule, t, x, sizes)]
@@ -169,7 +190,7 @@ def _pairs(cleaned: list, sizes: dict, ipod: list) -> dict:
     return pairs
 
 
-def _track_action(t: dict, old: dict | None, sizes: dict) -> dict:
+def _track_action(t: SendTrack, old: IpodRow | None, sizes: Mapping[str, set[int]]) -> PlanAction:
     """What to do with one folder track, given the iPod track it is paired with (None: nothing on the iPod)."""
     if not old:
         return {
@@ -179,7 +200,7 @@ def _track_action(t: dict, old: dict | None, sizes: dict) -> dict:
             "path": t["path"],
             "reasons": ["not on the iPod"],
         }
-    base = {
+    base: _Paired = {
         "n": t["track"],
         "title": t["title"],
         "path": t["path"],
@@ -209,13 +230,14 @@ def _track_action(t: dict, old: dict | None, sizes: dict) -> dict:
     return {**base, "action": "update" if fields else "same", "fields": fields, "reasons": reasons}
 
 
-def _changed_fields(t: dict, old: dict):
+def _changed_fields(t: SendTrack, old: IpodRow) -> tuple[dict[str, object], list[str]]:
     """(fields to update in place, the reason for each): tags, the track number, a cover the iPod lacks."""
-    fields, reasons = {}, []
+    fields: dict[str, object] = {}
+    reasons: list[str] = []
     for k_local, k_ipod in META:
         a, b = t.get(k_local), old.get(k_ipod)
         if _norm(a) and not same_value(k_local, a, b):
-            fields[k_local] = t[k_local]
+            fields[k_local] = a  # t[k_local]: a is set, so the key is there
             reasons.append(f"{k_local}: {_shown(b)!r} -> {_shown(a)!r}")
     if old["track"] != t["track"]:
         fields["track"] = t["track"]
@@ -226,7 +248,9 @@ def _changed_fields(t: dict, old: dict):
     return fields, reasons
 
 
-def _leftover_actions(ipod: list, pairs: dict, cleaned: list, remove_missing: bool) -> list:
+def _leftover_actions(
+    ipod: Sequence[IpodRow], pairs: Mapping[str, IpodRow], cleaned: Sequence[SendTrack], remove_missing: bool
+) -> list[PlanAction]:
     """The iPod tracks no folder track was paired with: removed only if the caller asks (remove_missing)."""
     used = {x["sync_id"] for x in pairs.values()}
     local_n = {t["track"] for t in cleaned}
@@ -246,13 +270,13 @@ def _leftover_actions(ipod: list, pairs: dict, cleaned: list, remove_missing: bo
     ]
 
 
-def _counts(actions: list) -> dict:
-    counts = {}
+def _counts(actions: list[PlanAction]) -> dict[str, int]:
+    counts: dict[str, int] = {}
     for a in actions:
         counts[a["action"]] = counts.get(a["action"], 0) + 1
     return counts
 
 
-def _mmss(ms):
+def _mmss(ms: float | None) -> str:
     s = int((ms or 0) / 1000)
     return f"{s // 60}:{s % 60:02d}"

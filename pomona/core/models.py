@@ -126,8 +126,8 @@ class CleanedFile(TypedDict):
 class CleanReport(TypedDict):
     """What tagclean.clean_album did to an album: kept in the send, replace, preview and audit results."""
 
-    album: str | None
-    album_artist: str | None
+    album: str
+    album_artist: str
     genre: str | None
     year: str
     tracks: list[CleanedFile]

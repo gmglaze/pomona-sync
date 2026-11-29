@@ -281,7 +281,7 @@ def clean_album(folder: Path, out_dir: Path, defaults: CleanOptions | None = Non
     source. defaults: the album's options (albumcheck.decide). Returns the album values and, per track, the
     changes made and the frames before and after."""
     p = plan_album(folder, defaults)
-    if p["issues"]:
+    if p["issues"] or p["album"] is None or p["album_artist"] is None:  # either missing is an issue already
         raise ValueError("; ".join(p["issues"]))
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
