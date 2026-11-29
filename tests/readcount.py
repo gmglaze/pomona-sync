@@ -7,7 +7,8 @@ loading or saving a tag in place). Reads are counted per track, by file name: a 
 cleaned copy all count for the same track.
 
 So that every read goes through Python where it can be counted, shutil's kernel-side copy (os.sendfile on Linux) is
-switched off while counting: such a copy reads the whole file all the same, just without Python seeing it."""
+switched off while counting: such a copy reads the whole file all the same, just without Python seeing it. (On
+Windows shutil.copy2 copies with CopyFile2, which can't be counted; the jobs copy no MP3 with shutil any more.)"""
 
 import builtins
 import io
