@@ -101,7 +101,8 @@ is promoted to `main` (production). See [docs/RELEASING.md](docs/RELEASING.md).
 ```
 pomona/core/       the engine (pomona.core): sync protocol, signing, tag policy, write-back, covers, catalogue
 pomona/syncplan.py folder vs device album: add / fix tags / replace / keep / remove
-pomona/jobs.py     the one-at-a-time device queue (waits for the device, survives restarts)
+pomona/jobs/       the one-at-a-time device queue (waits for the device, survives restarts), the one device
+                   pipeline every job runs through, and a module per kind of job
 pomona/server.py   local API on 127.0.0.1 with a token; app.py is the WebView2 window (pywebview)
 pomona/ui/         the interface: HTML, CSS, JavaScript, no build step
 site/              the download page (Cloudflare Pages)
