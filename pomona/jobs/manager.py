@@ -18,7 +18,7 @@ from ..core.atcsync import SyncError
 from . import kinds, pipeline
 from .model import Job
 
-log = logging.getLogger("pomona")
+log = logging.getLogger(__name__)
 
 
 class Manager:

@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 
 from . import config, jobs, library
 
-log = logging.getLogger("pomona")
+log = logging.getLogger(__name__)
 
 UI = Path(__file__).resolve().parent / "ui"
 MAX_BODY = 1 << 20  # 1 MB: the largest request the window ever sends is a list of paths

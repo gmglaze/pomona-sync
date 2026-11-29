@@ -12,7 +12,7 @@ from pathlib import Path
 from .. import config, jobs
 from ..core import plan
 
-log = logging.getLogger("pomona")
+log = logging.getLogger(__name__)
 
 IS_WINDOWS = os.name == "nt"
 _itunes = {"at": 0.0, "running": False}

@@ -20,7 +20,7 @@ from pathlib import Path
 
 from .core import fsutil
 
-log = logging.getLogger("pomona")
+log = logging.getLogger(__name__)
 
 PKG_DIR = Path(__file__).resolve().parent
 DEFAULT_RULES = PKG_DIR / "default_rules.json"

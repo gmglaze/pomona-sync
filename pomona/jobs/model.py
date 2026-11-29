@@ -12,7 +12,7 @@ from .. import config, jobs
 from ..core import fsutil
 
 _ids = itertools.count(1)
-log = logging.getLogger("pomona")
+log = logging.getLogger(__name__)
 
 # Every kind of job there is (contract C4): the device queue takes DEVICE_KINDS, previews take LOCAL_KINDS,
 # and anything else is refused on submit and skipped when an old queue.json is read back.

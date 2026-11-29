@@ -19,7 +19,7 @@ from pathlib import Path
 from . import config
 from .server import App, serve
 
-log = logging.getLogger("pomona")
+log = logging.getLogger(__name__)
 
 
 def _running_instance():
@@ -45,7 +45,10 @@ def _hand_over(info, paths):
 
 
 def _setup_logging():
-    """Everything goes to app.log in the data folder: our messages, pywebview's and any uncaught exception."""
+    """Everything goes to app.log in the data folder: our messages, pywebview's and any uncaught exception.
+    Each module logs to its own logger, logging.getLogger(__name__) (pomona.server, pomona.jobs.manager, ...), all
+    under "pomona" with no handler or level of their own, so their records reach the handler on the root logger and
+    the %(name)s field says which module wrote the line."""
     import threading
     import traceback
     from logging.handlers import RotatingFileHandler

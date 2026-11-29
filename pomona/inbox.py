@@ -33,7 +33,7 @@ from . import config, jobs
 from .core import fsutil
 from .server import MAX_BODY, PathRefused, _paths_in
 
-log = logging.getLogger("pomona")
+log = logging.getLogger(__name__)
 
 JOB_KINDS = ("preview", "send", "replace", "remove", "refresh", "flag_explicit", "fix_covers")
 MAX_AGE = 600  # seconds a request stays valid after it is written

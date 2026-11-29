@@ -39,7 +39,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from . import __version__, config
 from .core import fsutil
 
-log = logging.getLogger("pomona")
+log = logging.getLogger(__name__)
 DEFAULT_REPO = "gmglaze/pomona-sync"
 ASSET = "Pomona-Setup.exe"
 SIG = ASSET + ".minisig"
