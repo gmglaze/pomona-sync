@@ -6,7 +6,7 @@ can tell exactly what the host wrote."""
 import datetime
 import posixpath
 
-WRITES = ("set_file_contents", "makedirs", "rename", "rm")
+WRITES = ("set_file_contents", "fopen", "fwrite", "makedirs", "rename", "rm")  # Pomona opens a file only to write it
 
 
 class AfcFileNotFound(FileNotFoundError):
@@ -121,6 +121,7 @@ class FakeAfc:
     def __init__(self, device):
         self.dev, self.tree = device, device.tree
         self.closed = False
+        self._handles, self._next = {}, 1  # handle -> path of a file open for writing (fopen), the next handle
 
     async def __aenter__(self):
         self.dev.afc_opened += 1
@@ -148,6 +149,26 @@ class FakeAfc:
     async def set_file_contents(self, filename: str, data: bytes, progress=None) -> None:
         self._log("set_file_contents", filename)
         self.tree.write(filename, data)
+
+    async def fopen(self, filename: str, mode: str = "r") -> int:
+        """Open a file to write it a piece at a time (fwrite, then fclose), as a streamed upload does: like the
+        iPod, "w" creates the file (its folder must exist) or empties it. Only "w" is simulated: it is all Pomona
+        uses."""
+        self._log("fopen", filename)
+        if mode != "w":
+            raise NotImplementedError(f"the simulated iPod opens files only to write them, not {mode!r}")
+        self.tree.write(filename, b"")
+        handle, self._next = self._next, self._next + 1
+        self._handles[handle] = filename
+        return handle
+
+    async def fwrite(self, handle: int, data: bytes, chunk_size: int = 1 << 30) -> None:
+        path = self._handles[handle]
+        self._log("fwrite", path)
+        self.tree.write(path, self.tree.read(path) + bytes(data))
+
+    async def fclose(self, handle: int) -> None:
+        self._log("fclose", self._handles.pop(handle))
 
     async def exists(self, filename: str) -> bool:
         self._log("exists", filename)
