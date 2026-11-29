@@ -810,7 +810,7 @@ ul.entries>li{margin:7px 0}
 <thead><tr><th>Per-job path</th><th>Built from</th><th>How long it stays</th></tr></thead>
 <tbody>
 <tr><td><code>backups/ipod_backup_&lt;uid&gt;/</code></td><td>uid</td><td>the newest 10 kept</td></tr>
-<tr><td><code>reports/&lt;kind&gt;_&lt;uid&gt;.json</code></td><td>uid</td><td>kept</td></tr>
+<tr><td><code>reports/&lt;kind&gt;_&lt;uid&gt;.json</code></td><td>uid</td><td>90 days (<code>housekeeping.py</code>)</td></tr>
 <tr><td><code>reports/tag_backups/&lt;uid&gt;/</code></td><td>uid</td><td>kept for good</td></tr>
 <tr><td><code>work/send_&lt;uid&gt;/</code>, <code>work/replace_&lt;uid&gt;/</code></td><td>uid</td><td>removed when the job ends, unless a failed write-back needs them</td></tr>
 <tr><td><code>work/selection/&lt;id&gt;/</code>, <code>work/preview/&lt;id&gt;/</code></td><td>the run's id</td><td>removed when the job ends and cleared before reuse</td></tr>
@@ -859,7 +859,7 @@ ul.entries>li{margin:7px 0}
 
 <h2 id="state">Where state lives</h2>
 <p>Everything belongs to the user's data folder: <code>%LOCALAPPDATA%\Pomona</code>, or <code>POMONA_DATA</code> when it is set (always set it to a throwaway folder in tests and experiments). <code>config.py</code> creates the main folders at import. Code reads the paths from <code>config</code> when it runs (<code>config.DATA / ...</code>), never as a copy taken at import, so tests can move them.</p>
-<p>For the user: everything Pomona keeps lives there: the rule overrides (<code>rules.json</code>), settings, database backups (the newest 10), job reports and caches. The defaults are in <a href="../pomona/default_rules.json"><code>pomona/default_rules.json</code></a>; a <code>rules.json</code> only needs the keys you want to change.</p>
+<p>For the user: everything Pomona keeps lives there: the rule overrides (<code>rules.json</code>), settings, database backups (the newest 10), job reports (90 days), tag backups (for good) and caches (30 days). Housekeeping runs at start-up and once a day (<code>pomona/housekeeping.py</code>, decided 28 Nov 2026). The defaults are in <a href="../pomona/default_rules.json"><code>pomona/default_rules.json</code></a>; a <code>rules.json</code> only needs the keys you want to change.</p>
 <figure class="diagram">
 <svg class="dg" viewBox="0 0 960 520" role="img" aria-labelledby="d5-title d5-desc" xmlns="http://www.w3.org/2000/svg">
 <title id="d5-title">The data folder as a tree</title>
@@ -1013,15 +1013,15 @@ ul.entries>li{margin:7px 0}
 <tr><td><code>state.json</code></td><td>the cover-id high-water mark, so a cover id is never reused</td><td><code>plan.art_id_allocator</code></td></tr>
 <tr><td><code>queue.json</code></td><td>iPod changes not yet run, carried over to the next start</td><td><code>Manager._save_queue</code></td></tr>
 <tr><td><code>backups/ipod_backup_&lt;uid&gt;/</code></td><td>the database files pulled before each write (the newest 10 are kept)</td><td><code>Ipod.__aenter__</code>, <code>config.prune_backups</code></td></tr>
-<tr><td><code>reports/&lt;kind&gt;_&lt;uid&gt;.json</code></td><td>one report per job, with <code>app_version</code></td><td><code>Job.report</code></td></tr>
+<tr><td><code>reports/&lt;kind&gt;_&lt;uid&gt;.json</code></td><td>one report per job, with <code>app_version</code>; deleted after 90 days</td><td><code>Job.report</code>, <code>housekeeping.prune</code></td></tr>
 <tr><td><code>reports/tag_backups/&lt;uid&gt;/</code></td><td>the old tags of every file a job wrote back, and its manifest (contract C3); kept for good</td><td><code>tagwriteback.write_back</code></td></tr>
 <tr><td><code>snapshot/library.json</code></td><td>the iPod's library as last read: what the window and <code>pomona list</code> show</td><td><code>pipeline.snapshot</code></td></tr>
 <tr><td><code>snapshot/db/</code></td><td>the database files a plain read (<code>refresh</code>) pulls</td><td><code>Ipod.__aenter__</code> for refresh</td></tr>
 <tr><td><code>work/</code></td><td>working copies: <code>send_&lt;uid&gt;/</code>, <code>replace_&lt;uid&gt;/</code>, <code>selection/&lt;id&gt;/</code>, <code>preview/&lt;id&gt;/</code>, <code>audit/&lt;id&gt;_&lt;n&gt;/</code>; removed when the job ends unless a failed write-back needs them</td><td><code>jobs/album.py</code>, <code>jobs/kinds/audit.py</code>, <code>Manager._clean_up</code></td></tr>
-<tr><td><code>cache/</code></td><td>the catalogue's and the lyrics screen's answers (30 days; lyrics as counts only)</td><td><code>catalog.get_json</code>, <code>lyricscheck.check</code></td></tr>
+<tr><td><code>cache/</code></td><td>the catalogue's and the lyrics screen's answers (30 days, then deleted; lyrics as counts only)</td><td><code>catalog.get_json</code>, <code>lyricscheck.check</code>, <code>housekeeping.prune</code></td></tr>
 <tr><td><code>art/</code></td><td>covers read off the iPod (<code>&lt;token&gt;.jpg</code>, 360 px) and list-row thumbnails (<code>&lt;token&gt;_s&lt;size&gt;.jpg</code>)</td><td><code>library.ArtFetcher</code>, <code>App.art_file</code></td></tr>
 <tr><td><code>updates/</code></td><td><code>releases.json</code> (the release list and its ETag), <code>&lt;tag&gt;/</code> (a downloaded installer, its signature, its install tries), <code>install_&lt;tag&gt;.log</code></td><td><code>updater.Updater</code></td></tr>
-<tr><td><code>automation/inbox/</code>, <code>automation/outbox/</code></td><td>inbox requests and their answers</td><td>the caller, <code>inbox.Inbox</code></td></tr>
+<tr><td><code>automation/inbox/</code>, <code>automation/outbox/</code></td><td>inbox requests and their answers (answers deleted after 90 days)</td><td>the caller, <code>inbox.Inbox</code>, <code>housekeeping.prune</code></td></tr>
 <tr><td><code>app.port</code></td><td>this run's port, token and process id</td><td><code>server.serve</code></td></tr>
 <tr><td><code>app.log</code></td><td>the log: every module's lines, uncaught errors, slow requests; rotated at 1 MB, two old copies kept</td><td><code>app._setup_logging</code></td></tr>
 <tr><td><code>webview/</code>, <code>edge/</code></td><td>the window's browser profile (pywebview), or the Edge fallback's</td><td>pywebview, Edge</td></tr>

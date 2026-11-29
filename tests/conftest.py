@@ -81,6 +81,17 @@ def no_leftover_device_jobs(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_background_housekeeping(monkeypatch):
+    """The window start-up test starts the full app; its daily housekeeping thread would outlive it."""
+    import threading
+
+    from pomona import housekeeping
+
+    monkeypatch.setattr(housekeeping, "start", threading.Event)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def no_background_inbox(monkeypatch):
     """Like the watcher: the window start-up test starts the full app, and a real inbox thread left running would
     read later tests' requests. Tests drive the inbox with poll_once(); test_inbox.py starts the loop itself."""

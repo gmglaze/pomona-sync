@@ -179,6 +179,8 @@ ul.entries>li{margin:7px 0}
 </nav>
 <h2 id="unreleased">Unreleased</h2>
 <ul class="entries" id="unreleased-list">
+<li>Housekeeping: at start-up and once a day, job reports and the automation inbox's answers older than 90 days and catalogue and lyrics cache entries older than 30 days are deleted. Tag backups are kept for good, and database backups keep their rule (the newest 10).</li>
+<li>The window shows the version beside the name Pomona instead of on a line of its own.</li>
 <li>Development: the docs are HTML pages in <code>docs/</code> (a home page, architecture, testing, releasing, contributing, privacy, the changelog and the third-party notices), each one file with its style inline, a nav bar, a contents list and diagrams drawn in SVG: the layers, a send's data flow, the sync session, branches and releases, and the data folder. README is a short landing page that links them. <code>tests/test_docs.py</code> keeps the pages well formed, their links landing, their nav bar and style the same and free of em and en dashes, and README's links pointing at files that exist. 1030 tests, coverage 93.8%.</li>
 <li>On the command line, <code>flag-explicit</code>, <code>fix-covers</code>, <code>set-cover</code> and <code>renumber</code> are dry runs unless <code>--yes</code>, like
 every other command that changes the iPod or your files: without it they list what they would change, from the

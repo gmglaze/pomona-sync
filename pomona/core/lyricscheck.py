@@ -24,6 +24,7 @@ from .pacing import Spacing
 log = logging.getLogger(__name__)  # what went wrong, never the lyrics
 
 API = "https://lrclib.net/api"
+CACHE_DAYS = 30  # an entry older than this is fetched again (and housekeeping deletes it)
 UA = "Pomona/1.0 (+https://github.com/gmglaze/pomona-sync)"
 
 STRONG = {
@@ -81,7 +82,7 @@ def _cached(f: Path) -> LyricsResult | None:
     off part-way, from before entries were written crash-safe): the song is looked up again and the entry written
     whole, instead of the check failing until the entry expired."""
     try:
-        if time.time() - f.stat().st_mtime >= 30 * 86400:
+        if time.time() - f.stat().st_mtime >= CACHE_DAYS * 86400:
             return None
         cached = json.loads(f.read_text(encoding="utf-8"))
     except FileNotFoundError:

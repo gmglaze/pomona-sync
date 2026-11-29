@@ -146,6 +146,10 @@ def run(paths=None, fake=False, port=0):
     from .inbox import Inbox
 
     Inbox(app).start()  # reads requests only while the automation_inbox setting is on
+
+    from . import housekeeping
+
+    housekeeping.start()  # old reports and expired cache entries, now and daily
     url = f"http://127.0.0.1:{httpd.server_address[1]}/"
     window_url = f"{url}#t={app.token}"  # the token travels only in the fragment (contract C6)
     app.hand_in(paths)

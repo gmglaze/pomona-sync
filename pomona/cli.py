@@ -187,12 +187,14 @@ def _cmd_ui(a: argparse.Namespace) -> int | None:
 
 
 def _cmd_serve(a: argparse.Namespace) -> NoReturn:
+    from . import housekeeping
     from .inbox import Inbox
     from .server import App, serve
 
     app = App(fake=a.fake or bool(os.environ.get("POMONA_FAKE")))
     h = serve(app, a.port)
     Inbox(app).start()
+    housekeeping.start()
     print(f"Pomona API on http://127.0.0.1:{h.server_address[1]}/ (token in {config.DATA / 'app.port'})", flush=True)
     while True:
         time.sleep(3600)
