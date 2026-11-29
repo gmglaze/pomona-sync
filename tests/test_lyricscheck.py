@@ -11,14 +11,14 @@ import urllib.parse
 import pytest
 
 from helpers_logic import FakeClock, FakeHTTP, fixture_json, http_error
-from pomona.core import lyricscheck
+from pomona.core import lyricscheck, pacing
 
 
 @pytest.fixture
 def clock(monkeypatch):
     c = FakeClock()
     monkeypatch.setattr(lyricscheck, "time", c)
-    monkeypatch.setattr(lyricscheck, "_last", 0.0)
+    monkeypatch.setattr(lyricscheck, "_spacing", pacing.Spacing(1.0, clock=c.time, sleep=c.sleep))
     return c
 
 

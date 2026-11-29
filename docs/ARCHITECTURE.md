@@ -179,9 +179,11 @@ Pure where it can be, with no imports from the app layer, and type-checked with 
 | `tagwriteback.py` | write cleaned tags back into the source MP3s with exact, restorable backups (contract C3), and restore them |
 | `cover.py` | the front cover out of an ID3 tag; normalise it to a baseline RGB JPEG of at most 600x600 |
 | `albumcheck.py` | `decide()`: the album's genre (and the K-Pop rule), Apple's titles and explicit flags, a missing cover, the lyrics screen; returns the cleaner's options and the findings |
-| `catalog.py` | Apple's public iTunes Search API: find the album, match tracks, read titles and flags; a disk cache, spaced requests and back-off |
+| `catalog.py` | Apple's public iTunes Search API: find the album, match tracks, read titles and flags; a disk cache (a damaged entry is a miss), spaced requests (`pacing.Spacing`) and back-off |
 | `lyricscheck.py` | lrclib.net: count strong and mild words in the published lyrics; only counts and labels are returned or cached |
 | `fsutil.py` | crash-safe file writes (contract C1) |
+| `trackfiles.py` | `TrackFiles`: each track of an album read once per job, its bytes, frame analysis and cover kept for the job (up to 512 MiB) |
+| `pacing.py` | `Spacing`: a thread-safe gap between requests to one service (a lock and a monotonic clock), one per service |
 | `models.py` | the shapes of the data that crosses modules (TypedDicts) and the device connection (Protocols the simulator implements too) |
 
 The rest of the app layer: `library.py` (the library snapshot the window shows, and `ArtFetcher`, which reads
@@ -268,10 +270,14 @@ them), its report is written to `reports/send_<uid>.json`, and the queue file is
 Replace follows the same pipeline, but its checks run inside the session (`Replace.plan`), because the new file's
 album, slot and fallback genre come from the iPod's record of the song it replaces.
 
-> WP15 (performance, in progress on 28 Nov 2026) changes how the steps above read and send files, not what they
-> do: each job is to read a track's file as few times as it can (at most 3 full reads per track for a send, proved
-> by a counting test), uploads stream from the file, the catalogue and lyrics rate limiters become thread-safe, and
-> blocking file and network calls move off the device session's event loop.
+How the steps read and send files (WP15): each job keeps one `TrackFiles` per album (`core/trackfiles.py`), so a
+track's file is read once and its bytes, frame analysis and cover are shared by the checks, the cleaner, the plan and
+the upload. A send makes 3 full reads per track: that one, the write-back's fresh read of the source (the
+audio-identity check against the file on disk), and the read-back of the written file; a preview makes 1
+(`tests/test_read_once.py` counts them). Bytes are kept while the album fits in 512 MiB (`trackfiles.KEEP`); past
+that, a file is read again when needed. The cleaner cleans each copy in memory and writes it once. An upload sends
+the bytes the job holds, or streams the cleaned copy in 4 MiB pieces. Long file work in a device job (database
+pulls, the write-back, a replace's checks, cover images) runs off the session's event loop.
 
 ## The sync protocol in summary
 

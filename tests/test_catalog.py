@@ -11,14 +11,14 @@ import urllib.error
 import pytest
 
 from helpers_logic import FakeClock, FakeHTTP, fixture_json, http_error, itunes_router
-from pomona.core import catalog
+from pomona.core import catalog, pacing
 
 
 @pytest.fixture
 def clock(monkeypatch):
     c = FakeClock()
     monkeypatch.setattr(catalog, "time", c)
-    monkeypatch.setattr(catalog, "_last", 0.0)
+    monkeypatch.setattr(catalog, "_spacing", pacing.Spacing(catalog.MIN_GAP, clock=c.time, sleep=c.sleep))
     return c
 
 

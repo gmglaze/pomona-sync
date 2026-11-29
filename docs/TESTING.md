@@ -211,9 +211,9 @@ own, synthetic, copied into the test. `medialibrary_schema.sql` holds only `CREA
 - `helpers_logic.FakeHTTP` replaces `urlopen` for a test. Its answer function returns a JSON object, bytes, an
   exception to raise, or None for a 404; `itunes_router` answers catalogue URLs from a fixture. It records every URL
   (`calls`, and `queries()` for their parameters). `helpers_logic.FakeClock` stands in for the module's `time`, so
-  the requests' spacing and back-off are recorded in `sleeps` rather than slept. (WP15 is making the catalogue and
-  lyrics rate limiters thread-safe; how a test fakes their clock follows the code, see the `clock` fixture in
-  `test_catalog.py`.)
+  the requests' spacing and back-off are recorded in `sleeps` rather than slept. The catalogue and lyrics limiters
+  are `pacing.Spacing` objects (a lock and a monotonic clock); a test gives the module's `_spacing` the fake clock,
+  and `test_pacing.py` proves the spacing holds across two threads with a clock that holds one caller.
 - Names in a fixture come from the test albums only. A new fixture is written by hand in the real API's shape, never
   saved from a lookup of a real album.
 
@@ -262,7 +262,8 @@ outputs as JSON, and compare the two files. Then pin each rule where it now live
   with what), `FakeHTTP.calls` and `FakeClock.sleeps`.
 - A small `DeviceJob` that records each step as it runs (`test_job_pipeline.py`), which pinned the pipeline's
   order around one session when WP11 split `jobs.py`.
-- WP15 adds a test that counts the full reads of each MP3 during a send (at most 3 per track for a 20-track album).
+- Counting reads: `tests/readcount.py` patches `open` to count full reads per file, and `test_read_once.py` holds a
+  20-track send to at most 3 full reads per track (it was 10 to 11 before WP15), a preview to 1 and a replace to 3.
 
 ## Writing a new test
 

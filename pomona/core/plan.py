@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, cast
 
 from .atcsync import permanent_path, random_pid
 from .models import Asset, Carry, FolderTrack, IpodDb, IpodRow, JSONObject, Operation
-from .mp3info import analyse
+from .trackfiles import TrackFiles
 
 if TYPE_CHECKING:
     from mutagen.id3 import ID3
@@ -189,13 +189,14 @@ def content_rating(title: str | None, stem: str = "") -> int:
     return {"EXPLICIT": 1, "CLEAN": 2}[m.group(1).upper()] if m else 0
 
 
-def read_album_folder(folder: Path) -> list[FolderTrack]:
-    from mutagen.id3 import ID3
-
+def read_album_folder(folder: Path, store: TrackFiles | None = None) -> list[FolderTrack]:
+    """The folder's MP3s as tracks to send. store: the job's files (the cleaner's copies are in memory there; a store
+    of its own if not given)."""
+    store = store or TrackFiles()
     out: list[FolderTrack] = []
     for f in sorted(Path(folder).glob("*.mp3")):
-        t = ID3(str(f))
-        info = analyse(f)
+        t = store.id3(f)
+        info = store.info(f)
         year = _txt(t, "TDRC", "TYER")
         trk = _txt(t, "TRCK")
         bpm = _txt(t, "TBPM")
@@ -229,10 +230,14 @@ def plan_inserts(
     album_pid: int | None = None,
     track_count: int | None = None,
     carry: Mapping[str, Carry] | None = None,
+    store: TrackFiles | None = None,
 ) -> tuple[list[Operation], dict[str, Asset], dict[str, object]]:
     """One album per call: every track shares one album_pid and one album-artist pid.
     album_pid: add to an album already on the iPod (the iPod uses the computer's album id as its own; test 8).
-    carry: {local path: {"date_added": datetime, "stats": {...}}} for a replacement that keeps date and plays."""
+    carry: {local path: {"date_added": datetime, "stats": {...}}} for a replacement that keeps date and plays.
+    store: the job's files: covers come from it, and a track's asset carries its bytes when they are in memory
+    there, so the upload doesn't read the file again (without one, each cover is read from its file's tag)."""
+    store = store or TrackFiles(keep=0)
     if not tracks:
         raise ValueError("no tracks")
     albums = {t["album"] for t in tracks}
@@ -313,14 +318,16 @@ def plan_inserts(
         )
         art = None
         if art_alloc is not None:
-            from .cover import front_cover, normalise
+            from .cover import normalise
 
-            raw = front_cover(Path(t["path"]).read_bytes())
+            raw = store.cover(t["path"])
             if raw:
                 art, _ = normalise(raw)
                 item["artwork_cache_id"] = art_alloc()
                 item["artwork_checksum"] = len(art) + 1
         assets[str(pid)] = {"audio": (t["path"], permanent_path(taken_paths)), "art": art}
+        if (data := store.kept(t["path"])) is not None:
+            assets[str(pid)]["data"] = data
     return (
         ops,
         assets,

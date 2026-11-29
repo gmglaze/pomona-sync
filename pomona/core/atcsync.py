@@ -23,7 +23,7 @@ import string
 import struct
 import zlib
 from pathlib import Path
-from typing import Self, cast
+from typing import BinaryIO, Self, cast
 
 from .grappa import HOST_REQUEST, FixedHostSession
 from .models import Afc, Asset, CdbInfo, Lockdown, Log, Operation, Plist, ServiceConnection, SyncSummary
@@ -32,6 +32,7 @@ logger = logging.getLogger(__name__)  # not "log": a session's log is the job's 
 
 STAGING = "iTunes_Control/Sync/Media"
 OPFILE = f"{STAGING}/Sync_00000000.plist"
+CHUNK = 4 * 1024 * 1024  # an upload's piece: what pymobiledevice3's set_file_contents writes at a time
 
 
 class SyncError(RuntimeError):
@@ -70,6 +71,10 @@ def itunescdb_info(cdb: bytes) -> CdbInfo:
         "minor": struct.unpack_from("<I", cdb, 0x10)[0],
         "anchors": anchors,
     }
+
+
+def _open_local(path: str) -> BinaryIO:
+    return open(path, "rb")
 
 
 def random_pid(taken: set[int]) -> int:
@@ -140,9 +145,10 @@ class AtcSession:
         return msg
 
     async def until(self, wanted: set[str], timeout: float) -> Plist:  # noqa: ASYNC109 - the device session API (WP5) takes its wait limits this way
-        t_end = asyncio.get_event_loop().time() + timeout
+        loop = asyncio.get_running_loop()
+        t_end = loop.time() + timeout
         while True:
-            left = t_end - asyncio.get_event_loop().time()
+            left = t_end - loop.time()
             if left <= 0:
                 raise SyncError(f"timed out waiting for {sorted(wanted)}")
             msg = await self.recv(left)
@@ -158,6 +164,28 @@ class AtcSession:
         except Exception as e:  # noqa: BLE001 - a staging folder that can't be listed counts as not empty: the session refuses to start
             logger.warning("could not list the iPod's staging folder: %s: %s", type(e).__name__, e)
             return False
+
+    async def upload(self, remote: str, local: str, data: bytes | None = None) -> int:
+        """Write one audio file to the iPod at remote: data, when the job already holds the file's bytes, else the
+        local file, streamed a piece at a time (each piece read off the event loop), never whole in memory. Either
+        way the iPod gets the same bytes, in pieces of CHUNK (as pymobiledevice3 11.66 writes data). Returns how
+        many bytes were sent."""
+        if data is not None:
+            await self.afc.set_file_contents(remote, data)
+            return len(data)
+        sent = 0
+        f = await asyncio.to_thread(_open_local, local)
+        try:
+            handle = await self.afc.fopen(remote, "w")
+            try:
+                while piece := await asyncio.to_thread(f.read, CHUNK):
+                    await self.afc.fwrite(handle, piece)
+                    sent += len(piece)
+            finally:
+                await self.afc.fclose(handle)
+        finally:
+            f.close()
+        return sent
 
     async def handshake(self) -> FixedHostSession:
         if not await self.staging_empty():
@@ -266,16 +294,15 @@ class AtcSession:
                     summary["art"].append({"id": aid, "bytes": len(art)})
                 if parts & 1:
                     local, permanent = cast(tuple[str, str], a["audio"])  # likewise
-                    data = Path(local).read_bytes()  # noqa: ASYNC240 - WP15 moves file I/O out of the device session
                     ext = Path(local).suffix.lower()
                     tmp, final = f"Airlock/Media/{aid}{ext}", f"Airlock/Media/{aid}"
-                    await self.afc.set_file_contents(tmp, data)
+                    size = await self.upload(tmp, local, a.get("data"))
                     st = await self.afc.stat(tmp)
-                    if int(st.get("st_size", -1)) != len(data):
+                    if int(st.get("st_size", -1)) != size:
                         raise SyncError(f"upload size mismatch for {aid}")
                     await self.afc.rename(tmp, final)
                     path = permanent
-                    summary["uploaded"].append({"id": aid, "bytes": len(data), "path": permanent})
+                    summary["uploaded"].append({"id": aid, "bytes": size, "path": permanent})
                     self.log(f"uploaded {Path(local).name} -> {permanent}" + (" with cover" if parts & 2 else ""))
                 else:
                     path = ""  # artwork-only completion uses an empty path

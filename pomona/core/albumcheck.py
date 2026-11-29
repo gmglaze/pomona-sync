@@ -29,15 +29,18 @@ from .models import (
     LyricsResult,
     TagPlan,
 )
-from .mp3info import analyse
+from .trackfiles import TrackFiles
 
 logger = logging.getLogger(__name__)  # not "log": the functions here take log, the job's progress lines
 
 
-def local_tracks(folder: Path) -> list[LocalTrack]:
+def local_tracks(folder: Path, store: TrackFiles | None = None) -> list[LocalTrack]:
+    """The folder's MP3s as the checks read them. store: the job's files (read once; a store of its own if not
+    given)."""
+    store = store or TrackFiles()
     out: list[LocalTrack] = []
     for f in sorted(Path(folder).glob("*.mp3")):
-        t = tagclean.read_tags(f)
+        t = tagclean.read_tags(f, store.load(f))
         trk = tagclean._txt(t, "TRCK") or ""
         m = re.match(r"\d+", trk)
         out.append(
@@ -46,7 +49,7 @@ def local_tracks(folder: Path) -> list[LocalTrack]:
                 "n": int(m.group()) if m else None,
                 "title": tagclean._txt(t, "TIT2") or "",
                 "artist": tagclean._txt(t, "TPE1") or "",
-                "duration": analyse(f)["total_time_ms"] / 1000,
+                "duration": store.info(f)["total_time_ms"] / 1000,
                 "has_cover": bool(t.getall("APIC")),
             }
         )
@@ -64,13 +67,16 @@ def decide(
     library_genre: GenreLookup | None = None,
     cache_dir: Path | None = None,
     log: Log = print,
+    store: TrackFiles | None = None,
 ) -> tuple[CleanOptions, AlbumChecks]:
     """The album's cleaner options and findings: 1. Apple's catalogue (titles, explicit flags, a missing cover),
-    2. the lyrics screen, 3. the genre. Returns (options for tagclean.clean_album, summary for the report)."""
+    2. the lyrics screen, 3. the genre. Returns (options for tagclean.clean_album, summary for the report).
+    store: the job's files, which the cleaner then takes from memory (a store of its own if not given)."""
     src = Path(src)
     cache_dir = Path(cache_dir or src / "_cache")
-    p0 = tagclean.plan_album(src)
-    local = local_tracks(src)
+    store = store or TrackFiles()
+    p0 = tagclean.plan_album(src, store=store)
+    local = local_tracks(src, store)
     kp, cr, lr = rules.get("kpop", {}), rules.get("catalog", {}), rules.get("lyrics_check", {})
     f: AlbumChecks = {"catalog": None, "titles": {}, "explicit": [], "flags": [], "notes": [], "lyrics": {}}
     names = [p0["album_artist"], p0["album"]] + [t["artist"] for t in local] + [t["title"] for t in local]

@@ -223,10 +223,12 @@ class Operation(TypedDict):
 
 class Asset(TypedDict):
     """A file a session may send for one track: its audio (local path, path on the iPod) and its cover, either one
-    None when not sent."""
+    None when not sent. data: the audio's bytes when the job already has them in memory (the local file is then not
+    read again); without it the upload streams the local file."""
 
     audio: tuple[str, str] | None
     art: bytes | None
+    data: NotRequired[bytes]
 
 
 class SyncSummary(TypedDict):
@@ -486,6 +488,9 @@ class Afc(Protocol):
     async def listdir(self, filename: str) -> list[str]: ...
     async def get_file_contents(self, filename: str) -> bytes: ...
     async def set_file_contents(self, filename: str, data: bytes) -> None: ...
+    async def fopen(self, filename: str, mode: str = "r") -> int: ...  # a handle for fwrite and fclose
+    async def fwrite(self, handle: int, data: bytes) -> None: ...
+    async def fclose(self, handle: int) -> None: ...
     async def stat(self, filename: str) -> dict[str, Any]: ...  # AFC's own key/value strings, as given
     async def rename(self, source: str, target: str) -> None: ...
     async def makedirs(self, filename: str) -> None: ...

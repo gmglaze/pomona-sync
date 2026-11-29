@@ -25,6 +25,7 @@ Rules (preferences, 26 Nov 2026):
 
 import collections
 import hashlib
+import io
 import logging
 import re
 from collections.abc import Iterable, Mapping, Sequence
@@ -32,6 +33,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict
 
 from .models import CleanedFile, CleanOptions, CleanReport, TagPlan
+from .trackfiles import TrackFiles
 
 if TYPE_CHECKING:
     from mutagen.id3 import ID3
@@ -85,14 +87,15 @@ def from_filename(stem: str) -> _FromName:
     return out
 
 
-def read_tags(path: Path) -> "ID3":
+def read_tags(path: Path, data: bytes | None = None) -> "ID3":
     """The file's ID3 tag (an empty one if it has none), with a missing title, artist or track number filled from the
-    "NN. Artist - Title" filename. The filled fields are listed in t._pomona_filled."""
+    "NN. Artist - Title" filename. The filled fields are listed in t._pomona_filled. data: the file's bytes, when the
+    caller has them (the tag is then read from them, not from disk)."""
     from mutagen.id3 import ID3, TIT2, TPE1, TRCK, ID3NoHeaderError
 
     filled: list[str]  # "no tag", then the fields taken from the name
     try:
-        t = ID3(str(path))
+        t = ID3(str(path) if data is None else io.BytesIO(data))
         filled = []
     except ID3NoHeaderError:
         t = ID3()
@@ -124,6 +127,12 @@ def audio_region(b: bytes) -> bytes:
     """The bytes between the tags. Before 1.1.0-rc.5 only the last ID3v1 block was discounted, so a file with two
     stopped the cleaner ("audio changed during tagging"); such a file never reached write-back, so no tag backup
     was made under the old rule that the new one would read differently."""
+    start, end = audio_bounds(b)
+    return b[start:end]
+
+
+def audio_bounds(b: bytes) -> tuple[int, int]:
+    """Where audio_region(b) starts and ends in b."""
     start = 0
     if b[:3] == b"ID3":
         start = 10 + ((b[6] << 21) | (b[7] << 14) | (b[8] << 7) | b[9]) + (10 if b[5] & 0x10 else 0)
@@ -135,7 +144,7 @@ def audio_region(b: bytes) -> bytes:
         tag_start = ape + 32 - size - (32 if flags & (1 << 31) else 0)
         if start <= tag_start < end:
             end = tag_start
-    return b[start:end]
+    return start, end
 
 
 def title_marker(title: str | None) -> str | None:
@@ -146,9 +155,10 @@ def title_marker(title: str | None) -> str | None:
     return m.group(1).upper() if m else None
 
 
-def _marker(path: Path, explicit: Iterable[int] = ()) -> str | None:
-    """EXPLICIT / CLEAN for a track: the title's marker, else the filename's, else EXPLICIT if listed, else None."""
-    t = read_tags(path)
+def _marker(path: Path, explicit: Iterable[int] = (), t: "ID3 | None" = None) -> str | None:
+    """EXPLICIT / CLEAN for a track: the title's marker, else the filename's, else EXPLICIT if listed, else None.
+    t: the file's tags (read_tags), when the caller has read them."""
+    t = read_tags(path) if t is None else t
     tm = title_marker(_txt(t, "TIT2"))
     if tm:
         return tm
@@ -177,11 +187,13 @@ def _txt(t: "ID3", k: str) -> str | None:
     return str(t[k].text[0]).strip() if k in t and t[k].text and str(t[k].text[0]).strip() else None
 
 
-def plan_album(folder: Path, defaults: CleanOptions | None = None) -> TagPlan:
-    """Read the album and decide album-level values. defaults may give genre / album_artist."""
+def plan_album(folder: Path, defaults: CleanOptions | None = None, store: TrackFiles | None = None) -> TagPlan:
+    """Read the album and decide album-level values. defaults may give genre / album_artist. store: the job's files
+    (read once; a store of its own if not given)."""
     defaults = defaults or {}
+    store = store or TrackFiles()
     files = sorted(Path(folder).glob("*.mp3"))
-    tags = {f: read_tags(f) for f in files}
+    tags = {f: read_tags(f, store.load(f)) for f in files}
     albums, aas = _values(tags, "TALB"), _values(tags, "TPE2")
     issues: list[str] = []
     album = defaults.get("album") or _only(albums)
@@ -281,11 +293,15 @@ def is_korean(names: Iterable[str | None], kpop_artists: Iterable[str]) -> bool:
     return False
 
 
-def clean_album(folder: Path, out_dir: Path, defaults: CleanOptions | None = None) -> CleanReport:
+def clean_album(
+    folder: Path, out_dir: Path, defaults: CleanOptions | None = None, store: TrackFiles | None = None
+) -> CleanReport:
     """Clean copies of the album's files into out_dir by the rules above, checking each copy's audio against its
     source. defaults: the album's options (albumcheck.decide). Returns the album values and, per track, the
-    changes made and the frames before and after."""
-    p = plan_album(folder, defaults)
+    changes made and the frames before and after. store: the job's files; each source is cleaned from the bytes
+    read for the checks (then let go), and each cleaned copy is handed to it, so the copy is never read back."""
+    store = store or TrackFiles()
+    p = plan_album(folder, defaults, store)
     if p["issues"] or p["album"] is None or p["album_artist"] is None:  # either missing is an issue already
         raise ValueError("; ".join(p["issues"]))
     out_dir = Path(out_dir)
@@ -300,38 +316,46 @@ def clean_album(folder: Path, out_dir: Path, defaults: CleanOptions | None = Non
     }
     explicit = set(opts.get("explicit", []))
     # a track without a cover gets the album's own, unless covers are per track (download batches)
-    album_cover = _album_cover(p["files"]) if opts.get("share_cover", True) else None
+    album_cover = _album_cover(p["files"], store) if opts.get("share_cover", True) else None
     for f in p["files"]:
-        report["tracks"].append(_clean_track(f, out_dir, p, opts, explicit, album_cover))
+        report["tracks"].append(_clean_track(f, out_dir, p, opts, explicit, album_cover, store))
     return report
 
 
-def _album_cover(files: Sequence[Path]) -> tuple[bytes, str] | None:
+def _album_cover(files: Sequence[Path], store: TrackFiles | None = None) -> tuple[bytes, str] | None:
     """(normalised JPEG, file name) of the first file with a picture, its front cover first; None if none has one."""
     from .cover import normalise
 
+    store = store or TrackFiles()
     for f in files:
-        pics = sorted(read_tags(f).getall("APIC"), key=lambda x: 0 if x.type == 3 else 1)
+        pics = sorted(read_tags(f, store.load(f)).getall("APIC"), key=lambda x: 0 if x.type == 3 else 1)
         if pics:
             return (normalise(pics[0].data)[0], f.name)
     return None
 
 
 def _clean_track(
-    f: Path, out_dir: Path, p: TagPlan, opts: CleanOptions, explicit: set[int], album_cover: tuple[bytes, str] | None
+    f: Path,
+    out_dir: Path,
+    p: TagPlan,
+    opts: CleanOptions,
+    explicit: set[int],
+    album_cover: tuple[bytes, str] | None,
+    store: TrackFiles,
 ) -> CleanedFile:
     """Copy one file into out_dir and apply the rules to the copy; its report entry. Each step appends what it
-    changed, in the order the report lists them."""
+    changed, in the order the report lists them. The copy is made and cleaned in memory, checked, then written once
+    (and handed to store); the source's bytes are let go."""
     from mutagen.id3 import ID3
 
-    src = f.read_bytes()
-    marker = _marker(f, explicit)  # one marker for title and filename: existing one wins
+    src = store.data(f)
+    marker = _marker(f, explicit, read_tags(f, src))  # one marker for title and filename: existing one wins
     out_name = f.name
     if marker and opts.get("rename_marked", True) and not re.search(r"\b(EXPLICIT|CLEAN)\b", f.stem):
         out_name = f"{f.stem} {marker}{f.suffix}"
     dst = out_dir / out_name
-    dst.write_bytes(src)
-    t = read_tags(dst)
+    copy = io.BytesIO(src)  # the copy being cleaned
+    t = read_tags(dst, src)  # the copy's tags: a missing field comes from the copy's own name
     before = _frames_shown(t)
     changes = _filled_note(getattr(t, "_pomona_filled", []))
     allowed = allowed_frames(opts.get("keep_optional", DEFAULT_OPTIONAL))
@@ -346,11 +370,16 @@ def _clean_track(
     changes += _set_track(t, trk, str(n).zfill(p["width"]))
     changes += _drop_unshared_sort(t, p)
     changes += _set_cover(t, opts, album_cover)
-    _save_v23(t, dst, allowed)
-    changes += _strip_ape_and_v1(dst, src)
-    if hashlib.sha256(audio_region(src)).digest() != hashlib.sha256(audio_region(dst.read_bytes())).digest():
+    _save_v23(t, copy, allowed)
+    changes += _strip_ape_and_v1(copy, src, dst.name)
+    out = copy.getvalue()
+    del copy
+    if hashlib.sha256(audio_region(src)).digest() != hashlib.sha256(audio_region(out)).digest():
         raise RuntimeError(f"{f.name}: audio changed during tagging; stopping")
-    after = _frames_shown(ID3(str(dst)))
+    after = _frames_shown(ID3(io.BytesIO(out)))
+    dst.write_bytes(out)
+    store.drop(f)
+    store.put(dst, out)
     if out_name != f.name:
         changes.append(f"filename: {f.name!r} -> {out_name!r}")
     return {
@@ -538,32 +567,42 @@ def _set_cover(t: "ID3", opts: CleanOptions, album_cover: tuple[bytes, str] | No
     return ["WARNING: no cover in file"]
 
 
-def _save_v23(t: "ID3", dst: Path, allowed: set[str]) -> None:
-    """Save as ID3v2.3 without ID3v1, keeping the v2.4 sort frames iTunes reads in v2.3 (update_to_v23 drops them)."""
+def _save_v23(t: "ID3", dst: Path | io.BytesIO, allowed: set[str]) -> None:
+    """Save as ID3v2.3 without ID3v1, keeping the v2.4 sort frames iTunes reads in v2.3 (update_to_v23 drops them).
+    dst: the file, or the copy in memory."""
     carry = [fr for k in ("TSOP", "TSOA", "TSOT") if k in allowed for fr in t.getall(k)]
     t.update_to_v23()
     for fr in carry:
         t.add(fr)
-    t.save(str(dst), v2_version=3, v1=0)
+    t.save(dst if isinstance(dst, io.BytesIO) else str(dst), v2_version=3, v1=0)
 
 
-def _strip_ape_and_v1(dst: Path, src: bytes) -> list[str]:
-    """Remove an APEv2 block, and every ID3v1 block the source ended with (save(v1=0) drops only the last one)."""
+def _strip_ape_and_v1(dst: Path | io.BytesIO, src: bytes, name: str | None = None) -> list[str]:
+    """Remove an APEv2 block, and every ID3v1 block the source ended with (save(v1=0) drops only the last one).
+    dst: the file, or the copy in memory (name names it in the log)."""
     from mutagen.apev2 import APENoHeaderError, APEv2
 
+    if isinstance(dst, Path):
+        before = dst.read_bytes()
+        copy = io.BytesIO(before)
+        said = _strip_ape_and_v1(copy, src, dst.name)
+        if copy.getvalue() != before:
+            dst.write_bytes(copy.getvalue())
+        return said
     changes: list[str] = []
     try:
-        APEv2(str(dst)).delete(str(dst))
+        dst.seek(0)
+        APEv2(dst).delete(dst)
         changes.append("removed APEv2 block")
     except APENoHeaderError:
         pass  # the usual case: the file has no APEv2 block
     except Exception as e:  # noqa: BLE001 - mutagen raises many kinds of error on a damaged block; the copy goes on with it, as before
-        log.warning("%s: the APEv2 block could not be removed: %s: %s", dst.name, type(e).__name__, e)
+        log.warning("%s: the APEv2 block could not be removed: %s: %s", name, type(e).__name__, e)
     if src[-128:-125] == b"TAG":
         changes.append("removed ID3v1 block")
-        out = dst.read_bytes()
+        out = dst.getvalue()
         keep = v1_tail(out)
         if keep < len(out):
-            dst.write_bytes(out[:keep])
+            dst.truncate(keep)
             changes.append(f"removed {(len(out) - keep) // 128} more ID3v1 block(s)")
     return changes

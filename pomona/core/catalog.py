@@ -22,7 +22,9 @@ from difflib import SequenceMatcher
 from pathlib import Path
 from typing import TypedDict, cast
 
+from . import fsutil
 from .models import CatalogCollection, CatalogEditions, CatalogQuery, CatalogResult, CatalogTrack, JSONObject
+from .pacing import Spacing
 
 log = logging.getLogger(__name__)
 
@@ -40,9 +42,9 @@ EDITION = re.compile(
     re.I,
 )
 MARKER = re.compile(r"\s+(EXPLICIT|CLEAN)\s*$")
-MIN_GAP = 3.1  # seconds between requests
+MIN_GAP = 3.1  # seconds between requests: Apple allows roughly 20 requests a minute
 RETRY_WAITS = (5, 15, 30)  # back-off after a rate-limit answer
-_last = 0.0
+_spacing = Spacing(MIN_GAP)  # one for Apple, shared by every thread that asks it
 
 AppleItem = JSONObject  # one result of Apple's Search API (an album or a song): Apple's own keys, read with .get()
 
@@ -60,21 +62,35 @@ class _AlbumMatch(TypedDict):
 _Best = tuple[tuple[int, float], AppleItem, list[AppleItem], dict[int, AppleItem]]  # (rank, album, songs, matches)
 
 
+def _cached(f: Path, max_age_days: float) -> JSONObject | None:
+    """The cache entry f if it is younger than max_age_days. None for no entry, an old one, or a damaged one (a write
+    cut off part-way, from before entries were written crash-safe): it is looked up again and written whole."""
+    try:
+        if time.time() - f.stat().st_mtime >= max_age_days * 86400:
+            return None
+        data = json.loads(f.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as e:  # unreadable, cut off, or not text: a miss
+        log.debug("catalogue cache entry %s can't be read (%s: %s); asking again", f.name, type(e).__name__, e)
+        return None
+    if not isinstance(data, dict):
+        log.debug("catalogue cache entry %s is not an answer; asking again", f.name)
+        return None
+    return data
+
+
 def get_json(url: str, cache_dir: Path, max_age_days: float = 30, timeout: float = 12) -> JSONObject:
     cache_dir = Path(cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
     f = cache_dir / (hashlib.sha1(url.encode(), usedforsecurity=False).hexdigest()[:20] + ".json")
+    cached = _cached(f, max_age_days)
+    if cached is not None:
+        return cached
     data: JSONObject
-    if f.exists() and time.time() - f.stat().st_mtime < max_age_days * 86400:
-        data = json.loads(f.read_text(encoding="utf-8"))
-        return data
-    global _last  # noqa: PLW0603 - the rate limiter's clock; WP15 makes it a thread-safe object
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
     for wait in (*RETRY_WAITS, None):
-        gap = time.time() - _last
-        if gap < MIN_GAP:
-            time.sleep(MIN_GAP - gap)  # Apple allows roughly 20 requests a minute
-        _last = time.time()
+        _spacing.wait()
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 data = json.loads(r.read().decode("utf-8"))
@@ -83,7 +99,7 @@ def get_json(url: str, cache_dir: Path, max_age_days: float = 30, timeout: float
             if e.code not in (403, 429, 503) or wait is None:
                 raise
             time.sleep(wait)  # rate limited: back off and retry
-    f.write_text(json.dumps(data), encoding="utf-8")
+    fsutil.atomic_write_text(f, json.dumps(data))
     return data
 
 

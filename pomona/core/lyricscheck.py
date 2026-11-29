@@ -15,9 +15,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
+from . import fsutil
 from .models import JSONObject, LyricsCounts, LyricsResult
+from .pacing import Spacing
 
 log = logging.getLogger(__name__)  # what went wrong, never the lyrics
 
@@ -45,7 +47,7 @@ MILD = {
     "ko-mild": r"존나|지랄",
 }
 _RX = {k: re.compile(r"(?<![\w])(" + v + r")", re.I) for k, v in {**STRONG, **MILD}.items()}
-_last = 0.0
+_spacing = Spacing(1.0)  # a second between requests to lrclib, shared by every thread that asks it
 
 
 def scan(text: str) -> LyricsCounts:
@@ -58,11 +60,7 @@ def scan(text: str) -> LyricsCounts:
 
 
 def _get(url: str, timeout: float = 12) -> Any:  # lrclib's JSON: an object (/get) or a list (/search)
-    global _last  # noqa: PLW0603 - the rate limiter's clock; WP15 makes it a thread-safe object
-    gap = time.time() - _last
-    if gap < 1.0:
-        time.sleep(1.0 - gap)
-    _last = time.time()
+    _spacing.wait()
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -78,6 +76,25 @@ def _short(title: str) -> str:
     return re.sub(r"\s+(EXPLICIT|CLEAN)\s*$", "", t).strip()
 
 
+def _cached(f: Path) -> LyricsResult | None:
+    """The cache entry f if it is younger than 30 days. None for no entry, an old one, or a damaged one (a write cut
+    off part-way, from before entries were written crash-safe): the song is looked up again and the entry written
+    whole, instead of the check failing until the entry expired."""
+    try:
+        if time.time() - f.stat().st_mtime >= 30 * 86400:
+            return None
+        cached = json.loads(f.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as e:  # unreadable, cut off, or not text: a miss
+        log.debug("lyrics cache entry %s can't be read (%s: %s); looking it up again", f.name, type(e).__name__, e)
+        return None
+    if not isinstance(cached, dict) or "found" not in cached:
+        log.debug("lyrics cache entry %s is not a result; looking it up again", f.name)
+        return None
+    return cast(LyricsResult, cached)  # a result this module wrote (checked above)
+
+
 def check(artist: str, title: str, album: str | None, duration: float, cache_dir: Path) -> LyricsResult:
     """-> {"found", "instrumental", "strong", "mild", "labels", "match"}; never the lyrics."""
     cache_dir = Path(cache_dir)
@@ -86,8 +103,8 @@ def check(artist: str, title: str, album: str | None, duration: float, cache_dir
         f"{artist}|{_short(title)}|{round(duration or 0)}".lower().encode(), usedforsecurity=False
     ).hexdigest()[:20]
     f = cache_dir / f"lyr_{key}.json"
-    if f.exists() and time.time() - f.stat().st_mtime < 30 * 86400:
-        cached: LyricsResult = json.loads(f.read_text(encoding="utf-8"))
+    cached = _cached(f)
+    if cached is not None:
         return cached
     out: LyricsResult = {"found": False, "instrumental": False, "strong": 0, "mild": 0, "labels": [], "match": None}
     try:
@@ -129,7 +146,7 @@ def check(artist: str, title: str, album: str | None, duration: float, cache_dir
                     "labels": counts["labels"],
                 }
             )
-        f.write_text(json.dumps(out), encoding="utf-8")
+        fsutil.atomic_write_text(f, json.dumps(out))
     except Exception as e:  # noqa: BLE001 - an optional online check: any failure is its error; the album goes on without it
         out["error"] = f"{type(e).__name__}: {e}"  # not cached, so it is retried next time
         log.debug("lyrics lookup for %r: %s", title, out["error"])

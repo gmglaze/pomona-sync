@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- A send reads each MP3 3 times instead of 10 to 11 (a preview once, a replace 3 times): the checks, the cleaner, the
+  plan and the upload share one read, and the write-back still re-reads each source to catch changes. Peak memory
+  for a large album is about one copy of it (at most 512 MiB) instead of two.
+- Uploads to the iPod come from memory or are streamed in 4 MiB pieces, never read whole inside the device session.
+- The catalogue and lyrics rate limits hold across threads (a lock and a monotonic clock), so two previews at once
+  can't both send inside the gap.
+- A damaged catalogue or lyrics cache entry is looked up again instead of failing the send or preview (before, a cut
+  off lyrics cache file failed every send and preview for up to 30 days); cache entries are written crash-safe.
+- Long file work in a device job (database pulls, write-back, a replace's checks, your cover images) runs off the
+  event loop; the sync session no longer calls the deprecated `asyncio.get_event_loop()`.
 - Development: docs/ARCHITECTURE.md (the layers, a send's data flow from folder to iPod, the sync protocol in
   summary, the invariants, the shared contracts and where state lives), CONTRIBUTING.md (the ground rules,
   condensed) and docs/TESTING.md (the suite and its fixtures, the device simulator and what it assumes, the strict
