@@ -18,7 +18,7 @@ import urllib.request
 from pathlib import Path
 from typing import NoReturn
 
-from . import config
+from . import config, winplace
 from .core.models import JSONObject
 from .server import App, serve
 
@@ -165,8 +165,12 @@ def run(paths=None, fake=False, port=0):
         "Pomona", window_url, width=1320, height=860, min_size=(1000, 640), background_color=theme_colors(theme)[0]
     )
     app.window = window
+    spot = winplace.wanted()  # where it was left, fitted on screen (None: Windows centres it)
+    if hasattr(window.events, "before_show"):  # pywebview 5.1 and later
+        window.events.before_show += _placer(spot)
     window.events.closing += _close_guard(app, window)
     window.events.shown += _icon_setter(app)
+    window.events.shown += _place_keeper(app, spot)
     webview.start(
         _drop_binder(app, DOMEventHandler), window, private_mode=False, storage_path=str(config.DATA / "webview")
     )
@@ -209,8 +213,9 @@ def _attach_updater(app: App, fake: bool) -> None:
 
 
 def _save_and_exit(app: App, why: str) -> NoReturn:
-    """End the process: log why, keep the job queue for the next start, flush the log."""
+    """End the process: log why, keep where the window is and the job queue for the next start, flush the log."""
     log.info(why)
+    winplace.remember(getattr(app, "hwnd", None))  # the update's exit closes no window, so save it here too
     try:
         app.jobs._save_queue()
     except Exception as e:  # broad on purpose: the process must end even when the queue can't be saved
@@ -223,6 +228,7 @@ def _close_guard(app, window):
     """The window's closing handler: while a device job runs, closing asks first."""
 
     def on_closing():
+        winplace.remember(getattr(app, "hwnd", None))  # while the window still exists to ask
         busy = [j for j in app.jobs.list_jobs() if j.device and j.state == "running"]
         if busy:
             return window.create_confirmation_dialog(
@@ -232,6 +238,37 @@ def _close_guard(app, window):
         return True
 
     return on_closing
+
+
+def _placer(spot: "winplace.Placement | None"):
+    """The window's before_show handler (on its own thread, before it appears): open where it was left."""
+
+    def place(window):
+        if not spot:  # none saved, or not Windows (winplace.wanted)
+            return
+        try:
+            winplace.place(window.native, spot)
+        except Exception as e:  # noqa: BLE001 - pythonnet and WinForms fail in many ways; the window opens centred
+            log.warning("window not placed where it was left: %s", e)
+
+    return place
+
+
+def _place_keeper(app, spot: "winplace.Placement | None"):
+    """The window's shown handler: if it appeared anywhere but where it was left, move it there."""
+
+    def keep():
+        if not spot:
+            return
+        try:
+            hwnd = getattr(app, "hwnd", None) or _wait_for_own_window("Pomona")
+            if hwnd:
+                app.hwnd = hwnd  # also what closing saves the position by
+                winplace.settle(hwnd, spot)
+        except Exception as e:  # noqa: BLE001 - Win32 calls through ctypes fail in many ways; the window stays put
+            log.warning("window position not checked: %s", e)
+
+    return keep
 
 
 def _drop_binder(app, DOMEventHandler):

@@ -35,7 +35,8 @@ class _Element:
 class _Window:
     def __init__(self, title, url, **kw):
         self.title, self.url, self.js = title, url, []
-        self.events = types.SimpleNamespace(closing=_Event(), shown=_Event(), loaded=_Event())
+        self.events = types.SimpleNamespace(before_show=_Event(), closing=_Event(), shown=_Event(), loaded=_Event())
+        self.native = types.SimpleNamespace()
         self.drop_target = _Element()
         self.dom = types.SimpleNamespace(get_element=lambda sel: self.drop_target)
 
@@ -61,6 +62,8 @@ def desktop(monkeypatch):
         return started["window"]
 
     def start(func, window, **kw):
+        for h in window.events.before_show.handlers:
+            h(window)
         func(window)  # what pywebview does once the window exists
         for h in window.events.shown.handlers:
             h()
@@ -148,3 +151,39 @@ def test_a_second_launch_hands_its_paths_to_the_running_window(api, monkeypatch,
     monkeypatch.setattr(appmod, "_setup_logging", lambda: None)
     appmod.run([str(folder)], fake=True)
     assert app.allowed(str(folder)) and app.status()["pending_paths"] == [str(folder)]
+
+
+def test_the_window_opens_where_it_was_left_and_saves_where_it_is_at_close(desktop, monkeypatch):
+    """Seen on 28 Nov: centred by Windows each start, the window opened lower each restart until its bottom was off
+    the screen. Where it was left is put back before it shows, checked once shown, and saved again as it closes."""
+    from pomona import winplace
+
+    left = {"x": 140, "y": 60, "width": 1320, "height": 860, "maximized": False}
+    placed, settled = [], []
+    monkeypatch.setattr(winplace, "wanted", lambda: left)
+    monkeypatch.setattr(winplace, "place", lambda native, p: placed.append(p))
+    monkeypatch.setattr(winplace, "settle", lambda hwnd, p: settled.append((hwnd, p)))
+    monkeypatch.setattr(appmod, "_wait_for_own_window", lambda title: 4242)
+    moved = {**left, "x": 600}
+    monkeypatch.setattr(winplace, "read", lambda hwnd: moved if hwnd == 4242 else None)
+    appmod.run([], fake=True, port=0)
+    assert placed == [left] and settled == [(4242, left)]
+    assert desktop["closing_ok"] and winplace.load() == moved
+
+
+def test_a_failure_to_place_the_window_never_stops_it_opening(desktop, monkeypatch, caplog):
+    from pomona import winplace
+
+    monkeypatch.setattr(winplace, "wanted", lambda: {"x": 0, "y": 0, "width": 1, "height": 1, "maximized": True})
+
+    def broken(*a):
+        raise RuntimeError("no WinForms here")
+
+    monkeypatch.setattr(winplace, "place", broken)
+    monkeypatch.setattr(winplace, "settle", broken)
+    monkeypatch.setattr(appmod, "_wait_for_own_window", lambda title: 7)
+    with caplog.at_level(logging.WARNING, logger="pomona.app"):
+        appmod.run([], fake=True, port=0)
+    assert desktop["closing_ok"] and desktop["exits"] == [0]
+    assert any("not placed" in r.message for r in caplog.records)
+    assert any("not checked" in r.message for r in caplog.records)
