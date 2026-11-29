@@ -218,7 +218,7 @@ python tools/privacy_scan.py                <span class="c"># nothing personal i
 python tools/check_code.py                  <span class="c"># undefined names and similar mistakes (pyflakes)</span>
 python -m ruff check pomona tools tests     <span class="c"># the lint rules in pyproject.toml</span>
 python -m ruff format --check pomona tools tests
-python -m mypy                              <span class="c"># strict on pomona/core, the default checks on the rest</span>
+python -m mypy                              <span class="c"># strict on pomona/core, explicit and cleanup; the default checks on the rest</span>
 python -m bandit -c pyproject.toml -r pomona -q
 python -m pytest -q --cov=pomona --cov-branch --cov-report=term   <span class="c"># the coverage gate is in pyproject.toml</span></code></pre>
 <div class="tablewrap"><table class="kv">
@@ -227,7 +227,7 @@ python -m pytest -q --cov=pomona --cov-branch --cov-report=term   <span class="c
 <tr><td>Privacy scan</td><td>anything personal in the repo (<a href="#privacy">Privacy</a> below)</td></tr>
 <tr><td>Code check</td><td>undefined names and similar mistakes (pyflakes)</td></tr>
 <tr><td>Ruff, ruff format</td><td>the lint rules in <code>pyproject.toml</code>, and the code as <code>ruff format</code> writes it</td></tr>
-<tr><td>mypy</td><td>types: strict on <code>pomona/core</code>, the default checks on the rest (settings in <code>pyproject.toml</code>)</td></tr>
+<tr><td>mypy</td><td>types: strict on <code>pomona/core</code>, <code>pomona/explicit</code> and <code>pomona/cleanup</code>, the default checks on the rest (settings in <code>pyproject.toml</code>)</td></tr>
 <tr><td>bandit</td><td>the security lint (each skip is explained in <code>pyproject.toml</code>)</td></tr>
 <tr><td>pytest</td><td>the suite, with the coverage gate</td></tr>
 </tbody>

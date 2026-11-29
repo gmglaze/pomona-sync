@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 from urllib.parse import parse_qs, urlparse
 
-from . import config, imports, jobs, library
+from . import cleanup, config, imports, jobs, library
 from .core.models import JobView, JSONObject
 from .explicit import service as explicit
 
@@ -347,7 +347,9 @@ GET_ROUTES = {
     "/api/library": lambda app, q: Reply(200, app.library(), gz=True),
     "/api/settings": lambda app, q: Reply(200, _settings_view()),
     "/api/jobs": lambda app, q: Reply(200, [j.view() for j in reversed(app.jobs.list_jobs())][:50]),
-    "/api/imports": lambda app, q: Reply(200, imports.entries(app.jobs), gz=True),
+    "/api/imports": lambda app, q: Reply(200, imports.entries(app.jobs), gz=True),  # the History view
+    # the Cleanup view's tools, their state and badges, read with the library as the window has it
+    "/api/cleanup": lambda app, q: Reply(200, cleanup.view(cleanup.Context(library=app.jobs.snapshot))),
     "/api/explicit": lambda app, q: Reply(200, explicit.queue(), gz=True),  # the listening queue
 }
 # An explicit-content probe excerpt: /api/explicit/probe/<track sha>/<file>, from <data>/explicit/probes/<sha>/

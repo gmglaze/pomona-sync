@@ -42,6 +42,7 @@ def test_the_tables_hold_the_routes_the_window_uses():
         "/api/settings",
         "/api/jobs",
         "/api/imports",
+        "/api/cleanup",
         "/api/explicit",
     }
     assert set(server.PROGRAMS_ONLY) == {"open"}

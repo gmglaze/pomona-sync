@@ -7,6 +7,7 @@ the Settings switch and the inbox's import."""
 import hashlib
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -477,6 +478,10 @@ def test_the_window_has_the_switch_the_imports_view_and_imports_by_drop():
     ui = Path(server.UI)
     html, js = (ui / "index.html").read_text(encoding="utf-8"), (ui / "app.js").read_text(encoding="utf-8")
     assert 'data-view="imports"' in html and 'id="c-imp"' in html and 'id="impline"' in html
+    # the user sees the view as History (its id, imports, is internal, as are /api/imports and the c-imp badge)
+    assert '<a data-view="imports"><i data-i="inbox"></i>History<span class="cnt" id="c-imp"></span></a>' in html
+    assert 'imports: "History"' in js and '$("#title").textContent = "History";' in js and "See History." in js
+    assert not re.search(r"""["'`>][^"'`<]*\bImports\b""", js + html)  # no text that sends the user to "Imports"
     assert 'id="s-imp"' in js and "import_without_review: e.target.checked" in js
     assert 'api("import", {folder, ...opts})' in js  # a drop or Import: the server decides how it goes
     assert 'api("imports")' in js and 'api("imports/" + uid)' in js and 'api("dismiss", {uid})' in js
