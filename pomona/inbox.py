@@ -6,7 +6,8 @@ A request is a file <data folder>/automation/inbox/<anything>.json:
     {"token": "<this run's token, from app.port>", "id": "<a plain name>", "kind": "<what to do>",
      "body": {<what the API would get>}, "created": <unix time>}
 
-kind is a job the API offers (preview, send, import, replace, remove, refresh, flag_explicit, fix_covers), "status", or
+kind is a job the API offers (preview, send, import, replace, remove, refresh, flag_explicit, fix_covers,
+explicit_scan, explicit_clean), "status", or
 "cancel" (body {"job": <id>}, for a job started from the inbox). Each request is checked as the API checks one, and
 then some: this run's token (it changes at every start, so a file left from an earlier run is refused), created in
 the last 10 minutes, at most 1 MB, paths only inside the music folders or ones chosen in the window this run, and at
@@ -41,7 +42,18 @@ from .server import MAX_BODY, App, PathRefused, _paths_in
 
 log = logging.getLogger(__name__)
 
-JOB_KINDS = ("preview", "send", "import", "replace", "remove", "refresh", "flag_explicit", "fix_covers")
+JOB_KINDS = (
+    "preview",
+    "send",
+    "import",
+    "replace",
+    "remove",
+    "refresh",
+    "flag_explicit",
+    "fix_covers",
+    "explicit_scan",
+    "explicit_clean",
+)
 MAX_AGE = 600  # seconds a request stays valid after it is written
 MAX_AHEAD = 60  # clock difference tolerated for a request dated in the future
 MAX_OPEN = 20  # inbox jobs waiting or running at once

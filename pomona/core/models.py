@@ -353,6 +353,28 @@ class CatalogResult(TypedDict):
     missing: NotRequired[list[str]]  # Apple's songs not in the folder ("05. Title")
 
 
+class CatalogSong(TypedDict):
+    """The original of one song in Apple's catalogue (catalog.lookup_song, for the explicit pipeline's S1)."""
+
+    track_id: int | None
+    collection_id: int | None
+    title: str | None  # in the house style
+    artist: str | None
+    album: str | None
+    explicitness: str | None  # Apple's trackExplicitness: explicit, cleaned or notExplicit
+    clean_edition: bool  # Apple sells a cleaned edition of it too
+    duration: float | None
+    artwork600: str | None
+
+
+class CatalogSongResult(TypedDict):
+    """catalog.lookup_song: ok False with a reason when no song matched (or the network failed)."""
+
+    ok: bool
+    reason: str | None
+    song: NotRequired[CatalogSong]
+
+
 # ---- the lyrics screen ---------------------------------------------------------------------------------------------
 class LyricsCounts(TypedDict):
     """lyricscheck.scan: counts of strong and mild words and their labels. Never the words or the lyrics."""
@@ -378,6 +400,16 @@ class LyricsResult(LyricsCounts):
     found: bool
     instrumental: bool
     match: LyricsMatch | None
+    error: NotRequired[str]
+
+
+class LyricLines(TypedDict):
+    """lyricscheck.lines: the published lyrics' lines, for the explicit pipeline to count and align in memory. Never
+    cached, stored, shown or logged. error: the lookup failed."""
+
+    found: bool
+    instrumental: bool
+    lines: list[str]
     error: NotRequired[str]
 
 

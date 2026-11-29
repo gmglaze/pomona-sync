@@ -138,6 +138,11 @@ DEFAULTS: JSONObject = {  # settings.json without the user's changes
     "update_minutes": 0,  # 0: 5 minutes on staging, 4 hours on production
     "automation_inbox": False,  # requests as files (pomona/inbox.py): off until switched on
     "import_without_review": True,  # a drop or Import is sent unless something needs the owner (jobs/concerns.py)
+    # The explicit-content audio scan (pomona/explicit): off until switched on, with the worker the user installs.
+    "explicit_scan": False,
+    "explicit_python": "",  # the worker's python.exe
+    "explicit_worker": "",  # tools/explicit_worker.py, wherever the user keeps it
+    "explicit_models": "",  # the folder with the faster-whisper and Demucs models
 }
 
 
@@ -176,7 +181,7 @@ def _check_setting(k: str, v: object) -> object:
         if v not in THEMES:
             raise ValueError(f"must be one of {', '.join(THEMES)}")
         return v
-    if k in ("show_plays", "automation_inbox", "import_without_review"):
+    if k in ("show_plays", "automation_inbox", "import_without_review", "explicit_scan"):
         if not isinstance(v, bool):
             raise ValueError("must be true or false")
         return v
@@ -198,6 +203,12 @@ def _check_setting(k: str, v: object) -> object:
         ):
             raise ValueError('must be {"k": key, "dir": 1 or -1}')
         return {"k": v["k"], "dir": v["dir"]}
+    if k in ("explicit_python", "explicit_worker", "explicit_models"):
+        from .explicit import worker
+
+        return {"explicit_python": worker.check_python, "explicit_worker": worker.check_script}.get(
+            k, worker.check_models
+        )(v)
     raise ValueError("unknown setting")
 
 

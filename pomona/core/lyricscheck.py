@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from . import fsutil
-from .models import JSONObject, LyricsCounts, LyricsResult
+from .models import JSONObject, LyricLines, LyricsCounts, LyricsResult
 from .pacing import Spacing
 
 log = logging.getLogger(__name__)  # what went wrong, never the lyrics
@@ -109,27 +109,7 @@ def check(artist: str, title: str, album: str | None, duration: float, cache_dir
         return cached
     out: LyricsResult = {"found": False, "instrumental": False, "strong": 0, "mild": 0, "labels": [], "match": None}
     try:
-        names = [_short(title)]
-        if " (" in names[0]:
-            names.append(names[0].split(" (")[0])
-        hit: JSONObject | None = None
-        for name in names:
-            q: dict[str, str | int] = {"artist_name": artist, "track_name": name}
-            if album:
-                q["album_name"] = album
-            if duration:
-                q["duration"] = round(duration)
-            hit = _get(f"{API}/get?{urllib.parse.urlencode(q)}")
-            if not hit:
-                rows: list[JSONObject] = (
-                    _get(f"{API}/search?{urllib.parse.urlencode({'artist_name': artist, 'track_name': name})}") or []
-                )
-                rows = [r for r in rows if r.get("plainLyrics") or r.get("instrumental")]
-                if duration:
-                    rows = [r for r in rows if abs((r.get("duration") or 0) - duration) <= 6]
-                hit = min(rows, key=lambda r: abs((r.get("duration") or 0) - (duration or 0))) if rows else None
-            if hit:
-                break
+        hit = _find(artist, title, album, duration)
         if hit:
             counts = scan(hit.get("plainLyrics") or "")
             out.update(
@@ -150,5 +130,50 @@ def check(artist: str, title: str, album: str | None, duration: float, cache_dir
         fsutil.atomic_write_text(f, json.dumps(out))
     except Exception as e:  # noqa: BLE001 - an optional online check: any failure is its error; the album goes on without it
         out["error"] = f"{type(e).__name__}: {e}"  # not cached, so it is retried next time
+        log.debug("lyrics lookup for %r: %s", title, out["error"])
+    return out
+
+
+def _find(artist: str, title: str, album: str | None, duration: float | None) -> JSONObject | None:
+    """lrclib's entry for a song: the exact one (/get), else the closest in length from a search, each tried with
+    the title and then with the title before its first bracket."""
+    names = [_short(title)]
+    if " (" in names[0]:
+        names.append(names[0].split(" (")[0])
+    hit: JSONObject | None = None
+    for name in names:
+        q: dict[str, str | int] = {"artist_name": artist, "track_name": name}
+        if album:
+            q["album_name"] = album
+        if duration:
+            q["duration"] = round(duration)
+        hit = _get(f"{API}/get?{urllib.parse.urlencode(q)}")
+        if not hit:
+            rows: list[JSONObject] = (
+                _get(f"{API}/search?{urllib.parse.urlencode({'artist_name': artist, 'track_name': name})}") or []
+            )
+            rows = [r for r in rows if r.get("plainLyrics") or r.get("instrumental")]
+            if duration:
+                rows = [r for r in rows if abs((r.get("duration") or 0) - duration) <= 6]
+            hit = min(rows, key=lambda r: abs((r.get("duration") or 0) - (duration or 0))) if rows else None
+        if hit:
+            break
+    return hit
+
+
+def lines(artist: str, title: str, album: str | None = None, duration: float | None = None) -> LyricLines:
+    """The published lyrics' lines, for the explicit pipeline (pomona.explicit.reference), which turns them at once into
+    masked counts and alignment keys and lets them go. Never cached here, and never stored, shown or logged by the
+    caller either. A failure is an error, as in check()."""
+    out: LyricLines = {"found": False, "instrumental": False, "lines": []}
+    try:
+        hit = _find(artist, title, album, duration)
+        if hit:
+            text = hit.get("plainLyrics") or ""
+            out["found"] = bool(text) or bool(hit.get("instrumental"))
+            out["instrumental"] = bool(hit.get("instrumental"))
+            out["lines"] = str(text).splitlines()
+    except Exception as e:  # noqa: BLE001 - an optional online check: any failure is its error; the scan goes on without it
+        out["error"] = f"{type(e).__name__}: {e}"
         log.debug("lyrics lookup for %r: %s", title, out["error"])
     return out

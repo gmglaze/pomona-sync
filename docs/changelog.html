@@ -179,6 +179,7 @@ ul.entries>li{margin:7px 0}
 </nav>
 <h2 id="unreleased">Unreleased</h2>
 <ul class="entries" id="unreleased-list">
+<li>Explicit-content pipeline, phase 1: an Explicit view where you scan a folder, listen to each explicit word the scan found (masked, with short before-and-after excerpts), approve an edit or mark it not explicit, then make clean versions: a CLEAN copy beside the original (title and file name end CLEAN, ITUNESADVISORY 2), with the original moved into <code>_to_delete</code> and its tags kept so <code>pomona restore-tags</code> can put it back. The audio scan runs in a separate worker you install and name in Settings (Explicit-content scan, off by default, with Test worker); without it a scan checks Apple's flag and the lyrics only. Lyrics and transcripts are never stored or shown.</li>
 <li>Hands-off import: a drop or Import now goes straight onto the iPod in the background unless something needs a look (a song that may be explicit, an album split on the iPod, two songs with one number, a folder the cleaner can't settle). Those wait under the new Imports view, which also lists what every import changed, song by song. A whole folder mirrors the album (songs gone from it leave the iPod); a selection of files never removes anything. Settings: "Import without review" (on; off brings back the review sheet first).</li>
 </ul>
 <h2 id="v1.1.0">1.1.0 (29 Nov 2026)</h2>

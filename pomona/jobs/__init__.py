@@ -3,7 +3,8 @@ moves the sync anchor. Previews (no iPod needed) run beside the queue.
 
 Device jobs: refresh, send (new album, or update an album already on the iPod), replace, remove, renumber,
 fix_covers, flag_explicit. Every device job backs up the iPod's database first, reads the iPod back afterwards and
-verifies, through the one pipeline in pipeline.py. Local jobs: preview, audit.
+verifies, through the one pipeline in pipeline.py. Local jobs: preview, audit, and the explicit-content pipeline's
+explicit_scan and explicit_clean (one at a time on their own thread).
 
   manager.py   the Manager: the device queue, the preview pool, the registry (C5), the carried-over queue, the watcher
   pipeline.py  the device pipeline every device job runs through, and the DeviceJob a kind of job fills in
@@ -32,6 +33,7 @@ from .model import (
     KEEP_FINISHED,
     LOCAL_KINDS,
     PENDING,
+    SLOW_LOCAL_KINDS,
     Job,
     _ids,
     _songs_in,
@@ -48,6 +50,7 @@ __all__ = [
     "KEEP_FINISHED",
     "LOCAL_KINDS",
     "PENDING",
+    "SLOW_LOCAL_KINDS",
     "Ipod",
     "Job",
     "Manager",

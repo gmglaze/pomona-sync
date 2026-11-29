@@ -23,13 +23,27 @@ def _raw(port, method, path, body=b"", headers=None):
 
 
 POST_KINDS = sorted(server.POST_ROUTES)
-GET_PATHS = [*sorted(server.GET_ROUTES), "/api/art/tok", "/api/jobs/1", "/api/imports/20261129_101500_a1b2c3"]
+GET_PATHS = [
+    *sorted(server.GET_ROUTES),
+    "/api/art/tok",
+    "/api/jobs/1",
+    "/api/imports/20261129_101500_a1b2c3",
+    f"/api/explicit/probe/{'a' * 64}/c1_mute_0.mp3",
+]
 
 
 def test_the_tables_hold_the_routes_the_window_uses():
     assert set(server.API_JOB_KINDS) <= set(server.POST_ROUTES)
     assert {"settings", "cancel", "update", "resolve", "pick", "open", "reveal", "dismiss"} <= set(server.POST_ROUTES)
-    assert set(server.GET_ROUTES) == {"/api/status", "/api/library", "/api/settings", "/api/jobs", "/api/imports"}
+    assert {"explicit_decide", "explicit_ping"} <= set(server.POST_ROUTES)
+    assert set(server.GET_ROUTES) == {
+        "/api/status",
+        "/api/library",
+        "/api/settings",
+        "/api/jobs",
+        "/api/imports",
+        "/api/explicit",
+    }
     assert set(server.PROGRAMS_ONLY) == {"open"}
 
 

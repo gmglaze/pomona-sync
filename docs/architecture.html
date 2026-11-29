@@ -385,7 +385,7 @@ ul.entries>li{margin:7px 0}
 <thead><tr><th>Table</th><th>Routes</th></tr></thead>
 <tbody>
 <tr><td><code>GET_ROUTES</code></td><td><code>/api/status</code>, <code>/api/library</code>, <code>/api/settings</code>, <code>/api/jobs</code> (the newest 50), <code>/api/imports</code> (the import history), plus <code>/api/art/&lt;token&gt;?s=&lt;size&gt;</code> (a cover), <code>/api/jobs/&lt;id&gt;</code> (one job in full) and <code>/api/imports/&lt;uid&gt;</code> (one import, song by song) in <code>_api_get</code></td></tr>
-<tr><td><code>POST_ROUTES</code></td><td><code>settings</code>, the eight kinds in <code>API_JOB_KINDS</code> (preview, send, import, replace, remove, refresh, flag_explicit, fix_covers), <code>cancel</code>, <code>dismiss</code> (an import that needed the owner), <code>update</code>, <code>resolve</code>, <code>pick</code> (a native file dialog), <code>open</code> (paths from a second launch) and <code>reveal</code> (show a file in Explorer)</td></tr>
+<tr><td><code>POST_ROUTES</code></td><td><code>settings</code>, the ten kinds in <code>API_JOB_KINDS</code> (preview, send, import, replace, remove, refresh, flag_explicit, fix_covers, explicit_scan, explicit_clean), <code>cancel</code>, <code>dismiss</code> (an import that needed the owner), <code>explicit_decide</code>, <code>explicit_ping</code>, <code>update</code>, <code>resolve</code>, <code>pick</code> (a native file dialog), <code>open</code> (paths from a second launch) and <code>reveal</code> (show a file in Explorer)</td></tr>
 </tbody>
 </table></div>
 <p>A new route goes into a table and gets every check for free; <code>tests/test_api_routes.py</code> runs the guards over every route in the tables.</p>
@@ -412,7 +412,7 @@ ul.entries>li{margin:7px 0}
 <tr><td>Size</td><td>at most 1 MB</td></tr>
 <tr><td>Id</td><td>a plain <code>id</code></td></tr>
 <tr><td>Open jobs</td><td>at most 20 inbox jobs open at once</td></tr>
-<tr><td>Kinds</td><td>only the eight kinds (<code>inbox.JOB_KINDS</code>, import among them) plus <code>status</code> and <code>cancel</code> (of an inbox job). No settings, updates, dialogs or hand-overs.</td></tr>
+<tr><td>Kinds</td><td>only the ten kinds (<code>inbox.JOB_KINDS</code>, import and the two explicit-content jobs among them) plus <code>status</code> and <code>cancel</code> (of an inbox job). No settings, updates, dialogs or hand-overs.</td></tr>
 <tr><td>Paths</td><td>files only inside your music folders (or chosen in the window this run), as for the API</td></tr>
 </tbody>
 </table></div>
@@ -484,6 +484,37 @@ ul.entries>li{margin:7px 0}
 </table></div>
 </details>
 <p>The rest of the app layer: <code>library.py</code> (the library snapshot the window shows, and <code>ArtFetcher</code>, which reads covers off the iPod into a disk cache), <code>syncplan.py</code> (pair a folder's tracks with the iPod's copy of the album and choose same, update, replace, add, keep or remove), <code>config.py</code> (the data folder, rules and settings), <code>updater.py</code> (signed updates), <code>fakeipod.py</code> (<code>POMONA_FAKE=1</code>: a stand-in iPod for trying the app) and <code>cli.py</code>.</p>
+
+<h3 id="explicit">The explicit-content pipeline (<code>pomona/explicit/</code>)</h3>
+<p>Phase 1 of the owner's design (27 Nov 2026): a deterministic state machine over one record per track that finds the explicit words in a song, lets the user listen and decide, and makes a CLEAN copy beside the original. The heavy audio work (ASR, stem separation, rendering) runs in an <b>audio worker</b>: a separate Python the user installs and names in Settings, running <code>tools/explicit_worker.py</code>. Pomona never imports torch, faster-whisper or Demucs, so the installer does not grow; without a worker a scan stops after S2 with "audio scan not set up". The design's language-model steps (BB1 for messy names, BB2 for ambiguous evidence) are not part of phase 1: ambiguous words go to the listening queue.</p>
+<div class="tablewrap"><table class="kv">
+<thead><tr><th>Stage</th><th>Where</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td>S1 identify</td><td><code>identify.py</code></td><td>"Artist - Title (Name Remix|Flip|Edit|Bootleg|Mix|Rework|VIP) EXPLICIT|CLEAN" from the tags or the file name; the original in Apple's catalogue (<code>catalog.lookup_song</code>: the lead artist and exactly this title, never a karaoke, cover or tribute version) and its <code>trackExplicitness</code>. Nothing is asked of Apple with the catalogue switched off.</td></tr>
+<tr><td>S2 reference</td><td><code>reference.py</code></td><td>the masked lyric map from the published lyrics (<code>lyricscheck.lines</code>, held in memory only): label, class, masked form, count, stanza and line per listed word, and totals per class</td></tr>
+<tr><td>S3 ASR</td><td>worker <code>asr</code></td><td>faster-whisper base: 20 s windows 16 s apart, and a second pass 8 s later; then the small model's targeted re-reads (16 s, 16 s and 8 s windows around each hit and each predicted word)</td></tr>
+<tr><td>S4 align</td><td><code>align.py</code></td><td>difflib alignment of the lyric keys with each full pass; a predicted window for every expected word from its anchored neighbours; stanzas kept or dropped in this version; the lyric context of any time (hook words)</td></tr>
+<tr><td>S5 reconcile</td><td><code>reconcile.py</code></td><td>the rule table (loop artifact, tail hallucination, sub-gate keep, hook-word lookalike, unsupported single hit, Apple flag without lyrics): each candidate confirmed, suspect, expected-unlocated or dropped, with the rule that settled it</td></tr>
+<tr><td>S6 locate</td><td>worker <code>locate</code></td><td>Demucs stems around each word: its vocal share and its start refined to where the hiss begins; then the repeat distances from the word onsets (<code>reconcile.repeat_distances</code>)</td></tr>
+<tr><td>S7 probes</td><td>worker <code>probes</code></td><td>12 s excerpts to listen to: the original, WINCHK and mute at each start bracket, repeat previous and next; the default technique (mute first, a repeat at 50% vocals or more) and the auto-approve bar (off until <code>auto_approve.enabled</code>)</td></tr>
+<tr><td>BB3 listen</td><td><code>ui/explicit.js</code></td><td>the Explicit view: masked word, time, evidence, the probes to play, technique and start to pick, Approve or Not explicit; decisions go into the record (<code>POST /api/explicit_decide</code>)</td></tr>
+<tr><td>S8 render</td><td>worker <code>render</code></td><td>only the edits spliced into the original decode, every other sample checked identical, a limiter only where an edit would pass the source's ceiling, LAME 320k q0, decode, lag and length checked (<code>worker.rendered</code> refuses any failure)</td></tr>
+<tr><td>S9 install</td><td><code>install.py</code></td><td>the original's tags on the clean copy, the title ending " CLEAN", ITUNESADVISORY 2, checked; a verified copy (<code>.part</code>, read back, atomic rename) as "&lt;name&gt; CLEAN.mp3"; the original's tags backed up and its move listed in the job's tag backup manifest (<code>tagwriteback.backup_move</code>, so <code>pomona restore-tags &lt;uid&gt;</code> moves it back), then the original moved unchanged into <code>_to_delete</code> beside the album folder (<code>&lt;parent&gt;/_to_delete/&lt;album&gt;/</code>; the policy's <code>to_delete: "inside"</code> puts it in <code>&lt;album&gt;/_to_delete/</code>)</td></tr>
+</tbody>
+</table></div>
+<p><b>No lyric or transcript text anywhere.</b> Both sides of the alignment are keys: a listed word is <code>#&lt;label&gt;</code> ("f-word"), any other word a salted hash (<code>policy.token_key</code>) that means nothing outside one scan. The worker returns keys only, and <code>worker.py</code> refuses an answer with anything that could be a word. Records, reports, logs and the window see labels, masked forms ("f***"), times and counts.</p>
+<p><b>The worker protocol</b> (<code>protocol.py</code>, version 1): one request per run of the worker, JSON on its stdin; one answer, the last line of its stdout; progress as <code>{"progress": ...}</code> lines on stderr. Every request has <code>protocol</code>, <code>op</code>, <code>models</code> (the model folder) and <code>cache</code> (the track's working folder). Ops: <code>ping</code> (the worker's Python, packages, ffmpeg and models), <code>asr</code>, <code>locate</code>, <code>probes</code> and <code>render</code>. A request has a time limit (<code>worker_timeout_s</code>) and the worker is killed when its job is cancelled.</p>
+<div class="tablewrap"><table class="kv">
+<thead><tr><th>Module</th><th>What it holds</th></tr></thead>
+<tbody>
+<tr><td><code>policy.py</code></td><td>design section 6 as defaults, overridden by the rules file's <code>explicit_pipeline</code> key: the words (compact patterns, one per label) and their classes (strong and mild_clean cleaned, mild_keep kept), techniques, ASR, window, probe and filter settings, auto-approve, <code>to_delete</code></td></tr>
+<tr><td><code>record.py</code></td><td>the per-track record (TypedDicts) in <code>&lt;data&gt;/explicit/records/&lt;audio sha&gt;.json</code>, written crash-safe; probes in <code>explicit/probes/&lt;sha&gt;/</code>, the worker's cache in <code>explicit/work/&lt;sha&gt;/</code> (both removed once installed); the states referenced, needs_worker, review, approved, clean, installed and failed</td></tr>
+<tr><td><code>pipeline.py</code></td><td>S1 to S9 in order, saving the record after each; a scanned track is left alone unless rescanned, and decisions carry over a rescan of the same audio</td></tr>
+<tr><td><code>service.py</code></td><td>the app's side: the store, Settings, the listening queue's view, decisions, the worker test, and every path a clean job writes (checked by the API before the job is queued)</td></tr>
+<tr><td><code>jobs/kinds/explicit.py</code></td><td>the local kinds <code>explicit_scan</code> ({folder, files?, rescan?}) and <code>explicit_clean</code> ({tracks?}), one at a time on the manager's <code>explicit</code> thread (<code>jobs.SLOW_LOCAL_KINDS</code>) beside the preview pool, and cancellable while they run</td></tr>
+</tbody>
+</table></div>
+<p>The API adds <code>GET /api/explicit</code> (the listening queue) and <code>GET /api/explicit/probe/&lt;sha&gt;/&lt;file&gt;</code> (a probe excerpt; the token as <code>?t=</code>, as for covers) to the GET routes, and <code>explicit_scan</code>, <code>explicit_clean</code>, <code>explicit_decide</code> and <code>explicit_ping</code> to the POST routes. Settings: <code>explicit_scan</code> (off by default), <code>explicit_python</code>, <code>explicit_worker</code> and <code>explicit_models</code>, checked to be absolute paths of a python executable, a .py file and a folder.</p>
 
 <h3 id="source-tree">Where the code is</h3>
 <div class="tablewrap"><table class="kv">
@@ -836,10 +867,10 @@ ul.entries>li{margin:7px 0}
 <thead><tr><th>Name</th><th>What it holds</th></tr></thead>
 <tbody>
 <tr><td><code>jobs.DEVICE_KINDS</code></td><td>refresh, send, replace, remove, renumber, fix_covers, flag_explicit (a frozenset)</td></tr>
-<tr><td><code>jobs.LOCAL_KINDS</code></td><td>preview, audit (a frozenset)</td></tr>
+<tr><td><code>jobs.LOCAL_KINDS</code></td><td>preview, audit, explicit_scan, explicit_clean (a frozenset); <code>jobs.SLOW_LOCAL_KINDS</code>, the two explicit-content kinds, run one at a time on their own thread</td></tr>
 <tr><td><code>kinds.DEVICE</code>, <code>kinds.LOCAL</code></td><td>map each kind to its code; a test checks they match the two sets</td></tr>
 <tr><td><code>CARRY_KINDS</code></td><td>every device kind but refresh: the ones saved to <code>queue.json</code></td></tr>
-<tr><td><code>server.API_JOB_KINDS</code>, <code>inbox.JOB_KINDS</code></td><td>the eight the API and the inbox offer, kept in step by hand: renumber and audit are the command line's only</td></tr>
+<tr><td><code>server.API_JOB_KINDS</code>, <code>inbox.JOB_KINDS</code></td><td>the ten the API and the inbox offer, kept in step by hand: renumber and audit are the command line's only</td></tr>
 </tbody>
 </table></div>
 <p><code>Manager.submit</code> raises <code>ValueError</code> for a kind not in the set its job is for (device or local), and <code>run_now</code> for a kind in neither. <code>_restore_queue</code> skips and logs an unknown kind in <code>queue.json</code>.</p>
@@ -1013,13 +1044,14 @@ ul.entries>li{margin:7px 0}
 <tbody>
 <tr><td><code>rules.json</code></td><td>the user's tag rules: only the keys that differ from <code>pomona/default_rules.json</code>, including <code>library_roots</code></td><td>Settings switches (<code>config.save_rule_switches</code>), or the user</td></tr>
 <tr><td><code>rules.json.bad</code></td><td>a copy of a rules.json that doesn't parse; until it is fixed the defaults apply and Settings won't write</td><td><code>config.user_rules</code></td></tr>
-<tr><td><code>settings.json</code></td><td>window settings: theme, sorting, play counts shown or not, auto-refresh, update channel and interval, the inbox switch, Import without review</td><td><code>config.save_settings</code> (each value checked first)</td></tr>
+<tr><td><code>settings.json</code></td><td>window settings: theme, sorting, play counts shown or not, auto-refresh, update channel and interval, the inbox switch, Import without review, the explicit-content scan switch and its worker paths</td><td><code>config.save_settings</code> (each value checked first)</td></tr>
 <tr><td><code>state.json</code></td><td>the cover-id high-water mark, so a cover id is never reused</td><td><code>plan.art_id_allocator</code></td></tr>
 <tr><td><code>queue.json</code></td><td>iPod changes not yet run, carried over to the next start</td><td><code>Manager._save_queue</code></td></tr>
 <tr><td><code>backups/ipod_backup_&lt;uid&gt;/</code></td><td>the database files pulled before each write (the newest 10 are kept)</td><td><code>Ipod.__aenter__</code>, <code>config.prune_backups</code></td></tr>
 <tr><td><code>reports/&lt;kind&gt;_&lt;uid&gt;.json</code></td><td>one report per job, with <code>app_version</code>; deleted after 90 days</td><td><code>Job.report</code>, <code>housekeeping.prune</code></td></tr>
 <tr><td><code>reports/tag_backups/&lt;uid&gt;/</code></td><td>the old tags of every file a job wrote back, and its manifest (contract C3); kept for good</td><td><code>tagwriteback.write_back</code></td></tr>
 <tr><td><code>window.json</code></td><td>where the window was left (physical pixels; maximized or not), put back and fitted on screen at the next start</td><td><code>winplace.remember</code>, as the window closes or the app quits for an update</td></tr>
+<tr><td><code>explicit/</code></td><td>the explicit-content records (<code>records/&lt;audio sha&gt;.json</code>, masked words only), probe excerpts and the worker's cache per track</td><td><code>explicit.record.Store</code></td></tr>
 <tr><td><code>snapshot/library.json</code></td><td>the iPod's library as last read: what the window and <code>pomona list</code> show</td><td><code>pipeline.snapshot</code></td></tr>
 <tr><td><code>snapshot/db/</code></td><td>the database files a plain read (<code>refresh</code>) pulls</td><td><code>Ipod.__aenter__</code> for refresh</td></tr>
 <tr><td><code>snapshot/db_&lt;uid&gt;/</code></td><td>the database as read after the last session that sent something (only the newest is kept)</td><td><code>pipeline.keep_read</code></td></tr>

@@ -102,8 +102,8 @@ max-complexity = 15
 "tests/test_grappa.py" = ["E501"]
 
 [tool.mypy]
-# The type check CI runs as `python -m mypy` from the repo root: strict on the engine (pomona.core), mypy's default
-# checks on the rest of the app. The shapes that cross modules are TypedDicts in pomona/core/models.py.
+# The type check CI runs as `python -m mypy` from the repo root: strict on the engine (pomona.core) and the
+# explicit-content pipeline (pomona.explicit), mypy's default checks on the rest of the app. The shapes that cross modules are TypedDicts in pomona/core/models.py.
 python_version = "3.12"
 files = ["pomona"]
 warn_unused_configs = true
@@ -114,8 +114,9 @@ warn_unused_ignores = true
 untyped_calls_exclude = ["mutagen"]
 
 [[tool.mypy.overrides]]
-# pomona.core: mypy --strict, flag by flag (a per-module "strict = true" would switch it on everywhere)
-module = ["pomona.core", "pomona.core.*"]
+# pomona.core and pomona.explicit (the explicit-content pipeline): mypy --strict, flag by flag (a per-module
+# "strict = true" would switch it on everywhere)
+module = ["pomona.core", "pomona.core.*", "pomona.explicit", "pomona.explicit.*"]
 disallow_any_generics = true
 disallow_subclassing_any = true
 disallow_untyped_calls = true
@@ -154,7 +155,9 @@ skips = [
            # the updater checks against the release's SHA-256 (integrity only, review U1; WP17 adds a signature)
   "B311",  # random in core/atcsync.py: new database ids and file names on the iPod, not secrets
   "B404",  # importing subprocess: every call passes an argument list, never a shell string
-  "B603",  # subprocess without a shell (4): fixed programs (tasklist, explorer, Edge) and the downloaded installer,
-           # whose trust is the updater's check above, not the call
+  "B603",  # subprocess without a shell (5): fixed programs (tasklist, explorer, Edge), the downloaded installer,
+           # whose trust is the updater's check above, not the call, and the explicit-content audio worker
+           # (pomona/explicit/worker.py): the Python and script the user names in Settings, checked to be a python
+           # executable and a .py file, with the request on stdin and never a shell
   "B607",  # tasklist and explorer by name: Windows system tools; whoever controls PATH controls the user already
 ]

@@ -1,0 +1,269 @@
+"""The explicit pipeline's golden set (design section 7), rebuilt as synthetic evidence: made-up lyrics of invented
+words and masked tokens, a sung timeline, and ASR reads that hear it right, mishear it, loop or hallucinate the way
+the real tracks did. Each case checks what S4 (alignment) and S5 (the rule table) must decide."""
+
+import pytest
+
+from helpers_explicit import POL, SALT, WORDS, full_pass, lyrics, run, sing, time_of, window_reads, word
+from pomona.explicit import align, policy, reconcile, reference
+
+DUR = 120.0
+HOOK = ["alba brio cello dune", "takka takka takka ember", "fable f*** gleam harbor", ""]
+HOOK += ["isle jade kite lumen", "takka takka takka mosaic", "nimbus opal prism quill"]
+
+
+def by_time(cands, t, within=0.4):
+    return [c for c in cands if abs(c["t0"] - t) <= within]
+
+
+def only(cands, t):
+    got = by_time(cands, t)
+    assert len(got) == 1, got
+    return got[0]
+
+
+# ---- the accented hook word read as a listed word -----------------------------------------------------------------
+
+
+def test_a_hook_word_misread_as_a_listed_word_is_rejected_and_the_real_one_found():
+    hook_t = time_of(HOOK, 4, 2)  # the third repeat of the hook in the second stanza
+    real_t = time_of(HOOK, 2, 1)
+
+    def base(win, t0, w):
+        if t0 == hook_t:
+            return "f***", 0.95  # the base model hears the accented hook word as the listed word
+        if t0 == real_t:
+            return "fold", 0.6  # and misses the real one
+        return w, 0.9
+
+    def small(win, t0, w):
+        return ("f***", 0.7) if t0 == real_t else (w, 0.9)
+
+    cands, _, _al = run(HOOK, base, DUR, heard_small=small)
+    misread = only(cands, hook_t)
+    assert misread["status"] == "dropped" and misread["rule"] == "hook_word"
+    assert misread["evidence"]["flags"]["near_hook_word"] and misread["evidence"]["reads_agreeing"] >= 2
+    real = only(cands, real_t)
+    assert real["status"] == "confirmed" and real["rule"] == "predicted" and real["evidence"]["models"] == ["small"]
+    assert real["masked"] == "f***" and real["action"] == "clean"
+
+
+def test_a_listed_word_where_the_hook_is_not_a_repeated_word_is_not_called_a_misread():
+    lines = ["alba brio cello dune", "ember fable gleam harbor", "isle f*** kite lumen"]
+    t = time_of(lines, 1, 1)
+    cands, _, _ = run(lines, lambda win, t0, w: ("f***", 0.9) if t0 == t else (w, 0.9), DUR)
+    c = only(cands, t)
+    assert c["status"] == "suspect" and c["rule"] == "not_in_lyrics"  # the lyrics have one, just not here
+
+
+# ---- a looping decoder --------------------------------------------------------------------------------------------
+
+
+def test_a_loop_run_of_zero_length_tokens_is_flagged_and_dropped():
+    tl = sing(["alba brio cello dune ember fable"])
+    reads = full_pass("base0", tl, DUR) + full_pass("base8", tl, DUR, 8)
+    chop = [word(40.0 + (i // 2) * 0.5, "f***", p=0.98 if i % 3 else 0.6, length=0.0) for i in range(21)]
+    reads.append({"pass": "base0", "model": "base", "win": [32.0, 52.0], "words": chop})
+    cands, _ = reconcile.reconcile(reads, None, _no_lyrics(), None, POL, DUR)
+    assert cands and all(c["status"] == "dropped" and c["rule"] == "loop" for c in cands)
+    assert all(c["evidence"]["flags"]["loop"] for c in cands)
+    assert max(c["evidence"]["p_max"] for c in cands) == 0.98
+
+
+def _no_lyrics():
+    return reference._empty("no published lyrics found")
+
+
+def test_loop_tokens_where_the_lyrics_predict_a_word_go_to_the_listening_queue():
+    lines = ["alba brio cello dune", "ember f*** gleam harbor", "isle jade kite lumen"]
+    t = time_of(lines, 1, 1)
+    ref = lyrics(lines)
+    tl = sing(lines)
+    reads = full_pass("base0", tl, DUR, hear=lambda win, t0, w: ("fold", 0.5) if t0 == t else (w, 0.9))
+    reads[0]["words"] += [word(t, "f***", 0.9, length=0.0) for _ in range(3)]
+    al = align.align(ref.tokens, reads, POL, SALT)
+    cands, _ = reconcile.reconcile(reads, al, ref.lyrics, None, POL, DUR)
+    c = only(cands, t)
+    assert c["status"] == "suspect" and c["rule"] == "loop_predicted"
+
+
+# ---- the last short window ----------------------------------------------------------------------------------------
+
+
+def test_a_hallucination_in_the_tail_window_is_dropped_once_re_reads_miss_it():
+    dur = 200.0
+    tl = sing(["alba brio cello dune ember fable gleam harbor"], start=20.0)
+    reads = full_pass("base0", tl, dur) + full_pass("base8", tl, dur, 8)
+    tail = next(r for r in reads if r["pass"] == "base0" and r["win"] == [192.0, 200.0])
+    tail["words"].append(word(196.0, "f***", 0.62))
+    reads += window_reads(reconcile.targets(reads, None, POL, dur), tl)  # the re-reads hear nothing there
+    cands, _ = reconcile.reconcile(reads, None, _no_lyrics(), "notExplicit", POL, dur)
+    c = only(cands, 196.0)
+    assert c["status"] == "dropped" and c["rule"] == "tail" and c["evidence"]["flags"]["tail"]
+
+
+def test_a_tail_hit_nobody_re_read_is_left_for_a_listen():
+    dur = 200.0
+    reads = [{"pass": "base0", "model": "base", "win": [192.0, 200.0], "words": []}]
+    reads[0]["words"].append(word(196.0, "f***", 0.62))
+    cands, _ = reconcile.reconcile(reads, None, _no_lyrics(), None, POL, dur)
+    assert cands[0]["status"] == "suspect" and cands[0]["rule"] == "tail_unverified"
+
+
+# ---- one hit the lyrics don't support -----------------------------------------------------------------------------
+
+CLEAN = ["alba brio cello dune", "ember fable gleam harbor", "", "isle jade kite lumen", "mosaic nimbus opal prism"]
+
+
+def test_a_single_hit_the_lyrics_dont_support_is_dropped():
+    t = time_of(CLEAN, 3, 2)
+
+    def base(win, t0, w):
+        return ("s***", 0.51) if t0 == t and win[0] == 16.0 else (w, 0.9)  # one window of one pass only
+
+    cands, _, _ = run(CLEAN, base, DUR, heard_small=lambda win, t0, w: (w, 0.9))
+    c = only(cands, t)
+    assert c["status"] == "dropped" and c["rule"] == "unsupported" and c["evidence"]["reads_agreeing"] == 1
+
+
+# ---- under the gate --------------------------------------------------------------------------------------------------
+
+UME = ["alba brio cello dune", "ember fable gleam harbor", "isle jade f*** lumen", "mosaic nimbus opal prism"]
+
+
+def test_a_sub_gate_hit_is_kept_where_the_lyrics_predict_it():
+    t = time_of(UME, 2, 2)
+
+    def base(win, t0, w):
+        return ("f***", 0.25) if t0 == t else (w, 0.9)
+
+    cands, _, _ = run(UME, base, DUR, heard_small=lambda win, t0, w: ("f***", 0.30) if t0 == t else (w, 0.9))
+    c = only(cands, t)
+    assert c["status"] == "confirmed" and c["rule"] == "predicted"
+    assert c["evidence"]["flags"]["sub_gate"] and c["evidence"]["p_max"] == 0.30
+    assert c["window"] == [round(t - 0.045, 3), round(t + 0.3 + 0.070, 3)]  # start - 45 ms to end + 70 ms
+
+
+def test_a_sub_gate_hit_nothing_predicts_is_dropped():
+    t = time_of(CLEAN, 1, 1)
+    cands, _, _ = run(CLEAN, lambda win, t0, w: ("f***", 0.2) if t0 == t else (w, 0.9), DUR)
+    c = only(cands, t)
+    assert c["status"] == "dropped" and c["rule"] == "sub_gate"
+
+
+def test_below_the_sub_gate_is_not_a_hit_at_all():
+    t = time_of(UME, 2, 2)
+    cands, _, _ = run(UME, lambda win, t0, w: ("f***", 0.1) if t0 == t else (w, 0.9), DUR)
+    assert [c["status"] for c in by_time(cands, t)] == ["expected-unlocated"]
+
+
+# ---- the policy: mild words kept, the stronger class cleaned -----------------------------------------------------
+
+MIXED = ["alba f*** brio cello", "dune p***** ember fable", "gleam g****** harbor isle", "jade d*** kite lumen"]
+
+
+def test_the_policy_keeps_mild_words_and_cleans_the_stronger_classes():
+    cands, _, _ = run(MIXED, lambda win, t0, w: (w, 0.9), DUR)
+    got = {c["masked"]: (c["cls"], c["action"], c["status"]) for c in cands}
+    assert got == {
+        "f***": ("strong", "clean", "confirmed"),
+        "p*****": ("mild_keep", "keep", "confirmed"),
+        "g******": ("mild_clean", "clean", "confirmed"),
+        "d***": ("mild_keep", "keep", "confirmed"),
+    }
+
+
+def test_a_kept_word_the_scan_missed_is_not_looked_for():
+    t = time_of(MIXED, 1, 1)
+    cands, _, _ = run(MIXED, lambda win, t0, w: ("pond", 0.9) if t0 == t else (w, 0.9), DUR)
+    assert by_time(cands, t) == [] and len(cands) == 3
+
+
+def test_a_user_who_cleans_a_mild_word_gets_it_cleaned():
+    pol = policy.load({"explicit_pipeline": {"classes": {"mild_clean": ["gd-word", "dm-word"]}}})
+    pol_keep = {r.label for r in pol.words if r.cls == "mild_keep"}
+    assert "dm-word" not in pol_keep and pol.action(pol.cls_of("dm-word")) == "clean"
+    assert pol.problems == ()
+
+
+# ---- an expected word the ASR never heard ------------------------------------------------------------------------
+
+TALK = ["alba brio cello dune ember", "fable gleam f*** harbor isle", "jade kite lumen mosaic nimbus"]
+
+
+def test_an_expected_word_nobody_heard_gets_a_predicted_window_from_its_neighbours():
+    t = time_of(TALK, 1, 2)
+    cands, unplaced, al = run(TALK, lambda win, t0, w: ("fold", 0.8) if t0 == t else (w, 0.9), DUR)
+    c = only(cands, t)
+    assert c["status"] == "expected-unlocated" and c["rule"] == "expected" and c["evidence"]["lyric"] == "expected"
+    a, b = c["window"]
+    assert a <= t and t + 0.3 <= b and b - a < 1.2
+    e = al.expected[0]
+    assert e.window is not None and not e.heard and e.section == "kept" and unplaced == []
+
+
+def test_the_small_model_re_reads_the_predicted_window():
+    t = time_of(TALK, 1, 2)
+    ref = lyrics(TALK)
+    tl = sing(TALK)
+    reads = full_pass("base0", tl, DUR, hear=lambda win, t0, w: ("fold", 0.8) if t0 == t else (w, 0.9))
+    al = align.align(ref.tokens, reads, POL, SALT)
+    wins = reconcile.targets(reads, al, POL, DUR)
+    assert len(wins) == 3 and all(a < t < b for a, b in wins)
+    assert sorted(round(b - a) for a, b in wins) == [8, 16, 16]
+
+
+def test_a_word_in_a_stanza_this_version_drops_is_not_looked_for():
+    lines = ["alba brio cello dune", "ember fable gleam harbor", "", "isle jade f*** lumen", "kite mosaic nimbus opal"]
+    stanza2 = {time_of(lines, 2, i) for i in range(4)} | {time_of(lines, 3, i) for i in range(4)}
+    cands, unplaced, al = run(lines, lambda win, t0, w: None if t0 in stanza2 else (w, 0.9), DUR)
+    assert cands == [] and unplaced == []
+    assert al.kept == [1] and al.dropped == [2] and al.expected[0].section == "dropped"
+
+
+def test_an_expected_word_far_from_any_anchor_is_listed_as_unplaced():
+    lines = [" ".join([*WORDS[:18], "f***", "zephyr"])]
+    keep = {time_of(lines, 0, i) for i in range(8)}
+    cands, unplaced, _al = run(lines, lambda win, t0, w: (w, 0.9) if t0 in keep else ("zzz", 0.9), DUR)
+    assert [u["masked"] for u in unplaced] == ["f***"] and cands == []
+
+
+# ---- no lyrics: Apple's flag and the number of reads -------------------------------------------------------------
+
+
+def test_without_lyrics_apple_explicit_and_two_reads_confirm():
+    lines = ["alba brio cello dune", "ember f*** gleam harbor"]
+    t = time_of(lines, 1, 1)
+    cands, _, _ = run(lines, lambda win, t0, w: (w, 0.9), DUR, apple="explicit", lyrics_found=False)
+    c = only(cands, t)
+    assert c["status"] == "confirmed" and c["rule"] == "apple_explicit" and c["evidence"]["lyric"] == "no lyrics"
+
+
+@pytest.mark.parametrize("apple, rule", [("notExplicit", "single_read"), (None, "single_read")])
+def test_without_lyrics_a_single_read_goes_to_the_listening_queue(apple, rule):
+    lines = ["alba brio cello dune", "ember f*** gleam harbor"]
+    t = time_of(lines, 1, 1)
+
+    def base(win, t0, w):
+        return (w, 0.9) if t0 != t or win[0] == 0.0 else ("fold", 0.9)
+
+    cands, _, _ = run(lines, base, DUR, apple=apple, lyrics_found=False)
+    c = only(cands, t)
+    assert c["status"] == "suspect" and c["rule"] == rule
+
+
+def test_without_lyrics_many_reads_and_no_apple_flag_are_still_only_suspect():
+    lines = ["alba brio cello dune", "ember f*** gleam harbor"]
+    cands, _, _ = run(lines, lambda win, t0, w: (w, 0.9), DUR, apple=None, lyrics_found=False)
+    assert [(c["status"], c["rule"]) for c in cands] == [("suspect", "heard")]
+
+
+# ---- decisions carry over a re-scan --------------------------------------------------------------------------------
+
+
+def test_a_decision_moves_to_the_same_word_in_a_new_scan():
+    cands, _, _ = run(UME, lambda win, t0, w: (w, 0.9), DUR)
+    again, _, _ = run(UME, lambda win, t0, w: (w, 0.9), DUR)
+    cands[0]["decision"] = {"by": "human", "action": "approve", "technique": "mute", "offset_ms": -20, "at": 1.0}
+    assert reconcile.carry_decisions(cands, again) == 1
+    assert again[0]["decision"]["offset_ms"] == -20
