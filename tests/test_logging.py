@@ -10,6 +10,8 @@ import json
 import logging
 import pkgutil
 import re
+import sys
+import threading
 import time
 import tomllib
 import types
@@ -48,6 +50,25 @@ def test_each_module_logs_to_its_own_logger_under_pomona():
     assert {"pomona.server", "pomona.jobs.manager", "pomona.updater"} <= set(seen)
     top = logging.getLogger("pomona")
     assert top.handlers == [] and top.propagate
+
+
+def test_app_log_starts_with_the_version_and_takes_every_module(monkeypatch, caplog):
+    from logging.handlers import RotatingFileHandler
+
+    root = logging.getLogger()
+    monkeypatch.setattr(sys, "excepthook", sys.excepthook)  # _setup_logging replaces both; put them back after
+    monkeypatch.setattr(threading, "excepthook", threading.excepthook)
+    monkeypatch.setattr(root, "handlers", [h for h in root.handlers if not isinstance(h, RotatingFileHandler)])
+    monkeypatch.setattr(root, "level", root.level)
+    monkeypatch.setattr(logging.getLogger("pywebview"), "handlers", [])
+    with caplog.at_level(logging.INFO):
+        appmod._setup_logging()
+        logging.getLogger("pomona.jobs.manager").warning("a line from a module")
+    [h] = [h for h in root.handlers if isinstance(h, RotatingFileHandler)]
+    h.close()
+    lines = (config.DATA / "app.log").read_text(encoding="utf-8").splitlines()
+    assert f" INFO pomona.app Pomona {updater.current_version()}, from source, Python " in lines[0]
+    assert lines[1].endswith(" WARNING pomona.jobs.manager a line from a module")
 
 
 # ---- swallowed errors in the engine: each caught by its type or for a stated reason, logged, and the work goes on ----
