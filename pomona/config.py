@@ -235,6 +235,12 @@ def rule_switches() -> dict[str, bool]:
     }
 
 
+def apple_covers() -> bool:
+    """Whether a cover may be fetched from Apple: only while both the Apple catalogue and its covers are switched on."""
+    s = rule_switches()
+    return s["catalog"] and s["fetch_cover"]
+
+
 def save_rule_switches(ch: dict[str, object]) -> None:
     """Settings switches go into the user's rules file only; the defaults file is never edited."""
     r = _read_user_rules()  # raises RulesFileError rather than write over a file it couldn't read

@@ -1,5 +1,6 @@
 """fix_covers: give cover-less songs a cover: the same song elsewhere on the iPod first, then Apple's art for the album
-(or the single), never a remix's art for an original (titles must match exactly, remix text included).
+(or the single), never a remix's art for an original (titles must match exactly, remix text included). Apple is asked
+only while both Settings switches allow it (the Apple catalogue, and Apple's cover when an album has none).
 params {"images": {sync_id: image path}} sets (or replaces) covers from your own image files instead;
 params {"ids": [sync_id, ...]} limits the search to those songs."""
 
@@ -53,7 +54,10 @@ class FixCovers(DeviceJob):
         self.job.tracks = len(self.missing)
         self.found, self.why = {}, {}  # sync id -> cover bytes, and where they came from (in the order found)
         await self._from_files_and_ipod(ip, rows)
-        await self._from_apple(rows)
+        if config.apple_covers():
+            await self._from_apple(rows)
+        elif any(t["sync_id"] not in self.found for t in self.missing):
+            self.say("Apple's covers not looked up: switched off in Settings")
         for t in self.missing:
             self.say(
                 f"  {t['album']} #{t['track'] or 0:02d} {t['title']}: "

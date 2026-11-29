@@ -17,9 +17,10 @@ SINGLE_ART = "https://is1-ssl.mzstatic.com/image/thumb/single/600x600bb.jpg"
 
 
 @pytest.fixture(autouse=True)
-def offline_rules():
+def apple_switched_on():
+    """The catalogue switched on (as it ships): the apple fixture below stands in for it, so still no network."""
     config.RULES.write_text(
-        json.dumps({"catalog": {"enabled": False}, "lyrics_check": {"enabled": False}}), encoding="utf-8"
+        json.dumps({"catalog": {"enabled": True}, "lyrics_check": {"enabled": False}}), encoding="utf-8"
     )
 
 
@@ -117,3 +118,16 @@ def test_nothing_to_fix_is_a_pass(sim_ipod, apple):
     j = run({})
     assert j.state == "done" and j.verdict == "PASS" and j.result == {"fixed": 0, "missing": 0}
     assert apple["asked"] == []
+
+
+@pytest.mark.parametrize("switch", ["catalog", "fetch_cover"])
+def test_with_apple_switched_off_fix_covers_never_asks_apple(sim_ipod, apple, switch):
+    """Asked on 29 Nov: Fix covers looked covers up at Apple even with the Apple catalogue switched off. Off means no
+    request to Apple at all; covers from the same song elsewhere on the iPod still count."""
+    config.save_rule_switches({switch: False})
+    sim_ipod.add_album(album="Album One", cover=None, tracks=["First Song"])
+    apple["albums"]["Album One"] = {"ok": True, "collection": {"artwork600": ALBUM_ART, "name": "Album One"}}
+    apple["images"][ALBUM_ART] = jpeg((600, 600), (200, 40, 40))
+    j = run({})
+    assert j.state == "done" and j.verdict == "CHECK" and j.result == {"fixed": 0, "missing": 1}
+    assert apple["asked"] == [] and any("not looked up: switched off in Settings" in line for line in j.log)
