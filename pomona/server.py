@@ -21,6 +21,7 @@ from urllib.parse import parse_qs, urlparse
 
 from . import config, jobs, library
 from .core.models import JobView, JSONObject
+from .explicit import service as explicit
 
 if TYPE_CHECKING:
     from .updater import Updater
@@ -65,7 +66,7 @@ def _plain_name(n) -> bool:
 
 def _paths_in(kind: str, body: dict) -> list:
     """The paths on disk a request names; each is checked (App.check_paths) before anything is queued or opened."""
-    if kind in ("preview", "send"):
+    if kind in ("preview", "send", "explicit_scan"):
         folder, files = body.get("folder"), body.get("files")
         if not isinstance(folder, str):
             raise ValueError("folder must be a path")
@@ -83,6 +84,8 @@ def _paths_in(kind: str, body: dict) -> list:
         return list(images.values())
     if kind == "reveal":
         return [body.get("path")]
+    if kind == "explicit_clean":  # every original it changes, and the _to_delete folder each one moves to
+        return explicit.clean_paths(body)
     return []
 
 
@@ -197,6 +200,16 @@ class App:
             j = J("flag_explicit", "Flag explicit and clean songs on the iPod", body)
         elif kind == "fix_covers":
             j = J("fix_covers", _fix_covers_title(body), body)
+        elif kind == "explicit_scan":
+            j = J("explicit_scan", f"Scan {what} for explicit words", body, device=False)
+        elif kind == "explicit_clean":
+            n = len(body["tracks"]) if isinstance(body.get("tracks"), list) else 0
+            j = J(
+                "explicit_clean",
+                f"Make clean versions of {_count(n, 'song') if n else 'the approved songs'}",
+                body,
+                device=False,
+            )
         else:
             raise ValueError(kind)
         if source:
@@ -326,7 +339,10 @@ GET_ROUTES = {
     "/api/library": lambda app, q: Reply(200, app.library(), gz=True),
     "/api/settings": lambda app, q: Reply(200, _settings_view()),
     "/api/jobs": lambda app, q: Reply(200, [j.view() for j in reversed(app.jobs.list_jobs())][:50]),
+    "/api/explicit": lambda app, q: Reply(200, explicit.queue(), gz=True),  # the listening queue
 }
+# An explicit-content probe excerpt: /api/explicit/probe/<track sha>/<file>, from <data>/explicit/probes/<sha>/
+PROBE = re.compile(r"/api/explicit/probe/([0-9a-f]{64})/([A-Za-z0-9][A-Za-z0-9_.-]{0,80}\.mp3)")
 
 
 def _api_get(app: App, path: str, q: dict) -> Reply | None:
@@ -341,12 +357,26 @@ def _api_get(app: App, path: str, q: dict) -> Reply | None:
     if m:
         j = app.jobs.get_job(int(m.group(1)))
         return Reply(200, j.view(full=True)) if j else Reply(404, {"error": "no such job"})
+    m = PROBE.fullmatch(path)
+    if m:  # played by an <audio> element, so the token comes as ?t= (as for covers)
+        f = explicit.store().probe_file(m.group(1), m.group(2))
+        return Reply(200, f.read_bytes(), "audio/mpeg") if f else Reply(404, {"error": "no such probe"})
     return None
 
 
 # POST /api/<kind>: each route gets the app and the request's JSON object (its paths already checked), and returns
 # a Reply. The job kinds go to App.submit.
-API_JOB_KINDS = ("preview", "send", "replace", "remove", "refresh", "flag_explicit", "fix_covers")
+API_JOB_KINDS = (
+    "preview",
+    "send",
+    "replace",
+    "remove",
+    "refresh",
+    "flag_explicit",
+    "fix_covers",
+    "explicit_scan",
+    "explicit_clean",
+)
 
 
 def _post_job(app: App, body: dict, kind: str) -> Reply:
@@ -399,6 +429,8 @@ POST_ROUTES = {
     "pick": lambda app, body: Reply(200, {"path": app.pick(body.get("kind", "folder"))}),
     "open": _post_open,
     "reveal": _post_reveal,
+    "explicit_decide": lambda app, body: Reply(200, explicit.decide(body)),  # a listener's decision on one word
+    "explicit_ping": lambda app, body: Reply(200, explicit.ping()),  # Settings' Test worker
 }
 # Routes only another program may call: a second launch of Pomona sends no Origin. Any request carrying one (a web
 # page, even the window itself) is refused.
@@ -427,8 +459,8 @@ class Handler(BaseHTTPRequestHandler):
     GET   1. Host is this server by its own name (127.0.0.1:<port> or localhost:<port>), else 421
           2. the page and /static/ files need nothing more
           3. any other path outside /api/ is 404
-          4. the token (X-Token, or ?t= for images), else 403
-          5. the route (GET_ROUTES, covers, job details); an unknown path is 404, an error in a route 500
+          4. the token (X-Token, or ?t= for images and probe excerpts), else 403
+          5. the route (GET_ROUTES, covers, job details, probes); an unknown path is 404, an error in a route 500
     POST  1. Host as above, else 421
           2. no Origin (a program) or this server's own, else 403
           3. the token in X-Token (never the query string), else 403

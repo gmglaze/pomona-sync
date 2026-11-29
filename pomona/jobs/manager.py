@@ -43,6 +43,7 @@ class Manager:
         self.wait_for_device, self.keep_queue = wait_for_device, keep_queue
         self._qlock = threading.Lock()
         self.previews = ThreadPoolExecutor(2, thread_name_prefix="preview")
+        self.slow = ThreadPoolExecutor(1, thread_name_prefix="explicit")  # jobs.SLOW_LOCAL_KINDS, one at a time
         self.snapshot = library.load_snapshot()
         self.device = {"connected": False, "name": None, "checked": None, "error": None}
         self.busy = threading.Lock()
@@ -108,6 +109,10 @@ class Manager:
 
     def cancel(self, job_id: int) -> bool:
         j = self.get_job(job_id)
+        if j and j.state == "running" and j.kind in jobs.SLOW_LOCAL_KINDS and not j.cancelled:
+            j.cancelled = True  # the job stops its worker and ends after the track it is on
+            j.say("cancelling")
+            return True
         if not j or j.state not in jobs.PENDING:
             return False
         j.cancelled = True
@@ -159,7 +164,7 @@ class Manager:
             self.q.put(job)
             self._save_queue()
         else:
-            self.previews.submit(self._run, job)
+            (self.slow if job.kind in jobs.SLOW_LOCAL_KINDS else self.previews).submit(self._run, job)
         return job
 
     def run_now(self, job: Job) -> Job:
@@ -184,6 +189,8 @@ class Manager:
     def _run(self, job: Job) -> None:
         try:
             fn = self._job_runner(job)
+            if not job.device and job.cancelled:  # cancelled while it waited for a free thread
+                return
             if job.device and not self._await_device(job):
                 job.state = "cancelled"
                 job.say("cancelled")
@@ -204,7 +211,7 @@ class Manager:
                             self.art.reset()
             else:
                 job.result = fn()
-            job.state = "done"
+            job.state = "cancelled" if job.cancelled and not job.device else "done"  # a slow local job stopped part-way
         except Exception as e:  # broad on purpose: whatever a job raises ends that job, as failed, and nothing else
             job.state, job.error = "failed", f"{type(e).__name__}: {e}"
             job.say(f"STOPPED: {job.error}")

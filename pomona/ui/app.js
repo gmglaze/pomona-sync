@@ -128,13 +128,14 @@ function setView(v, album) {
 }
 function render() {
   const v = S.view, el = $("#view");
-  const titles = {albums: "Albums", songs: "Songs", recent: "Recently Added", attention: "Needs Attention", activity: "Activity"};
+  const titles = {albums: "Albums", songs: "Songs", recent: "Recently Added", attention: "Needs Attention", activity: "Activity", explicit: "Explicit"};
   $("#title").textContent = v === "album" ? "" : titles[v];
   if (!T) {      // a bare address or a reload: the token was only ever in the address the app opened
     el.innerHTML = `<div class="empty"><i data-i="device" style="width:44px;height:44px"></i><b>Open Pomona from its shortcut</b>
       <span>This page was opened without its session key, so it can't reach the app. Close it and start Pomona again.</span></div>`;
     return icons(el);
   }
+  if (v === "explicit" && typeof renderExplicit === "function") return renderExplicit(el);   // explicit.js
   if (!S.lib.albums.length && !["activity"].includes(v)) {
     el.innerHTML = `<div class="empty"><i data-i="device" style="width:44px;height:44px"></i><b>No library yet</b>
       <span>Plug in the iPod (iTunes closed). The app reads its library automatically, or press "Read iPod again".</span></div>`;
@@ -288,7 +289,7 @@ function renderActivity() {
   el.innerHTML = jobs.length ? jobs.map(j => `<div class="job"><div class="hd">${j.state === "running" ? '<span class="spin"></span>' : ""}
       <b>${esc(j.title)}</b>${j.tracks ? `<span class="dim small">${j.tracks} song${j.tracks > 1 ? "s" : ""}</span>` : ""}<span class="chip ${j.state === "failed" ? "red" : j.verdict === "PASS" ? "green" : j.verdict === "CHECK" || j.state === "waiting" ? "amber" : j.state === "cancelled" ? "" : "teal"}">${esc(j.verdict || j.state)}</span>
       <span class="dim small" style="margin-left:auto">${new Date(j.created * 1000).toLocaleTimeString()}</span>
-      ${["queued", "waiting"].includes(j.state) ? `<button class="rowbtn cancel" data-id="${j.id}" style="opacity:1">Cancel</button>` : ""}</div>
+      ${["queued", "waiting"].includes(j.state) || (j.state === "running" && String(j.kind).startsWith("explicit_")) ? `<button class="rowbtn cancel" data-id="${j.id}" style="opacity:1">Cancel</button>` : ""}</div>
       ${j.error ? `<div class="note red">${esc(j.error)}</div>` : ""}${(j.log || []).length ? `<pre>${esc(j.log.join("\n"))}</pre>` : `<div class="dim small" style="padding:2px 2px 4px">Waiting its turn.</div>`}</div>`).join("")
     : `<div class="empty"><b>Nothing yet</b><span>Jobs you start appear here with their full log.</span></div>`;
   $$("pre", el).forEach(p => p.scrollTop = p.scrollHeight);
@@ -492,6 +493,7 @@ async function openSettings() {
     ${tog("fetch_cover", "Use Apple's cover when an album has none", "Exact album matches only.")}
     ${tog("lyrics", "Screen published lyrics for explicit words", "Counts only; lyrics are never stored or shown.")}
     <label class="set-row"><span>Accept automation requests<small>Lets scripts and Claude on this PC send jobs as files in Pomona's automation folder. Each is checked like the window's own (this run's token, your music folders only) and shows in Activity.</small></span><input type="checkbox" id="s-auto" ${st.automation_inbox ? "checked" : ""}></label>
+    ${typeof explicitSettings === "object" ? explicitSettings.html(st) : ""}
     <p>Updates</p>
     <div class="set-row"><span>Release channel<small>Production gets full releases. Staging also gets test builds before they are released.</small></span>
       <select id="s-ch">${[["production", "Production"], ["staging", "Staging (test builds)"]].map(([v, l]) => `<option value="${v}" ${(st.update_channel || "production") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
@@ -510,6 +512,7 @@ async function openSettings() {
     $("#s-plays", m).onchange = async e => { S.settings.show_plays = e.target.checked; await api("settings", {settings: {show_plays: e.target.checked}}); syncSortOptions(); render(); };
     $("#s-auto", m).onchange = e => api("settings", {settings: {automation_inbox: e.target.checked}});
     $$("input[data-r]", m).forEach(x => x.onchange = () => api("settings", {rules: {[x.dataset.r]: x.checked}}));
+    if (typeof explicitSettings === "object") explicitSettings.bind(m);
     $("#s-done", m).onclick = () => { m.classList.remove("wide"); closeModal(); };
   });
 }

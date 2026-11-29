@@ -262,6 +262,26 @@ def write_back(
     return done
 
 
+def backup_move(backup_dir: Path, source: Path, moved_to: Path, data: bytes) -> ManifestEntry:
+    """Before a file is moved unchanged (the explicit pipeline moves an original into _to_delete once its clean copy
+    is in place): its tags are backed up and the move is listed in the job's manifest, exactly as a write-back that
+    renames it would be. So `pomona restore-tags <job uid>` moves it back. data: the file's bytes."""
+    backup_dir = Path(backup_dir)
+    album = _album_dir(backup_dir, source.parent)
+    bak = album / (source.name + ".tagbak")
+    fsutil.write_new(bak, make_backup(data, source.name, moved_to.name, source=str(source)))
+    entry: ManifestEntry = {
+        "source": str(source),
+        "renamed_to": str(moved_to),
+        "tagbak": str(bak.relative_to(backup_dir)),
+        "sha256_before": _sha(data),
+        "sha256_after": _sha(data),
+        "time": datetime.datetime.now().isoformat(timespec="seconds"),
+    }
+    _manifest_add(backup_dir, entry)
+    return entry
+
+
 # ---- sizes before ----------------------------------------------------------------------------------------------
 
 _metas: dict[Path, tuple[int, int, str, int] | None] = {}  # backup -> (mtime_ns, size, audio sha, size before)

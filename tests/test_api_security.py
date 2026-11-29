@@ -183,8 +183,11 @@ def test_the_page_has_no_inline_script_or_event_handlers():
     """What the CSP forbids, the UI doesn't use: every script is a file, and no markup carries on...= handlers."""
     ui = Path(config.PKG_DIR) / "ui"
     html = (ui / "index.html").read_text(encoding="utf-8")
-    assert re.findall(r"<script\b[^>]*>", html) == ['<script src="/static/app.js">']
-    for name in ("index.html", "app.js"):
+    assert re.findall(r"<script\b[^>]*>", html) == [
+        '<script src="/static/app.js">',
+        '<script src="/static/explicit.js">',
+    ]
+    for name in ("index.html", "app.js", "explicit.js"):
         text = (ui / name).read_text(encoding="utf-8")
         assert not re.findall(r"<[a-zA-Z][^<>]*\son[a-z]+\s*=", text), name
         assert "javascript:" not in text.lower(), name
@@ -223,11 +226,14 @@ def _path_requests(folder: Path):
         ("/api/replace", {"id": "5", "file": str(song)}),
         ("/api/fix_covers", {"images": {"5": str(image), "6": str(image)}}),
         ("/api/reveal", {"path": str(song)}),
+        ("/api/explicit_scan", {"folder": str(folder)}),
+        ("/api/explicit_scan", {"folder": str(folder), "files": [song.name]}),
     ]
 
 
 def _quiet(app):
     app.jobs.previews.submit = lambda *a, **k: None  # checks are accepted but never run
+    app.jobs.slow.submit = lambda *a, **k: None
 
 
 def test_paths_outside_the_library_roots_are_refused(api, places):

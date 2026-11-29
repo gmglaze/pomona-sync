@@ -206,3 +206,25 @@ label.opt{display:flex;gap:9px;align-items:flex-start;padding:9px 0;color:var(--
 .upd.hidden{display:none}
 .brand .title{display:flex;align-items:baseline;gap:7px;min-width:0} .brand .title b{display:inline}
 .brand small.ver{font-size:10.5px;opacity:.75;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* A dialog taller than the window scrolls inside it (Settings grew past a laptop screen's height) */
+#modal{max-height:calc(100vh - 32px);overflow:auto}
+
+/* ---------- the Explicit view (explicit.js) ---------- */
+.xp-top{display:flex;align-items:center;gap:12px;margin-bottom:14px} .xp-intro{flex:1;display:flex;flex-direction:column;gap:2px;min-width:0}
+.xp-intro b{font:600 16px var(--head)}
+.xp-setup a{color:inherit;font-weight:600}
+.xp-group{font:600 14px var(--head);color:var(--muted);margin:22px 0 10px;letter-spacing:.02em}
+.xp-track{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;margin-bottom:12px}
+.xp-hd{display:flex;align-items:center;gap:10px;margin-bottom:3px} .xp-hd b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.xp-words{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.xp-word{background:var(--card);border:1px solid var(--line2);border-radius:10px;padding:10px 12px} .xp-word.quiet{opacity:.8}
+.xp-w{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:2px} .xp-w b{font:600 15px Consolas,"Cascadia Mono",monospace;letter-spacing:.08em}
+.xp-t{font:12.5px Consolas,"Cascadia Mono",monospace;color:var(--muted)}
+.xp-probes,.xp-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center}
+.xp-play{padding:4px 10px;font-size:12px} .xp-play i[data-i]{width:12px;height:12px}
+.xp-play.on,.xp-acts button.on{border-color:var(--accent);color:var(--accentl);background:var(--warnbg)}
+.xp-acts select{padding:4px 8px;font-size:12.5px} .xp-acts button{padding:4px 11px;font-size:12.5px}
+.xp-set summary{color:var(--text);padding:10px 0 4px} .xp-set summary small{color:var(--dim);margin-left:6px}
+.xp-path span{display:flex;flex-direction:column;gap:3px}
+.xp-path input{width:100%;background:var(--input);border:1px solid var(--line2);border-radius:8px;padding:6px 9px;margin-top:4px;font:12.5px Consolas,"Cascadia Mono",monospace}
