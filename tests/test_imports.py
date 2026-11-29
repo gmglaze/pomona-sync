@@ -411,7 +411,14 @@ def test_an_import_from_the_window_is_sent_unless_reviews_come_first(api, music,
     code, _, body = _post(req, app, "/api/import", {"folder": str(music), "files": ["01 First Song.mp3"]})
     j = json.loads(body)
     assert code == 200 and (j["kind"], j["title"]) == ("send", "Import 1 song from Album One")
-    assert app.jobs.get_job(j["id"]).params == {"folder": str(music), "files": ["01 First Song.mp3"], "auto": True}
+    params = app.jobs.get_job(j["id"]).params  # a selection of files never removes anything from the album
+    assert params == {"folder": str(music), "files": ["01 First Song.mp3"], "auto": True, "remove_missing": False}
+    code, _, body = _post(req, app, "/api/import", {"folder": str(music)})  # a whole folder is the album: mirrored
+    assert app.jobs.get_job(json.loads(body)["id"]).params == {
+        "folder": str(music),
+        "auto": True,
+        "remove_missing": True,
+    }
     config.save_settings({"import_without_review": False})
     code, _, body = _post(req, app, "/api/import", {"folder": str(music)})
     j = json.loads(body)

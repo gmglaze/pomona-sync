@@ -187,7 +187,10 @@ class App:
         J = jobs.Job
         what = _what(body)
         if kind == "import" and config.import_without_review():
-            j = J("send", f"Import {what}", {**body, "auto": True})
+            # a whole folder is the album: songs gone from it leave the iPod too (the owner's call, 27 Nov: "sometimes
+            # removal is the point"); a selection of files never removes anything
+            mirror = body.get("remove_missing", not body.get("files"))
+            j = J("send", f"Import {what}", {**body, "auto": True, "remove_missing": bool(mirror)})
         elif kind in ("preview", "import"):
             j = J("preview", f"Check {what}", body, device=False)
         elif kind == "send":
