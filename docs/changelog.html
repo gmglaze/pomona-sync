@@ -173,12 +173,16 @@ ul.entries>li{margin:7px 0}
 <h2>On this page</h2>
 <ol>
 <li><a href="#unreleased">Unreleased</a></li>
-<li><a href="#v1.1.0">1.1.0 (on staging as 1.1.0-rc.1, 28 Nov 2026)</a></li>
+<li><a href="#v1.1.0">1.1.0 (29 Nov 2026)</a></li>
 <li><a href="#v1.0.0">1.0.0 (27 Nov 2026)</a></li>
 </ol>
 </nav>
 <h2 id="unreleased">Unreleased</h2>
 <ul class="entries" id="unreleased-list">
+</ul>
+<h2 id="v1.1.0">1.1.0 (29 Nov 2026)</h2>
+<p>On staging as release candidates 1.1.0-rc.1 to 1.1.0-rc.14 (28 and 29 Nov 2026), used with a real iPod along the way; this release is rc.14's code.</p>
+<ul class="entries">
 <li>Sync sessions clean up after themselves (WP5). A session the iPod stops takes its operation file back out of the staging folder, so the next sync starts without anyone emptying it by hand. The database copy is pulled into a temporary folder and checked file by file before it counts, so a pull cut short never looks whole. A job whose iPod dropped off USB just as it started tries once more when the iPod is back. The cover reader closes its connection properly, and a message from the iPod claiming an impossible size is refused unread. For testing, <code>{"upload": {"keep_in_memory_mb": 0}}</code> in the rules file makes every upload stream from disk.</li>
 <li>Fix covers asks Apple only while the Apple catalogue and its covers are switched on in Settings. It used to look covers up at Apple even with the catalogue switched off; covers from the same song elsewhere on the iPod and from your own image files still work either way.</li>
 <li>The window really does reopen where it was left now. In rc.13 it worked out the screen's work area before the app had switched to real pixels, so on a 200% display that area came back half size and the window was squeezed into the top-left corner. The position is now worked out just before the window shows, once the app is DPI-aware.</li>
@@ -292,7 +296,7 @@ sample rate and channel count.</li>
 layout built by tools/make_fixtures.py, catalogue and lyrics responses shaped like the real ones, album decisions,
 tag-cleaner and write-back edges, the sync planner's pairing rules). 541 tests; coverage 66%, gate raised to 60%.</li>
 </ul>
-<h2 id="v1.1.0">1.1.0 (on staging as 1.1.0-rc.1, 28 Nov 2026)</h2>
+<p>From 1.1.0-rc.1:</p>
 <p>Development: every push now runs ruff, the tests with a coverage gate (55%, up from 31% before these fixes, raised at each review gate),
 and the full Windows build with the exe's selfcheck, so a module the build leaves out shows up before a release.
 The release and the check share tools/build_exe.py, which lists the core modules itself.
