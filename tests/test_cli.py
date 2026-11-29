@@ -238,3 +238,15 @@ def test_the_ipod_fixes_only_show_what_they_would_do_without_yes(capsys, monkeyp
         assert line in out, out
     rc, out = run(capsys, *argv, "--yes")
     assert rc == 0 and len(ran) == 1
+
+
+def test_selfcheck_arms_a_hang_watchdog_and_leaves_no_stacks_file_when_it_finishes(monkeypatch, tmp_path):
+    import faulthandler
+
+    armed, cancelled = [], []
+    monkeypatch.setattr(faulthandler, "dump_traceback_later", lambda t, exit, file: armed.append((t, exit, file.name)))
+    monkeypatch.setattr(faulthandler, "cancel_dump_traceback_later", lambda: cancelled.append(True))
+    out = tmp_path / "selfcheck.txt"
+    cli.main(["selfcheck", "--out", str(out)])
+    assert armed == [(cli.SELFCHECK_HANG_AFTER, True, str(out) + ".stacks")] and cancelled == [True]
+    assert out.is_file() and not (tmp_path / "selfcheck.txt.stacks").exists()

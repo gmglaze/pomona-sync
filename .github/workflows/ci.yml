@@ -101,6 +101,8 @@ jobs:
         with: { python-version: "3.15", pip-version: "26.3", cache: pip, cache-dependency-path: requirements-lock.txt }
       - name: Install the release's locked dependencies (every file hash-checked)
         run: python -m pip install --require-hashes --build-constraint requirements-lock.txt -r requirements-lock.txt
+      - name: The window's modules import before freezing (pythonnet and the .NET bridge; a hang prints its stacks)
+        run: python -c "import faulthandler; faulthandler.dump_traceback_later(120, exit=True); import webview, webview.dom, webview.platforms.edgechromium; print('window modules ok')"
       - name: Stamp the build
         shell: pwsh
         run: '"BUILD_VERSION = `"0.0.0-ci.${{ github.run_number }}`"" | Out-File -FilePath pomona/_build.py -Encoding utf8'

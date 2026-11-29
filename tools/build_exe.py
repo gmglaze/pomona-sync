@@ -38,8 +38,38 @@ def args() -> list:
         a += ["--exclude-module", m]
     for m in sorted(p.stem for p in CORE.glob("*.py") if p.stem != "__init__"):
         a += ["--hidden-import", f"pomona.core.{m}"]
+    t = abi3t_dll()
+    if t:
+        print(f"build_exe: bundling {t}", file=sys.stderr)
+        a += ["--add-binary", f"{t}{sep}."]
     a += ["--hidden-import", "pomona._build", "Pomona.pyw"]
     return a
+
+
+def abi3t_dll(base: Path | None = None) -> Path | None:
+    """Python 3.15's python3t.dll, the stub for the stable ABI that serves both builds (PEP 803), if there is one.
+
+    Wheels tagged abi3.abi3t (cryptography 50 for 3.15, for one) link against python3t.dll rather than python3.dll.
+    PyInstaller 6.22 bundles python3.dll and python3XY.dll but leaves python3t.dll out, so the frozen app failed to
+    load cryptography ("DLL load failed while importing _rust"): python.org's 3.15 keeps it in an abi3t-compat folder
+    beside python.exe, where PyInstaller doesn't look. Passed as an extra binary, it lands in _internal beside the
+    other Python DLLs, where the app's DLL search finds it."""
+    if base is not None:
+        return next((f for f in (base / "abi3t-compat" / "python3t.dll", base / "python3t.dll") if f.is_file()), None)
+    if sys.platform != "win32":
+        return None
+    f = abi3t_dll(Path(sys.base_prefix))
+    if f:
+        return f
+    import ctypes  # somewhere else: ask Windows where its loader finds it, as an extension's import would
+
+    try:
+        h = ctypes.WinDLL("python3t.dll")
+    except OSError:
+        return None
+    buf = ctypes.create_unicode_buffer(1024)
+    ctypes.windll.kernel32.GetModuleFileNameW(ctypes.c_void_p(h._handle), buf, len(buf))
+    return Path(buf.value) if buf.value else None
 
 
 if __name__ == "__main__":
