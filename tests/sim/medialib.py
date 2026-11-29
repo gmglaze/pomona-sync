@@ -1,7 +1,7 @@
 """The simulated iPod's music database: MediaLibrary.sqlitedb created from the schema exported from a real
 iPod touch (tests/fixtures/medialibrary_schema.sql, DDL only), and the device side of every operation Pomona sends.
 
-What the simulator does with an operation is what Pomona relies on the iPod doing (pomona/core/plan.py, jobs.py):
+What the simulator does with an operation is what Pomona relies on the iPod doing (pomona/core/plan.py, pomona/jobs/):
 - insert_track: the operation's pid becomes the track's sync_id; the iPod gives the track its own item_pid. The
   album keeps the computer's album_pid, the album artist row is the given pid or an existing row of the same name,
   and track artists are filed by a case-blind key, so "Nova McKay" lands on an existing "Nova Mckay" row.
