@@ -383,18 +383,23 @@ class WriteBackResult(TypedDict):
     error: NotRequired[str]
 
 
-class TagBackupEntry(TypedDict):
-    """One file of a tag backup, as a restore reads it: from a job's manifest.json (contract C3), or made up from a
-    backup written by 1.0.0 or earlier (no manifest; sha256_after None, so its current content isn't checked)."""
+class ManifestEntry(TypedDict):
+    """One file in a job's tag backup manifest.json (contract C3)."""
 
     source: str
     renamed_to: str | None
-    tagbak: str  # the backup file, relative to _dir
+    tagbak: str  # the backup file, relative to the job's backup folder
     sha256_before: str
-    sha256_after: str | None
+    sha256_after: str | None  # None: a backup written by 1.0.0 or earlier, whose file can't be checked
     time: NotRequired[str]
+
+
+class TagBackupEntry(ManifestEntry):
+    """One file of a tag backup, as a restore reads it: a manifest entry with its job and folder, or one made up
+    from a backup written by 1.0.0 or earlier (no manifest, no time)."""
+
     job: str
-    _dir: str
+    _dir: str  # the folder its tagbak is in
 
 
 class RestoreResult(TypedDict):

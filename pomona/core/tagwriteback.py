@@ -20,20 +20,41 @@ import hashlib
 import json
 import re
 import sys
+from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import NotRequired, TypedDict, cast
 
 from . import fsutil
+from .models import Log, ManifestEntry, RestoreResult, TagBackupEntry, WriteBackResult
 
 MAGIC = b"POMONA-TAGBAK-1\n"
 OLD_MAGICS = (b"IPODSYNC-TAGBAK-1\n",)  # backups written before the rename still restore
 MANIFEST = "manifest.json"
 
 
+class _Meta(TypedDict):
+    """The header of a .tagbak file: the file it backs up and the hashes that prove a restore rebuilds it."""
+
+    file: str
+    renamed_to: NotRequired[str | None]  # read with .get(): a backup from before the rename may lack it
+    source: NotRequired[str | None]
+    size: int
+    sha256: str
+    audio_sha256: str
+    head: int
+    tail: int
+
+
+class _Manifest(TypedDict):
+    version: int
+    files: list[ManifestEntry]
+
+
 class WriteBackError(IOError):
     """A write-back that stopped part-way: .done lists what happened to every file up to and including the one
     that failed (files before it were written and verified, and their backups are listed in the manifest)."""
 
-    def __init__(self, msg, done):
+    def __init__(self, msg: str, done: list[WriteBackResult]) -> None:
         super().__init__(msg)
         self.done = done
 
@@ -42,7 +63,7 @@ def _sha(b: bytes) -> str:
     return hashlib.sha256(b).hexdigest()
 
 
-def split(b: bytes):
+def split(b: bytes) -> tuple[bytes, bytes, bytes]:
     """-> (front tag bytes, audio bytes, back tag bytes)"""
     from .tagclean import audio_region
 
@@ -53,7 +74,7 @@ def split(b: bytes):
 
 def make_backup(src: bytes, name: str, renamed_to: str | None = None, source: str | None = None) -> bytes:
     head, audio, tail = split(src)
-    meta = {
+    meta: _Meta = {
         "file": name,
         "renamed_to": renamed_to,
         "source": source,
@@ -66,13 +87,13 @@ def make_backup(src: bytes, name: str, renamed_to: str | None = None, source: st
     return MAGIC + json.dumps(meta).encode() + b"\n" + head + tail
 
 
-def read_backup(blob: bytes):
+def read_backup(blob: bytes) -> tuple[_Meta, bytes, bytes]:
     magic = next((m for m in (MAGIC, *OLD_MAGICS) if blob.startswith(m)), None)
     if not magic:
         raise ValueError("not a Pomona tag backup")
     rest = blob[len(magic) :]
     line, body = rest.split(b"\n", 1)
-    meta = json.loads(line)
+    meta: _Meta = json.loads(line)
     return meta, body[: meta["head"]], body[meta["head"] : meta["head"] + meta["tail"]]
 
 
@@ -105,19 +126,21 @@ def _album_dir(backup_dir: Path, source_dir: Path) -> Path:
             continue
 
 
-def _manifest_add(backup_dir: Path, entry: dict):
+def _manifest_add(backup_dir: Path, entry: ManifestEntry) -> None:
     f = backup_dir / MANIFEST
-    m = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {"version": 1, "files": []}
+    m: _Manifest = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {"version": 1, "files": []}
     m["files"].append(entry)
     fsutil.atomic_write_json(f, m)
 
 
-def write_back(cleaned_dir: Path, source_dir: Path, backup_dir: Path, names: dict | None = None, log=print) -> list:
+def write_back(
+    cleaned_dir: Path, source_dir: Path, backup_dir: Path, names: Mapping[str, str] | None = None, log: Log = print
+) -> list[WriteBackResult]:
     """Copy each cleaned file over its source; names maps a cleaned file name to its source name when the cleaner
     renamed it (EXPLICIT added), and the source is renamed to match. Every file is checked first; nothing is
     written if any check fails. If a write fails part-way, WriteBackError says which files were already done."""
     cleaned_dir, source_dir, backup_dir = Path(cleaned_dir), Path(source_dir), Path(backup_dir)
-    plan = []
+    plan: list[tuple[Path, Path, Path, bytes, bytes]] = []  # cleaned copy, source, target name, their bytes
     for c in sorted(cleaned_dir.glob("*.mp3")):
         s = source_dir / (names or {}).get(c.name, c.name)
         target = source_dir / c.name
@@ -130,12 +153,14 @@ def write_back(cleaned_dir: Path, source_dir: Path, backup_dir: Path, names: dic
             raise ValueError(f"{c.name}: audio differs between cleaned copy and source; stopping")
         plan.append((c, s, target, cb, sb))
     todo = [p for p in plan if not (p[3] == p[4] and p[2] == p[1])]
-    done = [{"file": s.name, "changed": False} for c, s, target, cb, sb in plan if (cb == sb and target == s)]
+    done: list[WriteBackResult] = [
+        {"file": s.name, "changed": False} for c, s, target, cb, sb in plan if (cb == sb and target == s)
+    ]
     album = _album_dir(backup_dir, source_dir) if todo else None
     for _c, s, target, cb, sb in todo:
         renamed = target.name if target != s else None
         try:
-            bak = album / (s.name + ".tagbak")
+            bak = cast(Path, album) / (s.name + ".tagbak")  # made above: there is something to write
             fsutil.write_new(bak, make_backup(sb, s.name, renamed, source=str(s)))
             fsutil.atomic_write_bytes(s, cb)
             if target != s:
@@ -162,7 +187,7 @@ def write_back(cleaned_dir: Path, source_dir: Path, backup_dir: Path, names: dic
                 f"and their old tags are in {backup_dir}"
             )
             raise WriteBackError(f"{s.name}: {e}", done) from e
-    ren = [d for d in done if d.get("renamed_to")]
+    ren = [{"renamed_to": new} for d in done if (new := d.get("renamed_to"))]  # by the name each has now
     log(
         f"tags written back to {sum(d['changed'] for d in done)} of {len(done)} source files"
         + (f", {len(ren)} renamed ({'; '.join(d['renamed_to'] for d in ren)})" if ren else "")
@@ -174,26 +199,25 @@ def write_back(cleaned_dir: Path, source_dir: Path, backup_dir: Path, names: dic
 # ---- restore ---------------------------------------------------------------------------------------------------
 
 
-def _entries(backup_dir: Path) -> list:
+def _entries(backup_dir: Path) -> list[TagBackupEntry]:
     f = backup_dir / MANIFEST
     if not f.exists():
         return []
-    return [
-        dict(e, job=backup_dir.name, _dir=str(backup_dir)) for e in json.loads(f.read_text(encoding="utf-8"))["files"]
-    ]
+    files: list[ManifestEntry] = json.loads(f.read_text(encoding="utf-8"))["files"]
+    return [{**e, "job": backup_dir.name, "_dir": str(backup_dir)} for e in files]
 
 
-def legacy_entries(backup_dir: Path, into: Path) -> list:
+def legacy_entries(backup_dir: Path, into: Path) -> list[TagBackupEntry]:
     """Backups written by 1.0.0 and earlier (reports/tag_backup_<time>/<file>.tagbak, no manifest): each names only its
     file, so the music folder it came from has to be given."""
-    out = []
+    out: list[TagBackupEntry] = []
     for b in sorted(Path(backup_dir).glob("*.tagbak")):
         meta = read_backup(b.read_bytes())[0]
         src = Path(into) / meta["file"]
         out.append(
             {
                 "source": str(src),
-                "renamed_to": str(Path(into) / meta["renamed_to"]) if meta.get("renamed_to") else None,
+                "renamed_to": str(Path(into) / new) if (new := meta.get("renamed_to")) else None,
                 "tagbak": b.name,
                 "_dir": str(b.parent),
                 "sha256_before": meta["sha256"],
@@ -204,7 +228,7 @@ def legacy_entries(backup_dir: Path, into: Path) -> list:
     return out
 
 
-def find_entries(where, backups_root: Path) -> list:
+def find_entries(where: str | Path, backups_root: Path) -> list[TagBackupEntry]:
     """The manifest entries a restore covers: a job uid or a job's backup folder (every file it wrote back), or a
     music folder (the newest backup of each file written back from it)."""
     p = Path(where)
@@ -214,7 +238,7 @@ def find_entries(where, backups_root: Path) -> list:
     if not p.is_dir():
         raise FileNotFoundError(f"no tag backup or folder: {where}")
     folder = p.resolve()
-    newest = {}
+    newest: dict[str, TagBackupEntry] = {}
     for m in sorted(backups_root.glob(f"*/{MANIFEST}")):  # uids sort by time
         for e in _entries(m.parent):
             if Path(e["source"]).resolve().parent == folder:
@@ -222,29 +246,31 @@ def find_entries(where, backups_root: Path) -> list:
     return list(newest.values())
 
 
-def restore_entries(entries: list, only: str | None = None, apply: bool = False, log=print) -> list:
+def restore_entries(
+    entries: Sequence[TagBackupEntry], only: str | None = None, apply: bool = False, log: Log = print
+) -> list[RestoreResult]:
     """Put back the old tags of each entry (dry run unless apply). A file that changed since its write-back (its
     SHA-256 isn't the one recorded after the write) is left alone."""
-    out = []
+    out: list[RestoreResult] = []
     for e in entries:
         src = Path(e["source"])
-        cur = Path(e["renamed_to"]) if e.get("renamed_to") else src
+        cur = Path(new) if (new := e.get("renamed_to")) else src
         if only and only not in (src.name, cur.name):
             continue
-        r = {"file": str(cur), "restore_to": str(src)}
+        r: RestoreResult = {"file": str(cur), "restore_to": str(src)}
         if not cur.exists():
-            r.update(action="skip", why="the file isn't there any more")
+            r.update({"action": "skip", "why": "the file isn't there any more"})
             out.append(r)
             continue
         now = cur.read_bytes()
         if e["sha256_after"] and _sha(now) != e["sha256_after"]:
-            r.update(action="skip", why="the file changed after the write-back")
+            r.update({"action": "skip", "why": "the file changed after the write-back"})
             out.append(r)
             continue
         blob = (Path(e["_dir"]) / e["tagbak"]).read_bytes()
         old = restore(blob, now)
         if _sha(old) != e["sha256_before"]:
-            r.update(action="skip", why="the backup doesn't rebuild the file as it was")
+            r.update({"action": "skip", "why": "the backup doesn't rebuild the file as it was"})
             out.append(r)
             continue
         r["action"] = "restore" if apply else "would restore"
@@ -265,4 +291,4 @@ def restore_entries(entries: list, only: str | None = None, apply: bool = False,
 
 
 if __name__ == "__main__":
-    write_back(*map(Path, sys.argv[1:4]))
+    write_back(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]))
