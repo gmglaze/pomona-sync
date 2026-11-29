@@ -13,12 +13,17 @@ import re
 import secrets
 import threading
 import time
+from collections.abc import Callable, Iterable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 from urllib.parse import parse_qs, urlparse
 
 from . import config, jobs, library
+from .core.models import JobView, JSONObject
+
+if TYPE_CHECKING:
+    from .updater import Updater
 
 log = logging.getLogger("pomona")
 
@@ -102,22 +107,27 @@ def _fix_covers_title(body: dict) -> str:
 
 
 class App:
-    def __init__(self, fake=False, watch=True):
+    window: Any  # pywebview's window (untyped), set by the desktop shell for native dialogs
+    updater: "Updater | None"
+    on_theme: Callable[[str], object] | None
+    hwnd: object  # the window's handle (Windows), set by the desktop shell
+
+    def __init__(self, fake: bool = False, watch: bool = True) -> None:
         self.token = secrets.token_urlsafe(24)
         self.fetcher = library.ArtFetcher() if not fake else None
         self.jobs = jobs.Manager(art=self.fetcher, fake_device=fake, wait_for_device=True, keep_queue=True)
         self.window = None  # set by the desktop shell (pywebview) for native dialogs
         self.updater = None  # set by the desktop shell: updates from GitHub Releases
         self.on_theme = None  # set by the desktop shell: recolours the title bar when the theme changes
-        self.pending = []  # paths handed over by a second launch or a drop
+        self.pending: list[str] = []  # paths handed over by a second launch or a drop
         self.fake = fake
-        self._chosen = set()  # real paths chosen this run (picked, dropped, handed over): see allowed()
+        self._chosen: set[str] = set()  # real paths chosen this run (picked, dropped, handed over): see allowed()
         self._lock = threading.Lock()
         if watch:
             self.jobs.watch()
 
     # ---- actions ---------------------------------------------------------------------------------------
-    def status(self, take_pending=True):
+    def status(self, take_pending: bool = True) -> dict[str, object]:
         """The window's status poll; take_pending=False (the automation inbox) leaves paths waiting for the window."""
         s = self.jobs.snapshot or {}
         active = [j.view() for j in self.jobs.list_jobs() if j.state in jobs.ACTIVE]
@@ -139,7 +149,7 @@ class App:
             "update": self.updater.view() if self.updater else None,
         }
 
-    def library(self):
+    def library(self) -> dict[str, object]:
         s = self.jobs.snapshot or {"songs": [], "albums": []}
         return {"taken": s.get("taken"), "songs": s["songs"], "albums": s["albums"], "stats": s.get("stats")}
 
@@ -168,7 +178,7 @@ class App:
         except Exception:
             return cached
 
-    def submit(self, kind, body, source=None):
+    def submit(self, kind: str, body: JSONObject, source: str | None = None) -> JobView:
         """Queue a job the API offers; source (e.g. "automation") is shown after its title in Activity."""
         J = jobs.Job
         what = _what(body)
@@ -193,7 +203,7 @@ class App:
         return self.jobs.submit(j).view()
 
     # ---- paths the API may use (review decision P1) ----------------------------------------------------------
-    def allow(self, paths) -> list:
+    def allow(self, paths: Iterable[object] | None) -> list[str]:
         """Remember paths the user chose this run (picked in a dialog, dropped on the window, given at start-up or by
         a second launch): the API may then use them and anything inside them. Returns the ones it took."""
         took = [p for p in paths or [] if isinstance(p, str) and "\x00" not in p and os.path.isabs(p)]
@@ -201,19 +211,19 @@ class App:
             self._chosen.update(_real(p) for p in took)
         return took
 
-    def hand_in(self, paths):
+    def hand_in(self, paths: Iterable[object] | None) -> list[str]:
         """Paths from a second launch or the command line: allowed for this run and shown in the window."""
         took = self.allow(paths)
         with self._lock:
             self.pending.extend(took)
         return took
 
-    def _tops(self) -> list:
+    def _tops(self) -> list[str]:
         with self._lock:
             tops = list(self._chosen)
         return tops + [_real(str(r)) for r in config.library_roots()]
 
-    def allowed(self, path, tops=None) -> bool:
+    def allowed(self, path: object, tops: list[str] | None = None) -> bool:
         """True if path is inside a library root or inside something chosen this run (after following links)."""
         try:
             if not isinstance(path, str) or not os.path.isabs(path):
@@ -224,7 +234,7 @@ class App:
             return False
         return any(_within(real, t) for t in tops)
 
-    def check_paths(self, paths):
+    def check_paths(self, paths: Iterable[object]) -> None:
         """ValueError for something that isn't a path; PathRefused, naming the folder, for one the API may not use."""
         tops = None
         for path in paths:
@@ -238,19 +248,20 @@ class App:
                     "or add it to library_roots in rules.json."
                 )
 
-    def resolve(self, names):
+    def resolve(self, names: object) -> list[dict[str, str | None]]:
         """Browser drops give names only: find those folders/files directly under the library roots. A name is only
         ever a name (no folder part, no ..), so this can't reach outside the roots."""
         if not isinstance(names, list):
             raise ValueError("names must be a list")
-        roots, out = config.library_roots(), []
+        roots = config.library_roots()
+        out: list[dict[str, str | None]] = []
         for n in names:
             hit = next((str(r / n) for r in roots if (r / n).exists()), None) if _plain_name(n) else None
             out.append({"name": n, "path": hit})
         self.allow([o["path"] for o in out if o["path"]])
         return out
 
-    def pick(self, kind):
+    def pick(self, kind: str) -> str | list[str] | None:
         if not self.window:
             return None
         import webview

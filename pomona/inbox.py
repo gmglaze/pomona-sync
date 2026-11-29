@@ -27,11 +27,14 @@ import re
 import secrets
 import threading
 import time
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any, Self, TypedDict
 
 from . import config, jobs
 from .core import fsutil
-from .server import MAX_BODY, PathRefused, _paths_in
+from .core.models import JSONObject
+from .server import MAX_BODY, App, PathRefused, _paths_in
 
 log = logging.getLogger("pomona")
 
@@ -51,7 +54,7 @@ def enabled() -> bool:
     return config.settings().get("automation_inbox") is True
 
 
-def folders():
+def folders() -> tuple[Path, Path]:
     top = config.DATA / "automation"
     return top / "inbox", top / "outbox"
 
@@ -61,28 +64,36 @@ def _safe_id(name: str) -> str:
     return s or "request"
 
 
+class _Request(TypedDict):
+    """A request as read from a file, checked: a plain id, the kind asked for (checked in _run) and its body."""
+
+    id: str
+    kind: Any  # as the request file gave it
+    body: JSONObject
+
+
 class Inbox:
-    def __init__(self, app, poll: float = 2.0):
+    def __init__(self, app: App, poll: float = 2.0) -> None:
         self.app, self.poll = app, poll
         self.open: dict[int, str] = {}  # job id -> request id, for inbox jobs not yet reported
         self._lock = threading.Lock()
         self._stop = threading.Event()
-        self._thread = None
+        self._thread: threading.Thread | None = None
 
     # ---- the loop -------------------------------------------------------------------------------------------
-    def start(self):
+    def start(self) -> Self:
         if self._thread:
             return self
         self._thread = threading.Thread(target=self._loop, daemon=True, name="inbox")
         self._thread.start()
         return self
 
-    def stop(self):
+    def stop(self) -> None:
         self._stop.set()
         if self._thread:
             self._thread.join(timeout=5)
 
-    def _loop(self):
+    def _loop(self) -> None:
         while not self._stop.is_set():
             try:
                 self.poll_once()
@@ -104,7 +115,7 @@ class Inbox:
         return len(files)
 
     # ---- one request ----------------------------------------------------------------------------------------
-    def take(self, f: Path):
+    def take(self, f: Path) -> None:
         """Read, remove and run (or refuse) one request file."""
         claimed = f.with_name(f.name + ".reading")
         try:
@@ -135,7 +146,7 @@ class Inbox:
         except (ValueError, KeyError, TypeError) as e:
             self._refuse(rid, f"{type(e).__name__}: {e}")
 
-    def _parse(self, raw: bytes) -> dict:
+    def _parse(self, raw: bytes) -> _Request:
         if len(raw) > MAX_BODY:
             raise Refused("the request is larger than 1 MB")
         try:
@@ -162,13 +173,13 @@ class Inbox:
             raise Refused("body must be a JSON object")
         return {"id": rid, "kind": req.get("kind"), "body": body}
 
-    def _run(self, rid, req):
+    def _run(self, rid: str, req: _Request) -> None:
         kind, body = req["kind"], req["body"]
         if kind == "status":
             self._write(rid, {"state": "done", "kind": "status", "status": self.app.status(take_pending=False)})
             return
         if kind == "cancel":
-            jid = body.get("job")
+            jid: Any = body.get("job")  # as the request gave it: checked next
             with self._lock:
                 mine = isinstance(jid, int) and not isinstance(jid, bool) and jid in self.open
             if not mine:
@@ -187,12 +198,12 @@ class Inbox:
         log.info("automation inbox: request %s accepted as job %s (%s)", rid, view["id"], kind)
         self._write(rid, {"state": "accepted", "kind": kind, "job": view})
 
-    def _refuse(self, rid, why):
+    def _refuse(self, rid: str, why: str) -> None:
         log.info("automation inbox: request %s refused: %s", rid, why)
         self._write(rid, {"state": "refused", "error": why})
 
     # ---- outcomes -------------------------------------------------------------------------------------------
-    def report_finished(self):
+    def report_finished(self) -> None:
         with self._lock:
             todo = list(self.open.items())
         for jid, rid in todo:
@@ -208,7 +219,7 @@ class Inbox:
             with self._lock:
                 self.open.pop(jid, None)
 
-    def _write(self, rid, obj):
+    def _write(self, rid: str, obj: Mapping[str, object]) -> None:
         _, outbox = folders()
         try:
             outbox.mkdir(parents=True, exist_ok=True)

@@ -207,7 +207,7 @@ def _entries(backup_dir: Path) -> list[TagBackupEntry]:
     return [{**e, "job": backup_dir.name, "_dir": str(backup_dir)} for e in files]
 
 
-def legacy_entries(backup_dir: Path, into: Path) -> list[TagBackupEntry]:
+def legacy_entries(backup_dir: str | Path, into: str | Path) -> list[TagBackupEntry]:
     """Backups written by 1.0.0 and earlier (reports/tag_backup_<time>/<file>.tagbak, no manifest): each names only its
     file, so the music folder it came from has to be given."""
     out: list[TagBackupEntry] = []
