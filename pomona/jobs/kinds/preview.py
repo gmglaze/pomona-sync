@@ -5,16 +5,22 @@ import base64
 import shutil
 from functools import partial
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from ... import config, jobs, library
 from ...core import cover
 from ...core.atcsync import SyncError
+from ...core.models import SendTrack
 from .. import album
+from ..model import Job
+
+if TYPE_CHECKING:
+    from ..manager import Manager
 
 QUIET_CHANGES = ("removed GEOB", "removed PRIV", "removed MCDI")  # hidden tags every file sheds; not worth showing
 
 
-def run(manager, job):
+def run(manager: "Manager", job: Job) -> dict[str, object]:
     src = Path(job.params["folder"])
     if not src.is_dir():
         raise SyncError(f"not a folder: {src}")
@@ -40,12 +46,12 @@ def run(manager, job):
         "tracks": tracks,
         "plan": pl,
         "checks": {k: checks.get(k) for k in ("flags", "notes", "titles", "explicit")},
-        "catalog": (checks.get("catalog") or {}).get("collection"),
+        "catalog": cat.get("collection") if (cat := checks.get("catalog")) else None,
         "snapshot_from": dbdir.name if dbdir else None,
     }
 
 
-def _cover(rows):
+def _cover(rows: list[SendTrack]) -> str | None:
     """The album's cover as the window shows it: the first cleaned copy's front cover, as a small data URL."""
     for r in rows:
         data = cover.front_cover(Path(r["path"]).read_bytes())
@@ -54,7 +60,7 @@ def _cover(rows):
     return None
 
 
-def _tracks(prep):
+def _tracks(prep: album.Prepared) -> list[dict[str, object]]:
     changes = {t["out_file"]: [c for c in t["changes"] if not c.startswith(QUIET_CHANGES)] for t in prep.rep["tracks"]}
     return [
         {

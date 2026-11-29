@@ -26,7 +26,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pytest-cov>=5", "pyflakes>=3", "ruff>=0.6", "bandit>=1.9", "pip-audit>=2.10"]   # CI pins them: requirements-dev.txt
+dev = ["pytest>=8", "pytest-cov>=5", "pyflakes>=3", "ruff>=0.6", "mypy>=2.3", "bandit>=1.9", "pip-audit>=2.10"]   # CI pins them: requirements-dev.txt
 
 [project.scripts]
 pomona = "pomona.cli:main"
@@ -100,6 +100,46 @@ max-complexity = 15
 [tool.ruff.lint.per-file-ignores]
 # Captured protocol test vectors, each hex value whole on one line so it can be compared with the capture.
 "tests/test_grappa.py" = ["E501"]
+
+[tool.mypy]
+# The type check CI runs as `python -m mypy` from the repo root: strict on the engine (pomona.core), mypy's default
+# checks on the rest of the app. The shapes that cross modules are TypedDicts in pomona/core/models.py.
+python_version = "3.12"
+files = ["pomona"]
+warn_unused_configs = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+# mutagen ships a py.typed marker but few annotations: calls into it read as returning Any rather than failing
+# disallow_untyped_calls. Tag values come out through tagclean._txt and plan._txt, which say what they return.
+untyped_calls_exclude = ["mutagen"]
+
+[[tool.mypy.overrides]]
+# pomona.core: mypy --strict, flag by flag (a per-module "strict = true" would switch it on everywhere)
+module = ["pomona.core", "pomona.core.*"]
+disallow_any_generics = true
+disallow_subclassing_any = true
+disallow_untyped_calls = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+check_untyped_defs = true
+disallow_untyped_decorators = true
+warn_return_any = true
+implicit_reexport = false
+strict_equality = true
+extra_checks = true
+
+[[tool.mypy.overrides]]
+# Third-party code read as untyped. pywebview is installed on Windows only. pymobiledevice3's own annotations change
+# from release to release (requirements.txt doesn't pin it): Pomona types the few device calls it makes through the
+# protocols in pomona/core/models.py (Afc, Lockdown, ServiceConnection), which the device simulator implements too.
+module = ["webview", "webview.*", "pymobiledevice3", "pymobiledevice3.*"]
+ignore_missing_imports = true
+follow_imports = "skip"
+
+[[tool.mypy.overrides]]
+# Written by the release build (the version stamp); a source checkout has none, which updater.current_version allows.
+module = ["pomona._build"]
+ignore_missing_imports = true
 
 [tool.bandit]
 # Security lint, run in CI as: bandit -c pyproject.toml -r pomona

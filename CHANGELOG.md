@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Development: CI's lint job runs mypy, strict on `pomona/core` and with mypy's default checks on the rest of the
+  app (settings in `pyproject.toml`, mypy pinned in `requirements-dev.txt`). The data that passes between modules
+  (folder tracks, iPod rows, plan actions, catalogue and lyrics results, the job view and others) is described once,
+  as TypedDicts in `pomona/core/models.py`. Nothing changes at run time or in the JSON the window, the reports and
+  the inbox receive.
 - app.log names the module that wrote each line, and now records errors that used to pass in silence: a job that
   stops, a failed write-back, a cover that couldn't be fetched, a damaged APEv2 block left in a cleaned copy, an
   unreadable settings file, an inbox request file that couldn't be removed. Each job's report records the version of

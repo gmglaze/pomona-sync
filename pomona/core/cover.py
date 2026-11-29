@@ -4,10 +4,12 @@ baseline RGB JPEG of at most 600x600 (the rule for embedded art)."""
 import io
 import logging
 
+from .models import CoverInfo
+
 log = logging.getLogger(__name__)
 
 
-def front_cover(mp3_bytes: bytes):
+def front_cover(mp3_bytes: bytes) -> bytes | None:
     from mutagen.id3 import ID3
 
     try:
@@ -19,14 +21,15 @@ def front_cover(mp3_bytes: bytes):
     if not pics:
         return None
     pics.sort(key=lambda p: 0 if p.type == 3 else 1)  # front cover first
-    return pics[0].data
+    data: bytes = pics[0].data  # mutagen's frames are untyped
+    return data
 
 
 MAX_SIDE = 600  # covers at most 600x600
 MAX_KB = 250  # a 600x600 JPEG at quality 90 is about 100-150 KB; anything far bigger is bloat (metadata, q100)
 
 
-def normalise(img_bytes: bytes, max_side: int = MAX_SIDE, max_kb: int = MAX_KB) -> tuple:
+def normalise(img_bytes: bytes, max_side: int = MAX_SIDE, max_kb: int = MAX_KB) -> tuple[bytes, CoverInfo]:
     """Pass a cover through untouched only if it is already a baseline RGB JPEG within max_side AND max_kb;
     otherwise re-encode it as one (shrunk to fit max_side, aspect kept, never enlarged, metadata dropped)."""
     from PIL import Image
@@ -49,15 +52,15 @@ def normalise(img_bytes: bytes, max_side: int = MAX_SIDE, max_kb: int = MAX_KB) 
             "bytes": len(img_bytes),
             "unchanged": True,
         }
-    im = im.convert("RGB")
-    if max(im.size) > max_side:
-        im.thumbnail((max_side, max_side), Image.LANCZOS)
+    rgb = im.convert("RGB")
+    if max(rgb.size) > max_side:
+        rgb.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
     out = io.BytesIO()
-    im.save(out, "JPEG", quality=90, optimize=True, progressive=False)
+    rgb.save(out, "JPEG", quality=90, optimize=True, progressive=False)
     return out.getvalue(), {
         "source_format": fmt,
         "source_size": size,
-        "size": im.size,
+        "size": rgb.size,
         "bytes": len(out.getvalue()),
         "source_bytes": len(img_bytes),
     }

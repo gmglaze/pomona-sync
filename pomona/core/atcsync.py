@@ -23,8 +23,10 @@ import string
 import struct
 import zlib
 from pathlib import Path
+from typing import Self, cast
 
 from .grappa import HOST_REQUEST, FixedHostSession
+from .models import Afc, Asset, CdbInfo, Lockdown, Log, Operation, Plist, ServiceConnection, SyncSummary
 
 logger = logging.getLogger(__name__)  # not "log": a session's log is the job's progress lines
 
@@ -46,13 +48,14 @@ def library_id_from_prefs(prefs: bytes) -> str:
     return "%016X" % (cat ^ usr)
 
 
-def itunescdb_info(cdb: bytes) -> dict:
+def itunescdb_info(cdb: bytes) -> CdbInfo:
     """Root library id and dataset 11 anchors from the host copy iTunes keeps on the iPod."""
     if cdb[:4] != b"mhbd" or struct.unpack_from("<I", cdb, 8)[0] != len(cdb):
         raise SyncError("iTunesCDB root is not valid")
     hl = struct.unpack_from("<I", cdb, 4)[0]
     data = zlib.decompress(cdb[hl:]) if cdb[0xA8] else cdb[hl:]
-    off, anchors = 0, None
+    off = 0
+    anchors: dict[str, int] | None = None
     while off + 16 <= len(data) and data[off : off + 4] == b"mhsd":
         h, tot, typ = struct.unpack_from("<III", data, off + 4)
         if typ == 11:
@@ -69,7 +72,7 @@ def itunescdb_info(cdb: bytes) -> dict:
     }
 
 
-def random_pid(taken: set) -> int:
+def random_pid(taken: set[int]) -> int:
     while True:
         v = random.getrandbits(64)
         if v >= 1000:
@@ -83,40 +86,60 @@ class AtcSession:
     """One Media sync session. Use: async with AtcSession(lockdown, afc, ...) as s: await s.run(ops, assets)."""
 
     def __init__(
-        self, lockdown, afc, *, library_id: str, anchor: str, keep_anchor: str, host_name: str, host_version: str, log
-    ):
+        self,
+        lockdown: Lockdown,
+        afc: Afc,
+        *,
+        library_id: str,
+        anchor: str,
+        keep_anchor: str,
+        host_name: str,
+        host_version: str,
+        log: Log,
+    ) -> None:
         self.ld, self.afc = lockdown, afc
         self.library_id, self.anchor, self.keep_anchor = library_id, anchor, keep_anchor
         self.host_name, self.host_version, self.log = host_name, host_version, log
-        self.svc = None
-        self.frames = []
+        self._svc: ServiceConnection | None = None
+        self.frames: list[tuple[str, object, object]] = []  # (direction, command, session) of every message
 
-    async def __aenter__(self):
-        self.svc = await self.ld.start_lockdown_service("com.apple.atc")
+    @property
+    def svc(self) -> ServiceConnection:
+        """The atc service connection, open inside async with."""
+        if self._svc is None:
+            raise SyncError("the sync session is not open")
+        return self._svc
+
+    @svc.setter
+    def svc(self, connection: ServiceConnection | None) -> None:
+        self._svc = connection  # set by __aenter__; a test or the simulator may hand one in directly
+
+    async def __aenter__(self) -> Self:
+        self._svc = await self.ld.start_lockdown_service("com.apple.atc")
         return self
 
-    async def __aexit__(self, *exc):
+    async def __aexit__(self, *exc: object) -> None:
         try:
             await self.svc.close()
         except Exception as e:  # noqa: BLE001 - closing the service on the way out must not hide how the session went
             logger.debug("closing the iPod's sync service: %s: %s", type(e).__name__, e)
 
     # framing: u32 little-endian length + binary plist (docs 02 section 3.1)
-    async def send(self, msg: dict):
+    async def send(self, msg: dict[str, object]) -> None:
         body = plistlib.dumps(msg, fmt=plistlib.FMT_BINARY)
         await self.svc.sendall(struct.pack("<I", len(body)) + body)
         self.frames.append(("out", msg.get("Command"), msg.get("Session")))
 
-    async def recv(self, timeout: float):  # noqa: ASYNC109 - the device session API (WP5) takes its wait limits this way
+    async def recv(self, timeout: float) -> Plist:  # noqa: ASYNC109 - the device session API (WP5) takes its wait limits this way
         hdr = await asyncio.wait_for(self.svc.recvall(4), timeout=timeout)
         body = await asyncio.wait_for(self.svc.recvall(struct.unpack("<I", hdr)[0]), timeout=30)
-        msg = plistlib.loads(body)
+        msg: Plist = plistlib.loads(body)
         self.frames.append(("in", msg.get("Command"), msg.get("Session")))
         if msg.get("Command") == "Ping":
             await self.send({"Session": msg.get("Session", 0), "Command": "Pong"})
         return msg
 
-    async def until(self, wanted: set, timeout: float):  # noqa: ASYNC109 - the device session API (WP5) takes its wait limits this way
+    async def until(self, wanted: set[str], timeout: float) -> Plist:  # noqa: ASYNC109 - the device session API (WP5) takes its wait limits this way
         t_end = asyncio.get_event_loop().time() + timeout
         while True:
             left = t_end - asyncio.get_event_loop().time()
@@ -173,7 +196,7 @@ class AtcSession:
             raise SyncError("staging folder filled during handshake; another host is syncing")
         return signer
 
-    async def run(self, operations: list, assets: dict, revision: int):
+    async def run(self, operations: list[Operation], assets: dict[str, Asset], revision: int) -> SyncSummary:
         """operations: list of op dicts (update_db_info first).
         assets: {asset_id(str): {"audio": (local_path, permanent_path) or None, "art": cover bytes or None}}.
         Returns a summary dict."""
@@ -200,7 +223,7 @@ class AtcSession:
                 },
             }
         )
-        summary = {"uploaded": [], "art": [], "refused": [], "manifest": None}
+        summary: SyncSummary = {"uploaded": [], "art": [], "refused": [], "manifest": None}
         while True:
             msg = await self.until({"AssetManifest", "SyncFinished"}, 300)
             if msg["Command"] == "SyncFinished":
@@ -232,16 +255,17 @@ class AtcSession:
                 aid = str(e["AssetID"])
                 a = assets[aid]
                 parts = e["Variant"]["AssetParts"]
+                art = cast(bytes, a["art"])  # there whenever it is asked for (checked above)
                 if parts & 2:  # cover goes first, unchanged, at Airlock/Media/Artwork/<AssetID> (docs 02 section 12.3)
                     if not await self.afc.exists("Airlock/Media/Artwork"):
                         await self.afc.makedirs("Airlock/Media/Artwork")
                     ap = f"Airlock/Media/Artwork/{aid}"
-                    await self.afc.set_file_contents(ap, a["art"])
-                    if await self.afc.get_file_contents(ap) != a["art"]:
+                    await self.afc.set_file_contents(ap, art)
+                    if await self.afc.get_file_contents(ap) != art:
                         raise SyncError(f"cover read-back mismatch for {aid}")
-                    summary["art"].append({"id": aid, "bytes": len(a["art"])})
+                    summary["art"].append({"id": aid, "bytes": len(art)})
                 if parts & 1:
-                    local, permanent = a["audio"]
+                    local, permanent = cast(tuple[str, str], a["audio"])  # likewise
                     data = Path(local).read_bytes()  # noqa: ASYNC240 - WP15 moves file I/O out of the device session
                     ext = Path(local).suffix.lower()
                     tmp, final = f"Airlock/Media/{aid}{ext}", f"Airlock/Media/{aid}"
@@ -255,7 +279,7 @@ class AtcSession:
                     self.log(f"uploaded {Path(local).name} -> {permanent}" + (" with cover" if parts & 2 else ""))
                 else:
                     path = ""  # artwork-only completion uses an empty path
-                    self.log(f"cover sent for {aid} ({len(a['art'])} bytes)")
+                    self.log(f"cover sent for {aid} ({len(art)} bytes)")
                 await self.send(
                     {
                         "Session": 2,
@@ -281,7 +305,7 @@ class AtcSession:
                 )
 
 
-def permanent_path(taken_paths: set) -> str:
+def permanent_path(taken_paths: set[str]) -> str:
     while True:
         folder, name = random.randrange(50), "".join(random.choice(string.ascii_uppercase) for _ in range(4))
         p = f"iTunes_Control/Music/F{folder:02d}/{name}.mp3"

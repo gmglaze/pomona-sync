@@ -37,6 +37,11 @@ jobs:
         run: python -m ruff check pomona tools tests
       - name: Ruff format (the code stays as ruff format writes it)
         run: python -m ruff format --check pomona tools tests
+      - name: mypy, the type check (strict on pomona.core; the settings are in pyproject.toml)
+        # mypy reads the types mutagen, Pillow and cryptography ship, so the app's own requirements come first
+        run: |
+          python -m pip install -r requirements.txt
+          python -m mypy
       - name: Bandit, the security lint (each skip is explained in pyproject.toml)
         run: python -m bandit -c pyproject.toml -r pomona -q
 

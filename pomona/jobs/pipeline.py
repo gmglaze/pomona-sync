@@ -19,9 +19,16 @@ import logging
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from .. import config, library
 from ..core import plan
+from ..core.ipodsession import Ipod
+from ..core.models import Afc, Asset, LibraryStats, Operation, SyncSummary
+from .model import Job
+
+if TYPE_CHECKING:
+    from .manager import Manager
 
 log = logging.getLogger(__name__)
 
@@ -31,8 +38,8 @@ class Ops:
     """What a job sends in its session: the operations (the first is the database's own info op) and the files
     they need, by track."""
 
-    ops: list
-    assets: dict = field(default_factory=dict)
+    ops: list[Operation]
+    assets: dict[str, Asset] = field(default_factory=dict)
 
 
 @dataclass
@@ -43,7 +50,7 @@ class Check:
 
     summary: str
     ok: bool = True
-    problems: list | None = None
+    problems: list[str] | None = None
 
 
 class DeviceJob:
@@ -52,37 +59,37 @@ class DeviceJob:
 
     backup = True  # back up the iPod's database when the session opens (a plain read is not a backup)
 
-    def __init__(self, manager, job):
+    def __init__(self, manager: "Manager", job: Job) -> None:
         self.manager, self.job = manager, job
-        self.session = None  # what the sync session reported
+        self.session: SyncSummary | None = None  # what the sync session reported
 
-    def say(self, m):
+    def say(self, m: str) -> None:
         self.job.say(m)
 
     def prepare(self) -> None:
         """Before the session opens: check the job's own inputs and do the file work that needs no iPod."""
 
-    async def plan(self, ip) -> Ops | dict:
+    async def plan(self, ip: Ipod) -> Ops | dict[str, object]:
         """Read the session's copy of the iPod (ip.bdir, ip.db) and decide what to send. Raise SyncError to stop
         before anything is sent. A dict instead of Ops is the job's result: there is nothing to send."""
         raise NotImplementedError
 
-    def read_back(self, d: Path):
+    def read_back(self, d: Path) -> object:
         """What verify needs, read from the fresh copy of the iPod's database in d (removed afterwards)."""
 
-    async def verify(self, ip, back) -> Check:
+    async def verify(self, ip: Ipod, back: Any) -> Check:  # back: what this kind's read_back returned
         """What the read-back shows, against what was sent. The pipeline adds the anchor and gives the verdict."""
         raise NotImplementedError
 
-    async def finish(self, ip) -> None:
+    async def finish(self, ip: Ipod) -> None:
         """After the verdict, still in the session."""
 
-    def result(self) -> dict:
+    def result(self) -> dict[str, object]:
         """The job's result once it has sent something."""
         return {}
 
 
-async def run(manager, job, kind: type[DeviceJob]) -> dict:
+async def run(manager: "Manager", job: Job, kind: type[DeviceJob]) -> dict[str, object]:
     """Run one device job of the given kind, start to finish."""
     k = kind(manager, job)
     k.prepare()
@@ -98,7 +105,7 @@ async def run(manager, job, kind: type[DeviceJob]) -> dict:
     return k.result()
 
 
-async def _read_back(manager, ip, k: DeviceJob):
+async def _read_back(manager: "Manager", ip: Ipod, k: DeviceJob) -> tuple[object, str]:
     """A fresh copy of the iPod's database after the session: the job's own read, the anchor, the new snapshot."""
     d = await ip.reread()
     try:
@@ -110,7 +117,7 @@ async def _read_back(manager, ip, k: DeviceJob):
     return back, anchor
 
 
-def _verdict(job, ip, anchor, check: Check):
+def _verdict(job: Job, ip: Ipod, anchor: str, check: Check) -> None:
     """PASS only when the job's own check passed and the anchor did not move; said with what the read-back showed."""
     problems = check.problems
     if problems is not None and anchor != ip.anchor:
@@ -122,7 +129,7 @@ def _verdict(job, ip, anchor, check: Check):
 
 
 # ---- the iPod's library, as the window shows it ------------------------------------------------------------------
-def query(dbdir, sql: str) -> list:
+def query(dbdir: Path, sql: str) -> list[Any]:  # sqlite rows, as the query asks for them
     """Rows from a copy of the iPod's database in dbdir (read from a scratch copy, so the folder is never changed)."""
     c, tmp = plan.open_copy(dbdir)
     try:
@@ -132,7 +139,7 @@ def query(dbdir, sql: str) -> list:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-async def space(ip) -> dict:
+async def space(ip: Ipod) -> dict[str, int]:
     try:
         info = await ip.afc.get_device_info()
         return {"total": int(info.get("FSTotalBytes", 0)), "free": int(info.get("FSFreeBytes", 0))}
@@ -141,7 +148,7 @@ async def space(ip) -> dict:
         return {}
 
 
-async def snapshot(manager, dbdir, ip) -> dict:
+async def snapshot(manager: "Manager", dbdir: Path, ip: Ipod) -> LibraryStats:
     """Build and save the library snapshot from a copy of the iPod's database; returns its stats."""
     snap = library.build_snapshot(dbdir, device=ip.device, space=await space(ip))
     library.save_snapshot(snap)
@@ -149,9 +156,9 @@ async def snapshot(manager, dbdir, ip) -> dict:
     return snap["stats"]
 
 
-async def db_stamp(afc) -> list:
+async def db_stamp(afc: Afc) -> list[tuple[object, str] | None]:
     """Size and time of the iPod's database files: a cheap way to tell whether its library changed."""
-    out = []
+    out: list[tuple[object, str] | None] = []  # (size, time) of each file; None for one it can't stat
     for f in ("iTunes_Control/iTunes/MediaLibrary.sqlitedb", "iTunes_Control/iTunes/MediaLibrary.sqlitedb-wal"):
         try:
             st = await afc.stat(f)

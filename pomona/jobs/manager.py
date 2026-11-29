@@ -15,6 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from .. import config, jobs, library
 from ..core import fsutil
 from ..core.atcsync import SyncError
+from ..core.models import LibrarySnapshot
 from . import kinds, pipeline
 from .model import Job
 
@@ -22,13 +23,19 @@ log = logging.getLogger(__name__)
 
 
 class Manager:
+    _jobs: dict[int, Job]  # the registry (contract C5): id -> job, behind _jobs_lock
+    q: "queue.Queue[Job]"  # the device queue
+    snapshot: LibrarySnapshot | None  # the iPod's library as last read
+    device: dict[str, object]  # connected, name, checked, error (and count): what the window shows
+    db_stamp: list[tuple[object, str] | None]  # the database files' size and time at the last refresh
+
     def __init__(
         self,
-        art: library.ArtFetcher = None,
+        art: library.ArtFetcher | None = None,
         fake_device: bool = False,
         wait_for_device: bool = False,
         keep_queue: bool = False,
-    ):
+    ) -> None:
         """wait_for_device: a job whose turn comes while the iPod is unplugged (or iTunes is open) waits for it instead
         of failing. keep_queue: jobs not yet started are saved, and come back the next time the app starts."""
         self._jobs, self.q, self.art, self.fake = {}, queue.Queue(), art, fake_device
@@ -45,21 +52,21 @@ class Manager:
 
     # ---- the job registry (contract C5): only ever read through a copy -----------------------------------
     @property
-    def jobs(self) -> dict:
+    def jobs(self) -> dict[int, Job]:
         """A copy of the registry (id -> Job), safe to iterate from any thread."""
         with self._jobs_lock:
             return dict(self._jobs)
 
-    def list_jobs(self) -> list:
+    def list_jobs(self) -> list[Job]:
         """Every job the app still holds, oldest first: a copy, safe to iterate from any thread."""
         with self._jobs_lock:
             return sorted(self._jobs.values(), key=lambda j: j.id)
 
-    def get_job(self, job_id: int):
+    def get_job(self, job_id: int) -> Job | None:
         with self._jobs_lock:
             return self._jobs.get(job_id)
 
-    def _register(self, job):
+    def _register(self, job: Job) -> None:
         with self._jobs_lock:
             self._jobs[job.id] = job
             done = [j for j in sorted(self._jobs.values(), key=lambda j: j.id) if j.state not in jobs.ACTIVE]
@@ -67,7 +74,7 @@ class Manager:
                 del self._jobs[j.id]
 
     # ---- a queue that survives restarts --------------------------------------------------------------------
-    def _save_queue(self):
+    def _save_queue(self) -> None:
         if not self.keep_queue:
             return
         with self._qlock:
@@ -81,7 +88,7 @@ class Manager:
             except OSError as e:
                 log.warning("could not save the job queue: %s", e)
 
-    def _restore_queue(self):
+    def _restore_queue(self) -> None:
         f = config.DATA / "queue.json"
         try:
             todo = json.loads(f.read_text(encoding="utf-8")) if f.exists() else []
@@ -111,7 +118,7 @@ class Manager:
         self._save_queue()
         return True
 
-    def _device_ready(self):
+    def _device_ready(self) -> tuple[bool, str | None]:
         if self.fake:
             return True, None
         if jobs.itunes_running():
@@ -119,9 +126,9 @@ class Manager:
         d = self.poll_device() if not self.busy.locked() else self.device
         return bool(d.get("connected")), (None if d.get("connected") else "the iPod isn't plugged in")
 
-    def _await_device(self, job) -> bool:
+    def _await_device(self, job: Job) -> bool:
         """Hold a job until the iPod is plugged in and iTunes is closed. False if it was cancelled meanwhile."""
-        said = None
+        said: str | None = None
         while True:
             if job.cancelled:
                 return False
@@ -163,7 +170,7 @@ class Manager:
         self._run(job)
         return job
 
-    def _worker(self):
+    def _worker(self) -> None:
         """The device queue: one job at a time, for as long as the app runs. Nothing a job does can end it."""
         while True:
             try:
@@ -174,7 +181,7 @@ class Manager:
             except Exception:  # broad on purpose: the device queue must never stop
                 log.exception("job worker: unexpected error (the queue carries on)")
 
-    def _run(self, job: Job):
+    def _run(self, job: Job) -> None:
         try:
             fn = self._job_runner(job)
             if job.device and not self._await_device(job):
@@ -219,7 +226,7 @@ class Manager:
             return lambda: kinds.LOCAL[job.kind](self, job)
         raise ValueError(f"unknown job kind: {job.kind!r}")
 
-    def _clean_up(self, job):
+    def _clean_up(self, job: Job) -> None:
         """A job's working copies go when it ends (a full copy of every album sent used to stay in work forever):
         a dropped selection's staging copies, the cleaned copies of a send or replace, a preview's copies and any
         temporary folder the job registered. Kept only when a failed write-back still needs the cleaned copies."""
@@ -235,7 +242,7 @@ class Manager:
                 log.warning("could not remove the working folder %s: %s", p, e)
 
     # ---- device -----------------------------------------------------------------------------------------
-    def _ipod(self, job, backup=True):
+    def _ipod(self, job: Job, backup: bool = True):  # an Ipod, or the FakeIpod that stands in for one
         d = config.BACKUPS / f"ipod_backup_{job.uid}" if backup else config.SNAP / "db"  # a plain read is not a backup
         if self.fake:
             from ..fakeipod import FakeIpod
@@ -243,7 +250,7 @@ class Manager:
             return FakeIpod(d, job.say)
         return jobs.Ipod(d, job.say)
 
-    def light_check(self):
+    def light_check(self) -> bool:
         """Every few minutes when idle: re-read the library only if the iPod's database changed (e.g. songs
         deleted or played on the iPod itself)."""
         if self.fake or self.busy.locked():
@@ -272,7 +279,7 @@ class Manager:
         return False
 
     # ---- device presence ------------------------------------------------------------------------------------
-    def poll_device(self):
+    def poll_device(self) -> dict[str, object]:
         if self.fake:
             self.device.update(
                 connected=True,
@@ -300,9 +307,10 @@ class Manager:
         self.device["checked"] = time.time()
         return self.device
 
-    def watch(self, every=3.0, auto_refresh=True):
-        def loop():
-            was, last_check = False, time.time()
+    def watch(self, every: float = 3.0, auto_refresh: bool = True) -> None:
+        def loop() -> None:
+            was: object = False  # connected at the last poll
+            last_check = time.time()
             while True:
                 if not self.busy.locked():
                     d = self.poll_device()

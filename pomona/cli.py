@@ -31,24 +31,25 @@ import logging
 import os
 import time
 from pathlib import Path
+from typing import NoReturn
 
 from . import config, jobs
 
 log = logging.getLogger(__name__)  # nothing configures logging here: warnings and worse go to stderr, the rest nowhere
 
 
-def _mgr():
+def _mgr() -> jobs.Manager:
     return jobs.Manager(art=None, fake_device=bool(os.environ.get("POMONA_FAKE")))
 
 
-def _run(m, job):
+def _run(m: jobs.Manager, job: jobs.Job) -> int:
     job.listener = lambda j, line: print(line, flush=True)
     m.run_now(job)
     print(f"-> {job.state}{' ' + job.verdict if job.verdict else ''}{(': ' + job.error) if job.error else ''}")
     return 0 if job.state == "done" and job.verdict in ("PASS", "READY", None) else 1
 
 
-def _fmt(ms):
+def _fmt(ms: float | None) -> str:
     s = int((ms or 0) / 1000)
     return f"{s // 60}:{s % 60:02d}"
 
@@ -153,7 +154,7 @@ def _parser():
     return ap
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int | None:
     a = _parser().parse_args(argv)
     return getattr(a, "func", _cmd_ui)(a)  # no subcommand: open the window
 
@@ -161,15 +162,15 @@ def main(argv=None):
 # ---- one function per subcommand: a is the parsed command line, the return value the exit code ----------------
 
 
-def _cmd_selfcheck(a):
+def _cmd_selfcheck(a: argparse.Namespace) -> int:
     return _selfcheck(a.out)
 
 
-def _cmd_restore_tags(a):
+def _cmd_restore_tags(a: argparse.Namespace) -> int:
     return _restore_tags(a.where, a.only, a.yes, a.into)
 
 
-def _cmd_ui(a):
+def _cmd_ui(a: argparse.Namespace) -> int | None:
     from .app import run
 
     return run(
@@ -179,7 +180,7 @@ def _cmd_ui(a):
     )
 
 
-def _cmd_serve(a):
+def _cmd_serve(a: argparse.Namespace) -> NoReturn:
     from .inbox import Inbox
     from .server import App, serve
 
@@ -208,11 +209,11 @@ def _cmd_status(a):
     return 0
 
 
-def _cmd_refresh(a):
+def _cmd_refresh(a: argparse.Namespace) -> int:
     return _run(_mgr(), jobs.Job("refresh", "Read the iPod's library", {}))
 
 
-def _cmd_list(a):
+def _cmd_list(a: argparse.Namespace) -> int:
     s = _mgr().snapshot or {}
     if not s:
         print("no library snapshot yet: run 'pomona refresh'")
@@ -253,7 +254,7 @@ def _album_line(x):
     return f"{x['album'][:44]:44s}  {x['album_artist'][:26]:26s}  {x['tracks']:3d} tracks{flags}"
 
 
-def _cmd_preview(a):
+def _cmd_preview(a: argparse.Namespace) -> int:
     """`pomona preview`, and `pomona send` without --yes (a dry run)."""
     m = _mgr()
     j = jobs.Job(
@@ -279,7 +280,7 @@ def _print_preview(result):
         print(f"  check: {f}")
 
 
-def _cmd_send(a):
+def _cmd_send(a: argparse.Namespace) -> int:
     if not a.yes:
         return _cmd_preview(a)
     return _run(
@@ -298,7 +299,7 @@ def _cmd_send(a):
     )
 
 
-def _cmd_replace(a):
+def _cmd_replace(a: argparse.Namespace) -> int:
     m = _mgr()
     tid = a.id
     if not tid:
@@ -314,15 +315,15 @@ def _cmd_replace(a):
     return _run(m, jobs.Job("replace", "Replace track", {"file": a.file, "id": tid, "new_date": a.new_date}))
 
 
-def _cmd_flag_explicit(a):
+def _cmd_flag_explicit(a: argparse.Namespace) -> int:
     return _run(_mgr(), jobs.Job("flag_explicit", "Flag explicit and clean songs on the iPod", {}))
 
 
-def _cmd_fix_covers(a):
+def _cmd_fix_covers(a: argparse.Namespace) -> int:
     return _run(_mgr(), jobs.Job("fix_covers", "Find covers for songs without one", {"ids": a.id or []}))
 
 
-def _cmd_audit(a):
+def _cmd_audit(a: argparse.Namespace) -> int:
     """`pomona audit`, and `pomona fix-tags` (which writes only with --yes)."""
     m = _mgr()
     write = a.cmd == "fix-tags" and a.yes
@@ -346,13 +347,13 @@ def _print_tag_changes(result):
             print(f"    {Path(f['folder']).name} / {c['file']}: {'; '.join(c['changes'])}")
 
 
-def _cmd_set_cover(a):
+def _cmd_set_cover(a: argparse.Namespace) -> int:
     m = _mgr()
     img = str(Path(a.image).resolve())
     return _run(m, jobs.Job("fix_covers", "Set covers from an image", {"images": {i: img for i in a.id}}))
 
 
-def _cmd_renumber(a):
+def _cmd_renumber(a: argparse.Namespace) -> int:
     m = _mgr()
     nums = dict(x.split("=", 1) for x in a.pairs)
     return _run(m, jobs.Job("renumber", "Fix track numbers", {"numbers": nums}))
@@ -377,7 +378,7 @@ def _cmd_remove_duplicates(a):
     return _run(m, jobs.Job("remove", "Remove duplicate copies", {"ids": ids}))
 
 
-def _cmd_remove(a):
+def _cmd_remove(a: argparse.Namespace) -> int:
     m = _mgr()
     hits = _find(m.snapshot or {"songs": []}, album=a.album, track=a.track, title=a.title, ids=set(a.id or []))
     if not (a.id or a.album or a.title):
@@ -396,7 +397,7 @@ def _cmd_remove(a):
     return _run(m, jobs.Job("remove", "Remove tracks", {"ids": [t["id"] for t in hits]}))
 
 
-def _restore_tags(where, only=None, apply=False, into=None):
+def _restore_tags(where: str, only: str | None = None, apply: bool = False, into: str | None = None) -> int:
     from .core import tagwriteback
 
     try:
@@ -421,7 +422,7 @@ def _restore_tags(where, only=None, apply=False, into=None):
     return 0 if all(r["action"] != "skip" for r in out) else 1
 
 
-def _selfcheck(out=None):
+def _selfcheck(out: str | None = None) -> int:
     """Import every module the app loads when it talks to a device,
     so a build that left one out fails before release."""
     import importlib

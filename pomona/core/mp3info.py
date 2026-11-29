@@ -4,6 +4,9 @@ Counting follows the rustunes write-up of Apple's rule (docs/06 section 13.1):
 an 'Info' (CBR) header frame is counted, a 'Xing' or 'VBRI' header frame is not."""
 
 from pathlib import Path
+from typing import TypedDict
+
+from .models import Mp3Info
 
 BR = {
     1: [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320],
@@ -13,14 +16,25 @@ SR = {3: [44100, 48000, 32000], 2: [22050, 24000, 16000], 0: [11025, 12000, 8000
 FMT = {3: 301, 2: 302, 0: 303}
 
 
-def _id3_end(b):
+class _Header(TypedDict):
+    """One MPEG frame header: version, bit rate (kbps), sample rate, frame length, mono, samples per frame."""
+
+    ver: int
+    br: int
+    sr: int
+    len: int
+    mono: bool
+    spf: int
+
+
+def _id3_end(b: bytes) -> int:
     if b[:3] != b"ID3":
         return 0
     size = (b[6] << 21) | (b[7] << 14) | (b[8] << 7) | b[9]
     return 10 + size + (10 if b[5] & 0x10 else 0)
 
 
-def _hdr(b, pos):
+def _hdr(b: bytes, pos: int) -> _Header | None:
     if pos + 4 > len(b):
         return None
     h = int.from_bytes(b[pos : pos + 4], "big")
@@ -41,14 +55,14 @@ def _hdr(b, pos):
     return {"ver": ver, "br": br, "sr": sr, "len": length, "mono": mode == 3, "spf": 1152 if ver == 3 else 576}
 
 
-def _locks(b, pos, h, end):
+def _locks(b: bytes, pos: int, h: _Header, end: int) -> bool:
     """The first frame counts only if the next header follows right after it (or the audio ends there), so a stray
     sync in junk before the audio can't set the file's format."""
     nxt = _hdr(b, pos + h["len"]) if pos + h["len"] < end else h
     return nxt is not None and (nxt["ver"], nxt["sr"]) == (h["ver"], h["sr"])
 
 
-def analyse(path):
+def analyse(path: str | Path) -> Mp3Info:
     b = Path(path).read_bytes()
     pos = _id3_end(b)
     end = len(b)

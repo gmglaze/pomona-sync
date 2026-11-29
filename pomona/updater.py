@@ -32,12 +32,15 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
+from typing import TypedDict
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from . import __version__, config
 from .core import fsutil
+from .core.models import JSONObject
 
 log = logging.getLogger(__name__)
 DEFAULT_REPO = "gmglaze/pomona-sync"
@@ -79,7 +82,7 @@ def current_version() -> str:
         return __version__
 
 
-def parse(v: str):
+def parse(v: str | None) -> tuple[int, int, int, int, int] | None:
     """'v1.2.3', '1.2.3-rc.4' -> a tuple that sorts correctly: a release candidate sorts before its final release."""
     m = re.match(r"v?(\d+)\.(\d+)\.(\d+)(?:-rc\.?(\d+))?$", (v or "").strip())
     if not m:
@@ -88,7 +91,7 @@ def parse(v: str):
     return (int(a), int(b), int(c), 0 if rc else 1, int(rc or 0))
 
 
-def pick(releases: list, channel: str):
+def pick(releases: list[JSONObject], channel: str) -> JSONObject | None:  # GitHub's release objects
     """The newest release this channel may install that carries the installer, its checksum and its signature,
     or None."""
     best = None
@@ -111,7 +114,7 @@ def frozen() -> bool:
     return bool(getattr(sys, "frozen", False))
 
 
-def source_only_env(name: str):
+def source_only_env(name: str) -> str | None:
     """A test-only environment variable; None in an installed (frozen) build, so nothing set outside the app can
     point it at another repo or change how it updates."""
     return None if frozen() else os.environ.get(name)
@@ -141,7 +144,7 @@ def _b64(text: str, size: int, what: str) -> bytes:
     return raw
 
 
-def public_key(line=None):
+def public_key(line: str | None = None) -> tuple[bytes, Ed25519PublicKey]:
     """(key id, Ed25519PublicKey) from a minisign public key line: base64 of "Ed", an 8-byte key id, 32 key bytes."""
     line = PUBLIC_KEY if line is None else line
     if line == NO_KEY:
@@ -163,7 +166,11 @@ def key_ready() -> bool:
         return False
 
 
-def read_signature(text: str) -> dict:
+# The parts of a .minisig file ("global" is a keyword, hence this spelling)
+_Signature = TypedDict("_Signature", {"key_id": bytes, "sig": bytes, "trusted": str, "global": bytes})
+
+
+def read_signature(text: str) -> _Signature:
     """The parts of a .minisig file: untrusted comment, "ED" + key id + signature, trusted comment, global signature."""
     lines = (text or "").replace("\r\n", "\n").split("\n")
     if len(lines) < 4 or not lines[0].startswith("untrusted comment: ") or not lines[2].startswith("trusted comment: "):
@@ -190,7 +197,7 @@ def current_channel() -> str:
     return "staging" if config.settings().get("update_channel") == "staging" else "production"
 
 
-def trusted_keys(tag: str, channel: str | None = None) -> dict:
+def trusted_keys(tag: str, channel: str | None = None) -> dict[bytes, Ed25519PublicKey]:
     """key id -> Ed25519PublicKey for the keys that may sign release `tag` on this channel: the release key always,
     the staging key only for a release candidate on the staging channel. Raises SignatureError without a release key."""
     key_id, key = public_key(PUBLIC_KEY)
@@ -201,7 +208,7 @@ def trusted_keys(tag: str, channel: str | None = None) -> dict:
     return keys
 
 
-def verify_signature(signature_text: str, tag: str, channel: str | None = None):
+def verify_signature(signature_text: str, tag: str, channel: str | None = None) -> tuple[_Signature, Ed25519PublicKey]:
     """Everything about a .minisig that can be checked without the file: a key this copy trusts for `tag`
     (trusted_keys), its signature over the trusted comment, and that comment naming Pomona-Setup.exe and `tag`. So a
     release signed with an untrusted key, or for another release, is refused before its installer is downloaded.
@@ -258,14 +265,21 @@ def _mb(n: int) -> str:
 
 
 class Updater:
-    def __init__(self, busy=lambda: False, exit_app=None):
+    state: str  # idle, checking, available, downloading, ready, error
+    latest: JSONObject | None  # GitHub's newest release for this channel
+    error: str | None
+    checked: float | None
+    progress: int  # percent of a download
+
+    def __init__(self, busy: Callable[[], bool] = lambda: False, exit_app: Callable[[], object] | None = None) -> None:
         self.busy, self.exit_app = busy, exit_app or (lambda: os._exit(0))
         self.state, self.latest, self.error, self.checked, self.progress = "idle", None, None, None, 0
         self.apply_when_idle = False
         self._lock = threading.Lock()
         self._wake = threading.Event()
         self._said_no_key = False
-        self._failed = {}  # tag -> (published checksum, signature) of a download that failed: not fetched again
+        # tag -> (published checksum, signature's hash, why) of a download that failed: not fetched again
+        self._failed: dict[str, tuple[str, str, str]] = {}
         DIR.mkdir(parents=True, exist_ok=True)
 
     # ---- settings ----

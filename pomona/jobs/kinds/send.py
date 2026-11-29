@@ -6,17 +6,30 @@ The folder is prepared before the session opens (the catalogue and lyrics checks
 it is planned against the session's fresh backup, sent, read back and checked track by track, and on a PASS the
 cleaned tags are written back to the folder."""
 
+from collections.abc import Callable, Mapping
 from functools import partial
 from pathlib import Path
+from typing import cast
 
 from ... import config, jobs, syncplan
 from ...core import cover, plan
 from ...core.atcsync import SyncError
+from ...core.ipodsession import Ipod
+from ...core.models import (
+    AlbumPlan,
+    Asset,
+    IpodDb,
+    IpodRow,
+    Operation,
+    PlanAction,
+    SendTrack,
+    WriteBackResult,
+)
 from .. import album
 from ..pipeline import Check, DeviceJob, Ops, snapshot
 
 
-def _took(k, t, r) -> bool:
+def _took(k: str, t: IpodRow, r: SendTrack) -> bool:
     """Whether field k of an in-place update shows on the iPod's track t, from the cleaned copy r."""
     if k == "cover":
         return bool(t.get("art_token"))
@@ -26,7 +39,22 @@ def _took(k, t, r) -> bool:
 
 
 class Send(DeviceJob):
-    def prepare(self):
+    folder: Path  # the album folder dropped
+    work: Path  # the cleaned copies
+    genre: album.LibraryGenre
+    src: Path  # what the checks read: the folder, or a selection's staging copy
+    prep: album.Prepared | None  # None until the session's fresh backup supplies a genre (see prepare)
+    ip_rows: list[IpodRow]  # the album on the iPod, before
+    pl: AlbumPlan
+    rebuild: bool
+    alloc: Callable[[], int]
+    by_path: dict[str, SendTrack]
+    expect_gone: set[int]  # sync ids the session removes
+    kinds: dict[str, int]  # operation -> how many sent
+    problems: list[str]
+    wb: list[WriteBackResult] | None  # the write-back's report
+
+    def prepare(self) -> None:
         self.folder = Path(self.job.params["folder"])
         if not self.folder.is_dir():
             raise SyncError(f"not a folder: {self.folder}")
@@ -40,7 +68,7 @@ class Send(DeviceJob):
                 raise
             self.prep = None  # checked again in the session, with the genre from its fresh backup
 
-    async def plan(self, ip):
+    async def plan(self, ip: Ipod) -> Ops | dict[str, object]:
         job = self.job
         if not self.genre.holds(ip.bdir) or self.prep is None:
             fresh = partial(jobs.library_genre, ip.bdir)
@@ -53,7 +81,8 @@ class Send(DeviceJob):
         self.alloc = plan.art_id_allocator(ip.db, ip.artdb_next, state_file=config.state_file())
         self.by_path = {r["path"]: r for r in self.prep.rows}
         self.expect_gone = set()
-        ops, assets = [plan.db_info_op(ip.db)], {}
+        ops: list[Operation] = [plan.db_info_op(ip.db)]
+        assets: dict[str, Asset] = {}
         if pl["mode"] == "new" or self.rebuild:
             self._plan_album(ip.db, ops, assets)
         else:
@@ -64,24 +93,28 @@ class Send(DeviceJob):
             await snapshot(self.manager, ip.bdir, ip)
             return {"plan": pl, "ops": 0}
         for a in assets.values():
-            if a.get("audio") and await ip.afc.exists(a["audio"][1]):
-                raise SyncError(f"permanent path already exists: {a['audio'][1]}")
+            if (audio := a.get("audio")) and await ip.afc.exists(audio[1]):
+                raise SyncError(f"permanent path already exists: {audio[1]}")
         self._say_sending(ops, assets)
         return Ops(ops, assets)
 
-    def _plan_album(self, db, ops, assets):
+    def _prepared(self) -> album.Prepared:
+        """The album as prepared: plan() has made sure of it (prepare leaves None only for plan to check again)."""
+        return cast(album.Prepared, self.prep)
+
+    def _plan_album(self, db: IpodDb, ops: list[Operation], assets: dict[str, Asset]) -> None:
         """The whole album, as a new one: either it isn't on the iPod yet, or it is rebuilt there as one album."""
-        rep, ip_rows, carry = self.prep.rep, self.ip_rows, {}
+        rep, ip_rows, carry = self._prepared().rep, self.ip_rows, {}
         if self.rebuild:
             self.say(
                 f"rebuilding '{rep['album']}' as ONE album ({len(ip_rows)} tracks on the iPod"
                 + (", currently split" if not self.pl["album_id"] else "")
                 + "); dates added and plays are kept"
             )
-            old_by_n = {}
+            old_by_n: dict[int | None, IpodRow] = {}
             for t in ip_rows:
                 old_by_n.setdefault(t["track"], t)
-            for r in self.prep.rows:
+            for r in self._prepared().rows:
                 o = old_by_n.get(r["track"])
                 if o:
                     carry[r["path"]] = jobs._carry(o)
@@ -89,11 +122,11 @@ class Send(DeviceJob):
             self.expect_gone = {t["sync_id"] for t in ip_rows}
         elif any(a[1] == rep["album"] and a[2] == rep["album_artist"] and a[4] > 0 for a in db["albums"]):
             raise SyncError(f"'{rep['album']}' is already on the iPod")
-        ins, a2, _meta = plan.plan_inserts(db, self.prep.rows, art_alloc=self.alloc, carry=carry)
+        ins, a2, _meta = plan.plan_inserts(db, self._prepared().rows, art_alloc=self.alloc, carry=carry)
         ops += ins[1:]
         assets.update(a2)
 
-    def _plan_changes(self, db, ops, assets):
+    def _plan_changes(self, db: IpodDb, ops: list[Operation], assets: dict[str, Asset]) -> None:
         """The changes to the album already on the iPod: deletes, new and replaced songs, then in-place updates."""
         acts = self.pl["actions"]
         old = {t["sync_id"]: t for t in self.ip_rows}
@@ -104,7 +137,14 @@ class Send(DeviceJob):
         self._plan_inserts(db, acts, old, ops, assets)
         ops += [self._update_op(a, assets) for a in acts if a["action"] == "update"]
 
-    def _plan_inserts(self, db, acts, old, ops, assets):
+    def _plan_inserts(
+        self,
+        db: IpodDb,
+        acts: list[PlanAction],
+        old: Mapping[int, IpodRow],
+        ops: list[Operation],
+        assets: dict[str, Asset],
+    ) -> None:
         """New and replaced songs, into the album already on the iPod (a replaced song keeps its date and plays)."""
         new_rows = [self.by_path[a["path"]] for a in acts if a["action"] in ("add", "replace")]
         if not new_rows:
@@ -117,9 +157,10 @@ class Send(DeviceJob):
         ops += ins[1:]
         assets.update(a2)
 
-    def _update_op(self, a, assets):
+    def _update_op(self, a: PlanAction, assets: dict[str, Asset]) -> Operation:
         """One in-place update: the fields the plan found changed, from the cleaned copy (a new cover is sent)."""
-        r, item, f = self.by_path[a["path"]], {}, a["fields"]
+        r, f = self.by_path[a["path"]], a["fields"]
+        item: dict[str, object] = {}
         if "title" in f:
             item.update(title=r["title"], sort_name=r["sort_title"] or r["title"])
         if "artist" in f:
@@ -130,25 +171,26 @@ class Send(DeviceJob):
         if "content_rating" in f:
             item["content_rating"] = r["content_rating"]
         if f.get("cover"):
-            jpg, _ = cover.normalise(cover.front_cover(Path(r["path"]).read_bytes()))  # WP15: file I/O in the session
+            art = cast(bytes, cover.front_cover(Path(r["path"]).read_bytes()))  # WP15: file I/O in the session
+            jpg, _ = cover.normalise(art)  # (planned only for a copy with a cover)
             item.update(artwork_cache_id=self.alloc(), artwork_checksum=len(jpg) + 1)
             assets[str(a["ipod_id"])] = {"audio": None, "art": jpg}
         return {"operation": "update_track", "pid": int(a["ipod_id"]), "item": item}
 
-    def _say_sending(self, ops, assets):
+    def _say_sending(self, ops: list[Operation], assets: dict[str, Asset]) -> None:
         self.kinds = {}
         for o in ops[1:]:
             self.kinds[o["operation"]] = self.kinds.get(o["operation"], 0) + 1
-        audio = [Path(a["audio"][0]).stat().st_size for a in assets.values() if a.get("audio")]  # WP15: file I/O
+        audio = [Path(x[0]).stat().st_size for a in assets.values() if (x := a.get("audio"))]  # WP15: file I/O
         self.say(f"sending: {self.kinds} ({sum(audio) // 1048576} MB of audio)")
 
-    def read_back(self, d):
-        rep = self.prep.rep
+    def read_back(self, d: Path) -> tuple[list[IpodRow], list[int]]:
+        rep = self._prepared().rep
         after = syncplan.ipod_album(d, rep["album"], rep["album_artist"])
         on_ipod = {t["sync_id"] for t in plan.find_items(d)}
         return after, [s for s in self.expect_gone if s in on_ipod]
 
-    async def verify(self, ip, back):
+    async def verify(self, ip: Ipod, back: tuple[list[IpodRow], list[int]]) -> Check:
         after, leftover = back
         albums = len({t["album_pid"] for t in after})
         problems = [f"{albums} albums"] if albums != 1 else []
@@ -159,17 +201,18 @@ class Send(DeviceJob):
             problems += self._update_problems(after)
         self.problems = problems
         return Check(
-            f"on the iPod: '{self.prep.rep['album']}' {len(after)} tracks in {albums} album(s); "
+            f"on the iPod: '{self._prepared().rep['album']}' {len(after)} tracks in {albums} album(s); "
             f"covers {sum(1 for t in after if t['art_token'])}/{len(after)}",
             problems=problems,
         )
 
-    def _track_problems(self, after):
+    def _track_problems(self, after: list[IpodRow]) -> list[str]:
         """Each song of the folder is on the iPod once, with its title, and with a cover if it has one."""
-        got, problems = {}, []
+        got: dict[int | None, list[IpodRow]] = {}
+        problems: list[str] = []
         for t in after:
             got.setdefault(t["track"], []).append(t)
-        for n, r in {r["track"]: r for r in self.prep.rows}.items():
+        for n, r in {r["track"]: r for r in self._prepared().rows}.items():
             g = got.get(n, [])
             if len(g) != 1:
                 problems.append(f"#{n}: {len(g)} tracks")
@@ -180,7 +223,7 @@ class Send(DeviceJob):
                 problems.append(f"#{n}: no cover")
         return problems
 
-    def _update_problems(self, after):
+    def _update_problems(self, after: list[IpodRow]) -> list[str]:
         by_id, problems = {t["sync_id"]: t for t in after}, []
         for a in self.pl["actions"]:
             if a["action"] != "update":
@@ -192,18 +235,19 @@ class Send(DeviceJob):
             problems += [f"#{a['n']}: {k} did not update" for k in a["fields"] if not _took(k, t, r)]
         return problems
 
-    async def finish(self, ip):
+    async def finish(self, ip: Ipod) -> None:
         self.wb = None
-        if self.job.verdict == "PASS" and self.prep.rules.get("write_back_to_source", True):
-            self.wb = album.write_back(self.job, self.work, self.folder, self.prep.names, "the files and send")
+        prep = self._prepared()
+        if self.job.verdict == "PASS" and prep.rules.get("write_back_to_source", True):
+            self.wb = album.write_back(self.job, self.work, self.folder, prep.names, "the files and send")
 
-    def result(self):
+    def result(self) -> dict[str, object]:
         return {
             "plan": self.pl,
             "ops": self.kinds,
             "session": self.session,
             "problems": self.problems,
             "write_back": self.wb,
-            "tag_report": self.prep.rep,
-            "checks": {k: self.prep.checks.get(k) for k in ("flags", "notes")},
+            "tag_report": self._prepared().rep,
+            "checks": {k: self._prepared().checks.get(k) for k in ("flags", "notes")},
         }

@@ -12,16 +12,30 @@ A title or filename already carrying EXPLICIT or CLEAN keeps it.
 import logging
 import re
 import urllib.request
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
+from typing import cast
 
 from . import catalog, lyricscheck, tagclean
+from .models import (
+    AlbumChecks,
+    CatalogQuery,
+    CatalogResult,
+    CleanOptions,
+    GenreLookup,
+    JSONObject,
+    LocalTrack,
+    Log,
+    LyricsResult,
+    TagPlan,
+)
 from .mp3info import analyse
 
 logger = logging.getLogger(__name__)  # not "log": the functions here take log, the job's progress lines
 
 
-def local_tracks(folder: Path) -> list:
-    out = []
+def local_tracks(folder: Path) -> list[LocalTrack]:
+    out: list[LocalTrack] = []
     for f in sorted(Path(folder).glob("*.mp3")):
         t = tagclean.read_tags(f)
         trk = tagclean._txt(t, "TRCK") or ""
@@ -44,8 +58,13 @@ def _first_artist(a: str) -> str:
 
 
 def decide(
-    src: Path, rules: dict, genre_arg: str | None = None, library_genre=None, cache_dir: Path | None = None, log=print
-):
+    src: Path,
+    rules: JSONObject,
+    genre_arg: str | None = None,
+    library_genre: GenreLookup | None = None,
+    cache_dir: Path | None = None,
+    log: Log = print,
+) -> tuple[CleanOptions, AlbumChecks]:
     """The album's cleaner options and findings: 1. Apple's catalogue (titles, explicit flags, a missing cover),
     2. the lyrics screen, 3. the genre. Returns (options for tagclean.clean_album, summary for the report)."""
     src = Path(src)
@@ -53,7 +72,7 @@ def decide(
     p0 = tagclean.plan_album(src)
     local = local_tracks(src)
     kp, cr, lr = rules.get("kpop", {}), rules.get("catalog", {}), rules.get("lyrics_check", {})
-    f = {"catalog": None, "titles": {}, "explicit": [], "flags": [], "notes": [], "lyrics": {}}
+    f: AlbumChecks = {"catalog": None, "titles": {}, "explicit": [], "flags": [], "notes": [], "lyrics": {}}
     names = [p0["album_artist"], p0["album"]] + [t["artist"] for t in local] + [t["title"] for t in local]
     korean = tagclean.is_korean(names, kp.get("artists", []))
 
@@ -65,7 +84,7 @@ def decide(
     cat, lookups = _ask_catalogue(p0, local, cr, per_track, cache_dir, log)
     f["catalog"] = cat
     if cat and cat["ok"]:
-        korean = _log_catalogue_match(cat, p0, local, lookups, per_track, f, log) or korean
+        korean = _log_catalogue_match(cat, p0, local, lookups or [], per_track, f, log) or korean
         korean = _catalogue_titles_and_flags(cat, local, cr, per_track, f) or korean
         if not per_track:  # a missing cover: Apple's 600x600 one, album mode only (an exact album match)
             _fetch_missing_cover(cat, local, cr, f, log)
@@ -77,13 +96,28 @@ def decide(
 
     # 3. genre
     genre = _genre(p0, local, kp, korean, cat, per_track, genre_arg, library_genre, log)
-    return _cleaner_options(rules, p0, f, genre, per_track), {k: v for k, v in f.items() if k != "cover_jpeg"}
+    summary: AlbumChecks = {  # the findings without the cover's bytes
+        "catalog": f["catalog"],
+        "titles": f["titles"],
+        "explicit": f["explicit"],
+        "flags": f["flags"],
+        "notes": f["notes"],
+        "lyrics": f["lyrics"],
+    }
+    return _cleaner_options(rules, p0, f, genre, per_track), summary
 
 
 REMIX = re.compile(r"\b(remix|rmx|edit|flip|bootleg|mashup|vip mix|extended mix|club mix|dub)\b", re.I)
 
 
-def _ask_catalogue(p0: dict, local: list, cr: dict, per_track: bool, cache_dir: Path, log):
+def _queries(tracks: list[LocalTrack]) -> list[CatalogQuery]:
+    """The tracks as the catalogue matches them. Asked only when every track has a number (_ask_catalogue)."""
+    return cast("list[CatalogQuery]", tracks)
+
+
+def _ask_catalogue(
+    p0: TagPlan, local: list[LocalTrack], cr: JSONObject, per_track: bool, cache_dir: Path, log: Log
+) -> tuple[CatalogResult | None, list[LocalTrack] | None]:
     """(Apple's answer, the tracks asked about); (None, None) when the catalogue is off or the folder lacks an album
     artist or a track number. A download batch (per_track) is looked up track by track, without its DJ remixes."""
     if not (cr.get("enabled", True) and p0["album_artist"] and all(t["n"] for t in local)):
@@ -95,25 +129,33 @@ def _ask_catalogue(p0: dict, local: list, cr: dict, per_track: bool, cache_dir: 
             "(DJ remixes and edits aren't in Apple's catalogue)"
         )
     cat = (
-        catalog.lookup_tracks(lookups, cache_dir, cr.get("country", "us"))
+        catalog.lookup_tracks(_queries(lookups), cache_dir, cr.get("country", "us"))
         if per_track or not p0["album"]
-        else catalog.lookup_album(p0["album_artist"], p0["album"], local, cache_dir, cr.get("country", "us"))
+        else catalog.lookup_album(p0["album_artist"], p0["album"], _queries(local), cache_dir, cr.get("country", "us"))
     )
     if not cat["ok"]:
         log(f"Apple catalogue: {cat['reason']}; carrying on with the local rules")
     return cat, lookups
 
 
-def _nn(n) -> str:
+def _nn(n: object) -> str:
     """A track number as two digits, or "--" for a track without one (the cleaner refuses it later, by name)."""
     return f"{n:02d}" if isinstance(n, int) else "--"
 
 
-def _numbers(ns) -> str:
+def _numbers(ns: Iterable[int | None]) -> str:
     return ", ".join(_nn(n) for n in ns)
 
 
-def _log_catalogue_match(cat: dict, p0: dict, local: list, lookups: list, per_track: bool, f: dict, log) -> bool:
+def _log_catalogue_match(
+    cat: CatalogResult,
+    p0: TagPlan,
+    local: list[LocalTrack],
+    lookups: Sequence[LocalTrack],
+    per_track: bool,
+    f: AlbumChecks,
+    log: Log,
+) -> bool:
     """Log what Apple matched; in album mode also note its other tracks and a different year. True when Apple
     files the album under K-Pop."""
     if per_track:
@@ -137,7 +179,9 @@ def _log_catalogue_match(cat: dict, p0: dict, local: list, lookups: list, per_tr
     return c.get("genre") == "K-Pop"
 
 
-def _catalogue_titles_and_flags(cat: dict, local: list, cr: dict, per_track: bool, f: dict) -> bool:
+def _catalogue_titles_and_flags(
+    cat: CatalogResult, local: list[LocalTrack], cr: JSONObject, per_track: bool, f: AlbumChecks
+) -> bool:
     """Apple's official titles, and the explicit policy: EXPLICIT is added only when Apple sells just an explicit
     edition; with a clean edition too, or in a download batch, the track is flagged for the explicit detector.
     True when a batch track is K-Pop on Apple."""
@@ -168,16 +212,16 @@ def _catalogue_titles_and_flags(cat: dict, local: list, cr: dict, per_track: boo
     return korean
 
 
-def _fetch_missing_cover(cat: dict, local: list, cr: dict, f: dict, log):
+def _fetch_missing_cover(cat: CatalogResult, local: list[LocalTrack], cr: JSONObject, f: AlbumChecks, log: Log) -> None:
     """No track has a cover: fetch Apple's 600x600 one into f["cover_jpeg"], or note why it couldn't be."""
     if not (
         cr.get("fetch_missing_cover", True)
         and not any(t["has_cover"] for t in local)
-        and cat["collection"].get("artwork600")
+        and (url := cat["collection"].get("artwork600"))
     ):
         return
     try:
-        req = urllib.request.Request(cat["collection"]["artwork600"], headers={"User-Agent": catalog.UA})
+        req = urllib.request.Request(url, headers={"User-Agent": catalog.UA})
         with urllib.request.urlopen(req, timeout=15) as r:
             f["cover_jpeg"] = r.read()
         log(f"no cover in the files; using Apple's 600x600 cover ({len(f['cover_jpeg']) // 1024} KB)")
@@ -186,13 +230,21 @@ def _fetch_missing_cover(cat: dict, local: list, cr: dict, f: dict, log):
         logger.debug("Apple's cover for %r could not be fetched: %s", cat["collection"].get("name"), e)
 
 
-def _lyrics_screen(local: list, p0: dict, cat, per_track: bool, cache_dir: Path, f: dict, log):
+def _lyrics_screen(
+    local: list[LocalTrack],
+    p0: TagPlan,
+    cat: CatalogResult | None,
+    per_track: bool,
+    cache_dir: Path,
+    f: AlbumChecks,
+    log: Log,
+) -> None:
     """Look up each track's published lyrics (counts of strong and mild words only) and flag strong ones Apple
     doesn't mark explicit."""
     album_for_lyrics = cat["collection"]["name"] if cat and cat["ok"] and not per_track else ""
     found = strong_tracks = 0
     for t in local:
-        title = f["titles"].get(t["n"], t["title"])
+        title = f["titles"].get(t["n"], t["title"]) if t["n"] is not None else t["title"]
         artist = _first_artist(t["artist"]) if per_track else (p0["album_artist"] or _first_artist(t["artist"]))
         r = lyricscheck.check(artist, title, album_for_lyrics, t["duration"], cache_dir)
         f["lyrics"][t["n"]] = {k: r.get(k) for k in ("found", "instrumental", "strong", "mild", "labels", "error")}
@@ -209,7 +261,7 @@ def _lyrics_screen(local: list, p0: dict, cat, per_track: bool, cache_dir: Path,
     )
 
 
-def _strong_lyrics(t: dict, title: str, r: dict, f: dict):
+def _strong_lyrics(t: LocalTrack, title: str, r: LyricsResult, f: AlbumChecks) -> None:
     """A track whose published lyrics have strong words: a note if this copy is marked CLEAN, else a flag for the
     explicit detector unless it is EXPLICIT already (marked, or added from the catalogue) or flagged already."""
     if re.search(r"\bCLEAN\s*$", t["title"]):
@@ -228,7 +280,7 @@ def _strong_lyrics(t: dict, title: str, r: dict, f: dict):
         )
 
 
-def _log_explicit(f: dict, log):
+def _log_explicit(f: AlbumChecks, log: Log) -> None:
     log(
         f"explicit: EXPLICIT added to {len(f['explicit'])} track(s)"
         + (f" ({_numbers(f['explicit'])})" if f["explicit"] else "")
@@ -240,12 +292,22 @@ def _log_explicit(f: dict, log):
         log(f"  note: {x}")
 
 
-def _genre(p0: dict, local: list, kp: dict, korean: bool, cat, per_track: bool, genre_arg, library_genre, log):
+def _genre(
+    p0: TagPlan,
+    local: list[LocalTrack],
+    kp: JSONObject,
+    korean: bool,
+    cat: CatalogResult | None,
+    per_track: bool,
+    genre_arg: str | None,
+    library_genre: GenreLookup | None,
+    log: Log,
+) -> str | None:
     """The album's genre for the cleaner, or None to keep each track's own: the one asked for, else the files'
     (Asian Music becomes K-Pop for a Korean act), else the library's usual one for the artist, else Apple's."""
     korean = korean and not per_track  # a download batch mixes acts: no album-wide K-Pop
 
-    def kpop(g):  # 'Asian Music' -> K-Pop only for Korean acts
+    def kpop(g: str | None) -> str | None:  # 'Asian Music' -> K-Pop only for Korean acts
         return "K-Pop" if g in kp.get("from_genres", []) and korean else g
 
     genre = genre_arg
@@ -263,7 +325,15 @@ def _genre(p0: dict, local: list, kp: dict, korean: bool, cat, per_track: bool, 
     return genre
 
 
-def _genre_missing(p0: dict, kpop, korean: bool, cat, per_track: bool, library_genre, log):
+def _genre_missing(
+    p0: TagPlan,
+    kpop: Callable[[str | None], str | None],
+    korean: bool,
+    cat: CatalogResult | None,
+    per_track: bool,
+    library_genre: GenreLookup | None,
+    log: Log,
+) -> str | None:
     """No track has a genre: the library's usual one for this artist, else K-Pop for a Korean act, else Apple's."""
     lib, _seen = library_genre(p0["album_artist"] or "") if library_genre else (None, [])
     apple = cat["collection"]["genre"] if cat and cat["ok"] and not per_track else None
@@ -277,9 +347,11 @@ def _genre_missing(p0: dict, kpop, korean: bool, cat, per_track: bool, library_g
     return genre
 
 
-def _cleaner_options(rules: dict, p0: dict, f: dict, genre, per_track: bool) -> dict:
+def _cleaner_options(
+    rules: JSONObject, p0: TagPlan, f: AlbumChecks, genre: str | None, per_track: bool
+) -> CleanOptions:
     """The options tagclean.clean_album takes, from the rules and the findings."""
-    opts = {
+    opts: CleanOptions = {
         "feat_in_title": rules.get("feat_in_title", True),
         "feat_separators": rules.get("feat_separators", [";"]),
         "guest_out_of_artist": rules.get("guest_out_of_artist", True),

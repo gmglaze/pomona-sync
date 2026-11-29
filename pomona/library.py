@@ -16,6 +16,7 @@ from pathlib import Path
 
 from . import config
 from .core import plan
+from .core.models import LibrarySnapshot
 
 log = logging.getLogger(__name__)
 
@@ -23,7 +24,7 @@ ART_BASES = ["iTunes_Control/iTunes/Artwork/Originals", "iTunes_Control/Artwork/
 _MAC = datetime.datetime(2001, 1, 1)
 
 
-def _iso(mac_seconds):
+def _iso(mac_seconds: float | None) -> str | None:
     try:
         return (
             (_MAC + datetime.timedelta(seconds=float(mac_seconds))).isoformat(timespec="seconds") + "Z"
@@ -35,7 +36,9 @@ def _iso(mac_seconds):
         return None
 
 
-def build_snapshot(dbdir: Path, device: dict | None = None, space: dict | None = None) -> dict:
+def build_snapshot(
+    dbdir: Path, device: dict[str, object] | None = None, space: dict[str, int] | None = None
+) -> LibrarySnapshot:
     c, tmp = plan.open_copy(Path(dbdir))
     try:
         rows = c.execute("""
@@ -120,7 +123,7 @@ def build_snapshot(dbdir: Path, device: dict | None = None, space: dict | None =
             }
         )
     albums.sort(key=lambda a: (a["album_artist"].casefold(), a["album"].casefold()))
-    snap = {
+    snap: LibrarySnapshot = {
         "taken": datetime.datetime.now().isoformat(timespec="seconds"),
         "device": device or {},
         "space": space or {},
@@ -162,36 +165,37 @@ def _dupes(ts):
     return out
 
 
-def save_snapshot(snap: dict):
+def save_snapshot(snap: LibrarySnapshot) -> None:
     f = config.SNAP / "library.json"
     tmp = f.with_suffix(".tmp")
     tmp.write_text(json.dumps(snap), encoding="utf-8")
     tmp.replace(f)
 
 
-def load_snapshot() -> dict:
+def load_snapshot() -> LibrarySnapshot | None:
     f = config.SNAP / "library.json"
-    return json.loads(f.read_text(encoding="utf-8")) if f.exists() else None
+    snap: LibrarySnapshot | None = json.loads(f.read_text(encoding="utf-8")) if f.exists() else None  # saved above
+    return snap
 
 
 class ArtFetcher:
     """Reads covers off the iPod into config.ART/<token>.jpg, one persistent connection on its own thread.
     Paused while a device job runs."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.loop = asyncio.new_event_loop()
         threading.Thread(target=self.loop.run_forever, daemon=True, name="art").start()
         self.afc = None
         self.base = None
-        self.missing = set()
+        self.missing: set[str] = set()  # tokens the iPod has no file for
         self.paused = threading.Event()
         self.lock = asyncio.Lock()
 
-    def cached(self, token: str) -> Path:
+    def cached(self, token: str) -> Path | None:
         f = config.ART / f"{re.sub(r'[^0-9A-Za-z_-]', '', token)}.jpg"
         return f if f.exists() else None
 
-    def get(self, token: str, rel_path: str, timeout: float = 12):
+    def get(self, token: str, rel_path: str, timeout: float = 12) -> Path | None:
         f = self.cached(token)
         if f or not rel_path or token in self.missing or self.paused.is_set():
             return f
@@ -236,7 +240,7 @@ class ArtFetcher:
                     if attempt == 2:
                         return None
 
-    def reset(self):
+    def reset(self) -> None:
         self.afc = None
 
 
@@ -247,7 +251,7 @@ def _thumb(data: bytes, side: int = 360, quality: int = 85) -> bytes:
 
     try:
         im = Image.open(io.BytesIO(data)).convert("RGB")
-        im.thumbnail((side, side), Image.LANCZOS)
+        im.thumbnail((side, side), Image.Resampling.LANCZOS)
         b = io.BytesIO()
         im.save(b, "JPEG", quality=quality)
         return b.getvalue()

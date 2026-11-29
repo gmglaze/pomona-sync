@@ -16,14 +16,16 @@ import sys
 import time
 import urllib.request
 from pathlib import Path
+from typing import NoReturn
 
 from . import config
+from .core.models import JSONObject
 from .server import App, serve
 
 log = logging.getLogger(__name__)
 
 
-def _running_instance():
+def _running_instance() -> JSONObject | None:  # app.port of a window already open
     f = config.DATA / "app.port"
     try:
         info = json.loads(f.read_text())
@@ -36,7 +38,7 @@ def _running_instance():
         return None
 
 
-def _hand_over(info, paths):
+def _hand_over(info: JSONObject, paths: list[str]) -> None:
     data = json.dumps({"paths": paths}).encode()
     req = urllib.request.Request(
         f"http://127.0.0.1:{info['port']}/api/open",
@@ -98,9 +100,11 @@ def _setup_logging():
     )
 
 
-def _own_window(title: str):
+def _own_window(title: str) -> int | None:
     """This process's top-level window with that title
     (FindWindow alone can find an Explorer window of the same name)."""
+    if sys.platform != "win32":  # Windows only; this also tells mypy the rest is Windows code (ctypes.windll)
+        return None
     import ctypes
     from ctypes import wintypes
 
@@ -177,7 +181,7 @@ def _set_app_id():
         log.warning("taskbar app id not set: %s", e)
 
 
-def _install_waiting_update(fake):
+def _install_waiting_update(fake: bool) -> None:
     """An update downloaded earlier is installed before the window opens (installed builds only); then the update
     folder's leftovers are tidied."""
     from .updater import Updater, installed
@@ -188,7 +192,7 @@ def _install_waiting_update(fake):
     pre.cleanup()
 
 
-def _attach_updater(app, fake):
+def _attach_updater(app: App, fake: bool) -> None:
     """The app's updater: it waits while a device job runs, and quits the app (queue saved) to install."""
     from .updater import Updater
 
@@ -200,7 +204,7 @@ def _attach_updater(app, fake):
         app.updater.start()
 
 
-def _save_and_exit(app, why):
+def _save_and_exit(app: App, why: str) -> NoReturn:
     """End the process: log why, keep the job queue for the next start, flush the log."""
     log.info(why)
     try:
@@ -277,7 +281,7 @@ def _icon_setter(app):
     return set_icon
 
 
-def _wait_for_own_window(title, tries=40, pause=0.1):
+def _wait_for_own_window(title: str, tries: int = 40, pause: float = 0.1) -> int | None:
     """This process's window with that title, waiting up to tries x pause seconds for it to appear; None if not."""
     for _ in range(tries):
         hwnd = _own_window(title)
@@ -302,7 +306,7 @@ def _set_window_icon(hwnd, ico):
 APP_ID = "Pomona.MusicSync"
 
 
-def theme_colors(theme):
+def theme_colors(theme: str) -> tuple[str, str, bool]:
     """(chrome colour, text colour, is_dark) for a theme, read from the themes in app.css so there is one source."""
     import re
 
@@ -312,7 +316,7 @@ def theme_colors(theme):
     )
     block = m.group(1) if m else ""
 
-    def var(n, d):
+    def var(n: str, d: str) -> str:
         v = re.search("--" + n + r":\s*(#[0-9A-Fa-f]{6})", block)
         return v.group(1) if v else d
 
@@ -411,7 +415,7 @@ def _taskbar_identity(hwnd, ico):
         Release(ps)
 
 
-def _fallback(url):
+def _fallback(url: str) -> NoReturn:
     """No pywebview: the same page in an Edge app window (or the default browser). url carries the token in its
     fragment; it's printed so the page can be opened again from this console, and never logged."""
     edge = [
