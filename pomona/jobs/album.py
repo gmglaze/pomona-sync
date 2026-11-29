@@ -1,0 +1,229 @@
+"""Album work shared by the jobs that send music (send, replace) and the preview: preparing an album folder (a
+selection's staging copy, the catalogue and lyrics checks, the tag cleaner's copies), planning it against the iPod's
+copy of the album, what an old track passes on to the one that replaces it, and the write-back of the cleaned tags."""
+
+import logging
+import shutil
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import cast
+
+from .. import config, jobs, syncplan
+from ..core import albumcheck, plan, tagclean, tagwriteback
+from ..core.atcsync import SyncError
+from ..core.models import (
+    AlbumChecks,
+    AlbumPlan,
+    Carry,
+    CleanOptions,
+    CleanReport,
+    GenreLookup,
+    IpodRow,
+    JSONObject,
+    Log,
+    SendTrack,
+    WriteBackResult,
+)
+from ..core.trackfiles import TrackFiles
+from .model import Job
+
+logger = logging.getLogger(__name__)  # not "log": prepare and check take log, the job's progress lines
+
+
+@dataclass
+class Prepared:
+    """An album folder made ready to plan: checked, and its tags cleaned into copies in work."""
+
+    src: Path  # what the checks and the cleaner read: the folder, or a selection's staging copy of it
+    work: Path  # the cleaned copies
+    partial: bool  # a selection of some songs, not the whole folder
+    rules: JSONObject
+    opts: CleanOptions  # what the checks decided, for the cleaner
+    checks: AlbumChecks  # what the checks found (flags, notes, titles, explicit, catalog)
+    rep: CleanReport  # the cleaner's report
+    rows: list[SendTrack]  # the cleaned copies as tracks to send
+    names: dict[str, str]  # cleaned file name -> source file name
+    sizes: dict[str, set[int]]  # cleaned copy path -> its size and the source file's
+    files: TrackFiles  # the album's MP3s, each read once (the cleaned copies are in memory for the plan and upload)
+
+
+def selection(job: Job, src: Path, store: TrackFiles | None = None) -> Path:
+    """A drop of some songs, not the whole folder: params["files"] names them. Copies of just those songs (and the
+    folder's images) go to a staging folder that the checks and the cleaner read; write-back still targets the
+    real files, since the cleaned copies keep the source names. store: the job's files (a song read for its copy
+    is kept there for the checks)."""
+    files = job.params.get("files") or []
+    if not files:
+        return src
+    missing = [f for f in files if not (src / f).is_file()]
+    if missing:
+        raise SyncError(f"not found in {src.name}: {', '.join(missing)}")
+    stage = config.WORK / "selection" / f"{job.id}"
+    if stage.exists():
+        shutil.rmtree(stage)
+    stage.mkdir(parents=True)
+    store = store or TrackFiles()
+    for f in files:
+        store.copy(src / f, stage / f)
+    for img in list(src.glob("*.jpg")) + list(src.glob("*.jpeg")) + list(src.glob("*.png")):
+        shutil.copy2(img, stage / img.name)
+    job.say(
+        f"{len(files)} selected song{'s' if len(files) != 1 else ''} from {src.name}; "
+        "the album's other songs on the iPod stay as they are"
+    )
+    return stage
+
+
+def prepare(job: Job, folder: Path, work: Path, library_genre: GenreLookup | None, log: Log) -> Prepared:
+    """Everything about an album folder that needs no iPod: the selection, then check()."""
+    files = TrackFiles()
+    return check(job, selection(job, folder, files), work, library_genre, log, files)
+
+
+def check(
+    job: Job, src: Path, work: Path, library_genre: GenreLookup | None, log: Log, files: TrackFiles | None = None
+) -> Prepared:
+    """The catalogue and lyrics checks on the songs in src, and the tag cleaner's copies in work.
+    library_genre(artist) answers for a folder without a genre (None: no library to ask). files: the job's files;
+    each song is read once for the checks and the cleaner, and the cleaned copies stay in memory for the plan, the
+    upload and the write-back."""
+    files = files or TrackFiles()
+    rules = config.rules()
+    opts, checks = albumcheck.decide(
+        src,
+        rules,
+        genre_arg=job.params.get("genre"),
+        library_genre=library_genre,
+        cache_dir=config.CACHE,
+        log=log,
+        store=files,
+    )
+    if work.exists():
+        shutil.rmtree(work)
+    rep = tagclean.clean_album(src, work, opts, files)
+    found = plan.read_album_folder(work, files)
+    names = {t["out_file"]: t["file"] for t in rep["tracks"]}
+    sizes: dict[str, set[int]] = {}
+    before = tagwriteback.sizes_before(config.REPORTS / "tag_backups")  # sizes from before earlier write-backs
+    rows: list[SendTrack] = []
+    for r in found:
+        p = Path(r["path"])
+        sizes[r["path"]] = {files.size(p), (src / names.get(p.name, p.name)).stat().st_size}
+        if before:
+            sizes[r["path"]] |= before.get(tagwriteback.audio_sha(files.data(p)), set())
+        rows.append({**r, "has_cover": bool(files.cover(p))})
+    return Prepared(src, work, bool(job.params.get("files")), rules, opts, checks, rep, rows, names, sizes, files)
+
+
+def plan_against(
+    job: Job, prep: Prepared, dbdir: Path | None, remove_missing: bool = False
+) -> tuple[list[IpodRow], AlbumPlan]:
+    """The album against the iPod's copy of it in dbdir (None: no copy, so a new album): its tracks there and the
+    plan. A selection never removes the songs it leaves out, and can't rebuild an album split on the iPod."""
+    if prep.partial:
+        remove_missing = False
+    rep, rows = prep.rep, prep.rows
+    ip_rows: list[IpodRow] = syncplan.ipod_album(dbdir, rep["album"], rep["album_artist"]) if dbdir else []
+    pl = syncplan.plan_album(rows, prep.sizes, ip_rows, remove_missing=remove_missing)
+    job.tracks = len(rows) + sum(1 for a in pl["actions"] if a["action"] == "remove")
+    if prep.partial:
+        if pl["mode"] == "update" and not pl["album_id"]:
+            raise SyncError(
+                f"'{rep['album']}' is split into several albums on the iPod; "
+                "drop the whole album folder to rebuild it as one"
+            )
+        for a in pl["actions"]:
+            if a["action"] == "keep":
+                a["reasons"] = ["not in this selection"]
+        prep.checks["notes"] = [n for n in prep.checks.get("notes") or [] if not n.startswith("Apple's album also has")]
+        pl["partial"] = len(rows)
+    return ip_rows, pl
+
+
+class LibraryGenre:
+    """The artist's usual genre for an album prepared before its session opens. The checks ask for it only when the
+    files have no genre. It is answered from the latest backup (as the preview's is), then asked again of the
+    session's fresh backup: if the answer holds, the line the checks said after asking (held back until then) is
+    said; if not (or if the first answer left the cleaner without a genre), the album is checked again from the fresh
+    backup, saying only lines not said already. Either way the genre is the one the iPod's library has now, and the
+    log says it once."""
+
+    answer: tuple[str | None, list[tuple[str, int]]] | None  # what ask() got
+    artist: str | None
+    said: list[str]
+    held: list[str]
+
+    def __init__(self, job: Job) -> None:
+        self.job = job
+        self.asked, self.artist, self.answer = False, None, None
+        self.said, self.held = [], []
+
+    def ask(self, artist: str) -> tuple[str | None, list[tuple[str, int]]]:
+        """library_genre for the first preparation, before the session."""
+        self.asked, self.artist = True, artist
+        dbdir = jobs.latest_db()
+        self.answer = answer = jobs.library_genre(dbdir, artist) if dbdir else (None, [])
+        return answer
+
+    def say(self, m: str) -> None:
+        """log for the first preparation: said as it comes until the genre is asked, then held."""
+        if self.asked:
+            self.held.append(m)
+        else:
+            self.said.append(m)
+            self.job.say(m)
+
+    def holds(self, dbdir: Path) -> bool:
+        """In the session: whether the first answer is still the library's (the genre itself; only it is used)."""
+        if not self.asked:
+            return True
+        answer = cast(tuple[str | None, list[tuple[str, int]]], self.answer)  # asked, so answered
+        if jobs.library_genre(dbdir, self.artist)[0] != answer[0]:
+            return False
+        for m in self.held:
+            self.said.append(m)
+            self.job.say(m)
+        self.held = []
+        return True
+
+    def say_again(self, m: str) -> None:
+        """log for a second check: only what the first did not already say."""
+        if m not in self.said:
+            self.job.say(m)
+
+
+def carry(old: IpodRow) -> Carry:
+    """What a track on the iPod passes on to the one replacing it: the date it was added, and its plays and skips."""
+    return {
+        "date_added": plan.mac_time(old["date_added"]),
+        "stats": {
+            "play_count_user": int(old["play_count_user"] or 0),
+            "play_count_recent": int(old["play_count_recent"] or 0),
+            "skip_count_user": int(old["skip_count_user"] or 0),
+            "skip_count_recent": int(old["skip_count_recent"] or 0),
+            "has_been_played": bool(old["has_been_played"]),
+        },
+    }
+
+
+def mmss(ms: float | None) -> str:
+    s = int((ms or 0) / 1000)
+    return f"{s // 60}:{s % 60:02d}"
+
+
+def write_back(
+    job: Job, work: Path, src: Path, names: Mapping[str, str], retry: str, files: TrackFiles | None = None
+) -> list[WriteBackResult] | None:
+    """Write the cleaned tags back to the source files, their old tags saved first (contract C3). If that fails the
+    iPod is fine: the cleaned copies are kept, and the job says what to do (retry names the files and the job).
+    files: the job's files, holding the cleaned copies in memory (each source is still read from disk)."""
+    try:
+        return tagwriteback.write_back(work, src, jobs.tag_backup_dir(job), names=names, log=job.say, files=files)
+    except Exception as e:  # broad on purpose: the iPod is already written; any failure is the job's to report
+        job.keep_work = True
+        job.say(f"write-back failed ({e}); the iPod is fine. Close any app using {retry} again.")
+        logger.info(
+            "job %s: write-back failed: %s: %s", job.uid, type(e).__name__, e, exc_info=not isinstance(e, OSError)
+        )
+        return None

@@ -1,6 +1,13 @@
-/* Pomona UI: talks only to the local API (token-protected). No framework, no build step. */
+/* Pomona UI: talks only to the local API (token-protected). No framework, no build step. The page's
+   Content-Security-Policy allows only this file's script: no inline script or on...= handlers in any markup. */
 "use strict";
-const T = window.POMONA_TOKEN;
+/* The token comes in the URL fragment (#t=...), which is never sent to the server or in a Referer. It is kept in
+   memory only, and the fragment is cleared at once, so it isn't left in the address or the history. */
+const T = (() => {
+  const m = /(?:^#|&)t=([^&]+)/.exec(location.hash);
+  if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+  try { return m ? decodeURIComponent(m[1]) : ""; } catch (e) { return ""; }
+})();
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
@@ -27,6 +34,9 @@ const ICONS = {
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
 };
 function icons(root = document) { $$("i[data-i]", root).forEach(i => { if (!i.innerHTML) i.innerHTML = ICONS[i.dataset.i] || ""; }); }
+/* A cover marked data-optional that can't load is removed, so the placeholder under it shows. (An error event
+   doesn't bubble, but the capture phase sees it.) */
+document.addEventListener("error", e => { const t = e.target; if (t instanceof HTMLImageElement && "optional" in t.dataset) t.remove(); }, true);
 
 async function api(path, body) {
   const r = await fetch("/api/" + path, body === undefined ? {headers: {"X-Token": T}} :
@@ -55,7 +65,7 @@ const artUrl = tok => tok ? `/api/art/${encodeURIComponent(tok)}?t=${encodeURICo
 const badge = s => s.explicit ? '<span class="e" title="Explicit">E</span>' : s.clean ? '<span class="cl" title="Clean version">C</span>' : "";
 function coverHtml(tok, label, extra = "") {
   const ph = `<div class="ph">${esc((label || "?").trim().charAt(0).toUpperCase())}</div>`;
-  return `<div class="cover">${ph}${tok ? `<img loading="lazy" src="${artUrl(tok)}" onerror="this.remove()" alt="">` : ""}${extra}</div>`;
+  return `<div class="cover">${ph}${tok ? `<img loading="lazy" src="${artUrl(tok)}" data-optional alt="">` : ""}${extra}</div>`;
 }
 
 /* ---------- status / device ---------- */
@@ -91,6 +101,7 @@ function renderDevice() {
   let warn = "";
   if (st.itunes_running) warn = `<div class="warnline"><i data-i="alert"></i>iTunes is open: quit it before sending.</div>`;
   else if (d.error) warn = `<div class="warnline"><i data-i="alert"></i>${esc(d.error)}</div>`;
+  if (st.rules_problem) warn += `<div class="warnline"><i data-i="alert"></i>Your tag rules aren't being used: ${esc(st.rules_problem)}. Fix the file, or delete it to go back to the defaults.</div>`;
   const used = sp.total ? Math.round(100 * (sp.total - sp.free) / sp.total) : null;
   $("#device").innerHTML = `
     <div class="row"><span class="dot ${d.connected ? (st.itunes_running ? "warn" : "on") : ""}"></span><b>${esc(name)}</b></div>
@@ -119,6 +130,11 @@ function render() {
   const v = S.view, el = $("#view");
   const titles = {albums: "Albums", songs: "Songs", recent: "Recently Added", attention: "Needs Attention", activity: "Activity"};
   $("#title").textContent = v === "album" ? "" : titles[v];
+  if (!T) {      // a bare address or a reload: the token was only ever in the address the app opened
+    el.innerHTML = `<div class="empty"><i data-i="device" style="width:44px;height:44px"></i><b>Open Pomona from its shortcut</b>
+      <span>This page was opened without its session key, so it can't reach the app. Close it and start Pomona again.</span></div>`;
+    return icons(el);
+  }
   if (!S.lib.albums.length && !["activity"].includes(v)) {
     el.innerHTML = `<div class="empty"><i data-i="device" style="width:44px;height:44px"></i><b>No library yet</b>
       <span>Plug in the iPod (iTunes closed). The app reads its library automatically, or press "Read iPod again".</span></div>`;
@@ -214,7 +230,7 @@ function renderSongs(el) {
   const draw = () => {
     const top = body.scrollTop, n0 = Math.max(0, Math.floor(top / H) - 8), n1 = Math.min(rows.length, Math.ceil((top + body.clientHeight) / H) + 8);
     pad.innerHTML = rows.slice(n0, n1).map((s, i) => `<div class="vt-row${S.sel.has(s.id) ? " sel" : ""}" data-id="${esc(s.id)}" style="top:${(n0 + i) * H}px">
-      <span class="sc">${s.art ? `<img src="${artUrl(s.art)}&s=64" loading="lazy" decoding="async" alt="" onerror="this.remove()">` : '<b class="noart" title="No cover">!</b>'}</span><span class="tcell"><span class="tt">${esc(s.title)}</span>${badge(s)}</span><span class="dim num">${s.track || ""}</span><span class="muted">${esc(s.artist)}</span><span class="muted">${esc(s.album)}</span>
+      <span class="sc">${s.art ? `<img src="${artUrl(s.art)}&s=64" loading="lazy" decoding="async" alt="" data-optional>` : '<b class="noart" title="No cover">!</b>'}</span><span class="tcell"><span class="tt">${esc(s.title)}</span>${badge(s)}</span><span class="dim num">${s.track || ""}</span><span class="muted">${esc(s.artist)}</span><span class="muted">${esc(s.album)}</span>
       <span class="dim">${mmss(s.ms)}</span><span class="dim">${esc(s.genre)}</span><span class="dim">${s.year || ""}</span>${showPlays() ? `<span class="dim">${s.plays || ""}</span>` : ""}
       <span class="dim">${day(s.added)}</span></div>`).join("");
   };
@@ -243,7 +259,7 @@ function renderAttention(el) {
   const dupCopies = S.lib.albums.filter(a => (a.dupes || []).length);
   const dupNums = S.lib.albums.filter(a => (a.duplicate_numbers || []).length && !(a.dupes || []).length);
   const flagIds = S.lib.songs.filter(s => s.flag).map(s => s.id);
-  const li = (a, n) => `<div class="li" data-id="${esc(a.id)}"><div class="mini">${a.art ? `<img loading="lazy" src="${artUrl(a.art)}" onerror="this.remove()">` : ""}</div>
+  const li = (a, n) => `<div class="li" data-id="${esc(a.id)}"><div class="mini">${a.art ? `<img loading="lazy" src="${artUrl(a.art)}" data-optional alt="">` : ""}</div>
     <div style="min-width:0"><div>${esc(a.album)}</div><div class="small muted">${esc(a.album_artist)}</div></div><span class="cnt warn">${n}</span></div>`;
   const dis = canSend() ? "" : "disabled";
   el.innerHTML = `<div class="cards">
@@ -334,7 +350,8 @@ function handlePaths(paths, target) {
 
 /* ---------- preview, review, send ---------- */
 async function startPreview(folder, opts = {}) {
-  const j = await api("preview", {folder, ...opts});
+  let j;
+  try { j = await api("preview", {folder, ...opts}); } catch (e) { return toast(e.message, "bad"); }
   S.watching.add(j.id); toast(`Checking ${opts.files ? opts.files.length + " song" + (opts.files.length > 1 ? "s" : "") + " from " : ""}${folder.split(/[\\/]/).pop()}…`); poll();
 }
 async function finished(j) {
@@ -420,7 +437,7 @@ function confirmCover(ids, img, album) {
     ${canSend() ? "" : `<p class="dim small">${S.status?.itunes_running ? "Quit iTunes first." : "Plug in the iPod first."}</p>`}`, m => {
     $("#mc", m).onclick = closeModal;
     $("#mo", m).onclick = async () => { closeModal(); const images = Object.fromEntries(ids.map(i => [i, img]));
-      const j = await api("fix_covers", {images}); S.watching.add(j.id); toast(j.title + "…"); poll(); };
+      try { const j = await api("fix_covers", {images}); S.watching.add(j.id); toast(j.title + "…"); poll(); } catch (e) { toast(e.message, "bad"); } };
   });
 }
 function confirmReplace(id, file) {
@@ -429,7 +446,8 @@ function confirmReplace(id, file) {
     <p>with <b>${esc(file.split(/[\\/]/).pop())}</b>. It takes the same slot in the same album, keeps the date added and plays, and gets its cover. Its tags are cleaned to match the album and written back to the file.</p>
     <div class="btns"><button id="mc">Cancel</button><button class="primary" id="mo" ${canSend() ? "" : "disabled"}>Replace</button></div>`, m => {
     $("#mc", m).onclick = closeModal;
-    $("#mo", m).onclick = async () => { closeModal(); const j = await api("replace", {id, file}); S.watching.add(j.id); toast("Replacing…"); poll(); };
+    $("#mo", m).onclick = async () => { closeModal();
+      try { const j = await api("replace", {id, file}); S.watching.add(j.id); toast("Replacing…"); poll(); } catch (e) { toast(e.message, "bad"); } };
   });
 }
 
@@ -456,8 +474,8 @@ const THEMES = [["midnight", "Midnight", "#102A43", "#E8A33D"], ["graphite", "Gr
 function updLine() {
   const u = (S.status || {}).update; if (!u) return "";
   const when = u.checked ? new Date(u.checked * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}) : "not yet";
-  const st = u.state === "error" ? `Last check failed: ${u.error}` : u.latest ? `${u.latest} found` : "You have the latest";
-  return `Pomona ${u.current}. ${st} (checked ${when}). Automatic: every ${u.channel === "staging" ? "5 minutes" : "4 hours"}.`;
+  const st = u.state === "error" ? `Last check failed: ${esc(u.error)}` : u.latest ? `${esc(u.latest)} found` : "You have the latest";
+  return `Pomona ${esc(u.current)}. ${st} (checked ${when}). Automatic: every ${u.channel === "staging" ? "5 minutes" : "4 hours"}.`;
 }
 async function openSettings() {
   const cur = await api("settings");
@@ -473,6 +491,7 @@ async function openSettings() {
     ${tog("catalog", "Check albums against Apple's catalogue", "Official titles, explicit flags, missing tracks.")}
     ${tog("fetch_cover", "Use Apple's cover when an album has none", "Exact album matches only.")}
     ${tog("lyrics", "Screen published lyrics for explicit words", "Counts only; lyrics are never stored or shown.")}
+    <label class="set-row"><span>Accept automation requests<small>Lets scripts and Claude on this PC send jobs as files in Pomona's automation folder. Each is checked like the window's own (this run's token, your music folders only) and shows in Activity.</small></span><input type="checkbox" id="s-auto" ${st.automation_inbox ? "checked" : ""}></label>
     <p>Updates</p>
     <div class="set-row"><span>Release channel<small>Production gets full releases. Staging also gets test builds before they are released.</small></span>
       <select id="s-ch">${[["production", "Production"], ["staging", "Staging (test builds)"]].map(([v, l]) => `<option value="${v}" ${(st.update_channel || "production") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
@@ -483,12 +502,13 @@ async function openSettings() {
     $("#s-ch", m).onchange = e => api("settings", {settings: {update_channel: e.target.value}});
     $("#s-um", m).onchange = e => api("settings", {settings: {update_minutes: +e.target.value}});
     $("#s-chk", m).onclick = async () => { await api("update", {action: "check"}); $("#s-upd-line", m).textContent = "Checking…";
-      setTimeout(() => { const l = $("#s-upd-line", m); if (l) l.textContent = updLine(); }, 4000); };
+      setTimeout(() => { const l = $("#s-upd-line", m); if (l) l.innerHTML = updLine(); }, 4000); };
     m.classList.add("wide");
     $$(".sw", m).forEach(x => x.onclick = async () => { $$(".sw", m).forEach(y => y.classList.remove("on")); x.classList.add("on");
       document.documentElement.dataset.theme = x.dataset.k; await api("settings", {settings: {theme: x.dataset.k}}); });
     $("#s-ar", m).onchange = e => api("settings", {settings: {auto_refresh_minutes: +e.target.value}});
     $("#s-plays", m).onchange = async e => { S.settings.show_plays = e.target.checked; await api("settings", {settings: {show_plays: e.target.checked}}); syncSortOptions(); render(); };
+    $("#s-auto", m).onchange = e => api("settings", {settings: {automation_inbox: e.target.checked}});
     $$("input[data-r]", m).forEach(x => x.onchange = () => api("settings", {rules: {[x.dataset.r]: x.checked}}));
     $("#s-done", m).onclick = () => { m.classList.remove("wide"); closeModal(); };
   });
@@ -520,11 +540,15 @@ function syncSortOptions() {
   if (!showPlays() && S.sort === "plays") { S.sort = "artist"; $("#sort").value = "artist"; }
 }
 icons();
-api("settings").then(r => {
-  S.settings = r.settings || {};
-  const ss = S.settings.song_sort; if (ss && ss.k) S.songSort = {k: ss.k, dir: ss.dir < 0 ? -1 : 1};
-  if (S.settings.album_sort && $(`#sort option[value="${S.settings.album_sort}"]`)) { S.sort = S.settings.album_sort; $("#sort").value = S.sort; }
-  syncSortOptions(); render();
-}).catch(() => {});
-loadLibrary().catch(() => render());
-poll(); setInterval(poll, 1500);
+function start() {
+  if (!T) return render();     // opened without the token: render() says so, and nothing polls a server that refuses
+  api("settings").then(r => {
+    S.settings = r.settings || {};
+    const ss = S.settings.song_sort; if (ss && ss.k) S.songSort = {k: ss.k, dir: ss.dir < 0 ? -1 : 1};
+    if (S.settings.album_sort && $(`#sort option[value="${S.settings.album_sort}"]`)) { S.sort = S.settings.album_sort; $("#sort").value = S.sort; }
+    syncSortOptions(); render();
+  }).catch(() => {});
+  loadLibrary().catch(() => render());
+  poll(); setInterval(poll, 1500);
+}
+start();

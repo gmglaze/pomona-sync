@@ -2,7 +2,8 @@
 
 Rules (preferences, 26 Nov 2026):
 - an ALLOWLIST (27 Nov 2026): only the supported frames survive; everything else (hidden / tracking frames, store and
-  label data, publisher, ISRC, length, podcast frames...) is removed, plus the APEv2 and ID3v1 blocks (the Desiccate pass)
+  label data, publisher, ISRC, length, podcast frames...) is removed, plus the APEv2 and ID3v1 blocks
+  (the Desiccate pass)
 - kept when present (his choice): lyrics, composer, sort fields; a file with no tag at all gets one, title, artist and
   track number taken from its "NN. Artist - Title" filename
 - clear disc number, compilation, content group, grouping, subtitle, every URL frame
@@ -21,8 +22,23 @@ Rules (preferences, 26 Nov 2026):
   end of the title AND the filename
 - a missing cover can be supplied (defaults["cover_jpeg"], Apple's 600x600 cover)
 """
-import hashlib, io, re, shutil
+
+import collections
+import hashlib
+import io
+import logging
+import re
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING, TypedDict
+
+from .models import CleanedFile, CleanOptions, CleanReport, TagPlan
+from .trackfiles import TrackFiles
+
+if TYPE_CHECKING:
+    from mutagen.id3 import ID3
+
+log = logging.getLogger(__name__)
 
 POLICY_VERSION = 2
 # always written by the cleaner (APIC is normalised separately; TDRC is rewritten as TYER)
@@ -31,130 +47,208 @@ CORE_FRAMES = {"TIT2", "TPE1", "TPE2", "TALB", "TRCK", "TYER", "TDRC", "TCON", "
 OPTIONAL_FRAMES = {"lyrics": {"USLT"}, "composer": {"TCOM"}, "sort": {"TSOP", "TSOA", "TSO2", "TSOT", "TSOC"}}
 DEFAULT_OPTIONAL = ("lyrics", "composer", "sort")
 KEEP_TXXX = {"ITUNESADVISORY"}
-# the old blocklist, kept only so reports can say which removals are new under the allowlist
-STRIP = re.compile(r"^(PRIV|GEOB|UFID|TXXX|COMM|NCON|MCDI|TENC|TSSE|TPOS|TCMP|TIT1|GRP1|TIT3|W[A-Z0-9]{3}|TDAT|TIME|TRDA|TDTG|TDEN|TDOR|TORY|TOFN|PCNT|POPM)")
 
 
-def allowed_frames(optional=DEFAULT_OPTIONAL) -> set:
+class _FromName(TypedDict, total=False):
+    """What a file name gives: each key only when the name has it."""
+
+    track: int
+    artist: str
+    title: str
+
+
+def allowed_frames(optional: Iterable[str] | None = DEFAULT_OPTIONAL) -> set[str]:
     keep = set(CORE_FRAMES)
     for name in optional or ():
         keep |= OPTIONAL_FRAMES.get(name, set())
     return keep
 
 
-def frame_allowed(key: str, keep: set) -> bool:
+def frame_allowed(key: str, keep: set[str]) -> bool:
     fid = key.split(":")[0][:4]
-    if fid == "TXXX": return key.split(":", 1)[1].upper() in KEEP_TXXX if ":" in key else False
+    if fid == "TXXX":
+        return key.split(":", 1)[1].upper() in KEEP_TXXX if ":" in key else False
     return fid in keep
 
 
-def from_filename(stem: str) -> dict:
-    """Title, artist and track number from a filename like "05. Artist - Title", "05 - Artist - Title", "Artist - Title"."""
-    out = {}
+def from_filename(stem: str) -> _FromName:
+    """Title, artist and track number from a filename like "05. Artist - Title", "05 - Artist - Title",
+    "Artist - Title"."""
+    out: _FromName = {}
     m = re.match(r"^\s*(\d{1,3})\s*(?:[.\-_)]\s*|\s+)(.*)$", stem)
     rest = stem
-    if m: out["track"], rest = int(m.group(1)), m.group(2)
+    if m:
+        out["track"], rest = int(m.group(1)), m.group(2)
     if " - " in rest:
-        a, t = rest.split(" - ", 1); out["artist"], out["title"] = a.strip(), t.strip()
+        a, t = rest.split(" - ", 1)
+        out["artist"], out["title"] = a.strip(), t.strip()
     else:
         out["title"] = rest.strip()
     return out
 
 
-def read_tags(path):
+def read_tags(path: Path, data: bytes | None = None) -> "ID3":
     """The file's ID3 tag (an empty one if it has none), with a missing title, artist or track number filled from the
-    "NN. Artist - Title" filename. The filled fields are listed in t._pomona_filled."""
-    from mutagen.id3 import ID3, ID3NoHeaderError, TIT2, TPE1, TRCK
+    "NN. Artist - Title" filename. The filled fields are listed in t._pomona_filled. data: the file's bytes, when the
+    caller has them (the tag is then read from them, not from disk)."""
+    from mutagen.id3 import ID3, TIT2, TPE1, TRCK, ID3NoHeaderError
+
+    filled: list[str]  # "no tag", then the fields taken from the name
     try:
-        t = ID3(str(path)); filled = []
+        t = ID3(str(path) if data is None else io.BytesIO(data))
+        filled = []
     except ID3NoHeaderError:
-        t = ID3(); filled = ["no tag"]
+        t = ID3()
+        filled = ["no tag"]
     g = from_filename(Path(path).stem)
-    if not _txt(t, "TIT2") and g.get("title"): t.add(TIT2(encoding=3, text=g["title"])); filled.append("title")
-    if not _txt(t, "TPE1") and g.get("artist"): t.add(TPE1(encoding=3, text=g["artist"])); filled.append("artist")
-    if not _txt(t, "TRCK") and g.get("track"): t.add(TRCK(encoding=3, text=str(g["track"]).zfill(2))); filled.append("track number")
-    t._pomona_filled = filled
+    if not _txt(t, "TIT2") and g.get("title"):
+        t.add(TIT2(encoding=3, text=g["title"]))
+        filled.append("title")
+    if not _txt(t, "TPE1") and g.get("artist"):
+        t.add(TPE1(encoding=3, text=g["artist"]))
+        filled.append("artist")
+    if not _txt(t, "TRCK") and g.get("track"):
+        t.add(TRCK(encoding=3, text=str(g["track"]).zfill(2)))
+        filled.append("track number")
+    t._pomona_filled = filled  # type: ignore[attr-defined]  # our own note on mutagen's tag object (see _clean_track)
     return t
 
 
-def audio_region(b: bytes) -> bytes:
-    start = 0
-    if b[:3] == b"ID3":
-        start = 10 + ((b[6] << 21) | (b[7] << 14) | (b[8] << 7) | b[9]) + (10 if b[5] & 0x10 else 0)
+def v1_tail(b: bytes, start: int = 0) -> int:
+    """Where the ID3v1 blocks at the end begin. Usually one; some tools leave a second (often empty) block in front of
+    the one they append, so every 128-byte "TAG" block at the end counts (seen on 28 Nov in a real file)."""
     end = len(b)
-    if end >= 128 and b[end - 128:end - 125] == b"TAG":
+    while end - start >= 128 and b[end - 128 : end - 125] == b"TAG":
         end -= 128
-    ape = b.rfind(b"APETAGEX", max(start, end - 65536), end)
-    if ape != -1 and ape + 32 <= end:
-        size = int.from_bytes(b[ape + 12:ape + 16], "little"); flags = int.from_bytes(b[ape + 20:ape + 24], "little")
-        tag_start = ape + 32 - size - (32 if flags & (1 << 31) else 0)
-        if start <= tag_start < end:
-            end = tag_start
+    return end
+
+
+def audio_region(b: bytes) -> bytes:
+    """The bytes between the tags. Before 1.1.0-rc.5 only the last ID3v1 block was discounted, so a file with two
+    stopped the cleaner ("audio changed during tagging"); such a file never reached write-back, so no tag backup
+    was made under the old rule that the new one would read differently."""
+    start, end = audio_bounds(b)
     return b[start:end]
 
 
-def title_marker(title: str):
+def audio_bounds(b: bytes) -> tuple[int, int]:
+    """Where audio_region(b) starts and ends in b."""
+    start = 0
+    if b[:3] == b"ID3":
+        start = 10 + ((b[6] << 21) | (b[7] << 14) | (b[8] << 7) | b[9]) + (10 if b[5] & 0x10 else 0)
+    end = v1_tail(b, start)
+    ape = b.rfind(b"APETAGEX", max(start, end - 65536), end)
+    if ape != -1 and ape + 32 <= end:
+        size = int.from_bytes(b[ape + 12 : ape + 16], "little")
+        flags = int.from_bytes(b[ape + 20 : ape + 24], "little")
+        tag_start = ape + 32 - size - (32 if flags & (1 << 31) else 0)
+        if start <= tag_start < end:
+            end = tag_start
+    return start, end
+
+
+def title_marker(title: str | None) -> str | None:
     """EXPLICIT / CLEAN at the end of a title: bare in capitals, or bracketed in any case ("(Explicit)")."""
-    m = re.search(r"(?:^|\s)(EXPLICIT|CLEAN)\s*$", title or "") or re.search(r"[\(\[](explicit|clean)[\)\]]\s*$", title or "", re.I)
+    m = re.search(r"(?:^|\s)(EXPLICIT|CLEAN)\s*$", title or "") or re.search(
+        r"[\(\[](explicit|clean)[\)\]]\s*$", title or "", re.I
+    )
     return m.group(1).upper() if m else None
 
 
-def _marker(path, explicit=()) -> str:
-    """EXPLICIT / CLEAN for a track: the title's marker, else the filename's, else EXPLICIT if listed, else None."""
-    t = read_tags(path)
+def _marker(path: Path, explicit: Iterable[int] = (), t: "ID3 | None" = None) -> str | None:
+    """EXPLICIT / CLEAN for a track: the title's marker, else the filename's, else EXPLICIT if listed, else None.
+    t: the file's tags (read_tags), when the caller has read them."""
+    t = read_tags(path) if t is None else t
     tm = title_marker(_txt(t, "TIT2"))
-    if tm: return tm
+    if tm:
+        return tm
     m = re.search(r"\b(EXPLICIT|CLEAN)\b", Path(path).stem)
-    if m: return m.group(1)
-    adv = advisory(t)                    # ITUNESADVISORY 1 = explicit, 2 = clean (the MP3 equivalent of iTunes' flag)
-    if adv in (1, 2): return {1: "EXPLICIT", 2: "CLEAN"}[adv]
+    if m:
+        return m.group(1)
+    adv = advisory(t)  # ITUNESADVISORY 1 = explicit, 2 = clean (the MP3 equivalent of iTunes' flag)
+    if adv in (1, 2):
+        return {1: "EXPLICIT", 2: "CLEAN"}[adv]
     trk = re.match(r"\d+", _txt(t, "TRCK") or "")
     return "EXPLICIT" if trk and int(trk.group()) in set(explicit) else None
 
 
-def advisory(t):
+def advisory(t: "ID3") -> int | None:
     for fr in t.getall("TXXX"):
         if (fr.desc or "").upper() == "ITUNESADVISORY":
-            try: return int(str(fr.text[0]).strip())
-            except Exception: return None
+            try:
+                return int(str(fr.text[0]).strip())
+            except (ValueError, IndexError) as e:  # not a number, or no value at all: no advisory
+                log.debug("ITUNESADVISORY ignored: %s: %s", type(e).__name__, e)
+                return None
     return None
 
 
-def _txt(t, k):
+def _txt(t: "ID3", k: str) -> str | None:
     return str(t[k].text[0]).strip() if k in t and t[k].text and str(t[k].text[0]).strip() else None
 
 
-def plan_album(folder: Path, defaults: dict = None) -> dict:
-    """Read the album and decide album-level values. defaults may give genre / album_artist."""
+def plan_album(folder: Path, defaults: CleanOptions | None = None, store: TrackFiles | None = None) -> TagPlan:
+    """Read the album and decide album-level values. defaults may give genre / album_artist. store: the job's files
+    (read once; a store of its own if not given)."""
     defaults = defaults or {}
+    store = store or TrackFiles()
     files = sorted(Path(folder).glob("*.mp3"))
-    tags = {f: read_tags(f) for f in files}
-    def common(key):
-        vals = {_txt(t, key) for t in tags.values()} - {None}
-        return vals
-    albums = common("TALB"); aas = common("TPE2"); genres = common("TCON"); years = {(_txt(t, "TDRC") or _txt(t, "TYER") or "")[:4] for t in tags.values()} - {""}
-    issues = []
-    album = defaults.get("album") or (albums.pop() if len(albums) == 1 else None)
-    if album is None: issues.append(f"album not identical or missing: {albums}")
-    aa = defaults.get("album_artist") or (aas.pop() if len(aas) == 1 else None)
-    if aa is None: issues.append(f"album artist not identical or missing: {aas}")
-    import collections
-    counts = collections.Counter(_txt(t, "TCON") for t in tags.values() if _txt(t, "TCON"))
-    mixed = len(counts) > 1 and not defaults.get("genre")
-    genre = defaults.get("genre") or (next(iter(counts)) if len(counts) == 1 and sum(counts.values()) == len(tags) else None)
-    # a mixed album (download batch, compilation) keeps each track's genre; a track without one gets the most common
-    genre_fill = defaults.get("genre") or (counts.most_common(1)[0][0] if counts else None)
-    if genre is None and genre_fill is None: issues.append("genre missing on every track; give a default")
-    year = years.pop() if len(years) == 1 and list(years)[0].isdigit() else None   # years may differ per track
-    sort_album = common("TSOA"); sort_aa = common("TSO2")
-    return {"files": files, "album": album, "album_artist": aa, "genre": genre, "genre_fill": genre_fill, "mixed_genres": mixed,
-            "genres": dict(counts), "year": year, "issues": issues,
-            "keep_sort_album": sort_album.pop() if len(sort_album) == 1 and all(_txt(t, "TSOA") for t in tags.values()) else None,
-            "keep_sort_aa": sort_aa.pop() if len(sort_aa) == 1 and all(_txt(t, "TSO2") for t in tags.values()) else None,
-            "width": max(2, len(str(len(files))))}
+    tags = {f: read_tags(f, store.load(f)) for f in files}
+    albums, aas = _values(tags, "TALB"), _values(tags, "TPE2")
+    issues: list[str] = []
+    album = defaults.get("album") or _only(albums)
+    if album is None:
+        issues.append(f"album not identical or missing: {albums}")
+    aa = defaults.get("album_artist") or _only(aas)
+    if aa is None:
+        issues.append(f"album artist not identical or missing: {aas}")
+    counts = collections.Counter(g for t in tags.values() if (g := _txt(t, "TCON")))
+    genre, genre_fill = _album_genre(counts, len(tags), defaults.get("genre"))
+    if genre is None and genre_fill is None:
+        issues.append("genre missing on every track; give a default")
+    year = _only({(_txt(t, "TDRC") or _txt(t, "TYER") or "")[:4] for t in tags.values()} - {""})
+    return {
+        "files": files,
+        "album": album,
+        "album_artist": aa,
+        "genre": genre,
+        "genre_fill": genre_fill,
+        "mixed_genres": len(counts) > 1 and not defaults.get("genre"),
+        "genres": dict(counts),
+        "year": year if year and year.isdigit() else None,  # years may differ per track
+        "issues": issues,
+        "keep_sort_album": _shared(tags, "TSOA"),
+        "keep_sort_aa": _shared(tags, "TSO2"),
+        "width": max(2, len(str(len(files)))),
+    }
 
 
-def feat_title(title: str, artist: str, album_artist: str, seps=(";",)) -> str:
+def _values(tags: Mapping[Path, "ID3"], key: str) -> set[str]:
+    """The different values the album's tracks have for a frame (tracks without one left out)."""
+    return {v for v in (_txt(t, key) for t in tags.values()) if v is not None}
+
+
+def _only(values: set[str]) -> str | None:
+    """The value, if there is exactly one; else None."""
+    return next(iter(values)) if len(values) == 1 else None
+
+
+def _shared(tags: Mapping[Path, "ID3"], key: str) -> str | None:
+    """The value every track has, the same on all of them; else None (an album-level sort field that may stay)."""
+    return _only(_values(tags, key)) if all(_txt(t, key) for t in tags.values()) else None
+
+
+def _album_genre(counts: collections.Counter[str], n_tracks: int, given: str | None) -> tuple[str | None, str | None]:
+    """(the album's genre, the genre a track without one gets): the one given, else the one genre every track has.
+    A mixed album (download batch, compilation) keeps each track's genre; a track without one gets the most common."""
+    genre = given or (next(iter(counts)) if len(counts) == 1 and sum(counts.values()) == n_tracks else None)
+    genre_fill = given or (counts.most_common(1)[0][0] if counts else None)
+    return genre, genre_fill
+
+
+def feat_title(
+    title: str | None, artist: str | None, album_artist: str | None, seps: Sequence[str] = (";",)
+) -> str | None:
     """'Song' + 'Nova; Guest Star' (album artist 'Nova') -> 'Song (feat. Guest Star)'."""
     if not title or not artist or re.search(r"\b(feat\.?|ft\.?|featuring)\b|[\(\[]with\s", title, re.I):
         return title
@@ -162,20 +256,23 @@ def feat_title(title: str, artist: str, album_artist: str, seps=(";",)) -> str:
     for sep in seps:
         parts = [x.strip() for p_ in parts for x in p_.split(sep)]
     guests = [x for x in parts if x and x.lower() != (album_artist or "").lower()]
-    if len(guests) == len(parts) or not guests:   # album artist not among them, or nobody extra: leave alone
+    if len(guests) == len(parts) or not guests:  # album artist not among them, or nobody extra: leave alone
         return title
     return f"{title} (feat. {' & '.join(guests)})"
 
 
-def split_artists(artist: str, seps=(";",)) -> list:
+def split_artists(artist: str | None, seps: Sequence[str] = (";",)) -> list[str]:
     parts = [artist or ""]
     for sep in seps:
         parts = [x.strip() for p_ in parts for x in p_.split(sep)]
     return [x for x in parts if x]
 
 
-def artist_without_credited_guests(artist: str, title: str, album_artist: str, seps=(";",)) -> str:
-    """Once a guest is credited in the title ('(feat. Guest Star)'), the artist field drops them: 'Nova; Guest Star' -> 'Nova'."""
+def artist_without_credited_guests(
+    artist: str | None, title: str | None, album_artist: str | None, seps: Sequence[str] = (";",)
+) -> str | None:
+    """Once a guest is credited in the title ('(feat. Guest Star)'), the artist field drops them:
+    'Nova; Guest Star' -> 'Nova'."""
     m = re.search(r"[\(\[](?:feat\.?|ft\.?|featuring|with)\s+([^)\]]*)[\)\]]", title or "", re.I)
     if not m:
         return artist
@@ -184,122 +281,328 @@ def artist_without_credited_guests(artist: str, title: str, album_artist: str, s
     return "; ".join(keep) if keep else artist
 
 
-def is_korean(names: list, kpop_artists: list) -> bool:
+def is_korean(names: Iterable[str | None], kpop_artists: Iterable[str]) -> bool:
     known = {a.lower() for a in kpop_artists}
     for n in names:
-        if not n: continue
-        if re.search(r"[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]", n): return True   # Hangul
-        if any(a.lower() in known for a in split_artists(n, (";", ",", "&"))): return True
+        if not n:
+            continue
+        if re.search(r"[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]", n):
+            return True  # Hangul
+        if any(a.lower() in known for a in split_artists(n, (";", ",", "&"))):
+            return True
     return False
 
 
-def clean_album(folder: Path, out_dir: Path, defaults: dict = None) -> dict:
-    from mutagen.id3 import ID3, TALB, TPE2, TCON, TYER, TRCK, APIC, TSOA, TSO2, TIT2
-    from cover import normalise
-    p = plan_album(folder, defaults)
-    if p["issues"]:
+def clean_album(
+    folder: Path, out_dir: Path, defaults: CleanOptions | None = None, store: TrackFiles | None = None
+) -> CleanReport:
+    """Clean copies of the album's files into out_dir by the rules above, checking each copy's audio against its
+    source. defaults: the album's options (albumcheck.decide). Returns the album values and, per track, the
+    changes made and the frames before and after. store: the job's files; each source is cleaned from the bytes
+    read for the checks (then let go), and each cleaned copy is handed to it, so the copy is never read back."""
+    store = store or TrackFiles()
+    p = plan_album(folder, defaults, store)
+    if p["issues"] or p["album"] is None or p["album_artist"] is None:  # either missing is an issue already
         raise ValueError("; ".join(p["issues"]))
-    out_dir = Path(out_dir); out_dir.mkdir(parents=True, exist_ok=True)
-    report = {"album": p["album"], "album_artist": p["album_artist"], "genre": p["genre"] or ("mixed" if p["mixed_genres"] else p["genre_fill"]),
-              "year": p["year"] or "mixed", "tracks": []}
-    explicit = set((defaults or {}).get("explicit", []))
-    album_cover = None                 # a track without a cover gets the album's own, unless covers are per track (download batches)
-    if (defaults or {}).get("share_cover", True):
-        for f in p["files"]:
-            pics = sorted(read_tags(f).getall("APIC"), key=lambda x: 0 if x.type == 3 else 1)
-            if pics:
-                album_cover = (normalise(pics[0].data)[0], f.name); break
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    opts: CleanOptions = defaults or {}
+    report: CleanReport = {
+        "album": p["album"],
+        "album_artist": p["album_artist"],
+        "genre": p["genre"] or ("mixed" if p["mixed_genres"] else p["genre_fill"]),
+        "year": p["year"] or "mixed",
+        "tracks": [],
+    }
+    explicit = set(opts.get("explicit", []))
+    # a track without a cover gets the album's own, unless covers are per track (download batches)
+    album_cover = _album_cover(p["files"], store) if opts.get("share_cover", True) else None
     for f in p["files"]:
-        src = f.read_bytes()
-        marker = _marker(f, explicit)       # one marker for title and filename: existing one wins
-        out_name = f.name
-        if marker and (defaults or {}).get("rename_marked", True) and not re.search(r"\b(EXPLICIT|CLEAN)\b", f.stem):
-            out_name = f"{f.stem} {marker}{f.suffix}"
-        dst = out_dir / out_name
-        dst.write_bytes(src)
-        t = read_tags(dst); before = {k: (str(v)[:80] if not k.startswith("APIC") else f"{v.mime} {len(v.data)} bytes") for k, v in t.items()}
-        filled = getattr(t, "_pomona_filled", [])
-        changes = [("no tag in file; " if "no tag" in filled else "") + "from the filename: " + ", ".join(x for x in filled if x != "no tag")] if [x for x in filled if x != "no tag"] else []
-        allowed = allowed_frames((defaults or {}).get("keep_optional", DEFAULT_OPTIONAL))
-        for k in list(t.keys()):
-            if frame_allowed(k, allowed): continue
-            fid = k.split(":")[0]
-            label = k if fid in ("TXXX", "COMM", "PRIV", "GEOB", "WXXX") and ":" in k else fid
-            shown = "" if fid in ("PRIV", "GEOB", "MCDI", "USLT", "SYLT", "APIC") else f" ({str(t[k])[:40]})"
-            changes.append(f"removed {label}{shown}"); del t[k]
-        g = p["genre"] or (_txt(t, "TCON") if p["mixed_genres"] else None) or p["genre_fill"]
-        for frame, cls, val in (("TALB", TALB, p["album"]), ("TPE2", TPE2, p["album_artist"]), ("TCON", TCON, g)):
-            if _txt(t, frame) != val:
-                changes.append(f"{frame}: {_txt(t, frame)!r} -> {val!r}"); t.setall(frame, [cls(encoding=3, text=val)])
-        y = (_txt(t, "TDRC") or _txt(t, "TYER") or "")[:4] or p["year"]
-        old_y = _txt(t, "TDRC") or _txt(t, "TYER")
-        t.delall("TDRC"); t.delall("TYER")
-        if y:
-            t.add(TYER(encoding=3, text=y))
-            if old_y != y: changes.append(f"year: {old_y!r} -> {y!r}")
-        trk = _txt(t, "TRCK"); n = int(re.match(r"\d+", trk).group()) if trk and re.match(r"\d+", trk) else None
-        if (defaults or {}).get("track_override") and len(p["files"]) == 1: n = int(defaults["track_override"])
-        if n is None: raise ValueError(f"{f.name}: no track number")
-        old_title = _txt(t, "TIT2")
-        mk = re.search(r"\s+(EXPLICIT|CLEAN)\s*$", old_title or "")
-        base_title = old_title[:mk.start()] if mk else old_title
-        titles = (defaults or {}).get("titles", {})
-        base_title = titles.get(n) or titles.get(str(n)) or base_title
-        new_title = (feat_title(base_title, _txt(t, "TPE1"), p["album_artist"], tuple((defaults or {}).get("feat_separators", [";"])))
-                     if (defaults or {}).get("feat_in_title", True) else base_title)
-        if marker and not title_marker(new_title):
-            new_title = f"{new_title} {marker}"
-        want_adv = {"EXPLICIT": "1", "CLEAN": "2"}.get(marker)
-        have_adv = advisory(t)
-        if want_adv and str(have_adv) != want_adv:
-            from mutagen.id3 import TXXX
-            t.delall("TXXX:ITUNESADVISORY"); t.add(TXXX(encoding=3, desc="ITUNESADVISORY", text=want_adv))
-            changes.append(f"explicit flag: ITUNESADVISORY = {want_adv} ({marker.lower()})")
-        elif not want_adv and (have_adv is not None or t.getall("TXXX:ITUNESADVISORY")):   # rule: only EXPLICIT (1) and CLEAN (2) carry it
-            t.delall("TXXX:ITUNESADVISORY"); changes.append("removed ITUNESADVISORY (no EXPLICIT/CLEAN marker)")
-        if new_title != old_title:
-            changes.append(f"title: {old_title!r} -> {new_title!r}"); t.setall("TIT2", [TIT2(encoding=3, text=new_title)])
-        if (defaults or {}).get("guest_out_of_artist", True):
-            old_artist = _txt(t, "TPE1")
-            new_artist = artist_without_credited_guests(old_artist, new_title, p["album_artist"], tuple((defaults or {}).get("feat_separators", [";"])))
-            if new_artist != old_artist:
-                from mutagen.id3 import TPE1
-                changes.append(f"artist: {old_artist!r} -> {new_artist!r}"); t.setall("TPE1", [TPE1(encoding=3, text=new_artist)])
-        new_trk = str(n).zfill(p["width"])
-        if trk != new_trk: changes.append(f"TRCK: {trk!r} -> {new_trk!r}")
-        t.setall("TRCK", [TRCK(encoding=3, text=new_trk)])
-        for k, keep, cls in (("TSOA", p["keep_sort_album"], TSOA), ("TSO2", p["keep_sort_aa"], TSO2)):
-            if k in t and keep is None: changes.append(f"removed {k} (not identical across album)"); t.delall(k)
-        pics = t.getall("APIC")
-        if pics:
-            pics.sort(key=lambda x: 0 if x.type == 3 else 1)
-            jpg, info = normalise(pics[0].data)
-            if len(pics) > 1 or not info.get("unchanged"):
-                changes.append(f"cover: {len(pics)} picture(s), {info['source_format']} {tuple(info['source_size'])} "
-                               f"{len(pics[0].data) // 1024} KB -> one JPEG {tuple(info['size'])} {len(jpg) // 1024} KB")
-                t.delall("APIC"); t.add(APIC(encoding=0, mime="image/jpeg", type=3, desc="", data=jpg))
-        elif (defaults or {}).get("cover_jpeg"):
-            jpg, info = normalise((defaults or {})["cover_jpeg"])
-            changes.append(f"cover: none in file -> Apple's cover, JPEG {info['size']}")
-            t.add(APIC(encoding=0, mime="image/jpeg", type=3, desc="", data=jpg))
-        elif album_cover:
-            changes.append(f"cover: none in file -> the album's cover (from {album_cover[1]})")
-            t.add(APIC(encoding=0, mime="image/jpeg", type=3, desc="", data=album_cover[0]))
-        else:
-            changes.append("WARNING: no cover in file")
-        carry = [fr for k in ("TSOP", "TSOA", "TSOT") if k in allowed for fr in t.getall(k)]   # v2.4 sort frames iTunes reads in v2.3
-        t.update_to_v23()
-        for fr in carry: t.add(fr)
-        t.save(str(dst), v2_version=3, v1=0)
-        try:
-            from mutagen.apev2 import APEv2, APENoHeaderError
-            APEv2(str(dst)).delete(str(dst)); changes.append("removed APEv2 block")
-        except Exception:
-            pass
-        if src[-128:-125] == b"TAG": changes.append("removed ID3v1 block")   # save(v1=0) drops it
-        if hashlib.sha256(audio_region(src)).digest() != hashlib.sha256(audio_region(dst.read_bytes())).digest():
-            raise RuntimeError(f"{f.name}: audio changed during tagging; stopping")
-        after = {k: (str(v)[:80] if not k.startswith("APIC") else f"{v.mime} {len(v.data)} bytes") for k, v in ID3(str(dst)).items()}
-        if out_name != f.name: changes.append(f"filename: {f.name!r} -> {out_name!r}")
-        report["tracks"].append({"file": f.name, "out_file": out_name, "changes": changes, "before": before, "after": after, "audio_identical": True})
+        report["tracks"].append(_clean_track(f, out_dir, p, opts, explicit, album_cover, store))
     return report
+
+
+def _album_cover(files: Sequence[Path], store: TrackFiles | None = None) -> tuple[bytes, str] | None:
+    """(normalised JPEG, file name) of the first file with a picture, its front cover first; None if none has one."""
+    from .cover import normalise
+
+    store = store or TrackFiles()
+    for f in files:
+        pics = sorted(read_tags(f, store.load(f)).getall("APIC"), key=lambda x: 0 if x.type == 3 else 1)
+        if pics:
+            return (normalise(pics[0].data)[0], f.name)
+    return None
+
+
+def _clean_track(
+    f: Path,
+    out_dir: Path,
+    p: TagPlan,
+    opts: CleanOptions,
+    explicit: set[int],
+    album_cover: tuple[bytes, str] | None,
+    store: TrackFiles,
+) -> CleanedFile:
+    """Copy one file into out_dir and apply the rules to the copy; its report entry. Each step appends what it
+    changed, in the order the report lists them. The copy is made and cleaned in memory, checked, then written once
+    (and handed to store); the source's bytes are let go."""
+    from mutagen.id3 import ID3
+
+    src = store.data(f)
+    marker = _marker(f, explicit, read_tags(f, src))  # one marker for title and filename: existing one wins
+    out_name = f.name
+    if marker and opts.get("rename_marked", True) and not re.search(r"\b(EXPLICIT|CLEAN)\b", f.stem):
+        out_name = f"{f.stem} {marker}{f.suffix}"
+    dst = out_dir / out_name
+    copy = io.BytesIO(src)  # the copy being cleaned
+    t = read_tags(dst, src)  # the copy's tags: a missing field comes from the copy's own name
+    before = _frames_shown(t)
+    changes = _filled_note(getattr(t, "_pomona_filled", []))
+    allowed = allowed_frames(opts.get("keep_optional", DEFAULT_OPTIONAL))
+    changes += _drop_unlisted(t, allowed)
+    changes += _set_album_values(t, p)
+    changes += _set_year(t, p["year"])
+    trk, n = _track_number(t, f.name, opts, len(p["files"]))
+    old_title, new_title = _new_title(t, n, marker, p["album_artist"], opts)
+    changes += _set_advisory(t, marker)
+    changes += _set_title(t, old_title, new_title)
+    changes += _set_artist(t, new_title, p["album_artist"], opts)
+    changes += _set_track(t, trk, str(n).zfill(p["width"]))
+    changes += _drop_unshared_sort(t, p)
+    changes += _set_cover(t, opts, album_cover)
+    _save_v23(t, copy, allowed)
+    changes += _strip_ape_and_v1(copy, src, dst.name)
+    out = copy.getvalue()
+    del copy
+    if hashlib.sha256(audio_region(src)).digest() != hashlib.sha256(audio_region(out)).digest():
+        raise RuntimeError(f"{f.name}: audio changed during tagging; stopping")
+    after = _frames_shown(ID3(io.BytesIO(out)))
+    dst.write_bytes(out)
+    store.drop(f)
+    store.put(dst, out)
+    if out_name != f.name:
+        changes.append(f"filename: {f.name!r} -> {out_name!r}")
+    return {
+        "file": f.name,
+        "out_file": out_name,
+        "changes": changes,
+        "before": before,
+        "after": after,
+        "audio_identical": True,
+    }
+
+
+def _frames_shown(t: "ID3") -> dict[str, str]:
+    """Every frame as the report shows it: text cut to 80 characters, a picture as its type and size."""
+    return {k: (str(v)[:80] if not k.startswith("APIC") else f"{v.mime} {len(v.data)} bytes") for k, v in t.items()}
+
+
+def _filled_note(filled: list[str]) -> list[str]:
+    """The change line for the fields read_tags took from the filename (none if it took none)."""
+    named = [x for x in filled if x != "no tag"]
+    if not named:
+        return []
+    return [("no tag in file; " if "no tag" in filled else "") + "from the filename: " + ", ".join(named)]
+
+
+def _drop_unlisted(t: "ID3", allowed: set[str]) -> list[str]:
+    """Remove every frame the allowlist doesn't keep; hidden and binary frames are named without their content."""
+    changes: list[str] = []
+    for k in list(t.keys()):
+        if frame_allowed(k, allowed):
+            continue
+        fid = k.split(":")[0]
+        label = k if fid in ("TXXX", "COMM", "PRIV", "GEOB", "WXXX") and ":" in k else fid
+        shown = "" if fid in ("PRIV", "GEOB", "MCDI", "USLT", "SYLT", "APIC") else f" ({str(t[k])[:40]})"
+        changes.append(f"removed {label}{shown}")
+        del t[k]
+    return changes
+
+
+def _set_album_values(t: "ID3", p: TagPlan) -> list[str]:
+    """Album, album artist and genre: the album's own values (a mixed album keeps the track's genre)."""
+    from mutagen.id3 import TALB, TCON, TPE2
+
+    changes: list[str] = []
+    g = p["genre"] or (_txt(t, "TCON") if p["mixed_genres"] else None) or p["genre_fill"]
+    for frame, cls, val in (("TALB", TALB, p["album"]), ("TPE2", TPE2, p["album_artist"]), ("TCON", TCON, g)):
+        if _txt(t, frame) != val:
+            changes.append(f"{frame}: {_txt(t, frame)!r} -> {val!r}")
+            t.setall(frame, [cls(encoding=3, text=val)])
+    return changes
+
+
+def _set_year(t: "ID3", album_year: str | None) -> list[str]:
+    """The year as a 4-digit TYER: the track's own, else the album's; TDRC goes."""
+    from mutagen.id3 import TYER
+
+    y = (_txt(t, "TDRC") or _txt(t, "TYER") or "")[:4] or album_year
+    old_y = _txt(t, "TDRC") or _txt(t, "TYER")
+    t.delall("TDRC")
+    t.delall("TYER")
+    if not y:
+        return []
+    t.add(TYER(encoding=3, text=y))
+    return [f"year: {old_y!r} -> {y!r}"] if old_y != y else []
+
+
+def _track_number(t: "ID3", name: str, opts: CleanOptions, n_files: int) -> tuple[str | None, int]:
+    """(the TRCK text, the track number): its leading digits, or the override for a one-file album."""
+    trk = _txt(t, "TRCK")
+    m = re.match(r"\d+", trk) if trk else None
+    n = int(m.group()) if m else None
+    if opts.get("track_override") and n_files == 1:
+        n = int(opts["track_override"])
+    if n is None:
+        raise ValueError(f"{name}: no track number")
+    return trk, n
+
+
+def _new_title(
+    t: "ID3", n: int, marker: str | None, album_artist: str | None, opts: CleanOptions
+) -> tuple[str | None, str | None]:
+    """(the title now, the title it gets): the official title if one is given, the guest credit, then the
+    EXPLICIT / CLEAN marker at the end."""
+    old_title = _txt(t, "TIT2")
+    mk = re.search(r"\s+(EXPLICIT|CLEAN)\s*$", old_title or "")
+    base_title = (old_title or "")[: mk.start()] if mk else old_title  # a match means a title
+    titles = opts.get("titles", {})
+    base_title = titles.get(n) or titles.get(str(n)) or base_title
+    new_title = (
+        feat_title(base_title, _txt(t, "TPE1"), album_artist, tuple(opts.get("feat_separators", [";"])))
+        if opts.get("feat_in_title", True)
+        else base_title
+    )
+    if marker and not title_marker(new_title):
+        new_title = f"{new_title} {marker}"
+    return old_title, new_title
+
+
+def _set_advisory(t: "ID3", marker: str | None) -> list[str]:
+    """ITUNESADVISORY 1 for EXPLICIT, 2 for CLEAN, and none at all otherwise (tag policy v2)."""
+    from mutagen.id3 import TXXX
+
+    want_adv = {"EXPLICIT": "1", "CLEAN": "2"}.get(marker) if marker else None
+    have_adv = advisory(t)
+    if marker and want_adv and str(have_adv) != want_adv:
+        t.delall("TXXX:ITUNESADVISORY")
+        t.add(TXXX(encoding=3, desc="ITUNESADVISORY", text=want_adv))
+        return [f"explicit flag: ITUNESADVISORY = {want_adv} ({marker.lower()})"]
+    if not want_adv and (have_adv is not None or t.getall("TXXX:ITUNESADVISORY")):
+        t.delall("TXXX:ITUNESADVISORY")
+        return ["removed ITUNESADVISORY (no EXPLICIT/CLEAN marker)"]
+    return []
+
+
+def _set_title(t: "ID3", old_title: str | None, new_title: str | None) -> list[str]:
+    from mutagen.id3 import TIT2
+
+    if new_title == old_title:
+        return []
+    t.setall("TIT2", [TIT2(encoding=3, text=new_title)])
+    return [f"title: {old_title!r} -> {new_title!r}"]
+
+
+def _set_artist(t: "ID3", new_title: str | None, album_artist: str | None, opts: CleanOptions) -> list[str]:
+    """A guest the title now credits comes out of the artist field (unless guest_out_of_artist is off)."""
+    from mutagen.id3 import TPE1
+
+    if not opts.get("guest_out_of_artist", True):
+        return []
+    old_artist = _txt(t, "TPE1")
+    new_artist = artist_without_credited_guests(
+        old_artist, new_title, album_artist, tuple(opts.get("feat_separators", [";"]))
+    )
+    if new_artist == old_artist:
+        return []
+    t.setall("TPE1", [TPE1(encoding=3, text=new_artist)])
+    return [f"artist: {old_artist!r} -> {new_artist!r}"]
+
+
+def _set_track(t: "ID3", trk: str | None, new_trk: str) -> list[str]:
+    """The track number as zero-padded digits only; written every time, reported only when it changes."""
+    from mutagen.id3 import TRCK
+
+    t.setall("TRCK", [TRCK(encoding=3, text=new_trk)])
+    return [f"TRCK: {trk!r} -> {new_trk!r}"] if trk != new_trk else []
+
+
+def _drop_unshared_sort(t: "ID3", p: TagPlan) -> list[str]:
+    """The album-level sort fields stay only when every track of the album has the same one."""
+    changes: list[str] = []
+    for k, keep in (("TSOA", p["keep_sort_album"]), ("TSO2", p["keep_sort_aa"])):
+        if k in t and keep is None:
+            changes.append(f"removed {k} (not identical across album)")
+            t.delall(k)
+    return changes
+
+
+def _set_cover(t: "ID3", opts: CleanOptions, album_cover: tuple[bytes, str] | None) -> list[str]:
+    """One front cover, JPEG, at most 600x600: the file's own (normalised), else Apple's, else the album's."""
+    from mutagen.id3 import APIC
+
+    from .cover import normalise
+
+    pics = t.getall("APIC")
+    if pics:
+        pics.sort(key=lambda x: 0 if x.type == 3 else 1)
+        jpg, info = normalise(pics[0].data)
+        if len(pics) == 1 and info.get("unchanged"):
+            return []
+        said = (
+            f"cover: {len(pics)} picture(s), {info['source_format']} {tuple(info['source_size'])} "
+            f"{len(pics[0].data) // 1024} KB -> one JPEG {tuple(info['size'])} {len(jpg) // 1024} KB"
+        )
+        t.delall("APIC")
+        t.add(APIC(encoding=0, mime="image/jpeg", type=3, desc="", data=jpg))
+        return [said]
+    if opts.get("cover_jpeg"):
+        jpg, info = normalise(opts["cover_jpeg"])
+        said = f"cover: none in file -> Apple's cover, JPEG {info['size']}"
+        t.add(APIC(encoding=0, mime="image/jpeg", type=3, desc="", data=jpg))
+        return [said]
+    if album_cover:
+        t.add(APIC(encoding=0, mime="image/jpeg", type=3, desc="", data=album_cover[0]))
+        return [f"cover: none in file -> the album's cover (from {album_cover[1]})"]
+    return ["WARNING: no cover in file"]
+
+
+def _save_v23(t: "ID3", dst: Path | io.BytesIO, allowed: set[str]) -> None:
+    """Save as ID3v2.3 without ID3v1, keeping the v2.4 sort frames iTunes reads in v2.3 (update_to_v23 drops them).
+    dst: the file, or the copy in memory."""
+    carry = [fr for k in ("TSOP", "TSOA", "TSOT") if k in allowed for fr in t.getall(k)]
+    t.update_to_v23()
+    for fr in carry:
+        t.add(fr)
+    t.save(dst if isinstance(dst, io.BytesIO) else str(dst), v2_version=3, v1=0)
+
+
+def _strip_ape_and_v1(dst: Path | io.BytesIO, src: bytes, name: str | None = None) -> list[str]:
+    """Remove an APEv2 block, and every ID3v1 block the source ended with (save(v1=0) drops only the last one).
+    dst: the file, or the copy in memory (name names it in the log)."""
+    from mutagen.apev2 import APENoHeaderError, APEv2
+
+    if isinstance(dst, Path):
+        before = dst.read_bytes()
+        copy = io.BytesIO(before)
+        said = _strip_ape_and_v1(copy, src, dst.name)
+        if copy.getvalue() != before:
+            dst.write_bytes(copy.getvalue())
+        return said
+    changes: list[str] = []
+    try:
+        dst.seek(0)
+        APEv2(dst).delete(dst)
+        changes.append("removed APEv2 block")
+    except APENoHeaderError:
+        pass  # the usual case: the file has no APEv2 block
+    except Exception as e:  # noqa: BLE001 - mutagen raises many kinds of error on a damaged block; the copy goes on with it, as before
+        log.warning("%s: the APEv2 block could not be removed: %s: %s", name, type(e).__name__, e)
+    if src[-128:-125] == b"TAG":
+        changes.append("removed ID3v1 block")
+        out = dst.getvalue()
+        keep = v1_tail(out)
+        if keep < len(out):
+            dst.truncate(keep)
+            changes.append(f"removed {(len(out) - keep) // 128} more ID3v1 block(s)")
+    return changes

@@ -1,0 +1,46 @@
+[
+ {
+  "id": 9010,
+  "name": "Second Song",
+  "trackName": "Second Song",
+  "artistName": "Example Artist",
+  "albumName": "Album One",
+  "duration": 181.0,
+  "instrumental": false,
+  "plainLyrics": null,
+  "syncedLyrics": null
+ },
+ {
+  "id": 9011,
+  "name": "Second Song",
+  "trackName": "Second Song",
+  "artistName": "Example Artist",
+  "albumName": "Live Album",
+  "duration": 195.0,
+  "instrumental": false,
+  "plainLyrics": "Made-up line one, no bad words\nThis shit again on a damn long road\nWhat the hell, la la la\nShit, the end",
+  "syncedLyrics": "[00:01.00] Made-up line one, no bad words\n[00:02.00] This shit again on a damn long road\n[00:03.00] What the hell, la la la\n[00:04.00] Shit, the end"
+ },
+ {
+  "id": 9012,
+  "name": "Second Song",
+  "trackName": "Second Song",
+  "artistName": "Example Artist",
+  "albumName": "Album One",
+  "duration": 178.0,
+  "instrumental": false,
+  "plainLyrics": "Made-up words for a gentle tune\nNothing here but a passing classic line\nShell and assassin and Scunthorpe",
+  "syncedLyrics": "[00:01.00] Made-up words for a gentle tune\n[00:02.00] Nothing here but a passing classic line\n[00:03.00] Shell and assassin and Scunthorpe"
+ },
+ {
+  "id": 9013,
+  "name": "Second Song",
+  "trackName": "Second Song",
+  "artistName": "Example Artist",
+  "albumName": "Single",
+  "duration": 182.0,
+  "instrumental": false,
+  "plainLyrics": "Made-up words for a damn gentle tune\nNothing here but a passing classic line\nShell and assassin and Scunthorpe",
+  "syncedLyrics": "[00:01.00] Made-up words for a damn gentle tune\n[00:02.00] Nothing here but a passing classic line\n[00:03.00] Shell and assassin and Scunthorpe"
+ }
+]

@@ -1,60 +1,148 @@
 """Shared iPod connection for Pomona (upload, replace, remove):
 find the one USB iPod, back up its music database, check the sync anchor against iTunes' copy, and hand out
 signed sync sessions that never move the anchor."""
-import asyncio, contextlib, os, shutil, socket, struct, tempfile
+
+import asyncio
+import contextlib
+import os
+import shutil
+import socket
+import struct
+import tempfile
 from pathlib import Path
+from typing import Self
 
-import plan
-from atcsync import AtcSession, SyncError, itunescdb_info, library_id_from_prefs
+from . import plan
+from .atcsync import AtcSession, DeviceGone, SyncError, itunescdb_info, library_id_from_prefs
+from .models import Afc, Asset, IpodDb, Lockdown, Log, Operation, SyncSummary
 
-FILES = ["iTunes_Control/iTunes/MediaLibrary.sqlitedb", "iTunes_Control/iTunes/MediaLibrary.sqlitedb-wal",
-         "iTunes_Control/iTunes/MediaLibrary.sqlitedb-shm", "iTunes_Control/iTunes/iTunesCDB",
-         "iTunes_Control/iTunes/iTunesPrefs", "iTunes_Control/iTunes/iTunesPrefs.plist", "iTunes_Control/Artwork/ArtworkDB"]
+FILES = [
+    "iTunes_Control/iTunes/MediaLibrary.sqlitedb",
+    "iTunes_Control/iTunes/MediaLibrary.sqlitedb-wal",
+    "iTunes_Control/iTunes/MediaLibrary.sqlitedb-shm",
+    "iTunes_Control/iTunes/iTunesCDB",
+    "iTunes_Control/iTunes/iTunesPrefs",
+    "iTunes_Control/iTunes/iTunesPrefs.plist",
+    "iTunes_Control/Artwork/ArtworkDB",
+]
 
 
-async def pull(afc, d: Path):
-    d.mkdir(parents=True, exist_ok=True)
-    for f in FILES: (d / Path(f).name).write_bytes(await afc.get_file_contents(f))
+async def pull(afc: Afc, d: Path) -> None:
+    """Copy the iPod's database files into d. They go first into a folder beside it (d.part), each file's size
+    checked against the iPod's own count, and that folder takes d's place only once all are in: a pull cut short
+    (a cable pulled, say) never leaves a copy that looks whole. Each file (the database can be tens of MB) is written
+    off the event loop, so the device connection is served meanwhile."""
+    part = d.with_name(d.name + PART)
+    await asyncio.to_thread(shutil.rmtree, part, True)
+    await asyncio.to_thread(part.mkdir, parents=True)
+    for f in FILES:
+        data = await _read_whole(afc, f)
+        await asyncio.to_thread((part / Path(f).name).write_bytes, data)
+    await asyncio.to_thread(_swap_in, part, d)
+
+
+PART, OLD = ".part", ".old"  # the folders a pull fills and replaces (never taken for a copy of the database)
+
+
+async def _read_whole(afc: Afc, f: str) -> bytes:
+    """One file off the iPod, its size checked against the iPod's own count. A file that changed as it was read (a
+    song played on the iPod meanwhile) is read once more before giving up."""
+    for _ in (1, 2):
+        data = await afc.get_file_contents(f)
+        size = int((await afc.stat(f)).get("st_size", -1))
+        if size == len(data):
+            return data
+    raise SyncError(f"{f} read as {len(data)} bytes but the iPod counts {size}; try again")
+
+
+def _swap_in(part: Path, d: Path) -> None:
+    """part takes d's place (d may hold an earlier read, as snapshot/db does)."""
+    old = d.with_name(d.name + OLD)
+    shutil.rmtree(old, ignore_errors=True)
+    if d.exists():
+        d.rename(old)
+    part.rename(d)
+    shutil.rmtree(old, ignore_errors=True)
 
 
 class Ipod:
     """async with Ipod(backup_dir, log) as ip: ip.db, ip.bdir, ip.session(), await ip.reread()"""
-    def __init__(self, backup_dir: Path, log=print):
+
+    # set when the session opens (__aenter__)
+    ld: Lockdown
+    afc: Afc
+    device: dict[str, object]  # DeviceName, ProductType, ProductVersion, as lockdown gives them
+    db: IpodDb
+    libid: str
+    artdb_next: int  # ArtworkDB's next record id
+    anchor: str
+
+    def __init__(self, backup_dir: Path, log: Log = print) -> None:
         self.bdir, self.log = Path(backup_dir), log
 
-    async def __aenter__(self):
+    async def __aenter__(self) -> Self:
         from pymobiledevice3 import usbmux
         from pymobiledevice3.lockdown import create_using_usbmux
-        from pymobiledevice3.services.afc import AfcService
+
         try:
             devs = await usbmux.list_devices()
         except Exception as e:
-            raise SyncError("can't reach Apple's device service (Apple Mobile Device Service, installed with iTunes). "
-                            f"Restart Windows or start the service, then try again. ({type(e).__name__}: {e})")
+            raise SyncError(
+                "can't reach Apple's device service (Apple Mobile Device Service, installed with iTunes). "
+                f"Restart Windows or start the service, then try again. ({type(e).__name__}: {e})"
+            ) from e
         usb = [x for x in devs if str(x.connection_type).upper().startswith("USB")]
-        if len(usb) != 1: raise SyncError(f"expected one USB device, found {len(usb)}")
-        self.ld = await create_using_usbmux(serial=usb[0].serial, autopair=False)
+        if not usb:
+            raise DeviceGone("expected one USB device, found 0")
+        if len(usb) != 1:
+            raise SyncError(f"expected one USB device, found {len(usb)}")
+        try:
+            self.ld = await create_using_usbmux(serial=usb[0].serial, autopair=False)
+        except (ConnectionError, OSError) as e:  # gone again between the listing and the connection
+            raise DeviceGone(f"the iPod went away as the session opened ({type(e).__name__}: {e})") from e
         self.device = {k: self.ld.all_values.get(k) for k in ("DeviceName", "ProductType", "ProductVersion")}
         self._stack = contextlib.AsyncExitStack()
+        try:
+            await self._open()
+        except BaseException:
+            await self._stack.aclose()  # the file service, and anything else opened, is closed on the way out
+            raise
+        return self
+
+    async def _open(self) -> None:
+        """Inside the session's exit stack: the file service, the backup of the database, and the checks on it."""
+        from pymobiledevice3.services.afc import AfcService
+
         self.afc = await self._stack.enter_async_context(AfcService(self.ld))
-        await pull(self.afc, self.bdir); self.log(f"backup saved to {self.bdir.name}")
-        self.db = plan.read_db(self.bdir); cdb = itunescdb_info((self.bdir / "iTunesCDB").read_bytes())
+        await pull(self.afc, self.bdir)
+        self.log(f"backup saved to {self.bdir.name}")
+        self.db = plan.read_db(self.bdir)
+        cdb = itunescdb_info((self.bdir / "iTunesCDB").read_bytes())
         self.libid = library_id_from_prefs((self.bdir / "iTunesPrefs").read_bytes())
-        self.artdb_next = struct.unpack_from("<I", (self.bdir / "ArtworkDB").read_bytes(), 0x1c)[0]
-        self.log(f"iPod {self.device['DeviceName']}: anchor {self.db['anchor']} / iTunes copy {cdb['anchors']['Media']}")
+        self.artdb_next = struct.unpack_from("<I", (self.bdir / "ArtworkDB").read_bytes(), 0x1C)[0]
+        self.log(
+            f"iPod {self.device['DeviceName']}: anchor {self.db['anchor']} / iTunes copy {cdb['anchors']['Media']}"
+        )
         if str(cdb["anchors"]["Media"]) != self.db["anchor"]:
             raise SyncError("iPod and iTunes' copy disagree on the anchor; stopping before any write")
         self.anchor = self.db["anchor"]
-        return self
 
-    async def __aexit__(self, *exc):
+    async def __aexit__(self, *exc: object) -> None:
         await self._stack.aclose()
 
-    def session(self):
-        return AtcSession(self.ld, self.afc, library_id=self.libid, anchor=self.anchor, keep_anchor=self.anchor, log=self.log,
-                          host_name=os.environ.get("POMONA_HOST_NAME") or socket.gethostname().lower(), host_version="12.13.12.3")
+    def session(self) -> AtcSession:
+        return AtcSession(
+            self.ld,
+            self.afc,
+            library_id=self.libid,
+            anchor=self.anchor,
+            keep_anchor=self.anchor,
+            log=self.log,
+            host_name=os.environ.get("POMONA_HOST_NAME") or socket.gethostname().lower(),
+            host_version="12.13.12.3",
+        )
 
-    async def run(self, ops, assets):
+    async def run(self, ops: list[Operation], assets: dict[str, Asset]) -> SyncSummary:
         async with self.session() as s:
             return await s.run(ops, assets, revision=int(self.anchor) + 1)
 

@@ -1,44 +1,160 @@
-"""Shared test setup: the app's modules on the path, a private data folder, and tiny MP3 albums built from a
-1.5 s silent fixture (no real music is ever used in tests)."""
-import io, os, shutil, sys
+"""Shared test setup: the app's modules on the path, a private data folder, tiny MP3 albums built from a
+1.5 s silent fixture (no real music is ever used in tests), and a simulated iPod (sim_ipod, from tests/sim)."""
+
+import os
+import sys
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 import pytest
 
+# Before anything imports pomona.config (which creates its data folders at import): never the real
+# %LOCALAPPDATA%\Pomona, even for a test module that imports the app at collection time.
+os.environ.setdefault("POMONA_DATA", str(Path(__import__("tempfile").gettempdir()) / "pomona-tests-data"))
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-FIXTURE = Path(__file__).resolve().parent / "fixtures" / "silence.mp3"
+
+# make_track and jpeg live with the simulator (tests/sim/media.py), which seeds the iPod with the same tracks;
+# they stay importable from here (from conftest import make_track).
+from sim.media import FIXTURE, jpeg, make_track  # noqa: E402
+
+__all__ = ["FIXTURE", "jpeg", "make_track"]
 
 
 @pytest.fixture(autouse=True)
 def private_data(tmp_path, monkeypatch):
     """Every test gets its own data, reports and settings folders, so nothing touches a real install or another test."""
     from pomona import config
+
     d = tmp_path / "data"
-    paths = {"DATA": d, "BACKUPS": d / "backups", "WORK": d / "work", "CACHE": d / "cache", "ART": d / "art", "SNAP": d / "snapshot",
-             "REPORTS": tmp_path / "reports", "STATE": tmp_path / "state.json", "SETTINGS": tmp_path / "settings.json",
-             "RULES": tmp_path / "rules.json"}
+    paths = {
+        "DATA": d,
+        "BACKUPS": d / "backups",
+        "WORK": d / "work",
+        "CACHE": d / "cache",
+        "ART": d / "art",
+        "SNAP": d / "snapshot",
+        "REPORTS": tmp_path / "reports",
+        "STATE": tmp_path / "state.json",
+        "SETTINGS": tmp_path / "settings.json",
+        "RULES": tmp_path / "rules.json",
+    }
     for k, v in paths.items():
         monkeypatch.setattr(config, k, v)
-        if k not in ("STATE", "SETTINGS", "RULES"): v.mkdir(parents=True, exist_ok=True)
+        if k not in ("STATE", "SETTINGS", "RULES"):
+            v.mkdir(parents=True, exist_ok=True)
     yield
 
 
-def jpeg(size=(1200, 1200), colour=(200, 40, 40)) -> bytes:
-    from PIL import Image
-    b = io.BytesIO(); Image.new("RGB", size, colour).save(b, "JPEG"); return b.getvalue()
+@pytest.fixture(autouse=True)
+def no_background_watch(monkeypatch):
+    """Manager.watch() starts a thread that never stops. Left behind by one test (the window start-up test starts the
+    full app), it would go on queuing iPod reads into whichever test runs next, writing into that test's data folder
+    or reading its simulated iPod. So no test starts it; the watcher's own logic is not under test here."""
+    from pomona import jobs
+
+    monkeypatch.setattr(jobs.Manager, "watch", lambda self, *a, **k: None)
+    yield
 
 
-def make_track(folder: Path, name: str, frames=(), v2_version=3, id3v1=False) -> Path:
-    """Copy the silent fixture to folder/name and give it the given mutagen frames (none: an untagged file)."""
-    folder.mkdir(parents=True, exist_ok=True)
-    p = folder / name
-    shutil.copy(FIXTURE, p)
-    if frames:
-        from mutagen.id3 import ID3
-        t = ID3()
-        for f in frames: t.add(f)
-        t.save(str(p), v2_version=v2_version)
-    if id3v1:
-        with open(p, "ab") as fh: fh.write(b"TAG" + b"\0" * 125)
-    return p
+@pytest.fixture(autouse=True)
+def no_leftover_device_jobs(monkeypatch):
+    """Every job a test queues is cancelled when the test ends. Tests hold device jobs in the queue by faking an
+    unplugged iPod; once that stand-in is undone, a fake-mode app always has its iPod, so a held job would run
+    later, inside another test and its data folder (seen in CI on 28 Nov: a queued job made a simulated iPod for
+    the next test's data folder)."""
+    from pomona import jobs
+
+    queued = []
+    real_submit = jobs.Manager.submit
+
+    def submit(self, job):
+        queued.append(job)
+        return real_submit(self, job)
+
+    monkeypatch.setattr(jobs.Manager, "submit", submit)
+    yield
+    for job in queued:
+        job.cancelled = True
+
+
+@pytest.fixture(autouse=True)
+def no_background_housekeeping(monkeypatch):
+    """The window start-up test starts the full app; its daily housekeeping thread would outlive it."""
+    import threading
+
+    from pomona import housekeeping
+
+    monkeypatch.setattr(housekeeping, "start", threading.Event)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def no_background_inbox(monkeypatch):
+    """Like the watcher: the window start-up test starts the full app, and a real inbox thread left running would
+    read later tests' requests. Tests drive the inbox with poll_once(); test_inbox.py starts the loop itself."""
+    from pomona import inbox
+
+    monkeypatch.setattr(inbox.Inbox, "start", lambda self: self)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def no_internet(monkeypatch):
+    """Tests never reach the internet (Apple's catalogue, the lyrics screen, GitHub): those checks see a network
+    error and fall back, as they do offline. Requests to this machine (the local API under test) still work."""
+    import urllib.request
+    from urllib.parse import urlparse
+
+    real = urllib.request.urlopen
+
+    def local_only(url, *a, **k):
+        host = urlparse(url.full_url if hasattr(url, "full_url") else url).hostname
+        if host not in ("127.0.0.1", "localhost"):
+            raise urllib.error.URLError(f"tests don't use the internet ({host})")
+        return real(url, *a, **k)
+
+    monkeypatch.setattr(urllib.request, "urlopen", local_only)
+    yield
+
+
+@pytest.fixture
+def api():
+    """A real local API on a random port (fake device, no watcher), and a small HTTP client for it."""
+    from pomona import server
+
+    app = server.App(fake=True, watch=False)
+    httpd = server.serve(app, 0)
+    port = httpd.server_address[1]
+
+    def req(path, data=None, headers=None, method=None):
+        r = urllib.request.Request(
+            f"http://127.0.0.1:{port}{path}",
+            data=data,
+            headers=headers or {},
+            method=method or ("POST" if data is not None else "GET"),
+        )
+        try:
+            with urllib.request.urlopen(r, timeout=10) as resp:
+                return resp.status, dict(resp.headers), resp.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as e:
+            return e.code, dict(e.headers), e.read().decode("utf-8", "replace")
+
+    yield app, port, req
+    httpd.shutdown()
+    httpd.server_close()
+
+
+@pytest.fixture
+def sim_ipod(monkeypatch, tmp_path):
+    """A simulated iPod touch on USB, with an empty library (contract C7; see tests/sim). pomona.core.ipodsession.Ipod
+    finds it through pymobiledevice3's usual entry points, so jobs.Manager() runs the real device jobs against it.
+    Seed it first with sim_ipod.add_album(...); read it back with sim_ipod.tracks(). iTunes is never reported open,
+    so a test on a computer that has it running behaves the same."""
+    import sim
+    from pomona import jobs
+
+    monkeypatch.setattr(jobs, "itunes_running", lambda *a, **k: False)
+    return sim.plug_in(monkeypatch, sim.build_device(tmp_path))

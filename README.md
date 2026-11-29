@@ -10,29 +10,11 @@ first, so it lands as a single album with its cover, track numbers and explicit 
 > iPod, iPod touch, iPhone, iTunes and Apple are trademarks of Apple Inc., registered in the U.S. and other countries.
 > Pomona contains no Apple code, binaries or keys.
 
-## What it does
+## Install
 
-- **Drop an album, get one album.** Drag a folder (or a few songs) into the window. A review sheet shows,
-  song by song, what will happen: *add*, *fix tags* (same audio, fixed in place, nothing re-sent), *replace*
-  (new audio takes the old song's place and keeps its date added and plays), or *leave alone*. An album that
-  old iTunes passes split into pieces is rebuilt as one.
-- **One tag policy, every time.** Title, artist, album, album artist, track number (zero-padded), 4-digit year,
-  genre, BPM, one front cover (at most 600x600) and the explicit flag are always set. Lyrics, composer and sort
-  fields are kept when present. Everything else is removed: tracker and encoder junk, disc numbers,
-  compilation flags, grouping, comments, ID3v1 and APE blocks. Files with no tags are filled from their filenames.
-- **Explicit and clean versions.** EXPLICIT / CLEAN in the title and filename, the iPod's E badge set to match,
-  and a clean edit replaces the explicit original (or the other way round) as a real audio swap.
-- **Checks before it writes.** Official titles and explicit flags from Apple's public catalogue search, a missing
-  cover fetched, and an optional lyrics screen that only *counts* strong words (lyrics are never stored or shown).
-- **Library views.** Albums, Songs (sortable, with small covers) and Recently Added, read from the device's own
-  database. *Needs attention* lists songs without covers, duplicate track numbers and leftover album records.
-- **Safe by default.** Every write backs up the device's music database first, never moves the sync anchor,
-  reads the device back and verifies. Jobs queue up and wait for the device; nothing is lost if it's unplugged.
-  When a send verifies, the cleaned tags are written back into your files, with the old tags saved for an exact restore.
-- **Three ways in.** The window, a command line (`pomona status`, `preview`, `send`, `replace`, `remove`, `audit`,
-  `fix-tags`, ...), and a local API for automation (`pomona serve`).
-
-## Requirements
+- **Installer:** download the latest `Pomona-Setup.exe` from [Releases](https://github.com/gmglaze/pomona-sync/releases/latest).
+- **From source:** install Python 3.12 or newer, then double-click `Pomona.bat`. The first run creates a private
+  environment in `%LOCALAPPDATA%\Pomona\venv`. `install_shortcuts.bat` adds Desktop, Start menu and Send to shortcuts.
 
 | | |
 |---|---|
@@ -44,48 +26,23 @@ first, so it lands as a single album with its cover, track numbers and explicit 
 **Tested on:** iPod touch (7th generation), iOS 15.8.8. Other models and iOS versions haven't been tested yet;
 the sync protocol is the one iPhone uses too, so reports are welcome.
 
-## Install
+## Docs
 
-- **Installer:** download the latest `Pomona-Setup.exe` from [Releases](https://github.com/gmglaze/pomona-sync/releases/latest).
-- **From source:** install Python 3.10 or newer, then double-click `Pomona.bat`. The first run creates a private
-  environment in `%LOCALAPPDATA%\Pomona\venv`. `install_shortcuts.bat` adds Desktop, Start menu and Send to shortcuts.
+The docs are HTML pages in `docs/`. Open them in a browser from a clone or a download: github.com shows `.html`
+files as source.
 
-## Your data
+- [Docs home](docs/index.html): every page, one line each
+- [Architecture](docs/architecture.html): what Pomona does, the layers, a send from folder to iPod, the sync
+  protocol, the invariants, the shared contracts, your data folder and music folders, automation
+- [Testing](docs/testing.html): the suite, its fixtures, the device simulator, the coverage gate
+- [Releasing](docs/releasing.html): branches, staging, signed releases, the lock file
+- [Contributing](docs/contributing.html): the ground rules for a change, setting up a clone, the checks
+- [Privacy](docs/privacy.html): what leaves your computer, and what is planned
+- [Changelog](docs/changelog.html): what changed in each version
+- [Third-party notices](docs/third-party-notices.html): rustunes, the libraries, their licenses
 
-Everything Pomona keeps lives in `%LOCALAPPDATA%\Pomona`: your rule overrides (`rules.json`), settings, database
-backups (newest 10), job reports and caches. Defaults are in [`pomona/default_rules.json`](pomona/default_rules.json);
-your `rules.json` only needs the keys you want to change.
-
-Pomona looks up artist, album and title names in Apple's public iTunes Search API (catalogue titles, explicit flags,
-covers) and in [lrclib.net](https://lrclib.net) (the word-count screen). Both can be switched off in Settings. Nothing
-else leaves your computer. See [PRIVACY.md](PRIVACY.md).
-
-## Develop
-
-```
-pip install -r requirements.txt -r requirements-dev.txt
-python -m pytest
-python tools/privacy_scan.py
-set POMONA_FAKE=1 & python -m pomona ui     # test mode: imitates a device from your latest backup, sends nothing
-```
-
-Branches: work happens on a session branch, merges into `stage` (the staging site and pre-releases), and `stage`
-is promoted to `main` (production). See [docs/RELEASING.md](docs/RELEASING.md).
-
-```
-pomona/core/       the engine: sync protocol, signing, tag policy, covers, catalogue, lyrics screen
-pomona/syncplan.py folder vs device album: add / fix tags / replace / keep / remove
-pomona/jobs.py     the one-at-a-time device queue (waits for the device, survives restarts)
-pomona/server.py   local API on 127.0.0.1 with a token; app.py is the WebView2 window (pywebview)
-pomona/ui/         the interface: HTML, CSS, JavaScript, no build step
-site/              the download page (Cloudflare Pages)
-```
-
-## Credits and license
-
-The sync session and its signing step are Python ports of [rustunes](https://github.com/fbiba/rustunes)
-(MIT), an independent, reverse-engineered re-implementation of the sync protocol. Device access is through
-[pymobiledevice3](https://github.com/doronz88/pymobiledevice3) (GPL-3.0). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+## License
 
 Pomona is free software under the [GNU General Public License v3.0](LICENSE). It comes with no warranty: keep your own
-copy of your music.
+copy of your music. Its sync session is a Python port of [rustunes](https://github.com/fbiba/rustunes) (MIT), and it
+reaches the device through [pymobiledevice3](https://github.com/doronz88/pymobiledevice3) (GPL-3.0).

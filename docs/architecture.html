@@ -1,0 +1,1040 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pomona architecture: Pomona docs</title>
+<style>
+/* Shared by every page in docs/ (tests/test_docs.py checks that the block is the same on each). */
+:root{--navy:#102A43;--navy2:#1B3A5C;--slate:#627D98;--slate2:#9FB3C8;--line:#D9E2EC;--tint:#F0F4F8;
+  --amber:#E8A33D;--amber2:#F7D9A8;--amber-ink:#8A5A0B;--green:#2E7D5B;--teal:#1B7F79;--red:#C0392B;--ink:#1F2A37}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:70px}
+body{margin:0;background:#fff;color:var(--ink);font:16.5px/1.6 Calibri,Carlito,"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif}
+h1,h2,h3,h4{font-family:Cambria,Caladea,Georgia,"Times New Roman",serif;color:var(--navy);line-height:1.25}
+a{color:var(--teal)} a:hover{color:var(--navy)}
+.wrap{max-width:1060px;margin:0 auto;padding:0 28px}
+/* top nav */
+.topnav{position:sticky;top:0;z-index:10;background:var(--navy);border-bottom:3px solid var(--amber)}
+.topnav .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-height:54px;padding-top:4px;padding-bottom:4px}
+.topnav .brand{color:#fff;text-decoration:none;font:700 19px Cambria,Caladea,Georgia,serif;margin-right:16px}
+.topnav .brand span{color:var(--amber)}
+.topnav .page{color:#C9D6E3;text-decoration:none;font-size:15px;padding:5px 10px;border-radius:6px}
+.topnav .page:hover{color:#fff;background:rgba(255,255,255,.10)}
+.topnav .page[aria-current="page"]{color:var(--navy);background:var(--amber);font-weight:700}
+/* page header */
+.hero{background:linear-gradient(180deg,var(--navy2),var(--navy));padding:34px 0 30px}
+.hero .eyebrow{margin:0 0 8px;color:var(--amber);font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.hero h1{margin:0 0 10px;color:#fff;font-size:38px}
+.hero .lede{margin:0;max-width:52em;color:#C9D6E3;font-size:18px}
+.hero .lede code{background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.18);color:#fff}
+main{padding:26px 28px 34px}
+h2{margin:44px 0 12px;padding-top:14px;border-top:1px solid var(--line);font-size:29px}
+h3{margin:28px 0 8px;font-size:21px}
+h4{margin:18px 0 6px;font-size:17px}
+p,li{max-width:58em}
+ul,ol{padding-left:24px}
+li{margin:4px 0}
+li>ul,li>ol{margin:4px 0}
+.muted{color:var(--slate)}
+.small{font-size:14.5px}
+/* code */
+code{font:.86em/1.4 Consolas,"Cascadia Mono",Menlo,"DejaVu Sans Mono",monospace;background:var(--tint);border:1px solid var(--line);
+  border-radius:4px;padding:1px 5px;color:var(--navy);overflow-wrap:anywhere}
+pre{margin:12px 0 16px;padding:14px 18px;overflow-x:auto;background:var(--navy);color:#E8EFF6;border-radius:10px;
+  font:13.5px/1.55 Consolas,"Cascadia Mono",Menlo,"DejaVu Sans Mono",monospace}
+pre code{background:none;border:0;padding:0;color:inherit;font:inherit;overflow-wrap:normal}
+pre .c{color:var(--slate2)}
+pre .k{color:var(--amber)}
+/* tables */
+.tablewrap{overflow-x:auto;margin:12px 0 18px}
+table{width:100%;border-collapse:collapse;font-size:15px;line-height:1.45}
+th{padding:8px 10px;background:var(--navy);color:#fff;text-align:left;font-weight:700;vertical-align:bottom}
+td{padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+tbody tr:nth-child(even) td{background:var(--tint)}
+td.n,th.n{width:2.6em;text-align:center;color:var(--slate);font-weight:700}
+td code,th code{font-size:.84em}
+table.kv td:first-child{white-space:nowrap;font-weight:700;color:var(--navy)}
+/* contents */
+.toc{margin:0 0 8px;padding:14px 22px 10px;background:var(--tint);border:1px solid var(--line);border-radius:12px}
+.toc h2{margin:0 0 4px;padding:0;border:0;font-size:17px;letter-spacing:.04em;text-transform:uppercase;color:var(--slate)}
+.toc ol{margin:6px 0 4px;padding-left:22px;columns:2;column-gap:40px}
+.toc li{margin:0 0 3px;break-inside:avoid}
+.toc a{text-decoration:none;color:var(--navy)} .toc a:hover{color:var(--teal);text-decoration:underline}
+/* cards and callouts */
+.card{margin:14px 0;padding:14px 20px;background:#fff;border:1px solid var(--line);border-radius:12px}
+.card>h3:first-child,.card>h4:first-child{margin-top:4px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px;margin:14px 0}
+.grid .card{margin:0}
+.grid .card h3{margin:2px 0 6px;font-size:19px}
+.grid .card p{margin:0}
+a.card{display:block;color:var(--ink);text-decoration:none}
+a.card:hover{color:var(--ink);border-color:var(--amber);box-shadow:0 4px 14px rgba(16,42,67,.10)}
+a.card h3{color:var(--navy)}
+.bar{border-left:5px solid var(--amber)}
+.callout{margin:16px 0;padding:11px 18px 12px;background:#fff;border:1px solid var(--line);border-left:5px solid var(--teal);border-radius:8px}
+.callout>:first-child{margin-top:0} .callout>:last-child{margin-bottom:0}
+.callout .label{display:block;margin-bottom:3px;font-size:12.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--teal)}
+.callout.invariant,.callout.warn{border-left-color:var(--red)}
+.callout.invariant .label,.callout.warn .label{color:var(--red)}
+.callout.decision{border-left-color:var(--amber)}
+.callout.decision .label{color:var(--amber-ink)}
+.callout.ok{border-left-color:var(--green)}
+.callout.ok .label{color:var(--green)}
+/* the invariants, as a numbered list of red-bar cards */
+ol.invariants{list-style:none;padding:0;counter-reset:inv}
+ol.invariants>li{position:relative;max-width:none;margin:10px 0;padding:10px 16px 10px 58px;background:#fff;border:1px solid var(--line);
+  border-left:5px solid var(--red);border-radius:8px;counter-increment:inv}
+ol.invariants>li::before{content:counter(inv);position:absolute;left:14px;top:10px;width:28px;height:28px;border-radius:50%;
+  background:var(--navy);color:var(--amber);font:700 14px/28px Calibri,Carlito,sans-serif;text-align:center}
+/* numbered steps */
+.step{position:relative;margin:12px 0;padding:10px 18px 10px 64px;background:#fff;border:1px solid var(--line);border-radius:12px}
+.step>.num{position:absolute;left:16px;top:12px;width:32px;height:32px;border-radius:50%;background:var(--navy);color:var(--amber);
+  font:700 16px/32px Calibri,Carlito,sans-serif;text-align:center}
+.step>h3{margin:4px 0 6px;font-size:19px}
+.step>ul{margin:6px 0}
+/* contracts */
+.contract{margin:16px 0;padding:12px 20px 12px;background:#fff;border:1px solid var(--line);border-left:5px solid var(--navy);border-radius:10px}
+.contract>h3{margin:4px 0 8px}
+.tag{display:inline-block;min-width:2.6em;margin-right:8px;padding:1px 8px;border-radius:12px;background:var(--navy);color:var(--amber);
+  font:700 14px/1.6 Calibri,Carlito,sans-serif;text-align:center;vertical-align:2px}
+.pill{display:inline-block;padding:0 8px;border-radius:10px;font-size:13px;font-weight:700;line-height:1.7}
+.pill.ok{background:#E3F1EA;color:var(--green)} .pill.warn{background:#F8E1DE;color:var(--red)}
+.pill.info{background:#E0F0EF;color:var(--teal)} .pill.amber{background:var(--amber2);color:var(--amber-ink)}
+/* diagrams */
+figure.diagram{margin:18px 0 22px;padding:14px 14px 10px;background:#fff;border:1px solid var(--line);border-radius:12px}
+figure.diagram svg{display:block;width:100%;height:auto}
+figure.diagram figcaption{margin-top:8px;color:var(--slate);font-size:14.5px}
+.dg text{font-family:Calibri,Carlito,"Segoe UI",Arial,sans-serif;font-size:13px;fill:var(--navy)}
+.dg .h{font-family:Cambria,Caladea,Georgia,serif;font-size:15px;font-weight:700}
+.dg .b{font-weight:700}
+.dg .s{font-size:11.5px;fill:var(--slate)}
+.dg .m{font-family:Consolas,"Cascadia Mono",Menlo,"DejaVu Sans Mono",monospace;font-size:11px}
+.dg .w{fill:#fff} .dg .wa{fill:var(--amber)} .dg .ws{fill:var(--slate2)}
+.dg .r{fill:var(--red)} .dg .g{fill:var(--green)} .dg .tl{fill:var(--teal)} .dg .am{fill:var(--amber-ink)}
+.dg .bx{fill:#fff;stroke:var(--slate2);stroke-width:1.2}
+.dg .bx.tint{fill:var(--tint)} .dg .bx.navy{fill:var(--navy);stroke:var(--navy)}
+.dg .bx.amber{fill:#FDF3E1;stroke:var(--amber)} .dg .bx.red{fill:#FBECEA;stroke:var(--red)}
+.dg .bx.green{fill:#E8F3EE;stroke:var(--green)} .dg .bx.teal{fill:#E5F2F1;stroke:var(--teal)}
+.dg .lane{fill:var(--tint);stroke:none} .dg .lane2{fill:#fff;stroke:var(--line)}
+.dg .ln{fill:none;stroke:var(--slate);stroke-width:1.5}
+.dg .ln.dash{stroke-dasharray:5 4} .dg .ln.thin{stroke-width:1}
+.dg .ln.navy{stroke:var(--navy);stroke-width:2} .dg .ln.amber{stroke:var(--amber);stroke-width:2.2}
+.dg .ln.red{stroke:var(--red)} .dg .ln.green{stroke:var(--green)} .dg .ln.teal{stroke:var(--teal)}
+.dg .life{stroke:var(--slate2);stroke-width:1.5;stroke-dasharray:4 4}
+.dg .dot{fill:var(--navy)} .dg .dot.amber{fill:var(--amber)}
+.dg .ah{fill:var(--slate)} .dg .ah.red{fill:var(--red)} .dg .ah.green{fill:var(--green)} .dg .ah.teal{fill:var(--teal)}
+.dg .ah.navy{fill:var(--navy)} .dg .ah.amber{fill:var(--amber)}
+/* details */
+details{margin:14px 0;padding:10px 18px;background:#fff;border:1px solid var(--line);border-radius:10px}
+details[open]{padding-bottom:14px}
+summary{cursor:pointer;color:var(--navy);font-weight:700}
+dl.defs{margin:10px 0}
+dl.defs dt{margin-top:10px;font-weight:700;color:var(--navy)}
+dl.defs dd{margin:2px 0 0 22px;max-width:56em}
+/* changelog */
+.sub{margin:20px 0 4px;font-weight:700;color:var(--navy)}
+ul.entries>li{margin:7px 0}
+/* footer */
+.foot{margin-top:20px;padding:18px 28px 30px;border-top:1px solid var(--line);color:var(--slate);font-size:14.5px}
+.foot p{margin:4px 0}
+@media (max-width:760px){.toc ol{columns:1} .hero h1{font-size:30px} main{padding:20px 18px}}
+@media print{
+  .topnav{display:none} .hero{background:none;padding:10px 0} .hero h1{color:var(--navy)} .hero .lede{color:var(--ink)}
+  pre{background:var(--tint);color:var(--navy);border:1px solid var(--line)} a{color:inherit}
+  h2,h3,.card,.callout,.step,figure.diagram,ol.invariants>li{break-inside:avoid}
+}
+</style>
+</head>
+<body>
+<nav class="topnav" aria-label="Pomona docs">
+<div class="wrap">
+<a class="brand" href="index.html">Pomona <span>docs</span></a>
+<a class="page" href="index.html">Home</a>
+<a class="page" href="architecture.html" aria-current="page">Architecture</a>
+<a class="page" href="testing.html">Testing</a>
+<a class="page" href="releasing.html">Releasing</a>
+<a class="page" href="contributing.html">Contributing</a>
+<a class="page" href="privacy.html">Privacy</a>
+<a class="page" href="changelog.html">Changelog</a>
+<a class="page" href="third-party-notices.html">Third-party notices</a>
+</div>
+</nav>
+<header class="hero">
+<div class="wrap">
+<p class="eyebrow">Pomona developer docs</p>
+<h1>Pomona architecture</h1>
+<p class="lede">The map of Pomona for a developer or an agent session that knows Python but not this code: the layers, a send from folder to iPod and back, the sync protocol, the invariants, the shared contracts and where state lives.</p>
+</div>
+</header>
+<main class="wrap">
+<nav class="toc" aria-label="On this page">
+<h2>On this page</h2>
+<ol>
+<li><a href="#what-it-does">What it does, and what it needs</a></li>
+<li><a href="#layers">The layers</a></li>
+<li><a href="#send">The data flow of a send</a></li>
+<li><a href="#protocol">The sync protocol in summary</a></li>
+<li><a href="#invariants">The invariants</a></li>
+<li><a href="#contracts">The shared contracts</a></li>
+<li><a href="#state">Where state lives</a></li>
+</ol>
+</nav>
+<div class="callout">
+<span class="label">What this page describes</span>
+<p>The code as it is on <code>stage</code> after the 28 Nov 2026 review work (version 1.1.0 plus the Unreleased changes in the <a href="changelog.html#unreleased">changelog</a>). Where a statement and the code disagree, the code wins: fix this page in the same change.</p>
+<p>Read with it: <a href="contributing.html">Contributing</a> (the ground rules for a change), <a href="testing.html">Testing</a> (the suite, its fixtures and the device simulator) and <a href="releasing.html">Releasing</a> (branches, signing, releases).</p>
+</div>
+<p>Pomona is a Windows desktop app that loads MP3 albums onto an iPod touch's own Music app without iTunes. It cleans each album's tags into copies, plans the album against the iPod's own database, sends the changes in one signed sync session that leaves the sync anchor where iTunes expects it, reads the iPod back to verify, and then writes the cleaned tags back into the user's files, keeping the old tags for an exact restore.</p>
+
+<h2 id="what-it-does">What it does, and what it needs</h2>
+<div class="grid">
+<div class="card bar"><h3>Drop an album, get one album</h3><p>Drag a folder (or a few songs) into the window. A review sheet shows, song by song, what will happen: <em>add</em>, <em>fix tags</em> (same audio, fixed in place, nothing re-sent), <em>replace</em> (new audio takes the old song's place and keeps its date added and plays), or <em>leave alone</em>. An album that old iTunes passes split into pieces is rebuilt as one.</p></div>
+<div class="card bar"><h3>One tag policy, every time</h3><p>Title, artist, album, album artist, track number (zero-padded), 4-digit year, genre, BPM, one front cover (at most 600x600) and the explicit flag are always set. Lyrics, composer and sort fields are kept when present. Everything else is removed: tracker and encoder junk, disc numbers, compilation flags, grouping, comments, ID3v1 and APE blocks. Files with no tags are filled from their filenames.</p></div>
+<div class="card bar"><h3>Explicit and clean versions</h3><p>EXPLICIT / CLEAN in the title and filename, the iPod's E badge set to match, and a clean edit replaces the explicit original (or the other way round) as a real audio swap.</p></div>
+<div class="card bar"><h3>Checks before it writes</h3><p>Official titles and explicit flags from Apple's public catalogue search, a missing cover fetched, and an optional lyrics screen that only <em>counts</em> strong words (lyrics are never stored or shown).</p></div>
+<div class="card bar"><h3>Library views</h3><p>Albums, Songs (sortable, with small covers) and Recently Added, read from the device's own database. <em>Needs attention</em> lists songs without covers, duplicate track numbers and leftover album records.</p></div>
+<div class="card bar"><h3>Safe by default</h3><p>Every write backs up the device's music database first, never moves the sync anchor, reads the device back and verifies. Jobs queue up and wait for the device; nothing is lost if it's unplugged. When a send verifies, the cleaned tags are written back into your files, with the old tags saved for an exact restore.</p></div>
+<div class="card bar"><h3>Three ways in</h3><p>The window, a command line (<code>pomona status</code>, <code>preview</code>, <code>send</code>, <code>replace</code>, <code>remove</code>, <code>audit</code>, <code>fix-tags</code>, ...), and a local API for automation (<code>pomona serve</code>).</p></div>
+</div>
+<h3 id="needs">What it needs</h3>
+<div class="tablewrap"><table class="kv">
+<thead><tr><th>Requirement</th><th>Details</th></tr></thead>
+<tbody>
+<tr><td>Windows</td><td>10 or 11</td></tr>
+<tr><td>Apple's device driver</td><td>Apple Mobile Device Service, installed with iTunes or the Apple Devices app. Pomona uses it to talk to the device over USB.</td></tr>
+<tr><td>The device</td><td>synced at least once by iTunes or Apple Devices (Pomona reuses the library identity that sync leaves), connected by USB, unlocked and trusted</td></tr>
+<tr><td>While sending</td><td>quit iTunes (the app checks)</td></tr>
+<tr><td>From source</td><td>Python 3.12 or newer (<code>Pomona.bat</code> checks it)</td></tr>
+</tbody>
+</table></div>
+<p><b>Tested on:</b> iPod touch (7th generation), iOS 15.8.8. Other models and iOS versions haven't been tested yet; the sync protocol is the one iPhone uses too, so reports are welcome.</p>
+
+<h2 id="layers">The layers</h2>
+<figure class="diagram">
+<svg class="dg" viewBox="0 0 960 790" role="img" aria-labelledby="d1-title d1-desc" xmlns="http://www.w3.org/2000/svg">
+<title id="d1-title">The layers of Pomona and which talks to which</title>
+<desc id="d1-desc">Three ways in at the top: the command line, the window and scripts or agents; the desktop shell starts the API, the inbox, the window and the updater. The window and scripts call the local API over HTTP on 127.0.0.1 with the token; scripts that can only reach the data folder drop request files in the automation inbox, which calls the same App methods. The API submits jobs and the command line runs them at once. Jobs use the engine, which reaches the iPod through pymobiledevice3 and Apple Mobile Device Service, and the online services over https.</desc>
+<defs>
+<marker id="d1-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+<marker id="d1-at" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah teal" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs>
+<!-- row 1: the ways in -->
+<rect class="bx" x="20" y="16" width="160" height="96" rx="10"/>
+<text class="h" x="36" y="42">Command line</text>
+<text class="m" x="36" y="62">pomona/cli.py</text>
+<text class="s" x="36" y="82">runs a job at once</text>
+<text class="s" x="36" y="98">(run_now)</text>
+<rect class="bx" x="200" y="16" width="300" height="96" rx="10"/>
+<text class="h" x="216" y="42">Window</text>
+<text class="s" x="216" y="62">pywebview (WebView2), or an Edge app window</text>
+<text class="m" x="216" y="82">pomona/ui: index.html, app.js,</text>
+<text class="m" x="216" y="98">app.css (no framework, no build)</text>
+<rect class="bx" x="520" y="16" width="220" height="96" rx="10"/>
+<text class="h" x="536" y="42">Scripts and agents</text>
+<text class="s" x="536" y="62">read app.port in the data folder</text>
+<text class="s" x="536" y="78">(this run's port and token)</text>
+<rect class="bx tint" x="760" y="16" width="180" height="96" rx="10"/>
+<text class="h" x="776" y="42">Desktop shell</text>
+<text class="m" x="776" y="60">pomona/app.py</text>
+<text class="s" x="776" y="78">starts the API, the inbox,</text>
+<text class="s" x="776" y="92">the window and the updater</text>
+<text class="s" x="776" y="106">(pomona serve: no window)</text>
+<!-- row 1 to row 2 -->
+<path class="ln" d="M350,112 V158" marker-end="url(#d1-a)"/>
+<text class="s" x="358" y="130">opens 127.0.0.1:&lt;port&gt;/#t=&lt;token&gt;,</text>
+<text class="s" x="358" y="145">then /api/... with X-Token</text>
+<path class="ln" d="M580,112 V182 H532" marker-end="url(#d1-a)"/>
+<text class="s" x="588" y="138">HTTP with</text>
+<text class="s" x="588" y="152">X-Token</text>
+<path class="ln" d="M700,112 V158" marker-end="url(#d1-a)"/>
+<text class="s" x="708" y="130">request files in</text>
+<text class="s" x="708" y="145">automation/inbox/</text>
+<path class="ln" d="M100,112 V298" marker-end="url(#d1-a)"/>
+<text class="s" x="108" y="250">run_now</text>
+<!-- row 2: local API and inbox -->
+<rect class="bx" x="200" y="160" width="330" height="92" rx="10"/>
+<text class="h" x="216" y="184">Local API</text>
+<text class="m" x="300" y="184">pomona/server.py</text>
+<text class="s" x="216" y="203">127.0.0.1 only, a random port, this run's token</text>
+<text class="s" x="216" y="220">Handler: the ordered checks, two route tables</text>
+<text class="s" x="216" y="237">App: status, submit, the paths it may use</text>
+<rect class="bx" x="620" y="160" width="320" height="92" rx="10"/>
+<text class="h" x="636" y="184">Automation inbox</text>
+<text class="m" x="772" y="184">pomona/inbox.py</text>
+<text class="s" x="636" y="203">off until switched on in Settings</text>
+<text class="s" x="636" y="220">reads automation/inbox/ every 2 seconds,</text>
+<text class="s" x="636" y="237">answers in automation/outbox/</text>
+<path class="ln" d="M620,226 H532" marker-end="url(#d1-a)"/>
+<text class="s" x="576" y="218" text-anchor="middle">App methods</text>
+<!-- row 2 to row 3 -->
+<path class="ln" d="M365,252 V298" marker-end="url(#d1-a)"/>
+<text class="s" x="373" y="280">submit</text>
+<!-- row 3: jobs -->
+<rect class="bx" x="20" y="300" width="650" height="104" rx="10"/>
+<text class="h" x="36" y="324">Jobs</text>
+<text class="m" x="80" y="324">pomona/jobs/</text>
+<text class="s" x="36" y="344"><tspan class="b">manager.py</tspan>: the device queue (one job at a time), the preview pool, the registry, the watcher</text>
+<text class="s" x="36" y="362"><tspan class="b">pipeline.py</tspan>: the one device pipeline every iPod job runs through</text>
+<text class="s" x="36" y="380"><tspan class="b">kinds/</tspan>: one module per kind of job</text>
+<text class="s" x="300" y="380"><tspan class="b">album.py</tspan>: prepare, plan and write back an album folder</text>
+<text class="s" x="36" y="398"><tspan class="b">model.py</tspan>: the Job, the kinds, the states</text>
+<text class="s" x="300" y="398"><tspan class="b">host.py</tspan>: whether iTunes is open, the newest database copy, a usual genre</text>
+<rect class="bx tint" x="700" y="300" width="240" height="104" rx="10"/>
+<text class="b" x="716" y="322">Also used by the jobs</text>
+<text class="s" x="716" y="341"><tspan class="m">library.py</tspan>: snapshot, covers</text>
+<text class="s" x="716" y="356"><tspan class="m">syncplan.py</tspan>: folder vs iPod album</text>
+<text class="s" x="716" y="371"><tspan class="m">config.py</tspan>: data folder, rules, settings</text>
+<text class="s" x="716" y="386"><tspan class="m">fakeipod.py</tspan>: POMONA_FAKE=1</text>
+<path class="ln" d="M670,352 H698" marker-end="url(#d1-a)"/>
+<!-- row 3 to row 4 -->
+<path class="ln" d="M345,404 V448" marker-end="url(#d1-a)"/>
+<!-- row 4: engine -->
+<rect class="bx" x="20" y="450" width="650" height="140" rx="10"/>
+<text class="h" x="36" y="474">Engine</text>
+<text class="m" x="96" y="474">pomona/core/</text>
+<text class="s" x="196" y="474">imports nothing from the app; mypy's strict checks</text>
+<rect class="bx tint" x="32" y="490" width="118" height="88" rx="8"/>
+<text class="b" x="42" y="508">device</text>
+<text class="m" x="42" y="526">ipodsession</text>
+<text class="m" x="42" y="541">atcsync</text>
+<text class="m" x="42" y="556">grappa</text>
+<rect class="bx tint" x="158" y="490" width="118" height="88" rx="8"/>
+<text class="b" x="168" y="508">database</text>
+<text class="m" x="168" y="526">plan</text>
+<text class="m" x="168" y="541">mp3info</text>
+<rect class="bx tint" x="284" y="490" width="118" height="88" rx="8"/>
+<text class="b" x="294" y="508">tags</text>
+<text class="m" x="294" y="526">tagclean</text>
+<text class="m" x="294" y="541">tagwriteback</text>
+<text class="m" x="294" y="556">cover</text>
+<rect class="bx tint" x="410" y="490" width="118" height="88" rx="8"/>
+<text class="b" x="420" y="508">shared</text>
+<text class="m" x="420" y="526">fsutil</text>
+<text class="m" x="420" y="541">models</text>
+<text class="m" x="420" y="556">trackfiles</text>
+<text class="m" x="420" y="571">pacing</text>
+<rect class="bx tint" x="536" y="490" width="122" height="88" rx="8"/>
+<text class="b" x="546" y="508">online checks</text>
+<text class="m" x="546" y="526">albumcheck</text>
+<text class="m" x="546" y="541">catalog</text>
+<text class="m" x="546" y="556">lyricscheck</text>
+<!-- online services -->
+<rect class="bx teal" x="700" y="450" width="240" height="140" rx="10"/>
+<text class="b" x="716" y="472">Online services (https)</text>
+<text x="716" y="494">Apple's iTunes Search API</text>
+<text class="s" x="716" y="509">catalog.py: titles, flags, covers</text>
+<text x="716" y="531">lrclib.net</text>
+<text class="s" x="716" y="546">lyricscheck.py: word counts only</text>
+<text x="716" y="568">GitHub Releases</text>
+<text class="s" x="716" y="583">updater.py, from the desktop shell</text>
+<path class="ln teal dash" d="M658,526 H698" marker-end="url(#d1-at)"/>
+<!-- row 4 to rows 5, 6 -->
+<path class="ln" d="M345,590 V628" marker-end="url(#d1-a)"/>
+<rect class="bx tint" x="120" y="630" width="450" height="52" rx="10"/>
+<text class="b" x="345" y="652" text-anchor="middle">pymobiledevice3</text>
+<text class="s" x="345" y="670" text-anchor="middle">usbmux, lockdown, AFC, the com.apple.atc service</text>
+<path class="ln" d="M345,682 V718" marker-end="url(#d1-a)"/>
+<rect class="bx navy" x="160" y="720" width="370" height="54" rx="12"/>
+<text class="b w" x="345" y="743" text-anchor="middle">iPod touch on USB</text>
+<text class="s ws" x="345" y="762" text-anchor="middle">through Apple Mobile Device Service</text>
+</svg>
+<figcaption>Who talks to whom. <code>pomona/app.py</code>, the desktop shell, starts the API, the inbox, the window and <code>updater.py</code> (signed updates from GitHub Releases); <code>pomona serve</code> starts the API and the inbox without a window.</figcaption>
+</figure>
+
+<h3 id="window">The window (<code>pomona/app.py</code>, <code>pomona/ui/</code>)</h3>
+<ul>
+<li><code>app.run()</code> sets up <code>app.log</code>, hands its paths to a window that is already open (found through <code>app.port</code>) and exits if there is one, installs an update downloaded earlier, then builds the <code>server.App</code>, attaches the updater, starts the local API on a random port, starts the automation inbox and opens the window.</li>
+<li>The window is pywebview's WebView2 window. Without pywebview the same page opens in an Edge app window (<code>_fallback</code>), with its own profile in the data folder, or in the default browser when Edge isn't there.</li>
+<li>The page is plain HTML, CSS and JavaScript with no framework and no build step. <code>app.js</code> talks only to the local API and escapes every string it puts into markup (<code>esc</code>). It polls <code>/api/status</code> every 1.5 seconds.</li>
+<li><b>Drops.</b> In the desktop window, pywebview delivers the full paths of a drop to <code>app._drop_binder</code>, which allows them for this run (<code>App.allow</code>) and hands them to the page (<code>window.pomonaDropped</code>). A browser gives names only, so the Edge window resolves them under the music folders with <code>POST /api/resolve</code>.</li>
+<li>Closing the window while a device job runs asks first. Closing it ends the process (<code>_save_and_exit</code> keeps the queue for the next start).</li>
+</ul>
+<div class="callout decision">
+<span class="label">Token in the fragment</span>
+<p>The window opens <code>http://127.0.0.1:&lt;port&gt;/#t=&lt;token&gt;</code>. A fragment is never sent to a server or in a Referer. <code>app.js</code> reads the token from <code>location.hash</code>, clears the hash at once with <code>history.replaceState</code>, keeps the token in memory only and sends it as <code>X-Token</code> on every call (or <code>?t=</code> for cover images). The token is in no page and no log line (<code>tests/test_logging.py</code> checks the log).</p>
+</div>
+<div class="callout decision">
+<span class="label">Strict CSP</span>
+<p>Every response carries <code>server.SECURITY_HEADERS</code>: the Content-Security-Policy <code>default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'</code>, plus <code>X-Frame-Options: DENY</code>, <code>X-Content-Type-Options: nosniff</code> and <code>Referrer-Policy: no-referrer</code>. So no inline script, no <code>on...=</code> handlers and no <code>eval</code> anywhere in the UI. Inline style attributes stay allowed (row positions, bar widths, theme swatches); a style can't run code.</p>
+</div>
+
+<h3 id="local-api">The local API (<code>pomona/server.py</code>)</h3>
+<ul>
+<li>It listens on <b>127.0.0.1 only</b>. The window's server and <code>pomona serve</code> take a random port unless <code>--port</code> is given. <code>serve()</code> writes <code>app.port</code> (<code>{"port", "token", "pid"}</code>) atomically to the data folder, for scripts and for a second launch.</li>
+<li>The token is <code>secrets.token_urlsafe(24)</code>, new at every start, compared with <code>secrets.compare_digest</code>.</li>
+<li><b>For scripts.</b> Scripts on this PC can drive Pomona through its local API: read the port and this run's token from <code>app.port</code> in the data folder and send them in the <code>X-Token</code> header. Web pages can't, because they have no token and the API refuses other sites' requests.</li>
+</ul>
+<h4 id="checks">The ordered check pipeline</h4>
+<p><code>Handler._get</code> and <code>Handler._post</code> make every check in one place, in this order, before any route runs (the <code>Handler</code> docstring is the reference):</p>
+<div class="tablewrap"><table>
+<thead><tr><th class="n">#</th><th>GET</th><th>POST</th></tr></thead>
+<tbody>
+<tr><td class="n">1</td><td>Host is <code>127.0.0.1:&lt;port&gt;</code> or <code>localhost:&lt;port&gt;</code>, else 421</td><td>Host as for GET, else 421</td></tr>
+<tr><td class="n">2</td><td><code>/</code> (also <code>/index.html</code>) and <code>/static/...</code> need nothing more</td><td>no Origin (a program) or this server's own origin, else 403</td></tr>
+<tr><td class="n">3</td><td>any other path outside <code>/api/</code> is 404</td><td>the token in <code>X-Token</code> (never the query string), else 403</td></tr>
+<tr><td class="n">4</td><td>the token (<code>X-Token</code>, or <code>?t=</code> for images), else 403</td><td>Content-Length a number from 0 to 1 MB, else 400 or 413</td></tr>
+<tr><td class="n">5</td><td>the route; unknown is 404, an error in it 500</td><td>the body is one JSON object, else 400</td></tr>
+<tr><td class="n">6</td><td></td><td>every path it names is usable (<code>App.check_paths</code>), else 400 or 403</td></tr>
+<tr><td class="n">7</td><td></td><td><code>PROGRAMS_ONLY</code> routes (<code>open</code>) carry no Origin at all, else 403</td></tr>
+<tr><td class="n">8</td><td></td><td>the route, by the path after <code>/api/</code>; unknown is 404, an error in it 400</td></tr>
+</tbody>
+</table></div>
+<h4 id="routes">The route tables</h4>
+<div class="tablewrap"><table>
+<thead><tr><th>Table</th><th>Routes</th></tr></thead>
+<tbody>
+<tr><td><code>GET_ROUTES</code></td><td><code>/api/status</code>, <code>/api/library</code>, <code>/api/settings</code>, <code>/api/jobs</code> (the newest 50), plus <code>/api/art/&lt;token&gt;?s=&lt;size&gt;</code> (a cover) and <code>/api/jobs/&lt;id&gt;</code> (one job in full) in <code>_api_get</code></td></tr>
+<tr><td><code>POST_ROUTES</code></td><td><code>settings</code>, the seven job kinds in <code>API_JOB_KINDS</code> (preview, send, replace, remove, refresh, flag_explicit, fix_covers), <code>cancel</code>, <code>update</code>, <code>resolve</code>, <code>pick</code> (a native file dialog), <code>open</code> (paths from a second launch) and <code>reveal</code> (show a file in Explorer)</td></tr>
+</tbody>
+</table></div>
+<p>A new route goes into a table and gets every check for free; <code>tests/test_api_routes.py</code> runs the guards over every route in the tables.</p>
+<h4 id="paths">Paths only inside the music folders</h4>
+<ul>
+<li><code>_paths_in</code> lists the paths a request names (a send's folder and files, a replace's file, fix_covers' images, reveal's path).</li>
+<li><code>App.check_paths</code> accepts a path only inside a <code>library_roots</code> folder from rules.json (the user's Music folder when none is set) or inside something chosen this run: picked in a dialog, dropped on the window, or handed over at start-up or by a second launch (<code>App.allow</code>, <code>App.hand_in</code>). Links, <code>..</code> and letter case are resolved first (<code>_real</code>). A refusal is a 403 that names the folder.</li>
+<li><b>For the user</b>, that reads: Pomona works with files inside the folders listed as <code>library_roots</code> in <code>rules.json</code> (your Music folder if none are set), plus anything you pick, drop on the window or drop on the shortcut while it's open. To send from another folder by name or from a script, add it to the list, for example <code>"library_roots": ["D:\\Music", "C:\\Users\\you\\Music"]</code>.</li>
+</ul>
+<p><code>App.submit</code> turns an API kind into a <code>jobs.Job</code> with its title and queues it. <code>App.status</code> is the window's poll: the device, whether iTunes is open, a rules.json problem, the snapshot's summary, the active jobs, paths waiting for the window, the update state (and the app's version and whether it runs in fake mode).</p>
+
+<h3 id="inbox">The automation inbox (<code>pomona/inbox.py</code>)</h3>
+<p>For a script or agent that can reach the data folder but not 127.0.0.1 (a shell in a VM, for one). Off until the <code>automation_inbox</code> setting is on (<b>Accept automation requests</b> in Settings).</p>
+<ul>
+<li>A request is <code>automation/inbox/&lt;anything&gt;.json</code>: <code>{"token", "id", "kind", "body", "created"}</code>. The inbox thread polls every 2 seconds, claims a file by renaming it to <code>&lt;name&gt;.json.reading</code>, removes it, and runs it once.</li>
+<li>It calls the same <code>server.App</code> methods the HTTP routes call (<code>check_paths</code>, <code>submit</code>, <code>status</code>, <code>jobs.cancel</code>), with the API's checks and more (the table below).</li>
+<li>The answer is <code>automation/outbox/&lt;id&gt;.json</code>: <code>accepted</code> or <code>refused</code> when read, then the job's full view when it ends. Jobs from the inbox are titled "(automation)" in Activity. <code>tools/pomona_inbox.py</code> is the client: it sends one and waits for the outcome; <code>pomona/inbox.py</code> describes the format.</li>
+</ul>
+<div class="tablewrap"><table class="kv">
+<thead><tr><th>Check</th><th>What a request must have</th></tr></thead>
+<tbody>
+<tr><td>Token</td><td>this run's token (it changes at every start)</td></tr>
+<tr><td>Age</td><td><code>created</code> within the last 10 minutes (60 seconds ahead tolerated)</td></tr>
+<tr><td>Size</td><td>at most 1 MB</td></tr>
+<tr><td>Id</td><td>a plain <code>id</code></td></tr>
+<tr><td>Open jobs</td><td>at most 20 inbox jobs open at once</td></tr>
+<tr><td>Kinds</td><td>only the seven job kinds (<code>inbox.JOB_KINDS</code>) plus <code>status</code> and <code>cancel</code> (of an inbox job). No settings, updates, dialogs or hand-overs.</td></tr>
+<tr><td>Paths</td><td>files only inside your music folders (or chosen in the window this run), as for the API</td></tr>
+</tbody>
+</table></div>
+<div class="callout decision">
+<span class="label">The boundary</span>
+<p>The same as for the API: anything that can read <code>app.port</code> and write the data folder can use it. That means your Windows account, plus whatever you give access to that folder. The switch keeps the inbox closed until you open it.</p>
+</div>
+
+<h3 id="jobs">The jobs package (<code>pomona/jobs/</code>)</h3>
+<p>Callers and tests use the names on the package (<code>jobs.Manager</code>, <code>jobs.Job</code>, <code>jobs.DEVICE_KINDS</code>, <code>jobs.itunes_running</code>, ...) and patch them there. The modules inside look those names up on the package when they run (<code>jobs.X</code>, never a copy taken at import), so a patch on <code>pomona.jobs</code> reaches them.</p>
+<div class="tablewrap"><table class="kv">
+<thead><tr><th>Module</th><th>What it holds</th></tr></thead>
+<tbody>
+<tr><td><code>model.py</code></td><td>the <code>Job</code> (id, kind, title, params, state, verdict, log, result, its unique <code>uid</code>), the kinds (contract C4), the states (<code>queued</code>, <code>waiting</code>, <code>running</code>, <code>done</code>, <code>failed</code>, <code>cancelled</code>) and the report</td></tr>
+<tr><td><code>manager.py</code></td><td>the <code>Manager</code>:
+<ul>
+<li>the <b>device queue</b>: one worker thread named <code>jobs</code> runs one device job at a time, for as long as the app runs; nothing a job raises can end it. A job whose turn comes while the iPod is unplugged or iTunes is open waits (<code>wait_for_device</code>) instead of failing;</li>
+<li>the <b>preview pool</b>: two threads for local jobs (preview, audit), beside the queue;</li>
+<li>the <b>registry</b> (contract C5) and the <b>carried-over queue</b>: pending iPod changes are saved to <code>queue.json</code> and come back at the next start (<code>keep_queue</code>);</li>
+<li>the <b>watcher</b>: polls USB every 3 seconds, reads the library when the iPod is plugged in, and when idle re-reads it every few minutes if the database files changed (<code>light_check</code>);</li>
+<li><code>run_now</code> runs a job in the calling thread (the command line uses it).</li>
+</ul></td></tr>
+<tr><td><code>pipeline.py</code></td><td>the one device pipeline every iPod job runs through (below), the <code>DeviceJob</code> a kind fills in, and the snapshot helpers</td></tr>
+<tr><td><code>kinds/</code></td><td>one module per kind. A device kind is a <code>DeviceJob</code> subclass that only plans and verifies; a local kind is a function <code>(manager, job) -&gt; result</code>. <code>kinds/__init__.py</code> registers them in <code>DEVICE</code> and <code>LOCAL</code>.</td></tr>
+<tr><td><code>album.py</code></td><td>album work shared by send, replace and preview: the staging copy of a selection, the checks and the tag cleaner's copies (<code>prepare</code>, <code>check</code>), the plan against the iPod (<code>plan_against</code>), the artist's usual genre (<code>LibraryGenre</code>), what a replaced track passes on (<code>carry</code>), and the write-back (<code>write_back</code>)</td></tr>
+<tr><td><code>host.py</code></td><td>the computer's side: <code>itunes_running()</code> (cached for 5 seconds, since every status poll asks), <code>latest_backup()</code>, <code>library_genre()</code></td></tr>
+</tbody>
+</table></div>
+<div class="tablewrap"><table>
+<thead><tr><th>Kind</th><th>Where it runs</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>refresh</code></td><td>device</td><td>read the library; no backup, nothing sent</td></tr>
+<tr><td><code>send</code>, <code>replace</code>, <code>remove</code>, <code>renumber</code>, <code>fix_covers</code>, <code>flag_explicit</code></td><td>device</td><td>change the iPod, each in one signed session</td></tr>
+<tr><td><code>preview</code></td><td>local</td><td>what a send would do, against the newest copy of the database</td></tr>
+<tr><td><code>audit</code></td><td>local</td><td>check or fix album folders against the tag policy (the <code>pomona audit</code> and <code>fix-tags</code> commands)</td></tr>
+</tbody>
+</table></div>
+<p>Device jobs run as asyncio coroutines (pymobiledevice3 is async): <code>Manager._run</code> calls <code>asyncio.run</code> on the job's pipeline, on the worker thread (or, through <code>run_now</code>, on the caller's). While one runs, the manager holds its <code>busy</code> lock and pauses the cover reader.</p>
+
+<h3 id="engine">The engine (<code>pomona/core/</code>)</h3>
+<p>Pure where it can be, with no imports from the app layer, and type-checked with mypy's strict flags.</p>
+<details>
+<summary>The engine's modules, one line each (15)</summary>
+<div class="tablewrap"><table class="kv">
+<thead><tr><th>Module</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>ipodsession.py</code></td><td><code>Ipod</code>: find the one USB iPod, pull its database files into a backup folder, check the anchor against iTunes' copy, run one signed session, pull a fresh copy afterwards (<code>reread</code>)</td></tr>
+<tr><td><code>atcsync.py</code></td><td><code>AtcSession</code>: the com.apple.atc sync session (framing, handshake, staging checks, the signed op file, the manifest checks, uploads, FileError 16); readers for iTunesCDB and iTunesPrefs; <code>SyncError</code></td></tr>
+<tr><td><code>grappa.py</code></td><td>the Grappa signature (<code>.cig</code>) of the operation file, from the iPod's Ready blob</td></tr>
+<tr><td><code>plan.py</code></td><td>read a private copy of the iPod's MediaLibrary database (<code>read_db</code>, <code>find_items</code>) and build operations (<code>db_info_op</code>, <code>plan_inserts</code>, <code>plan_deletes</code>); cover ids (<code>art_id_allocator</code>); a cleaned folder as tracks (<code>read_album_folder</code>)</td></tr>
+<tr><td><code>mp3info.py</code></td><td>an MPEG frame walker: the format, sample rate, channels, frames, samples, time and bit rate an <code>insert_track</code> needs</td></tr>
+<tr><td><code>tagclean.py</code></td><td>tag policy v2, applied to copies, with the audio region checked byte-identical by SHA-256</td></tr>
+<tr><td><code>tagwriteback.py</code></td><td>write cleaned tags back into the source MP3s with exact, restorable backups (contract C3), and restore them</td></tr>
+<tr><td><code>cover.py</code></td><td>the front cover out of an ID3 tag; normalise it to a baseline RGB JPEG of at most 600x600</td></tr>
+<tr><td><code>albumcheck.py</code></td><td><code>decide()</code>: the album's genre (and the K-Pop rule), Apple's titles and explicit flags, a missing cover, the lyrics screen; returns the cleaner's options and the findings</td></tr>
+<tr><td><code>catalog.py</code></td><td>Apple's public iTunes Search API: find the album, match tracks, read titles and flags; a disk cache (a damaged entry is a miss), spaced requests (<code>pacing.Spacing</code>) and back-off</td></tr>
+<tr><td><code>lyricscheck.py</code></td><td>lrclib.net: count strong and mild words in the published lyrics; only counts and labels are returned or cached</td></tr>
+<tr><td><code>fsutil.py</code></td><td>crash-safe file writes (contract C1)</td></tr>
+<tr><td><code>trackfiles.py</code></td><td><code>TrackFiles</code>: each track of an album read once per job, its bytes, frame analysis and cover kept for the job (up to 512 MiB)</td></tr>
+<tr><td><code>pacing.py</code></td><td><code>Spacing</code>: a thread-safe gap between requests to one service (a lock and a monotonic clock), one per service</td></tr>
+<tr><td><code>models.py</code></td><td>the shapes of the data that crosses modules (TypedDicts) and the device connection (Protocols the simulator implements too)</td></tr>
+</tbody>
+</table></div>
+</details>
+<p>The rest of the app layer: <code>library.py</code> (the library snapshot the window shows, and <code>ArtFetcher</code>, which reads covers off the iPod into a disk cache), <code>syncplan.py</code> (pair a folder's tracks with the iPod's copy of the album and choose same, update, replace, add, keep or remove), <code>config.py</code> (the data folder, rules and settings), <code>updater.py</code> (signed updates), <code>fakeipod.py</code> (<code>POMONA_FAKE=1</code>: a stand-in iPod for trying the app) and <code>cli.py</code>.</p>
+
+<h3 id="source-tree">Where the code is</h3>
+<div class="tablewrap"><table class="kv">
+<thead><tr><th>Path</th><th>What is there</th></tr></thead>
+<tbody>
+<tr><td><code>pomona/core/</code></td><td>the engine (<code>pomona.core</code>): sync protocol, signing, tag policy, write-back, covers, catalogue</td></tr>
+<tr><td><code>pomona/syncplan.py</code></td><td>folder vs device album: add / fix tags / replace / keep / remove</td></tr>
+<tr><td><code>pomona/jobs/</code></td><td>the one-at-a-time device queue (waits for the device, survives restarts), the one device pipeline every job runs through, and a module per kind of job</td></tr>
+<tr><td><code>pomona/server.py</code></td><td>local API on 127.0.0.1 with a token; <code>app.py</code> is the WebView2 window (pywebview)</td></tr>
+<tr><td><code>pomona/ui/</code></td><td>the interface: HTML, CSS, JavaScript, no build step</td></tr>
+<tr><td><code>site/</code></td><td>the download page (Cloudflare Pages)</td></tr>
+<tr><td><code>docs/</code></td><td>these pages</td></tr>
+</tbody>
+</table></div>
+
+<h2 id="send">The data flow of a send</h2>
+<p>From an album folder to the iPod and back. Each step names where it lives.</p>
+<figure class="diagram">
+<svg class="dg" viewBox="0 0 960 650" role="img" aria-labelledby="d2-title d2-desc" xmlns="http://www.w3.org/2000/svg">
+<title id="d2-title">The data flow of a send, from the album folder to the iPod and back</title>
+<desc id="d2-desc">Nine steps from top to bottom in the middle lane, Pomona and its data folder. The album folder on the left is read in step 1 (prepare) and gets the cleaned tags back in step 7 (write back). The iPod on the right gives its database files for the backup in step 2, receives the one signed sync session in step 4 and gives a fresh copy of its database for the read-back in step 5. Each step names what it writes in the data folder; steps 1 to 3 stop the job before anything is written when a check fails.</desc>
+<defs><marker id="d2-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path class="ah navy" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+<rect class="lane" x="0" y="0" width="200" height="650" rx="10"/>
+<rect class="lane2" x="210" y="0" width="540" height="650" rx="10"/>
+<rect class="lane" x="760" y="0" width="200" height="650" rx="10"/>
+<text class="h" x="100" y="26" text-anchor="middle">Your music folder</text>
+<text class="h" x="480" y="26" text-anchor="middle">Pomona and its data folder</text>
+<text class="h" x="860" y="26" text-anchor="middle">iPod touch</text>
+<rect class="bx" x="222" y="44" width="298" height="58" rx="10"/>
+<circle class="dot" cx="244" cy="64" r="12"/>
+<text class="b wa" x="244" y="68.5" text-anchor="middle">0</text>
+<text class="b" x="264" y="68">Request</text>
+<text class="s" x="264" y="83">a preview first; then POST /api/send</text>
+<text class="s" x="264" y="97">queued; waits for one iPod, iTunes closed</text>
+<rect class="bx tint" x="536" y="54" width="204" height="38" rx="6"/>
+<text class="m" x="548" y="77">queue.json</text>
+<rect class="bx" x="222" y="110" width="298" height="58" rx="10"/>
+<circle class="dot" cx="244" cy="130" r="12"/>
+<text class="b wa" x="244" y="134.5" text-anchor="middle">1</text>
+<text class="b" x="264" y="134">Prepare, before any connection</text>
+<text class="s" x="264" y="149">online checks, cleaned copies, audio hash</text>
+<text class="s r" x="264" y="163">can't be prepared: stops, no backup</text>
+<rect class="bx tint" x="536" y="120" width="204" height="38" rx="6"/>
+<text class="m" x="548" y="136">work/selection/&lt;id&gt;/</text>
+<text class="m" x="548" y="151">work/send_&lt;uid&gt;/</text>
+<rect class="bx" x="222" y="176" width="298" height="58" rx="10"/>
+<circle class="dot" cx="244" cy="196" r="12"/>
+<text class="b wa" x="244" y="200.5" text-anchor="middle">2</text>
+<text class="b" x="264" y="200">Open the session</text>
+<text class="s" x="264" y="215">one USB iPod; the database files backed up</text>
+<text class="s r" x="264" y="229">anchor isn't iTunes' copy: stops, no write</text>
+<rect class="bx tint" x="536" y="186" width="204" height="38" rx="6"/>
+<text class="m" x="548" y="209">backups/ipod_backup_&lt;uid&gt;/</text>
+<rect class="bx" x="222" y="242" width="298" height="58" rx="10"/>
+<circle class="dot" cx="244" cy="262" r="12"/>
+<text class="b wa" x="244" y="266.5" text-anchor="middle">3</text>
+<text class="b" x="264" y="266">Plan</text>
+<text class="s" x="264" y="281">against the fresh backup, never the iPod</text>
+<text class="s r" x="264" y="295">a failed check: SyncError, nothing sent</text>
+<rect class="bx tint" x="536" y="252" width="204" height="38" rx="6"/>
+<text class="m" x="548" y="268">state.json</text>
+<text class="s" x="548" y="283">cover ids, never reused</text>
+<rect class="bx" x="222" y="308" width="298" height="58" rx="10"/>
+<circle class="dot" cx="244" cy="328" r="12"/>
+<text class="b wa" x="244" y="332.5" text-anchor="middle">4</text>
+<text class="b" x="264" y="332">One signed sync session</text>
+<text class="s" x="264" y="347">the anchor is kept (keep_anchor)</text>
+<text class="s" x="264" y="361">every request checked before any upload</text>
+<rect class="bx" x="222" y="374" width="298" height="58" rx="10"/>
+<circle class="dot" cx="244" cy="394" r="12"/>
+<text class="b wa" x="244" y="398.5" text-anchor="middle">5</text>
+<text class="b" x="264" y="398">Read back</text>
+<text class="s" x="264" y="413">after a 4-second settle, a fresh copy</text>
+<text class="s" x="264" y="427">the kind's own read, the anchor, a snapshot</text>
+<rect class="bx tint" x="536" y="384" width="204" height="38" rx="6"/>
+<text class="s" x="548" y="400">a temporary folder, then removed</text>
+<text class="m" x="548" y="415">snapshot/library.json</text>
+<rect class="bx" x="222" y="440" width="298" height="58" rx="10"/>
+<circle class="dot" cx="244" cy="460" r="12"/>
+<text class="b wa" x="244" y="464.5" text-anchor="middle">6</text>
+<text class="b" x="264" y="464">Verdict</text>
+<text class="s g" x="264" y="479">own check passed, anchor unchanged: PASS</text>
+<text class="s am" x="264" y="493">anything else: CHECK, problems listed</text>
+<rect class="bx tint" x="536" y="450" width="204" height="38" rx="6"/>
+<text class="m" x="548" y="473">...; anchor &lt;A&gt; -&gt; PASS</text>
+<rect class="bx" x="222" y="506" width="298" height="58" rx="10"/>
+<circle class="dot" cx="244" cy="526" r="12"/>
+<text class="b wa" x="244" y="530.5" text-anchor="middle">7</text>
+<text class="b" x="264" y="530">Write back</text>
+<text class="s" x="264" y="545">only on PASS, with write_back_to_source on</text>
+<text class="s" x="264" y="559">every file checked first, then file by file</text>
+<rect class="bx tint" x="536" y="516" width="204" height="38" rx="6"/>
+<text class="m" x="548" y="539">reports/tag_backups/&lt;uid&gt;/</text>
+<rect class="bx" x="222" y="572" width="298" height="58" rx="10"/>
+<circle class="dot" cx="244" cy="592" r="12"/>
+<text class="b wa" x="244" y="596.5" text-anchor="middle">8</text>
+<text class="b" x="264" y="596">Finish</text>
+<text class="s" x="264" y="611">backups beyond the newest 10 removed</text>
+<text class="s" x="264" y="625">working folders removed, report written</text>
+<rect class="bx tint" x="536" y="582" width="204" height="38" rx="6"/>
+<text class="m" x="548" y="605">reports/send_&lt;uid&gt;.json</text>
+<rect class="bx" x="14" y="44" width="176" height="124" rx="10"/>
+<text class="b" x="28" y="68">Album folder</text>
+<text class="s" x="28" y="88">your MP3s and their images,</text>
+<text class="s" x="28" y="103">dropped or picked in the</text>
+<text class="s" x="28" y="118">window, or named on the</text>
+<text class="s" x="28" y="133">command line</text>
+<path class="ln navy" d="M190,139 H220" marker-end="url(#d2-a)"/>
+<rect class="bx green" x="14" y="506" width="176" height="58" rx="10"/>
+<text class="b" x="28" y="528">The same files</text>
+<text class="s" x="28" y="544">cleaned tags in place, the</text>
+<text class="s" x="28" y="558">old tags kept for a restore</text>
+<path class="ln navy" d="M222,535 H192" marker-end="url(#d2-a)"/>
+<rect class="bx" x="770" y="176" width="176" height="58" rx="10"/>
+<text class="b" x="784" y="198">Its database files</text>
+<text class="s" x="784" y="214">seven files, pulled over AFC</text>
+<text class="s" x="784" y="228">the anchor read from them</text>
+<path class="ln navy" d="M770,205 H742" marker-end="url(#d2-a)"/>
+<rect class="bx navy" x="770" y="308" width="176" height="58" rx="10"/>
+<text class="b w" x="784" y="330">Staging and Airlock</text>
+<text class="s ws" x="784" y="346">the signed op file, covers</text>
+<text class="s ws" x="784" y="360">and audio, then filed</text>
+<path class="ln navy" d="M520,337 H768" marker-end="url(#d2-a)"/>
+<text class="s" x="645" y="330" text-anchor="middle">see the protocol below</text>
+<rect class="bx" x="770" y="374" width="176" height="58" rx="10"/>
+<text class="b" x="784" y="396">The database, after</text>
+<text class="s" x="784" y="412">a fresh copy pulled; the</text>
+<text class="s" x="784" y="426">anchor must not have moved</text>
+<path class="ln navy" d="M770,403 H742" marker-end="url(#d2-a)"/>
+</svg>
+<figcaption>A send, step by step. The left lane is the user's folder, the middle lane Pomona and what it writes in the data folder, the right lane the iPod. Red lines are the checks that stop a job before it writes.</figcaption>
+</figure>
+<div class="step" id="send-request"><span class="num">0</span><h3>The request</h3>
+<p>A drop or Import in the window starts a <code>preview</code> job first (<code>jobs/kinds/preview.py</code>): the same preparation as below against the newest copy of the iPod's database (<code>jobs.latest_db</code>: the backup a session took as it opened, the read taken after one, or a refresh's read), shown as the review sheet. So a preview straight after a send shows what the send did. Confirming it posts <code>/api/send</code> (<code>{"folder", "files"?, "remove_missing"?, "rebuild"?}</code>), and the inbox reaches the same job. <code>Manager.submit</code> registers it, puts it on the device queue and saves <code>queue.json</code>. When its turn comes, <code>_await_device</code> holds it until exactly one iPod is on USB and iTunes is closed. (<code>pomona send &lt;folder&gt; --yes</code> makes the same job but runs it at once with <code>run_now</code>, and stops if the iPod isn't ready.)</p></div>
+<div class="step" id="send-prepare"><span class="num">1</span><h3>Prepare</h3>
+<p>(<code>Send.prepare</code>, <code>album.selection</code>, <code>album.check</code>), before any connection to the iPod:</p>
+<ul>
+<li>A selection of some songs (<code>files</code>) is copied, with the folder's images, into <code>work/selection/&lt;job id&gt;/</code>. The checks and the cleaner read that copy; write-back still targets the real files.</li>
+<li><code>albumcheck.decide</code> runs the online checks (Apple's catalogue, the lyrics screen, a missing cover) and the genre rules, and returns the cleaner's options. Each check degrades to the local rules when the network is down.</li>
+<li><code>tagclean.clean_album</code> writes cleaned copies into <code>work/send_&lt;uid&gt;/</code>. Each copy's audio region must hash the same as its source's, or the job stops ("audio changed during tagging").</li>
+<li>A folder without a genre takes the artist's usual genre from the newest copy of the database; the answer is asked again of the session's fresh backup in step 3 (<code>album.LibraryGenre</code>), so the genre is always the iPod's current one.</li>
+<li>A send that can't be prepared (a selected file missing, tags the cleaner refuses) stops here: no connection, no backup.</li>
+</ul></div>
+<div class="step" id="send-open"><span class="num">2</span><h3>Open the session</h3>
+<p>(<code>Manager._ipod</code>, <code>Ipod.__aenter__</code>):</p>
+<ul>
+<li>One USB device, or the job stops. Lockdown without pairing (<code>autopair=False</code>), then AFC.</li>
+<li><b>Back up</b>: the seven database files (MediaLibrary.sqlitedb with its -wal and -shm, iTunesCDB, iTunesPrefs, iTunesPrefs.plist, ArtworkDB) are pulled into <code>backups/ipod_backup_&lt;uid&gt;/</code>.</li>
+<li>The Media anchor in the database (<code>_MLDatabaseProperties.MLSyncClientSyncAnchor</code>) is compared with iTunes' copy (iTunesCDB dataset 11). A mismatch stops the job before any write.</li>
+<li>The library identity (LibraryID) is read from iTunesPrefs, and the next ArtworkDB record id from ArtworkDB.</li>
+</ul></div>
+<div class="step" id="send-plan"><span class="num">3</span><h3>Plan</h3>
+<p>(<code>Send.plan</code>, <code>album.plan_against</code>, <code>syncplan.plan_album</code>, <code>plan.plan_inserts</code>):</p>
+<ul>
+<li>The album is planned against the session's fresh backup (never the iPod itself): <code>syncplan.ipod_album</code> reads the iPod's copy of the album, and <code>plan_album</code> pairs each folder track with an iPod track (same bytes, then same audio, then same slot; "same bytes" is a file size the iPod records: the cleaned copy's, the source's, or one the source had before Pomona wrote its tags back, which the tag backups record, as a song iTunes synced is on the iPod as the file was then) and chooses add, update (tags only, no audio re-sent), replace (new audio in the old slot, keeping date added and plays), same, or remove (only with <code>remove_missing</code>). An album split on the iPod is rebuilt as one.</li>
+<li>The operations are built: <code>update_db_info</code> first, then <code>delete_track</code>s, <code>insert_track</code>s (with the carried date added and play counts) and <code>update_track</code>s. Each new track gets an asset: its audio (the cleaned copy and a new permanent path <code>iTunes_Control/Music/Fnn/XXXX.mp3</code>) and its cover; an in-place update that changes the cover gets an asset with the cover only. Cover cache ids start at 1,000,000 and are never reused (<code>state.json</code>).</li>
+<li>A check that fails raises <code>SyncError</code> here, before anything is sent (the album already on the iPod, a permanent path taken). A plan with nothing to change ends the job with PASS and no sync session.</li>
+</ul></div>
+<div class="step" id="send-session"><span class="num">4</span><h3>Run one signed sync session</h3>
+<p>(<code>Ipod.run</code>, <code>AtcSession.run</code>): see <a href="#protocol">the protocol summary</a> below.</p></div>
+<div class="step" id="send-read-back"><span class="num">5</span><h3>Read back</h3>
+<p>(<code>pipeline._read_back</code>): after a 4-second settle, a fresh copy of the database is pulled into a temporary folder. From it come the kind's own read (<code>Send.read_back</code>: the album's tracks, and which old tracks are still listed), the anchor, and a new library snapshot (<code>snapshot/library.json</code>) for the window. The copy is then kept as <code>snapshot/db_&lt;uid&gt;/</code>, the newest copy of the database for previews, and the one before it goes.</p></div>
+<div class="step" id="send-verdict"><span class="num">6</span><h3>Verdict</h3>
+<p>(<code>Send.verify</code>, <code>pipeline._verdict</code>): the job's own check (one album, every folder track there once with its title and, if it has one, its cover, old tracks gone, every in-place fix taken) and an unchanged anchor give <span class="pill ok">PASS</span>; anything else gives <span class="pill amber">CHECK</span>, with the problems listed. The log line reads <code>&lt;summary&gt;; anchor &lt;A&gt; -&gt; PASS</code>.</p></div>
+<div class="step" id="send-write-back"><span class="num">7</span><h3>Write back</h3>
+<p>(<code>Send.finish</code>, <code>album.write_back</code>, <code>tagwriteback.write_back</code>), still inside the session, only on PASS and only when <code>write_back_to_source</code> is on (the default):</p>
+<ul>
+<li>Every cleaned copy is checked against its source first: the source must exist, a rename (EXPLICIT added) must not overwrite another file, and the audio regions must be equal. If any check fails, nothing is written.</li>
+<li>Then, file by file: the old tags go to <code>reports/tag_backups/&lt;uid&gt;/&lt;nn&gt;_&lt;folder&gt;/&lt;file&gt;.tagbak</code>, created exclusively so it can never be overwritten; the cleaned bytes replace the source atomically (<code>fsutil</code>); the file is renamed if the cleaner renamed it; a manifest entry records its SHA-256 before and after; and the file is read back and compared.</li>
+<li>A failure part-way leaves the files before it written and restorable, keeps the cleaned copies (<code>job.keep_work</code>) and tells the user how to retry. The iPod is already fine at that point.</li>
+</ul></div>
+<div class="step" id="send-finish"><span class="num">8</span><h3>Finish</h3>
+<p>(<code>pipeline.run</code>, <code>Manager._run</code>): once a job has sent something, the oldest backups beyond the newest 10 are removed (<code>config.prune_backups</code>). The job's working folders are removed (unless a failed write-back needs them), its report is written to <code>reports/send_&lt;uid&gt;.json</code>, and the queue file is saved.</p></div>
+<p><code>pomona restore-tags &lt;uid&gt;</code> puts the old tags back (see <a href="#c3">C3</a> below).</p>
+<p><b>Replace</b> follows the same pipeline, but its checks run inside the session (<code>Replace.plan</code>), because the new file's album, slot and fallback genre come from the iPod's record of the song it replaces.</p>
+<div class="callout">
+<span class="label">How the steps read and send files (WP15)</span>
+<p>Each job keeps one <code>TrackFiles</code> per album (<code>core/trackfiles.py</code>), so a track's file is read once and its bytes, frame analysis and cover are shared by the checks, the cleaner, the plan and the upload. A send makes 3 full reads per track: that one, the write-back's fresh read of the source (the audio-identity check against the file on disk), and the read-back of the written file; a preview makes 1 (<code>tests/test_read_once.py</code> counts them). Bytes are kept while the album fits in 512 MiB (<code>trackfiles.KEEP</code>); past that, a file is read again when needed. The cleaner cleans each copy in memory and writes it once. An upload sends the bytes the job holds, or streams the cleaned copy in 4 MiB pieces. Long file work in a device job (database pulls, the write-back, a replace's checks, cover images) runs off the session's event loop.</p>
+</div>
+
+<h2 id="protocol">The sync protocol in summary</h2>
+<p>Pomona's sync session is a Python port of <a href="https://github.com/fbiba/rustunes">rustunes</a> (MIT), adapted for an iPod touch on iOS 15 that iTunes for Windows has synced. The details are in <code>pomona/core/atcsync.py</code> and <code>grappa.py</code>; this is what a maintainer needs to keep in mind.</p>
+<figure class="diagram">
+<svg class="dg" viewBox="0 0 960 986" role="img" aria-labelledby="d3-title d3-desc" xmlns="http://www.w3.org/2000/svg">
+<title id="d3-title">The sync session in summary, as a sequence</title>
+<desc id="d3-desc">Pomona on the left, the iPod on the right. Handshake: the staging folder must be empty, Ping, SyncAllowed, RequestingSync with the anchor and the host request, ReadyForSync for session 2 with the Grappa blob, and the staging folder still empty. Pomona signs the operation file with keys from the blob, writes it and its .cig into the staging folder over AFC, then sends FinishedSyncingMetadata with the anchor kept. The iPod answers with AssetManifest; every request for one of Pomona's own assets is checked before anything is sent. Then the covers and the audio go to Airlock over AFC, each followed by FileComplete, and any other asset gets FileError 16. Several manifests may come in turn. SyncFinished for session 2 ends the session.</desc>
+<defs>
+<marker id="d3-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path class="ah navy" d="M0,0 L10,5 L0,10 z"/></marker>
+<marker id="d3-t" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah teal" d="M0,0 L10,5 L0,10 z"/></marker>
+<marker id="d3-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah red" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs>
+<rect class="bx" x="190" y="10" width="220" height="50" rx="10"/>
+<text class="h" x="300" y="32" text-anchor="middle">Pomona (the host)</text>
+<text class="s" x="300" y="50" text-anchor="middle">AtcSession in core/atcsync.py</text>
+<rect class="bx navy" x="670" y="10" width="220" height="50" rx="10"/>
+<text class="h w" x="780" y="32" text-anchor="middle">iPod touch</text>
+<text class="s ws" x="780" y="50" text-anchor="middle">com.apple.atc and AFC</text>
+<path class="life" d="M300,60 V946"/>
+<path class="life" d="M780,60 V946"/>
+<path class="ln amber" d="M24,78 V364"/>
+<text class="b am" x="34" y="92">Handshake</text>
+<path class="ln amber" d="M24,370 V540"/>
+<text class="b am" x="34" y="384">Signed operation</text>
+<text class="b am" x="34" y="399">file</text>
+<path class="ln amber" d="M24,546 V666"/>
+<text class="b am" x="34" y="560">Manifest</text>
+<text class="b am" x="34" y="575">checks</text>
+<path class="ln amber" d="M24,672 V876"/>
+<text class="b am" x="34" y="686">Uploads</text>
+<path class="ln amber" d="M24,882 V930"/>
+<text class="b am" x="34" y="896">The end</text>
+<rect class="bx amber" x="230" y="82" width="470" height="29" rx="7"/>
+<text class="s" x="242" y="101">the staging folder iTunes_Control/Sync/Media must be empty</text>
+<path class="ln navy" d="M300,143 H778" marker-end="url(#d3-a)"/>
+<text class="b" x="540.0" y="136" text-anchor="middle">Ping</text>
+<path class="ln navy" d="M780,181 H302" marker-end="url(#d3-a)"/>
+<text class="b" x="540.0" y="174" text-anchor="middle">SyncAllowed</text>
+<text class="s" x="540.0" y="196" text-anchor="middle">Pomona waits up to 10 seconds</text>
+<path class="ln navy" d="M300,231 H778" marker-end="url(#d3-a)"/>
+<text class="b" x="540.0" y="224" text-anchor="middle">RequestingSync</text>
+<text class="s" x="540.0" y="246" text-anchor="middle">the Media anchor, the LibraryID iTunes left, Grappa's fixed host request</text>
+<path class="ln navy" d="M780,281 H302" marker-end="url(#d3-a)"/>
+<text class="b" x="540.0" y="274" text-anchor="middle">ReadyForSync for session 2</text>
+<text class="s" x="540.0" y="296" text-anchor="middle">waited up to 30 s; its Media anchor must be the one Pomona read; its DeviceInfo carries</text>
+<text class="s" x="540.0" y="310" text-anchor="middle">this session's 83-byte Grappa blob</text>
+<rect class="bx amber" x="230" y="327" width="470" height="29" rx="7"/>
+<text class="s" x="242" y="346">the staging folder must still be empty (else another host is syncing)</text>
+<rect class="bx tint" x="230" y="374" width="470" height="44" rx="7"/>
+<text class="s" x="242" y="393">sign: an HMAC-SHA1 key and a 20-byte mask from this session's blob;</text>
+<text class="s" x="242" y="408">.cig = 0x01 and the masked HMAC of the exact bytes (21 bytes)</text>
+<path class="ln teal dash" d="M300,450 H778" marker-end="url(#d3-t)"/>
+<text class="b tl" x="540.0" y="443" text-anchor="middle">AFC: Sync_00000000.plist and its .cig into the staging folder</text>
+<text class="s" x="540.0" y="465" text-anchor="middle">revision = the anchor plus one; update_db_info first, then the track operations; at most</text>
+<text class="s" x="540.0" y="479" text-anchor="middle">4 MB</text>
+<path class="ln navy" d="M300,514 H778" marker-end="url(#d3-a)"/>
+<text class="b" x="540.0" y="507" text-anchor="middle">FinishedSyncingMetadata</text>
+<text class="s" x="540.0" y="529" text-anchor="middle">with keep_anchor: the anchor Pomona read, so it never moves</text>
+<path class="ln navy" d="M780,568 H302" marker-end="url(#d3-a)"/>
+<text class="b" x="540.0" y="561" text-anchor="middle">AssetManifest</text>
+<text class="s" x="540.0" y="583" text-anchor="middle">AssetID and AssetParts per request: 1 audio, 2 cover, 4 genius (accepted, ignored); each</text>
+<text class="s" x="540.0" y="597" text-anchor="middle">manifest is waited for up to 300 s</text>
+<rect class="bx red" x="230" y="614" width="470" height="44" rx="7"/>
+<text class="s r" x="242" y="633">every request for one of Pomona's own assets is checked before anything is sent:</text>
+<text class="s r" x="242" y="648">audio or a cover asked for and none planned, or neither bit set, stops the session</text>
+<path class="ln teal dash" d="M300,694 H778" marker-end="url(#d3-t)"/>
+<text class="b tl" x="540.0" y="687" text-anchor="middle">AFC: the cover to Airlock/Media/Artwork/&lt;id&gt;</text>
+<text class="s" x="540.0" y="709" text-anchor="middle">read back byte for byte</text>
+<path class="ln teal dash" d="M300,744 H778" marker-end="url(#d3-t)"/>
+<text class="b tl" x="540.0" y="737" text-anchor="middle">AFC: the audio to Airlock/Media/&lt;id&gt;&lt;ext&gt;</text>
+<text class="s" x="540.0" y="759" text-anchor="middle">its size checked with AFC stat, then renamed to Airlock/Media/&lt;id&gt;</text>
+<path class="ln navy" d="M300,794 H778" marker-end="url(#d3-a)"/>
+<text class="b" x="540.0" y="787" text-anchor="middle">FileComplete</text>
+<text class="s" x="540.0" y="809" text-anchor="middle">the permanent path iTunes_Control/Music/Fnn/XXXX.mp3 (an empty path for a cover alone)</text>
+<path class="ln red" d="M300,844 H778" marker-end="url(#d3-r)"/>
+<text class="b r" x="540.0" y="837" text-anchor="middle">FileError, code 16, not visible</text>
+<text class="s" x="540.0" y="859" text-anchor="middle">for any asset that isn't Pomona's: a recoverable refusal, the session carries on</text>
+<path class="ln thin" d="M796,544 h10 V866 h-10"/>
+<text class="s" x="812" y="710.0">several manifests</text>
+<text class="s" x="812" y="724.0">may come in turn</text>
+<path class="ln navy" d="M780,904 H302" marker-end="url(#d3-a)"/>
+<text class="b" x="540.0" y="897" text-anchor="middle">SyncFinished for session 2</text>
+<text class="s" x="540.0" y="919" text-anchor="middle">the session ends</text>
+<path class="ln navy" d="M40,960 h34" marker-end="url(#d3-a)"/>
+<text class="s" x="82" y="964">a com.apple.atc message (a 4-byte length and a binary plist)</text>
+<path class="ln teal dash" d="M420,960 h34" marker-end="url(#d3-t)"/>
+<text class="s" x="462" y="964">a file over AFC</text>
+<text class="s" x="580" y="964">Every Ping is answered with Pong. SyncFailed at any point raises SyncError.</text>
+</svg>
+<figcaption>One session, from the handshake to SyncFinished. The amber and red boxes are Pomona's own checks; the anchor never moves.</figcaption>
+</figure>
+<dl class="defs">
+<dt>The service</dt>
+<dd>The session runs on the iPod's <code>com.apple.atc</code> lockdown service. Each message is a 4-byte little-endian length and a binary plist. Every <code>Ping</code> from the iPod is answered with <code>Pong</code>. Files (the op file, uploads, covers) go through AFC.</dd>
+<dt>Reused identity</dt>
+<dd>Pomona presents itself as the iTunes library the iPod already syncs with: the LibraryID from iTunesPrefs (catalogue id XOR user id) and the <code>db_info</code> ids iTunes left. That is why the iPod must have been synced once by iTunes or Apple Devices. The host name is the PC's (or <code>POMONA_HOST_NAME</code>).</dd>
+<dt>Handshake (<code>AtcSession.handshake</code>)</dt>
+<dd>The staging folder <code>iTunes_Control/Sync/Media</code> must be empty; <code>Ping</code>; wait for <code>SyncAllowed</code> (10 s); <code>RequestingSync</code> with the Media anchor and Grappa's fixed host request; wait for <code>ReadyForSync</code> (30 s) for session 2, whose Media anchor must still be the one Pomona read and whose <code>DeviceInfo</code> carries this session's 83-byte Grappa blob; the staging folder must still be empty (else another host is syncing).</dd>
+<dt>The Grappa signature (<code>grappa.FixedHostSession</code>)</dt>
+<dd>From the blob it derives an HMAC-SHA1 key and a 20-byte mask (AES-128, standard primitives only), then signs the exact bytes of the operation file. The <code>.cig</code> is <code>0x01</code> and the masked HMAC, 21 bytes. A fresh blob comes with every session, and any change to the bytes after signing makes the iPod refuse them. <code>tests/test_grappa.py</code> pins every stage with rustunes' vectors.</dd>
+<dt>The operation file</dt>
+<dd><code>Sync_00000000.plist</code> (a binary plist of <code>revision</code>, <code>timestamp</code> and <code>operations</code>, at most 4 MB) and its <code>.cig</code> are written into the staging folder. <code>revision</code> is the anchor plus one. The operations start with <code>update_db_info</code>; the others are <code>insert_track</code>, <code>update_track</code> and <code>delete_track</code>.</dd>
+<dt>The anchor never moves</dt>
+<dd><code>FinishedSyncingMetadata</code> sends <code>keep_anchor</code>, which is the anchor Pomona read, so iTunes' next attach sees the iPod it expects. The anchor is checked against iTunes' copy when the session opens, again in <code>ReadyForSync</code>, and once more in the read-back, where a moved anchor turns the verdict into CHECK.</dd>
+<dt>The manifest checks</dt>
+<dd>The iPod answers with <code>AssetManifest</code>: an AssetID and AssetParts bits per request (1 audio, 2 cover; 4, the genius bit, is accepted and ignored). Every request for one of Pomona's own assets is checked <b>before anything is sent</b>: audio asked for and none planned, a cover asked for and none planned, or neither bit set, stops the session. Then each of Pomona's assets is sent: the cover to <code>Airlock/Media/Artwork/&lt;id&gt;</code> and read back byte for byte; the audio to <code>Airlock/Media/&lt;id&gt;&lt;ext&gt;</code>, its size checked with AFC stat, then renamed to <code>Airlock/Media/&lt;id&gt;</code>; then <code>FileComplete</code> with the permanent path (an empty path for a cover alone). Several manifests may come in turn; each waits up to 300 seconds.</dd>
+<dt>FileError 16</dt>
+<dd>A request for any asset that isn't Pomona's (another track, an ancillary file) is declined with <code>FileError</code>, code 16, not visible: a recoverable refusal, so the session carries on.</dd>
+<dt>The end</dt>
+<dd><code>SyncFinished</code> for session 2 ends the session. <code>SyncFailed</code> at any point raises <code>SyncError</code>.</dd>
+<dt>After a failure, and the connection's limits (WP5)</dt>
+<dd>A session that fails once its operation file is staged takes the file and its <code>.cig</code> out of the staging folder again (<code>AtcSession._unstage</code>), so the next handshake finds it empty. A message whose length header claims more than 16 MiB (<code>MAX_MESSAGE</code>) is refused before any of it is read. The database is pulled into <code>&lt;folder&gt;.part</code>, each file's size checked against the iPod's own count (a file that changed while it was read is read once more), and only then takes the folder's place, so a pull cut short never leaves a copy that looks whole; <code>.part</code> and <code>.old</code> folders are never taken for the newest copy. Whatever <code>Ipod.__aenter__</code> opened is closed when a check after the pull stops the job. When the iPod can't be found as a session opens (it dropped off USB between two jobs), the job raises <code>DeviceGone</code>, and <code>Manager._run_on_device</code> waits for the iPod and tries the job once more: nothing was read or written. The cover reader closes its connection on <code>reset()</code> rather than dropping it, so no "Task was destroyed but it is pending" is logged for its reader task.</dd>
+</dl>
+
+<h2 id="invariants">The invariants</h2>
+<p>These hold for every change. Weakening any of them needs the maintainer's go-ahead. Each names where the code enforces it.</p>
+<ol class="invariants">
+<li><b>Back up before every write, read back after, give a verdict.</b> Every device job that may write opens its session with a database backup (<code>backups/ipod_backup_&lt;uid&gt;/</code>), and every job that sent something is read back and gets PASS or CHECK (<code>jobs/pipeline.py</code>). <code>refresh</code> only reads, so it takes no backup and pulls into <code>snapshot/db</code> instead.</li>
+<li><b>The Media anchor never moves</b>, and a mismatch with iTunes' copy stops the job before any write (<code>Ipod.__aenter__</code>, <code>AtcSession</code>, <code>pipeline._verdict</code>).</li>
+<li><b>The staging folder is empty before and after ReadyForSync. Every manifest request is checked before anything is sent, and other assets are refused with FileError 16</b> (<code>AtcSession.handshake</code>, <code>AtcSession.run</code>).</li>
+<li><b>Nothing is sent on a failed check.</b> A kind's <code>plan()</code> raises <code>SyncError</code> before the session sends anything, and the manifest checks come before the first upload.</li>
+<li><b>The audio of every cleaned or written-back file stays byte-identical to the source</b>: the cleaner compares SHA-256 hashes of the audio region, the write-back compares every file's audio before writing any, and a restore checks the audio hash and the rebuilt file's hash (<code>tagclean</code>, <code>tagwriteback</code>).</li>
+<li><b>Write-back is verified and backed up</b>: old tags in a <code>.tagbak</code> that can't be overwritten, an atomic swap, a read-back of the written file, and a restore that refuses a file changed since (contract C3).</li>
+<li><b>Tag policy v2</b> stays as <code>tests/test_tag_policy.py</code> defines it. ITUNESADVISORY is 1 for explicit, 2 for clean, and absent otherwise.</li>
+<li><b>Lyrics are never stored, shown or logged</b> (only counts and word labels leave <code>lyricscheck</code>), and nothing personal goes into the repo (the privacy scan must pass).</li>
+<li><b>The command line is a dry run unless <code>--yes</code></b> for every command that changes the iPod or your files: <code>send</code>, <code>replace</code>, <code>remove</code>, <code>fix-tags</code>, <code>remove-duplicates</code>, <code>restore-tags</code>, <code>flag-explicit</code>, <code>fix-covers</code>, <code>set-cover</code> and <code>renumber</code> (<code>cli.py</code>). The last four list what they would change from the iPod's last read (decided 28 Nov 2026).</li>
+<li><b>No update installs while a device job runs</b> (<code>Updater.busy</code>; the start-up install runs before any job). An update installs silently, with a status button rather than a dialog.</li>
+<li><b>The local API answers only its own name on 127.0.0.1, with this run's token</b>, sends the CSP above, and uses paths only inside the music folders or chosen this run (contract C6).</li>
+<li><b>Every file Pomona rewrites is written atomically</b> (contract C1): the user's MP3s and Pomona's own state.</li>
+<li><b>The job worker never stops</b>, and the iPod gets one job at a time.</li>
+<li><b>No em dashes</b> in UI text or docs; a hyphen at most.</li>
+</ol>
+
+<h2 id="contracts">The shared contracts</h2>
+<div class="callout decision">
+<span class="label">Changing a contract</span>
+<p>The seams between modules, as the code has them now. Change one only on purpose, in its own commit, with this page updated.</p>
+</div>
+<div class="contract" id="c1"><h3><span class="tag">C1</span>Atomic writes (<code>pomona/core/fsutil.py</code>)</h3>
+<p><code>atomic_write_bytes(path, data)</code>, <code>atomic_write_text</code>, <code>atomic_write_json(path, obj, indent=1)</code> and <code>atomic_copy</code> write a temporary file beside the target (<code>.&lt;name&gt;.&lt;pid&gt;.tmp</code>), flush and fsync it, then swap it in with <code>fsutil.replace</code>, which retries <code>os.replace</code> up to 5 times, 0.2 seconds apart, on <code>PermissionError</code> (a Windows sharing violation: an antivirus scan, Explorer's preview). The temporary file is removed if anything fails. <code>write_new(path, data)</code> creates a file exclusively (<code>xb</code>) and raises <code>FileExistsError</code> if it exists, for backups.</p>
+<p>Used for the MP3 write-back and restore, rules.json, settings.json, state.json, queue.json, job reports, app.port, the tag backup manifest, the inbox's outbox, the updater's files, and the catalogue's and the lyrics screen's cache entries. Cover thumbnails are plain writes; the library snapshot is written to a temporary file and renamed.</p></div>
+<div class="contract" id="c2"><h3><span class="tag">C2</span>Job ids and report names (<code>pomona/jobs/model.py</code>)</h3>
+<p>Each <code>Job</code> has:</p>
+<ul>
+<li><code>id</code>: a counter from 1 for this run, used by the API, the window and the inbox.</li>
+<li><code>uid</code>: <code>YYYYmmdd_HHMMSS_&lt;6 hex&gt;</code> (<code>jobs.new_uid()</code>, the time plus <code>secrets.token_hex(3)</code>), unique even for two jobs made in the same second, and sorted by time. <code>stamp</code> is its first 15 characters, for display.</li>
+</ul>
+<div class="tablewrap"><table>
+<thead><tr><th>Per-job path</th><th>Built from</th><th>How long it stays</th></tr></thead>
+<tbody>
+<tr><td><code>backups/ipod_backup_&lt;uid&gt;/</code></td><td>uid</td><td>the newest 10 kept</td></tr>
+<tr><td><code>reports/&lt;kind&gt;_&lt;uid&gt;.json</code></td><td>uid</td><td>90 days (<code>housekeeping.py</code>)</td></tr>
+<tr><td><code>reports/tag_backups/&lt;uid&gt;/</code></td><td>uid</td><td>kept for good</td></tr>
+<tr><td><code>work/send_&lt;uid&gt;/</code>, <code>work/replace_&lt;uid&gt;/</code></td><td>uid</td><td>removed when the job ends, unless a failed write-back needs them</td></tr>
+<tr><td><code>work/selection/&lt;id&gt;/</code>, <code>work/preview/&lt;id&gt;/</code></td><td>the run's id</td><td>removed when the job ends and cleared before reuse</td></tr>
+<tr><td><code>work/audit/&lt;id&gt;_&lt;n&gt;/</code></td><td>the run's id and the folder's number</td><td>an audit's copies of one folder, removed once that folder is done</td></tr>
+<tr><td>a replace's copy of the new file, every read-back copy</td><td>the system's temporary folder</td><td>for the length of the job</td></tr>
+</tbody>
+</table></div>
+<p>The report (<code>Job.report</code>) is the job's full view (<code>id</code>, <code>kind</code>, <code>title</code>, <code>state</code>, <code>verdict</code>, <code>error</code>, <code>created</code>, <code>started</code>, <code>finished</code>, <code>tracks</code>, <code>log</code>, <code>result</code>, <code>params</code>) plus <code>app_version</code>, the version of Pomona that ran it (<code>updater.current_version()</code>: the build's full version, such as 1.1.0-rc.1, or <code>__version__</code> from source). A job that fails with anything but a <code>SyncError</code> also records its traceback in <code>result</code>.</p></div>
+<div class="contract" id="c3"><h3><span class="tag">C3</span>Tag backups and restore-tags (<code>pomona/core/tagwriteback.py</code>, <code>pomona restore-tags</code>)</h3>
+<pre><code>reports/tag_backups/&lt;uid&gt;/
+  manifest.json                    {"version": 1, "files": [{"source", "renamed_to", "tagbak",
+                                     "sha256_before", "sha256_after", "time"}, ...]}
+  01_&lt;folder name&gt;/&lt;file&gt;.tagbak   one subfolder per album folder written back by the job
+  02_&lt;folder name&gt;/...</code></pre>
+<p>A <code>.tagbak</code> holds a magic line (<code>POMONA-TAGBAK-1</code>), a JSON line (the file name, its new name if renamed, its source path, size, SHA-256, audio SHA-256, and the lengths of the front and back tag blocks), then those tag bytes. The audio is not stored: a restore rebuilds the file from the current audio and the saved tags, and checks both hashes.</p>
+<p><code>pomona restore-tags &lt;job uid | backup folder | music folder&gt; [--only FILE] [--into FOLDER] [--yes]</code> is a dry run unless <code>--yes</code>. A music folder means the newest backup of each file written back from it. It skips any file whose current SHA-256 isn't the manifest's <code>sha256_after</code> (it changed since the write-back), and a renamed file is renamed back. <code>--into FOLDER</code> restores a flat backup made by 1.0.0 (<code>reports/tag_backup_&lt;time&gt;/</code>, no manifest).</p></div>
+<div class="contract" id="c4"><h3><span class="tag">C4</span>The job kinds (<code>pomona/jobs/model.py</code>, <code>pomona/jobs/kinds/__init__.py</code>)</h3>
+<div class="tablewrap"><table class="kv">
+<thead><tr><th>Name</th><th>What it holds</th></tr></thead>
+<tbody>
+<tr><td><code>jobs.DEVICE_KINDS</code></td><td>refresh, send, replace, remove, renumber, fix_covers, flag_explicit (a frozenset)</td></tr>
+<tr><td><code>jobs.LOCAL_KINDS</code></td><td>preview, audit (a frozenset)</td></tr>
+<tr><td><code>kinds.DEVICE</code>, <code>kinds.LOCAL</code></td><td>map each kind to its code; a test checks they match the two sets</td></tr>
+<tr><td><code>CARRY_KINDS</code></td><td>every device kind but refresh: the ones saved to <code>queue.json</code></td></tr>
+<tr><td><code>server.API_JOB_KINDS</code>, <code>inbox.JOB_KINDS</code></td><td>the seven the API and the inbox offer, kept in step by hand: renumber and audit are the command line's only</td></tr>
+</tbody>
+</table></div>
+<p><code>Manager.submit</code> raises <code>ValueError</code> for a kind not in the set its job is for (device or local), and <code>run_now</code> for a kind in neither. <code>_restore_queue</code> skips and logs an unknown kind in <code>queue.json</code>.</p>
+<p><b>Adding a kind:</b> a module in <code>jobs/kinds/</code>, a line in <code>kinds/__init__.py</code>, the name in <code>DEVICE_KINDS</code> or <code>LOCAL_KINDS</code>, and, if the API offers it, in both tuples above plus a title in <code>App.submit</code>.</p></div>
+<div class="contract" id="c5"><h3><span class="tag">C5</span>The job registry (<code>Manager</code>)</h3>
+<p>The registry is <code>Manager._jobs</code>, behind an <code>RLock</code>. Read it only through <code>list_jobs()</code> (a copy, oldest first), <code>get_job(id)</code>, or the <code>jobs</code> property (a copy of the dict). The server, the updater's busy check, the close guard and the inbox all do. Finished jobs beyond the newest 200 (<code>KEEP_FINISHED</code>) are dropped from memory; their reports stay on disk.</p></div>
+<div class="contract" id="c6"><h3><span class="tag">C6</span>The token hand-off and the CSP (<code>server.py</code>, <code>app.py</code>, <code>ui/app.js</code>)</h3>
+<p>As described under <a href="#window">The window</a> and <a href="#local-api">The local API</a>. In short: the token travels only in the URL fragment to the window and in <code>app.port</code> to scripts; requests must name the server as <code>127.0.0.1:&lt;port&gt;</code> or <code>localhost:&lt;port&gt;</code>; a POST carries no Origin or this server's own; <code>/api/open</code> takes no Origin at all; every response sends the CSP and the other security headers. The Edge fallback prints the window's URL to its console so it can be reopened, and never logs it.</p></div>
+<div class="contract" id="c7"><h3><span class="tag">C7</span>The device simulator (<code>tests/sim/</code>)</h3>
+<p><code>build_device(tmp_path, albums=[...])</code> returns a <code>SimDevice</code>: an in-memory AFC tree, a real SQLite MediaLibrary built from <code>tests/fixtures/medialibrary_schema.sql</code> (DDL only), and a scripted com.apple.atc service that checks the signature and applies <code>insert_track</code>, <code>update_track</code> and <code>delete_track</code>. The fixture <code>sim_ipod(monkeypatch, tmp_path)</code> plugs one in through pymobiledevice3's entry points. The full API is in <a href="testing.html#simulator">Testing</a>. <code>pomona/fakeipod.py</code> loads it for fake mode in a source checkout.</p></div>
+<div class="contract" id="c8"><h3><span class="tag">C8</span>Regression tests (<code>tests/test_regressions.py</code>)</h3>
+<p>One test per verified defect of the 27 Nov 2026 review, <code>test_defect_&lt;n&gt;_&lt;slug&gt;</code>. All eight pass now, so none carries its <code>xfail(strict=True)</code> marker any more. The same strict-xfail pattern holds the gaps still open (see <a href="testing.html#xfails">Testing</a>).</p></div>
+<div class="contract" id="signed-updates"><h3><span class="tag">key</span>Signed updates (<code>pomona/updater.py</code>, <code>.github/workflows/release.yml</code>, <a href="releasing.html#signed">Releasing</a>)</h3>
+<ul>
+<li>Two minisign (Ed25519) public keys are built into the app. <code>PUBLIC_KEY</code>, the release key, is trusted everywhere. <code>STAGING_KEY</code> is trusted only by a copy on the staging channel, and only for a release candidate's tag (one with a pre-release part, <code>v1.2.0-rc.1</code>).</li>
+<li>The release workflow builds the installer and a draft release; the sign job signs it in the <code>release-signing</code> environment (the maintainer's approval) or, for a release candidate, <code>staging-signing</code> (no approval), and publishes it. The signature's trusted comment names the file and the tag.</li>
+<li>An installed copy checks GitHub's release list (with an ETag cache) at start-up and then every 4 hours on production or 5 minutes on staging (Settings can change it). Production takes full releases only; staging also takes release candidates. It never downgrades.</li>
+<li>A signature from an untrusted key, or for another file or tag, is refused before the installer is downloaded. The download (at most its listed size, and never over 300 MB) must match the release's SHA-256 and the signature. The signature is checked again right before the installer runs, so one swapped in the updates folder is refused and removed.</li>
+<li>The installer runs silently (<code>/VERYSILENT</code>) at the next start-up or when the user clicks the update button, never while a device job runs, and is given up after 2 failed tries. A copy run from source only reports what is available. The test-only variables <code>POMONA_UPDATE_TEST</code> (a source run installs as if it were installed) and <code>POMONA_UPDATE_REPO</code> (another repo's releases) are ignored by an installed copy.</li>
+</ul></div>
+
+<h2 id="state">Where state lives</h2>
+<p>Everything belongs to the user's data folder: <code>%LOCALAPPDATA%\Pomona</code>, or <code>POMONA_DATA</code> when it is set (always set it to a throwaway folder in tests and experiments). <code>config.py</code> creates the main folders at import. Code reads the paths from <code>config</code> when it runs (<code>config.DATA / ...</code>), never as a copy taken at import, so tests can move them.</p>
+<p>For the user: everything Pomona keeps lives there: the rule overrides (<code>rules.json</code>), settings, database backups (the newest 10), job reports (90 days), tag backups (for good) and caches (30 days). Housekeeping runs at start-up and once a day (<code>pomona/housekeeping.py</code>, decided 28 Nov 2026). The defaults are in <a href="../pomona/default_rules.json"><code>pomona/default_rules.json</code></a>; a <code>rules.json</code> only needs the keys you want to change.</p>
+<figure class="diagram">
+<svg class="dg" viewBox="0 0 960 520" role="img" aria-labelledby="d5-title d5-desc" xmlns="http://www.w3.org/2000/svg">
+<title id="d5-title">The data folder as a tree</title>
+<desc id="d5-desc">The data folder, %LOCALAPPDATA%\Pomona or POMONA_DATA, holds the files rules.json, rules.json.bad, settings.json, state.json, queue.json, window.json, app.port and app.log, and the folders backups (one ipod_backup folder per write, the newest 10 kept), reports (a report per job and the tag backups, kept for good), snapshot (library.json, db and the read after the last session), work (the working copies of sends, replaces, selections, previews and audits, removed when the job ends), cache and art, updates (the release list, a folder per release tag and the installer logs), automation (inbox and outbox), the browser profiles webview and edge, and, for a run from source, venv and install_log.txt.</desc>
+<rect class="bx navy" x="20" y="10" width="920" height="46" rx="10"/>
+<text class="m b w" x="36" y="32" style="font-size:13px">%LOCALAPPDATA%\Pomona</text>
+<text class="s ws" x="36" y="48">or POMONA_DATA when it is set: always set it to a throwaway folder in tests and experiments</text>
+<path class="ln thin" d="M28,56 V364"/>
+<path class="ln thin" d="M28,76 H36"/>
+<path class="ah navy" d="M39,70 h8 l3,3 v10 h-11 z"/>
+<text class="m" x="60" y="80" style="font-size:12px">rules.json</text>
+<text class="s" x="232" y="80">your tag rules: only what differs</text>
+<path class="ln thin" d="M28,100 H36"/>
+<path class="ah navy" d="M39,94 h8 l3,3 v10 h-11 z"/>
+<text class="m" x="60" y="104" style="font-size:12px">rules.json.bad</text>
+<text class="s" x="232" y="104">a copy of a rules.json that won't parse</text>
+<path class="ln thin" d="M28,124 H36"/>
+<path class="ah navy" d="M39,118 h8 l3,3 v10 h-11 z"/>
+<text class="m" x="60" y="128" style="font-size:12px">settings.json</text>
+<text class="s" x="232" y="128">the window's settings</text>
+<path class="ln thin" d="M28,148 H36"/>
+<path class="ah navy" d="M39,142 h8 l3,3 v10 h-11 z"/>
+<text class="m" x="60" y="152" style="font-size:12px">state.json</text>
+<text class="s" x="232" y="152">the cover-id high-water mark</text>
+<path class="ln thin" d="M28,172 H36"/>
+<path class="ah navy" d="M39,166 h8 l3,3 v10 h-11 z"/>
+<text class="m" x="60" y="176" style="font-size:12px">queue.json</text>
+<text class="s" x="232" y="176">iPod changes not yet run</text>
+<path class="ln thin" d="M28,196 H36"/>
+<path class="ah navy" d="M39,190 h8 l3,3 v10 h-11 z"/>
+<text class="m" x="60" y="200" style="font-size:12px">app.port</text>
+<text class="s" x="232" y="200">this run's port, token and process id</text>
+<path class="ln thin" d="M28,220 H36"/>
+<path class="ah navy" d="M39,214 h8 l3,3 v10 h-11 z"/>
+<text class="m" x="60" y="224" style="font-size:12px">app.log</text>
+<text class="s" x="232" y="224">the log, rotated at 1 MB</text>
+<path class="ln thin" d="M28,244 H36"/>
+<path class="ah navy" d="M38,239 h5 l2,2 h8 v10 h-15 z"/>
+<text class="m" x="60" y="248" style="font-size:12px">backups/</text>
+<path class="ln thin" d="M46,268 H60"/>
+<path class="ah navy" d="M62,263 h5 l2,2 h8 v10 h-15 z"/>
+<text class="m" x="84" y="272" style="font-size:12px">ipod_backup_&lt;uid&gt;/</text>
+<text class="s" x="232" y="272">before each write; the newest 10 kept</text>
+<path class="ln thin" d="M28,292 H36"/>
+<path class="ah navy" d="M38,287 h5 l2,2 h8 v10 h-15 z"/>
+<text class="m" x="60" y="296" style="font-size:12px">reports/</text>
+<path class="ln thin" d="M46,316 H60"/>
+<path class="ah navy" d="M63,310 h8 l3,3 v10 h-11 z"/>
+<text class="m" x="84" y="320" style="font-size:12px">&lt;kind&gt;_&lt;uid&gt;.json</text>
+<text class="s" x="232" y="320">one report per job</text>
+<path class="ln thin" d="M46,340 H60"/>
+<path class="ah green" d="M62,335 h5 l2,2 h8 v10 h-15 z"/>
+<text class="m" x="84" y="344" style="font-size:12px">tag_backups/&lt;uid&gt;/</text>
+<text class="s" x="232" y="344">a write-back's old tags; kept for good</text>
+<path class="ln thin" d="M28,364 H36"/>
+<path class="ah navy" d="M38,359 h5 l2,2 h8 v10 h-15 z"/>
+<text class="m" x="60" y="368" style="font-size:12px">snapshot/</text>
+<path class="ln thin" d="M46,388 H60"/>
+<path class="ah navy" d="M63,382 h8 l3,3 v10 h-11 z"/>
+<text class="m" x="84" y="392" style="font-size:12px">library.json</text>
+<text class="s" x="232" y="392">the iPod's library as last read</text>
+<path class="ln thin" d="M46,412 H60"/>
+<path class="ah navy" d="M62,407 h5 l2,2 h8 v10 h-15 z"/>
+<text class="m" x="84" y="416" style="font-size:12px">db/</text>
+<text class="s" x="232" y="416">what a plain read (refresh) pulls</text>
+<path class="ln thin" d="M46,250 V268"/>
+<path class="ln thin" d="M46,298 V340"/>
+<path class="ln thin" d="M46,370 V412"/>
+<path class="ln thin" d="M498,56 V436"/>
+<path class="ln thin" d="M498,76 H506"/>
+<path class="ah amber" d="M508,71 h5 l2,2 h8 v10 h-15 z"/>
+<text class="m" x="530" y="80" style="font-size:12px">work/</text>
+<text class="s" x="702" y="80">removed when the job ends</text>
+<path class="ln thin" d="M516,100 H530"/>
+<path class="ah amber" d="M532,95 h5 l2,2 h8 v10 h-15 z"/>
+<text class="m" x="554" y="104" style="font-size:12px">send_&lt;uid&gt;/</text>
+<text class="s" x="702" y="104">a send's cleaned copies</text>
+<path class="ln thin" d="M516,124 H530"/>
+<path class="ah amber" d="M532,119 h5 l2,2 h8 v10 h-15 z"/>
+<text class="m" x="554" y="128" style="font-size:12px">replace_&lt;uid&gt;/</text>
+<text class="s" x="702" y="128">a replace's cleaned copy</text>
+<path class="ln thin" d="M516,148 H530"/>
+<path class="ah amber" d="M532,143 h5 l2,2 h8 v10 h-15 z"/>
+<text class="m" x="554" y="152" style="font-size:12px">selection/&lt;id&gt;/</text>
+<text class="s" x="702" y="152">a selection's staging copy</text>
+<path class="ln thin" d="M516,172 H530"/>
+<path class="ah amber" d="M532,167 h5 l2,2 h8 v10 h-15 z"/>
+<text class="m" x="554" y="176" style="font-size:12px">preview/&lt;id&gt;/</text>
+<text class="s" x="702" y="176">a preview's copies</text>
+<path class="ln thin" d="M516,196 H530"/>
+<path class="ah amber" d="M532,191 h5 l2,2 h8 v10 h-15 z"/>
+<text class="m" x="554" y="200" style="font-size:12px">audit/&lt;id&gt;_&lt;n&gt;/</text>
+<text class="s" x="702" y="200">an audit's copies, one folder at a time</text>
+<path class="ln thin" d="M498,220 H506"/>
+<path class="ah teal" d="M508,215 h5 l2,2 h8 v10 h-15 z"/>
+<text class="m" x="530" y="224" style="font-size:12px">cache/</text>
+<text class="s" x="702" y="224">catalogue and lyrics answers, 30 days</text>
+<path class="ln thin" d="M498,244 H506"/>
+<path class="ah teal" d="M508,239 h5 l2,2 h8 v10 h-15 z"/>
+<text class="m" x="530" y="248" style="font-size:12px">art/</text>
+<text class="s" x="702" y="248">covers read off the iPod, thumbnails</text>
+<path class="ln thin" d="M498,268 H506"/>
+<path class="ah navy" d="M508,263 h5 l2,2 h8 v10 h-15 z"/>
+<text class="m" x="530" y="272" style="font-size:12px">updates/</text>
+<path class="ln thin" d="M516,292 H530"/>
+<path class="ah navy" d="M533,286 h8 l3,3 v10 h-11 z"/>
+<text class="m" x="554" y="296" style="font-size:12px">releases.json</text>
+<text class="s" x="702" y="296">the release list and its ETag</text>
+<path class="ln thin" d="M516,316 H530"/>
+<path class="ah navy" d="M532,311 h5 l2,2 h8 v10 h-15 z"/>
+<text class="m" x="554" y="320" style="font-size:12px">&lt;tag&gt;/</text>
+<text class="s" x="702" y="320">an installer, its signature, its tries</text>
+<path class="ln thin" d="M516,340 H530"/>
+<path class="ah navy" d="M533,334 h8 l3,3 v10 h-11 z"/>
+<text class="m" x="554" y="344" style="font-size:12px">install_&lt;tag&gt;.log</text>
+<text class="s" x="702" y="344">the installer's log</text>
+<path class="ln thin" d="M498,364 H506"/>
+<path class="ah navy" d="M508,359 h5 l2,2 h8 v10 h-15 z"/>
+<text class="m" x="530" y="368" style="font-size:12px">automation/</text>
+<path class="ln thin" d="M516,388 H530"/>
+<path class="ah navy" d="M532,383 h5 l2,2 h8 v10 h-15 z"/>
+<text class="m" x="554" y="392" style="font-size:12px">inbox/, outbox/</text>
+<text class="s" x="702" y="392">requests and their answers</text>
+<path class="ln thin" d="M498,412 H506"/>
+<path class="ah navy" d="M508,407 h5 l2,2 h8 v10 h-15 z"/>
+<text class="m" x="530" y="416" style="font-size:12px">webview/, edge/</text>
+<text class="s" x="702" y="416">the window's browser profile</text>
+<path class="ln thin" d="M498,436 H506"/>
+<path class="ah navy" d="M508,431 h5 l2,2 h8 v10 h-15 z"/>
+<text class="m" x="530" y="440" style="font-size:12px">venv/, install_log.txt</text>
+<text class="s" x="702" y="440">Pomona.bat's environment (source runs)</text>
+<path class="ln thin" d="M516,82 V196"/>
+<path class="ln thin" d="M516,274 V340"/>
+<path class="ln thin" d="M516,370 V388"/>
+<path class="ah green" d="M20,489 h5 l2,2 h8 v10 h-15 z"/>
+<text class="s" x="42" y="498">kept for good</text>
+<path class="ah amber" d="M170,489 h5 l2,2 h8 v10 h-15 z"/>
+<text class="s" x="192" y="498">removed when the job ends, unless a failed write-back needs it</text>
+<path class="ah teal" d="M640,489 h5 l2,2 h8 v10 h-15 z"/>
+<text class="s" x="662" y="498">a cache</text>
+<text class="s" x="760" y="498">uid: YYYYmmdd_HHMMSS_&lt;6 hex&gt;</text>
+</svg>
+<figcaption>The data folder. Green is kept for good, amber goes when the job ends, teal is a cache.</figcaption>
+</figure>
+<div class="tablewrap"><table>
+<thead><tr><th>Path</th><th>What it holds</th><th>Written by</th></tr></thead>
+<tbody>
+<tr><td><code>rules.json</code></td><td>the user's tag rules: only the keys that differ from <code>pomona/default_rules.json</code>, including <code>library_roots</code></td><td>Settings switches (<code>config.save_rule_switches</code>), or the user</td></tr>
+<tr><td><code>rules.json.bad</code></td><td>a copy of a rules.json that doesn't parse; until it is fixed the defaults apply and Settings won't write</td><td><code>config.user_rules</code></td></tr>
+<tr><td><code>settings.json</code></td><td>window settings: theme, sorting, play counts shown or not, auto-refresh, update channel and interval, the inbox switch</td><td><code>config.save_settings</code> (each value checked first)</td></tr>
+<tr><td><code>state.json</code></td><td>the cover-id high-water mark, so a cover id is never reused</td><td><code>plan.art_id_allocator</code></td></tr>
+<tr><td><code>queue.json</code></td><td>iPod changes not yet run, carried over to the next start</td><td><code>Manager._save_queue</code></td></tr>
+<tr><td><code>backups/ipod_backup_&lt;uid&gt;/</code></td><td>the database files pulled before each write (the newest 10 are kept)</td><td><code>Ipod.__aenter__</code>, <code>config.prune_backups</code></td></tr>
+<tr><td><code>reports/&lt;kind&gt;_&lt;uid&gt;.json</code></td><td>one report per job, with <code>app_version</code>; deleted after 90 days</td><td><code>Job.report</code>, <code>housekeeping.prune</code></td></tr>
+<tr><td><code>reports/tag_backups/&lt;uid&gt;/</code></td><td>the old tags of every file a job wrote back, and its manifest (contract C3); kept for good</td><td><code>tagwriteback.write_back</code></td></tr>
+<tr><td><code>window.json</code></td><td>where the window was left (physical pixels; maximized or not), put back and fitted on screen at the next start</td><td><code>winplace.remember</code>, as the window closes or the app quits for an update</td></tr>
+<tr><td><code>snapshot/library.json</code></td><td>the iPod's library as last read: what the window and <code>pomona list</code> show</td><td><code>pipeline.snapshot</code></td></tr>
+<tr><td><code>snapshot/db/</code></td><td>the database files a plain read (<code>refresh</code>) pulls</td><td><code>Ipod.__aenter__</code> for refresh</td></tr>
+<tr><td><code>snapshot/db_&lt;uid&gt;/</code></td><td>the database as read after the last session that sent something (only the newest is kept)</td><td><code>pipeline.keep_read</code></td></tr>
+<tr><td><code>work/</code></td><td>working copies: <code>send_&lt;uid&gt;/</code>, <code>replace_&lt;uid&gt;/</code>, <code>selection/&lt;id&gt;/</code>, <code>preview/&lt;id&gt;/</code>, <code>audit/&lt;id&gt;_&lt;n&gt;/</code>; removed when the job ends unless a failed write-back needs them</td><td><code>jobs/album.py</code>, <code>jobs/kinds/audit.py</code>, <code>Manager._clean_up</code></td></tr>
+<tr><td><code>cache/</code></td><td>the catalogue's and the lyrics screen's answers (30 days, then deleted; lyrics as counts only)</td><td><code>catalog.get_json</code>, <code>lyricscheck.check</code>, <code>housekeeping.prune</code></td></tr>
+<tr><td><code>art/</code></td><td>covers read off the iPod (<code>&lt;token&gt;.jpg</code>, 360 px) and list-row thumbnails (<code>&lt;token&gt;_s&lt;size&gt;.jpg</code>)</td><td><code>library.ArtFetcher</code>, <code>App.art_file</code></td></tr>
+<tr><td><code>updates/</code></td><td><code>releases.json</code> (the release list and its ETag), <code>&lt;tag&gt;/</code> (a downloaded installer, its signature, its install tries), <code>install_&lt;tag&gt;.log</code></td><td><code>updater.Updater</code></td></tr>
+<tr><td><code>automation/inbox/</code>, <code>automation/outbox/</code></td><td>inbox requests and their answers (answers deleted after 90 days)</td><td>the caller, <code>inbox.Inbox</code>, <code>housekeeping.prune</code></td></tr>
+<tr><td><code>app.port</code></td><td>this run's port, token and process id</td><td><code>server.serve</code></td></tr>
+<tr><td><code>app.log</code></td><td>the log: every module's lines, uncaught errors, slow requests; rotated at 1 MB, two old copies kept</td><td><code>app._setup_logging</code></td></tr>
+<tr><td><code>webview/</code>, <code>edge/</code></td><td>the window's browser profile (pywebview), or the Edge fallback's</td><td>pywebview, Edge</td></tr>
+<tr><td><code>venv/</code>, <code>install_log.txt</code></td><td>a run from source only: the private Python environment the first run of <code>Pomona.bat</code> creates, and the log of its installs</td><td><code>Pomona.bat</code></td></tr>
+</tbody>
+</table></div>
+<div class="callout warn">
+<span class="label">Never in git</span>
+<p>Nothing in the data folder belongs in git; <code>.gitignore</code> and the privacy scan keep backups, reports, snapshots, work folders, state files and music out.</p>
+</div>
+</main>
+<footer class="foot wrap">
+<p>Last changed 28 Nov 2026, describing the code on <code>stage</code> at 988cc6d. These pages are plain HTML: open them in a browser (github.com shows .html files as source).</p>
+</footer>
+</body>
+</html>

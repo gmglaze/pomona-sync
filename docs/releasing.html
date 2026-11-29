@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Branches, staging and releases: Pomona docs</title>
+<style>
+/* Shared by every page in docs/ (tests/test_docs.py checks that the block is the same on each). */
+:root{--navy:#102A43;--navy2:#1B3A5C;--slate:#627D98;--slate2:#9FB3C8;--line:#D9E2EC;--tint:#F0F4F8;
+  --amber:#E8A33D;--amber2:#F7D9A8;--amber-ink:#8A5A0B;--green:#2E7D5B;--teal:#1B7F79;--red:#C0392B;--ink:#1F2A37}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:70px}
+body{margin:0;background:#fff;color:var(--ink);font:16.5px/1.6 Calibri,Carlito,"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif}
+h1,h2,h3,h4{font-family:Cambria,Caladea,Georgia,"Times New Roman",serif;color:var(--navy);line-height:1.25}
+a{color:var(--teal)} a:hover{color:var(--navy)}
+.wrap{max-width:1060px;margin:0 auto;padding:0 28px}
+/* top nav */
+.topnav{position:sticky;top:0;z-index:10;background:var(--navy);border-bottom:3px solid var(--amber)}
+.topnav .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-height:54px;padding-top:4px;padding-bottom:4px}
+.topnav .brand{color:#fff;text-decoration:none;font:700 19px Cambria,Caladea,Georgia,serif;margin-right:16px}
+.topnav .brand span{color:var(--amber)}
+.topnav .page{color:#C9D6E3;text-decoration:none;font-size:15px;padding:5px 10px;border-radius:6px}
+.topnav .page:hover{color:#fff;background:rgba(255,255,255,.10)}
+.topnav .page[aria-current="page"]{color:var(--navy);background:var(--amber);font-weight:700}
+/* page header */
+.hero{background:linear-gradient(180deg,var(--navy2),var(--navy));padding:34px 0 30px}
+.hero .eyebrow{margin:0 0 8px;color:var(--amber);font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.hero h1{margin:0 0 10px;color:#fff;font-size:38px}
+.hero .lede{margin:0;max-width:52em;color:#C9D6E3;font-size:18px}
+.hero .lede code{background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.18);color:#fff}
+main{padding:26px 28px 34px}
+h2{margin:44px 0 12px;padding-top:14px;border-top:1px solid var(--line);font-size:29px}
+h3{margin:28px 0 8px;font-size:21px}
+h4{margin:18px 0 6px;font-size:17px}
+p,li{max-width:58em}
+ul,ol{padding-left:24px}
+li{margin:4px 0}
+li>ul,li>ol{margin:4px 0}
+.muted{color:var(--slate)}
+.small{font-size:14.5px}
+/* code */
+code{font:.86em/1.4 Consolas,"Cascadia Mono",Menlo,"DejaVu Sans Mono",monospace;background:var(--tint);border:1px solid var(--line);
+  border-radius:4px;padding:1px 5px;color:var(--navy);overflow-wrap:anywhere}
+pre{margin:12px 0 16px;padding:14px 18px;overflow-x:auto;background:var(--navy);color:#E8EFF6;border-radius:10px;
+  font:13.5px/1.55 Consolas,"Cascadia Mono",Menlo,"DejaVu Sans Mono",monospace}
+pre code{background:none;border:0;padding:0;color:inherit;font:inherit;overflow-wrap:normal}
+pre .c{color:var(--slate2)}
+pre .k{color:var(--amber)}
+/* tables */
+.tablewrap{overflow-x:auto;margin:12px 0 18px}
+table{width:100%;border-collapse:collapse;font-size:15px;line-height:1.45}
+th{padding:8px 10px;background:var(--navy);color:#fff;text-align:left;font-weight:700;vertical-align:bottom}
+td{padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+tbody tr:nth-child(even) td{background:var(--tint)}
+td.n,th.n{width:2.6em;text-align:center;color:var(--slate);font-weight:700}
+td code,th code{font-size:.84em}
+table.kv td:first-child{white-space:nowrap;font-weight:700;color:var(--navy)}
+/* contents */
+.toc{margin:0 0 8px;padding:14px 22px 10px;background:var(--tint);border:1px solid var(--line);border-radius:12px}
+.toc h2{margin:0 0 4px;padding:0;border:0;font-size:17px;letter-spacing:.04em;text-transform:uppercase;color:var(--slate)}
+.toc ol{margin:6px 0 4px;padding-left:22px;columns:2;column-gap:40px}
+.toc li{margin:0 0 3px;break-inside:avoid}
+.toc a{text-decoration:none;color:var(--navy)} .toc a:hover{color:var(--teal);text-decoration:underline}
+/* cards and callouts */
+.card{margin:14px 0;padding:14px 20px;background:#fff;border:1px solid var(--line);border-radius:12px}
+.card>h3:first-child,.card>h4:first-child{margin-top:4px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px;margin:14px 0}
+.grid .card{margin:0}
+.grid .card h3{margin:2px 0 6px;font-size:19px}
+.grid .card p{margin:0}
+a.card{display:block;color:var(--ink);text-decoration:none}
+a.card:hover{color:var(--ink);border-color:var(--amber);box-shadow:0 4px 14px rgba(16,42,67,.10)}
+a.card h3{color:var(--navy)}
+.bar{border-left:5px solid var(--amber)}
+.callout{margin:16px 0;padding:11px 18px 12px;background:#fff;border:1px solid var(--line);border-left:5px solid var(--teal);border-radius:8px}
+.callout>:first-child{margin-top:0} .callout>:last-child{margin-bottom:0}
+.callout .label{display:block;margin-bottom:3px;font-size:12.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--teal)}
+.callout.invariant,.callout.warn{border-left-color:var(--red)}
+.callout.invariant .label,.callout.warn .label{color:var(--red)}
+.callout.decision{border-left-color:var(--amber)}
+.callout.decision .label{color:var(--amber-ink)}
+.callout.ok{border-left-color:var(--green)}
+.callout.ok .label{color:var(--green)}
+/* the invariants, as a numbered list of red-bar cards */
+ol.invariants{list-style:none;padding:0;counter-reset:inv}
+ol.invariants>li{position:relative;max-width:none;margin:10px 0;padding:10px 16px 10px 58px;background:#fff;border:1px solid var(--line);
+  border-left:5px solid var(--red);border-radius:8px;counter-increment:inv}
+ol.invariants>li::before{content:counter(inv);position:absolute;left:14px;top:10px;width:28px;height:28px;border-radius:50%;
+  background:var(--navy);color:var(--amber);font:700 14px/28px Calibri,Carlito,sans-serif;text-align:center}
+/* numbered steps */
+.step{position:relative;margin:12px 0;padding:10px 18px 10px 64px;background:#fff;border:1px solid var(--line);border-radius:12px}
+.step>.num{position:absolute;left:16px;top:12px;width:32px;height:32px;border-radius:50%;background:var(--navy);color:var(--amber);
+  font:700 16px/32px Calibri,Carlito,sans-serif;text-align:center}
+.step>h3{margin:4px 0 6px;font-size:19px}
+.step>ul{margin:6px 0}
+/* contracts */
+.contract{margin:16px 0;padding:12px 20px 12px;background:#fff;border:1px solid var(--line);border-left:5px solid var(--navy);border-radius:10px}
+.contract>h3{margin:4px 0 8px}
+.tag{display:inline-block;min-width:2.6em;margin-right:8px;padding:1px 8px;border-radius:12px;background:var(--navy);color:var(--amber);
+  font:700 14px/1.6 Calibri,Carlito,sans-serif;text-align:center;vertical-align:2px}
+.pill{display:inline-block;padding:0 8px;border-radius:10px;font-size:13px;font-weight:700;line-height:1.7}
+.pill.ok{background:#E3F1EA;color:var(--green)} .pill.warn{background:#F8E1DE;color:var(--red)}
+.pill.info{background:#E0F0EF;color:var(--teal)} .pill.amber{background:var(--amber2);color:var(--amber-ink)}
+/* diagrams */
+figure.diagram{margin:18px 0 22px;padding:14px 14px 10px;background:#fff;border:1px solid var(--line);border-radius:12px}
+figure.diagram svg{display:block;width:100%;height:auto}
+figure.diagram figcaption{margin-top:8px;color:var(--slate);font-size:14.5px}
+.dg text{font-family:Calibri,Carlito,"Segoe UI",Arial,sans-serif;font-size:13px;fill:var(--navy)}
+.dg .h{font-family:Cambria,Caladea,Georgia,serif;font-size:15px;font-weight:700}
+.dg .b{font-weight:700}
+.dg .s{font-size:11.5px;fill:var(--slate)}
+.dg .m{font-family:Consolas,"Cascadia Mono",Menlo,"DejaVu Sans Mono",monospace;font-size:11px}
+.dg .w{fill:#fff} .dg .wa{fill:var(--amber)} .dg .ws{fill:var(--slate2)}
+.dg .r{fill:var(--red)} .dg .g{fill:var(--green)} .dg .tl{fill:var(--teal)} .dg .am{fill:var(--amber-ink)}
+.dg .bx{fill:#fff;stroke:var(--slate2);stroke-width:1.2}
+.dg .bx.tint{fill:var(--tint)} .dg .bx.navy{fill:var(--navy);stroke:var(--navy)}
+.dg .bx.amber{fill:#FDF3E1;stroke:var(--amber)} .dg .bx.red{fill:#FBECEA;stroke:var(--red)}
+.dg .bx.green{fill:#E8F3EE;stroke:var(--green)} .dg .bx.teal{fill:#E5F2F1;stroke:var(--teal)}
+.dg .lane{fill:var(--tint);stroke:none} .dg .lane2{fill:#fff;stroke:var(--line)}
+.dg .ln{fill:none;stroke:var(--slate);stroke-width:1.5}
+.dg .ln.dash{stroke-dasharray:5 4} .dg .ln.thin{stroke-width:1}
+.dg .ln.navy{stroke:var(--navy);stroke-width:2} .dg .ln.amber{stroke:var(--amber);stroke-width:2.2}
+.dg .ln.red{stroke:var(--red)} .dg .ln.green{stroke:var(--green)} .dg .ln.teal{stroke:var(--teal)}
+.dg .life{stroke:var(--slate2);stroke-width:1.5;stroke-dasharray:4 4}
+.dg .dot{fill:var(--navy)} .dg .dot.amber{fill:var(--amber)}
+.dg .ah{fill:var(--slate)} .dg .ah.red{fill:var(--red)} .dg .ah.green{fill:var(--green)} .dg .ah.teal{fill:var(--teal)}
+.dg .ah.navy{fill:var(--navy)} .dg .ah.amber{fill:var(--amber)}
+/* details */
+details{margin:14px 0;padding:10px 18px;background:#fff;border:1px solid var(--line);border-radius:10px}
+details[open]{padding-bottom:14px}
+summary{cursor:pointer;color:var(--navy);font-weight:700}
+dl.defs{margin:10px 0}
+dl.defs dt{margin-top:10px;font-weight:700;color:var(--navy)}
+dl.defs dd{margin:2px 0 0 22px;max-width:56em}
+/* changelog */
+.sub{margin:20px 0 4px;font-weight:700;color:var(--navy)}
+ul.entries>li{margin:7px 0}
+/* footer */
+.foot{margin-top:20px;padding:18px 28px 30px;border-top:1px solid var(--line);color:var(--slate);font-size:14.5px}
+.foot p{margin:4px 0}
+@media (max-width:760px){.toc ol{columns:1} .hero h1{font-size:30px} main{padding:20px 18px}}
+@media print{
+  .topnav{display:none} .hero{background:none;padding:10px 0} .hero h1{color:var(--navy)} .hero .lede{color:var(--ink)}
+  pre{background:var(--tint);color:var(--navy);border:1px solid var(--line)} a{color:inherit}
+  h2,h3,.card,.callout,.step,figure.diagram,ol.invariants>li{break-inside:avoid}
+}
+</style>
+</head>
+<body>
+<nav class="topnav" aria-label="Pomona docs">
+<div class="wrap">
+<a class="brand" href="index.html">Pomona <span>docs</span></a>
+<a class="page" href="index.html">Home</a>
+<a class="page" href="architecture.html">Architecture</a>
+<a class="page" href="testing.html">Testing</a>
+<a class="page" href="releasing.html" aria-current="page">Releasing</a>
+<a class="page" href="contributing.html">Contributing</a>
+<a class="page" href="privacy.html">Privacy</a>
+<a class="page" href="changelog.html">Changelog</a>
+<a class="page" href="third-party-notices.html">Third-party notices</a>
+</div>
+</nav>
+<header class="hero">
+<div class="wrap">
+<p class="eyebrow">Pomona developer docs</p>
+<h1>Branches, staging and releases</h1>
+<p class="lede">How work moves from a session branch to <code>stage</code> and <code>main</code>, how release candidates and releases are built and signed, which installed copies trust which key, the privacy gate, and the lock file the installer is built from.</p>
+</div>
+</header>
+<main class="wrap">
+<nav class="toc" aria-label="On this page">
+<h2>On this page</h2>
+<ol>
+<li><a href="#branches">Branches, staging and releases</a></li>
+<li><a href="#signed">Signed releases</a></li>
+<li><a href="#privacy-gate">Privacy gate</a></li>
+<li><a href="#lock">The lock file</a></li>
+</ol>
+</nav>
+<h2 id="branches">Branches, staging and releases</h2>
+<figure class="diagram">
+<svg class="dg" viewBox="0 0 960 640" role="img" aria-labelledby="d4-title d4-desc" xmlns="http://www.w3.org/2000/svg">
+<title id="d4-title">Branches, release candidates and releases, and which installed copies trust which key</title>
+<desc id="d4-desc">Work happens on session branches made from stage and merges into stage by pull request once CI is green; stage is promoted to main by pull request. Cloudflare Pages publishes the site from stage as the staging site and from main as the production site. A tag like v1.2.0-rc.1 on stage runs the release workflow: the build job makes a draft pre-release and the sign job signs it automatically in the staging-signing environment with the staging key, then publishes it. A tag like v1.2.0 on main makes a draft release that waits for the maintainer's approval in the release-signing environment, is signed with the release key and is published. A copy on the staging channel trusts the release key for every release and the staging key only for a release candidate's tag; a copy on the production channel trusts only the release key and takes full releases only.</desc>
+<defs>
+<marker id="d4-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+<marker id="d4-n" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path class="ah navy" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs>
+<text class="h" x="20" y="24">Branches</text>
+<text class="m b" x="20" y="68">session/&lt;date&gt;-&lt;topic&gt;</text>
+<text class="m b" x="20" y="138">stage</text>
+<text class="m b" x="20" y="208">main</text>
+<path class="ln navy" d="M200,134 H700"/>
+<path class="ln navy" d="M200,204 H700"/>
+<path class="ln navy" d="M250,134 C270,134 270,64 300,64 H420"/>
+<path class="ln navy" d="M420,64 C450,64 450,134 476,134" marker-end="url(#d4-n)"/>
+<circle class="dot" cx="330" cy="64" r="5"/>
+<circle class="dot" cx="375" cy="64" r="5"/>
+<circle class="dot" cx="420" cy="64" r="5"/>
+<circle class="dot" cx="220" cy="134" r="5"/>
+<circle class="dot" cx="250" cy="134" r="5"/>
+<circle class="dot" cx="480" cy="134" r="5"/>
+<circle class="dot" cx="600" cy="134" r="5"/>
+<path class="ln navy" d="M600,134 C628,134 628,204 652,204" marker-end="url(#d4-n)"/>
+<circle class="dot" cx="230" cy="204" r="5"/>
+<circle class="dot" cx="656" cy="204" r="5"/>
+<path class="bx teal" d="M540,125 L549,134 L540,143 L531,134 z"/>
+<text class="m b tl" x="540" y="116" text-anchor="middle">v1.2.0-rc.1</text>
+<path class="bx amber" d="M690,195 L699,204 L690,213 L681,204 z"/>
+<text class="m b am" x="690" y="230" text-anchor="middle">v1.2.0</text>
+<text class="s" x="470" y="80">pull request,</text>
+<text class="s" x="470" y="94">once CI is green</text>
+<text class="s" x="640" y="164">pull request</text>
+<text class="s" x="640" y="178">(promotion)</text>
+<text class="s" x="330" y="86" text-anchor="middle">CI on every push</text>
+<text class="s" x="716" y="130">CI, the staging site (Cloudflare Pages),</text>
+<text class="s" x="716" y="146">pre-releases</text>
+<text class="s" x="716" y="200">CI, the production site (Cloudflare Pages),</text>
+<text class="s" x="716" y="216">releases</text>
+<text class="h" x="20" y="262">A tag runs the release workflow</text>
+<text class="m s" x="262" y="262">.github/workflows/release.yml</text>
+<rect class="bx teal" x="20" y="278" width="150" height="62" rx="10"/>
+<text class="m b" x="95.0" y="306" text-anchor="middle">v1.2.0-rc.1</text>
+<text class="s" x="95.0" y="324" text-anchor="middle">tag on stage</text>
+<path class="ln" d="M170,309 H192" marker-end="url(#d4-a)"/>
+<rect class="bx" x="194" y="278" width="230" height="62" rx="10"/>
+<text class="b" x="208" y="300">build job</text>
+<text class="s" x="208" y="317">tests, the installer and its</text>
+<text class="s" x="208" y="331">SHA-256, a draft pre-release</text>
+<path class="ln" d="M424,309 H446" marker-end="url(#d4-a)"/>
+<rect class="bx teal" x="448" y="278" width="230" height="62" rx="10"/>
+<text class="b" x="462" y="300">sign job: staging-signing</text>
+<text class="s" x="462" y="317">no approval</text>
+<text class="s" x="462" y="331">signed with the staging key</text>
+<path class="ln" d="M678,309 H700" marker-end="url(#d4-a)"/>
+<rect class="bx green" x="702" y="278" width="238" height="62" rx="10"/>
+<text class="b" x="716" y="300">pre-release published</text>
+<text class="s" x="716" y="317">only now offered to copies</text>
+<text class="s" x="716" y="331">on the staging channel</text>
+<rect class="bx amber" x="20" y="358" width="150" height="62" rx="10"/>
+<text class="m b" x="95.0" y="386" text-anchor="middle">v1.2.0</text>
+<text class="s" x="95.0" y="404" text-anchor="middle">tag on main</text>
+<path class="ln" d="M170,389 H192" marker-end="url(#d4-a)"/>
+<rect class="bx" x="194" y="358" width="230" height="62" rx="10"/>
+<text class="b" x="208" y="380">build job</text>
+<text class="s" x="208" y="397">tests, the installer and its</text>
+<text class="s" x="208" y="411">SHA-256, a draft release</text>
+<path class="ln" d="M424,389 H446" marker-end="url(#d4-a)"/>
+<rect class="bx amber" x="448" y="358" width="230" height="62" rx="10"/>
+<text class="b" x="462" y="380">sign job: release-signing</text>
+<text class="s" x="462" y="397">waits for the maintainer's</text>
+<text class="s" x="462" y="411">approval; the release key</text>
+<path class="ln" d="M678,389 H700" marker-end="url(#d4-a)"/>
+<rect class="bx green" x="702" y="358" width="238" height="62" rx="10"/>
+<text class="b" x="716" y="380">release published</text>
+<text class="s" x="716" y="397">the production download</text>
+<text class="s" x="716" y="411">button; every channel</text>
+<text class="s" x="20" y="442">Both sign jobs check the installer's hash against the build's, refuse a key that doesn't fit the tag, verify the signature with the keys</text>
+<text class="s" x="20" y="457">built into the app, upload Pomona-Setup.exe.minisig and publish the release. Until then nothing is offered.</text>
+<text class="h" x="20" y="492">Which installed copies trust which key</text>
+<rect class="bx navy" x="20" y="504" width="920" height="30" rx="6"/>
+<text class="b w" x="262" y="524">release key (PUBLIC_KEY)</text>
+<text class="b w" x="462" y="524">staging key (STAGING_KEY)</text>
+<text class="b w" x="712" y="524">takes</text>
+<rect class="bx" x="20" y="538" width="920" height="36" rx="6"/>
+<text class="b" x="32" y="561">a copy on the staging channel</text>
+<text class="b g" x="262" y="561">trusted, for every release</text>
+<text class="b tl" x="462" y="561">only for a release candidate's tag</text>
+<text class="s" x="712" y="561">releases and release candidates</text>
+<rect class="bx tint" x="20" y="578" width="920" height="36" rx="6"/>
+<text class="b" x="32" y="601">a copy on the production channel</text>
+<text class="b g" x="262" y="601">trusted</text>
+<text class="b r" x="462" y="601">never trusted</text>
+<text class="s" x="712" y="601">full releases only</text>
+<text class="s" x="20" y="636">An installed copy never downgrades. A leaked staging key can never reach a production copy or sign a release.</text>
+</svg>
+<figcaption><code>session/&lt;date&gt;-&lt;topic&gt;</code> to <code>stage</code> to <code>main</code>. A tag on <code>stage</code> publishes a pre-release signed automatically with the staging key; a tag on <code>main</code> publishes a release that waits for the maintainer's approval and is signed with the release key.</figcaption>
+</figure>
+<div class="tablewrap"><table class="kv">
+<thead><tr><th>Branch</th><th>What runs and what it feeds</th></tr></thead>
+<tbody>
+<tr><td><code>session/YYYYMMDD-topic</code></td><td><b>Each piece of work happens on its own branch.</b> Every push runs CI: the privacy scan, the code check, ruff, mypy and bandit, the tests (Python 3.12 and 3.13 on Windows and Linux, with the coverage gate), pip-audit of the lock file, and the Windows build from the lock file. CodeQL scans pushes to <code>stage</code> and <code>main</code>, pull requests, and the whole repo once a week.</td></tr>
+<tr><td><code>stage</code></td><td>Session branches merge into <code>stage</code> by pull request once CI is green. Cloudflare Pages publishes the <code>site/</code> folder from <code>stage</code> as the staging site. A tag like <code>v1.1.0-rc.1</code> on <code>stage</code> builds the installer and publishes a GitHub <b>pre-release</b>, which the staging site offers.</td></tr>
+<tr><td><code>main</code></td><td><code>stage</code> is promoted to <code>main</code> by pull request. Cloudflare Pages publishes <code>main</code> as the production site. A tag like <code>v1.1.0</code> on <code>main</code> builds the installer and publishes the GitHub <b>release</b> that the production site's download button points at. The page needs no edit per release: its script (<code>site/download.js</code>) asks GitHub's API for the newest release (on the staging site, the newest pre-release too) and links its <code>Pomona-Setup.exe</code>; without it the button opens <code>/releases/latest</code>.</td></tr>
+</tbody>
+</table></div>
+<div class="callout decision">
+<span class="label">Version</span>
+<p><code>pomona/__init__.py</code> holds <code>__version__</code>; the release workflow refuses a tag that doesn't match it. Add the release's notes to the <a href="changelog.html">changelog</a> (<code>docs/changelog.html</code>) in the same pull request.</p>
+</div>
+
+<h2 id="signed">Signed releases</h2>
+<p>Installed copies run only an installer signed with a Pomona key (minisign, Ed25519). The app holds only the public halves, so a release that anyone else publishes, even with the repository's own token, is never installed.</p>
+<div class="tablewrap"><table>
+<thead><tr><th>Key</th><th>Signs</th><th>Environment</th><th>Approval</th><th>Trusted by</th></tr></thead>
+<tbody>
+<tr><td>the release key (<code>PUBLIC_KEY</code> in <code>pomona/updater.py</code>)</td><td>releases (<code>v1.2.0</code>)</td><td><code>release-signing</code></td><td>the maintainer's, every run</td><td>every installed copy</td></tr>
+<tr><td>the staging key (<code>STAGING_KEY</code>)</td><td>release candidates (<code>v1.2.0-rc.1</code>), automatically</td><td><code>staging-signing</code></td><td>none</td><td>only a copy on the staging channel, and only for a release candidate's tag (one with a pre-release part)</td></tr>
+</tbody>
+</table></div>
+<p>A leaked staging key can never reach a production copy or sign a release.</p>
+<ul>
+<li><b>A release (<code>v1.2.0</code>) stops for approval.</b> The build job tests and builds the installer and makes a <b>draft</b> release. The sign job runs in the <code>release-signing</code> environment, which needs the maintainer's approval (GitHub Actions or GitHub Mobile: the run's <b>Review deployments</b>, then <b>Approve</b>).</li>
+<li><b>A release candidate (<code>v1.2.0-rc.1</code>) is signed without approval</b>, in the <code>staging-signing</code> environment.</li>
+<li><b>In both,</b> the sign job checks the installer's hash against the build's and refuses a key that doesn't fit the tag (a release key pasted into <code>staging-signing</code> is refused, not used). It signs, verifies the signature with the keys built into the app, uploads <code>Pomona-Setup.exe.minisig</code> and publishes the release. Until then nothing is offered.</li>
+</ul>
+<div class="callout warn">
+<span class="label">Approve only your own tags</span>
+<p>Approve only a run for a tag you pushed yourself.</p>
+</div>
+<h3 id="environments">The environments</h3>
+<div class="tablewrap"><table>
+<thead><tr><th>Environment</th><th>Reviewers</th><th>Tags</th><th>Secret</th></tr></thead>
+<tbody>
+<tr><td><code>release-signing</code></td><td>the maintainer as required reviewer (self-review allowed)</td><td>matching <code>v*</code></td><td><code>MINISIGN_SECRET_KEY</code> (the two lines of the release key file)</td></tr>
+<tr><td><code>staging-signing</code></td><td>none</td><td>matching <code>v*-rc.*</code></td><td><code>MINISIGN_STAGING_KEY</code></td></tr>
+</tbody>
+</table></div>
+<h3 id="keys">The keys</h3>
+<p>The keys were made with <code>tools/gen_signing_key.py</code> and are kept off synced and shared folders.</p>
+<div class="callout warn">
+<span class="label">A lost release key locks copies out</span>
+<p>A lost or replaced release key locks every installed copy out of updates until it is reinstalled by hand from a build with the new <code>PUBLIC_KEY</code>, so it has an offline backup and a new one is a last resort (a leaked key, for one). A lost staging key is simply replaced: a release signed with the release key can carry the new <code>STAGING_KEY</code>.</p>
+</div>
+<p><b>Checking a release by hand:</b> <code>minisign -Vm Pomona-Setup.exe -P &lt;key&gt;</code> shows the trusted comment, which names the file and the tag it was signed for.</p>
+
+<h2 id="privacy-gate">Privacy gate</h2>
+<p><code>tools/privacy_scan.py</code> runs in CI and before every push. It refuses device database copies, tag backups, music files (only the silent test fixture is allowed), files over 2 MB, Windows user paths, e-mail addresses and token-shaped secrets. It reads every text file git would publish, these HTML pages included. A maintainer can add private patterns of their own in a file outside the repo, named by <code>POMONA_PRIVATE_PATTERNS</code>, so the repo never contains the words it guards against.</p>
+
+<h2 id="lock">The lock file</h2>
+<p>The release build installs only what <code>requirements-lock.txt</code> lists: every package, at an exact version, with the SHA-256 of each file PyPI may serve for it, resolved for Windows and Python 3.12. It comes from <code>requirements-build.txt</code> (the app's <code>requirements.txt</code> plus PyInstaller, and pyflakes and pytest for the release's own checks). The release workflow and CI's Windows build install it with <code>--require-hashes</code> and <code>--build-constraint requirements-lock.txt</code>, so the setuptools that builds the one package PyPI has no wheel for is pinned and hash-checked too. <code>--build-constraint</code> needs pip 25.3 or later, which is why both workflows set <code>pip-version</code> on setup-python.</p>
+<p>Refresh it after changing <code>requirements.txt</code> or <code>requirements-build.txt</code>, when pip-audit in CI reports a locked version, and before a release, so the installer ships current fixes:</p>
+<pre><code>pip install uv
+uv pip compile requirements-build.txt --python-platform windows --python-version 3.12 --generate-hashes -o requirements-lock.txt --upgrade</code></pre>
+<p>Without <code>--upgrade</code>, uv keeps every pin that still fits and changes only what it must. Commit the result on a session branch; CI's build job proves on Windows that it installs and builds. When refreshing, also move <code>pip-version</code> in both workflows to the current pip.</p>
+<div class="callout decision">
+<span class="label">Dependabot leaves the lock alone</span>
+<p>It would bump pins one at a time without resolving them together. It covers the GitHub Actions, the dev tools in <code>requirements-dev.txt</code> and the ranges in <code>requirements.txt</code>.</p>
+</div>
+<h3 id="inno">Inno Setup</h3>
+<div class="callout decision">
+<span class="label">Pinned, not the runner's copy</span>
+<p>Inno Setup is pinned in <code>release.yml</code> (<code>INNO_VERSION</code> and <code>INNO_SHA256</code>) instead of using the runner image's copy, whose version moves with the image.</p>
+</div>
+<ol>
+<li>Download <code>innosetup-&lt;version&gt;.exe</code> from <a href="https://github.com/jrsoftware/issrc/releases">jrsoftware/issrc releases</a>.</li>
+<li>Check on Windows that <code>Get-AuthenticodeSignature</code> says <code>Valid</code> and names the Inno Setup publisher (Pyrsys B.V. for 6.7.4).</li>
+<li>Put the version and the <code>Get-FileHash</code> SHA-256 in both variables.</li>
+</ol>
+<p>Inno Setup 7 names its downloads differently (<code>innosetup-&lt;version&gt;-x64.exe</code>) and needs <code>installer/pomona.iss</code> checked, so moving to it is a change of its own.</p>
+</main>
+<footer class="foot wrap">
+<p>Last changed 28 Nov 2026, describing the code on <code>stage</code> at 988cc6d. These pages are plain HTML: open them in a browser (github.com shows .html files as source).</p>
+</footer>
+</body>
+</html>

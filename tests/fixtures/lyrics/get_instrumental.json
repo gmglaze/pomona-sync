@@ -1,0 +1,11 @@
+{
+ "id": 9002,
+ "name": "Interlude",
+ "trackName": "Interlude",
+ "artistName": "Example Artist",
+ "albumName": "Album One",
+ "duration": 61.0,
+ "instrumental": true,
+ "plainLyrics": null,
+ "syncedLyrics": null
+}

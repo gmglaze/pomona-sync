@@ -10,34 +10,54 @@ Extra private patterns: one regular expression per line in the file named by POM
 
   python tools/privacy_scan.py [root]        exit 1 and list every hit, or exit 0 with "clean"
 """
-import os, re, subprocess, sys
+
+import os
+import re
+import subprocess
+import sys
 from pathlib import Path
 
 MAX_BYTES = 2 * 1024 * 1024
 ALLOWED_BINARIES = {"tests/fixtures/silence.mp3"}
-BAD_NAMES = re.compile(r"(?i)(\.sqlitedb(-wal|-shm)?$|^itunescdb$|^itunesprefs|^artworkdb$|\.tagbak$|\.(mp3|m4a|flac|wav|aac)$|"
-                       r"(^|/)(backups|reports|snapshot)/|ipod_backup_)")
+BAD_NAMES = re.compile(
+    r"(?i)(\.sqlitedb(-wal|-shm)?$|^itunescdb$|^itunesprefs|^artworkdb$|\.tagbak$|\.(mp3|m4a|flac|wav|aac)$|"
+    r"(^|/)(backups|reports|snapshot)/|ipod_backup_)"
+)
 GENERIC = [
     (re.compile(r"(?i)[a-z]:\\\\?users\\\\?(?!you\b|public\b|<)[a-z0-9._-]+"), "a Windows user folder path"),
     (re.compile(r"(?i)/(?:home|users)/(?!runner\b|you\b|user\b)[a-z0-9._-]+/"), "a home folder path"),
-    (re.compile(r"[A-Za-z0-9._%+-]+@(?!users\.noreply\.github\.com|anthropic\.com|example\.(?:com|org))[A-Za-z0-9.-]+\.[A-Za-z]{2,}"), "an e-mail address"),
-    (re.compile(r"\b(ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[bp]-[A-Za-z0-9-]{10,})"), "a secret token"),
+    (
+        re.compile(
+            r"[A-Za-z0-9._%+-]+@(?!users\.noreply\.github\.com|anthropic\.com|example\.(?:com|org))[A-Za-z0-9.-]+\.[A-Za-z]{2,}"
+        ),
+        "an e-mail address",
+    ),
+    (
+        re.compile(r"\b(ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[bp]-[A-Za-z0-9-]{10,})"),
+        "a secret token",
+    ),
 ]
 SKIP_DIRS = {".git", "__pycache__", ".pytest_cache", "node_modules", ".venv", "venv", "build", "dist"}
 SELF = "tools/privacy_scan.py"
 
 
 def files(root: Path):
-    try:   # the files git would publish, when this is a git checkout
-        out = subprocess.run(["git", "-C", str(root), "ls-files", "-co", "--exclude-standard"], capture_output=True, text=True, check=True).stdout
+    try:  # the files git would publish, when this is a git checkout
+        out = subprocess.run(
+            ["git", "-C", str(root), "ls-files", "-co", "--exclude-standard"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
         return [root / f for f in out.splitlines() if f]
-    except Exception:
+    except (OSError, subprocess.SubprocessError, ValueError):  # no git, not a checkout, or output it can't decode
         return [p for p in root.rglob("*") if p.is_file() and not (set(p.relative_to(root).parts) & SKIP_DIRS)]
 
 
 def private_patterns():
     f = os.environ.get("POMONA_PRIVATE_PATTERNS")
-    if not f or not Path(f).exists(): return []
+    if not f or not Path(f).exists():
+        return []
     lines = [ln.strip() for ln in Path(f).read_text(encoding="utf-8-sig").splitlines()]
     return [(re.compile(ln, re.I), "a private pattern") for ln in lines if ln and not ln.startswith("#")]
 
@@ -46,12 +66,18 @@ def scan(root: Path) -> list:
     hits, extra = [], private_patterns()
     for p in files(root):
         rel = p.relative_to(root).as_posix()
-        if not p.exists(): continue
-        if rel not in ALLOWED_BINARIES and BAD_NAMES.search(rel): hits.append(f"{rel}: device, library or music file"); continue
-        if p.stat().st_size > MAX_BYTES: hits.append(f"{rel}: larger than 2 MB"); continue
-        if rel in ALLOWED_BINARIES or p.suffix.lower() in (".ico", ".png", ".jpg", ".jpeg", ".woff2"): continue
+        if not p.exists():
+            continue
+        if rel not in ALLOWED_BINARIES and BAD_NAMES.search(rel):
+            hits.append(f"{rel}: device, library or music file")
+            continue
+        if p.stat().st_size > MAX_BYTES:
+            hits.append(f"{rel}: larger than 2 MB")
+            continue
+        if rel in ALLOWED_BINARIES or p.suffix.lower() in (".ico", ".png", ".jpg", ".jpeg", ".woff2"):
+            continue
         text = p.read_text(encoding="utf-8", errors="replace")
-        for rx, what in (extra if rel == SELF else GENERIC + extra):
+        for rx, what in extra if rel == SELF else GENERIC + extra:
             for m in rx.finditer(text):
                 line = text.count("\n", 0, m.start()) + 1
                 hits.append(f"{rel}:{line}: {what}")
@@ -64,6 +90,7 @@ if __name__ == "__main__":
     n = len(private_patterns())
     if hits:
         print("privacy scan FAILED, nothing should be published until these are gone:")
-        for h in hits: print("  " + h)
+        for h in hits:
+            print("  " + h)
         sys.exit(1)
     print(f"privacy scan clean ({len(files(root))} files, {len(GENERIC)} generic checks, {n} private patterns)")

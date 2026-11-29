@@ -1,0 +1,40 @@
+# Weekly update pull requests, one per ecosystem (grouped), into stage like every other change (docs/releasing.html).
+# Dependabot reads this file from the default branch, so it takes effect once it reaches main.
+# cooldown: a release is proposed only after it has been out for a week, so a bad or hijacked release that is pulled
+# within days never reaches the build. Security updates don't wait.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: stage
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "CI"
+
+  - package-ecosystem: pip
+    directory: /
+    target-branch: stage
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    # requirements-lock.txt is refreshed whole with uv (docs/releasing.html#lock, "The lock file"): Dependabot would bump its
+    # pins one at a time, without resolving them together for Windows.
+    exclude-paths:
+      - requirements-lock.txt
+    # requirements.txt and pyproject.toml hold the minimum versions a source install needs: raise one only when a new
+    # release falls outside its range. The exact CI tool pins in requirements-dev.txt move on every week.
+    versioning-strategy: increase-if-necessary
+    groups:
+      python:
+        patterns: ["*"]
+    commit-message:
+      prefix: "Dependencies"

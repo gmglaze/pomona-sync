@@ -1,0 +1,245 @@
+{
+ "search": {
+  "Example Singer album four|album": {
+   "resultCount": 2,
+   "results": [
+    {
+     "wrapperType": "collection",
+     "collectionType": "Album",
+     "artistId": 504,
+     "collectionId": 4001,
+     "artistName": "Somebody Else",
+     "collectionName": "Album Four",
+     "collectionCensoredName": "Album Four",
+     "artistViewUrl": "https://example.com/artist/504",
+     "collectionViewUrl": "https://example.com/album/4001",
+     "artworkUrl60": "https://example.com/art/4001/60x60bb.jpg",
+     "artworkUrl100": "https://example.com/art/4001/100x100bb.jpg",
+     "collectionPrice": 9.99,
+     "collectionExplicitness": "notExplicit",
+     "trackCount": 3,
+     "copyright": "(P) 2024 Example Records",
+     "country": "USA",
+     "currency": "USD",
+     "releaseDate": "2024-05-03T07:00:00Z",
+     "primaryGenreName": "Pop"
+    },
+    {
+     "wrapperType": "collection",
+     "collectionType": "Album",
+     "artistId": 505,
+     "collectionId": 4002,
+     "artistName": "Example Singer",
+     "collectionName": "Completely Different Name",
+     "collectionCensoredName": "Completely Different Name",
+     "artistViewUrl": "https://example.com/artist/505",
+     "collectionViewUrl": "https://example.com/album/4002",
+     "artworkUrl60": "https://example.com/art/4002/60x60bb.jpg",
+     "artworkUrl100": "https://example.com/art/4002/100x100bb.jpg",
+     "collectionPrice": 9.99,
+     "collectionExplicitness": "notExplicit",
+     "trackCount": 3,
+     "copyright": "(P) 2024 Example Records",
+     "country": "USA",
+     "currency": "USD",
+     "releaseDate": "2024-05-03T07:00:00Z",
+     "primaryGenreName": "Pop"
+    }
+   ]
+  },
+  "Somebody Else album four|album": {
+   "resultCount": 1,
+   "results": [
+    {
+     "wrapperType": "collection",
+     "collectionType": "Album",
+     "artistId": 504,
+     "collectionId": 4001,
+     "artistName": "Somebody Else",
+     "collectionName": "Album Four",
+     "collectionCensoredName": "Album Four",
+     "artistViewUrl": "https://example.com/artist/504",
+     "collectionViewUrl": "https://example.com/album/4001",
+     "artworkUrl60": "https://example.com/art/4001/60x60bb.jpg",
+     "artworkUrl100": "https://example.com/art/4001/100x100bb.jpg",
+     "collectionPrice": 9.99,
+     "collectionExplicitness": "notExplicit",
+     "trackCount": 3,
+     "copyright": "(P) 2024 Example Records",
+     "country": "USA",
+     "currency": "USD",
+     "releaseDate": "2024-05-03T07:00:00Z",
+     "primaryGenreName": "Pop"
+    }
+   ]
+  }
+ },
+ "lookup": {
+  "505|album": {
+   "resultCount": 2,
+   "results": [
+    {
+     "wrapperType": "artist",
+     "artistType": "Artist",
+     "artistName": "Example Singer",
+     "artistLinkUrl": "https://example.com/artist/505",
+     "artistId": 505,
+     "primaryGenreName": "Pop"
+    },
+    {
+     "wrapperType": "collection",
+     "collectionType": "Album",
+     "artistId": 505,
+     "collectionId": 4002,
+     "artistName": "Example Singer",
+     "collectionName": "Completely Different Name",
+     "collectionCensoredName": "Completely Different Name",
+     "artistViewUrl": "https://example.com/artist/505",
+     "collectionViewUrl": "https://example.com/album/4002",
+     "artworkUrl60": "https://example.com/art/4002/60x60bb.jpg",
+     "artworkUrl100": "https://example.com/art/4002/100x100bb.jpg",
+     "collectionPrice": 9.99,
+     "collectionExplicitness": "notExplicit",
+     "trackCount": 3,
+     "copyright": "(P) 2024 Example Records",
+     "country": "USA",
+     "currency": "USD",
+     "releaseDate": "2024-05-03T07:00:00Z",
+     "primaryGenreName": "Pop"
+    }
+   ]
+  },
+  "504|album": {
+   "resultCount": 2,
+   "results": [
+    {
+     "wrapperType": "artist",
+     "artistType": "Artist",
+     "artistName": "Somebody Else",
+     "artistLinkUrl": "https://example.com/artist/504",
+     "artistId": 504,
+     "primaryGenreName": "Pop"
+    },
+    {
+     "wrapperType": "collection",
+     "collectionType": "Album",
+     "artistId": 504,
+     "collectionId": 4001,
+     "artistName": "Somebody Else",
+     "collectionName": "Album Four",
+     "collectionCensoredName": "Album Four",
+     "artistViewUrl": "https://example.com/artist/504",
+     "collectionViewUrl": "https://example.com/album/4001",
+     "artworkUrl60": "https://example.com/art/4001/60x60bb.jpg",
+     "artworkUrl100": "https://example.com/art/4001/100x100bb.jpg",
+     "collectionPrice": 9.99,
+     "collectionExplicitness": "notExplicit",
+     "trackCount": 3,
+     "copyright": "(P) 2024 Example Records",
+     "country": "USA",
+     "currency": "USD",
+     "releaseDate": "2024-05-03T07:00:00Z",
+     "primaryGenreName": "Pop"
+    }
+   ]
+  },
+  "4001|song": {
+   "resultCount": 4,
+   "results": [
+    {
+     "wrapperType": "collection",
+     "collectionType": "Album",
+     "artistId": 504,
+     "collectionId": 4001,
+     "artistName": "Somebody Else",
+     "collectionName": "Album Four",
+     "collectionCensoredName": "Album Four",
+     "artistViewUrl": "https://example.com/artist/504",
+     "collectionViewUrl": "https://example.com/album/4001",
+     "artworkUrl60": "https://example.com/art/4001/60x60bb.jpg",
+     "artworkUrl100": "https://example.com/art/4001/100x100bb.jpg",
+     "collectionPrice": 9.99,
+     "collectionExplicitness": "notExplicit",
+     "trackCount": 3,
+     "copyright": "(P) 2024 Example Records",
+     "country": "USA",
+     "currency": "USD",
+     "releaseDate": "2024-05-03T07:00:00Z",
+     "primaryGenreName": "Pop"
+    },
+    {
+     "wrapperType": "track",
+     "kind": "song",
+     "artistId": 504,
+     "collectionId": 4001,
+     "trackId": 41,
+     "artistName": "Somebody Else",
+     "collectionName": "Album Four",
+     "trackName": "Unrelated One",
+     "trackCensoredName": "Unrelated One",
+     "collectionExplicitness": "notExplicit",
+     "trackExplicitness": "notExplicit",
+     "discCount": 1,
+     "discNumber": 1,
+     "trackCount": 3,
+     "trackNumber": 1,
+     "trackTimeMillis": 100000,
+     "country": "USA",
+     "currency": "USD",
+     "primaryGenreName": "Pop",
+     "releaseDate": "2024-05-03T07:00:00Z",
+     "artworkUrl100": "https://example.com/art/4001/100x100bb.jpg",
+     "isStreamable": true
+    },
+    {
+     "wrapperType": "track",
+     "kind": "song",
+     "artistId": 504,
+     "collectionId": 4001,
+     "trackId": 42,
+     "artistName": "Somebody Else",
+     "collectionName": "Album Four",
+     "trackName": "Unrelated Two",
+     "trackCensoredName": "Unrelated Two",
+     "collectionExplicitness": "notExplicit",
+     "trackExplicitness": "notExplicit",
+     "discCount": 1,
+     "discNumber": 1,
+     "trackCount": 3,
+     "trackNumber": 2,
+     "trackTimeMillis": 110000,
+     "country": "USA",
+     "currency": "USD",
+     "primaryGenreName": "Pop",
+     "releaseDate": "2024-05-03T07:00:00Z",
+     "artworkUrl100": "https://example.com/art/4001/100x100bb.jpg",
+     "isStreamable": true
+    },
+    {
+     "wrapperType": "track",
+     "kind": "song",
+     "artistId": 504,
+     "collectionId": 4001,
+     "trackId": 43,
+     "artistName": "Somebody Else",
+     "collectionName": "Album Four",
+     "trackName": "Unrelated Three",
+     "trackCensoredName": "Unrelated Three",
+     "collectionExplicitness": "notExplicit",
+     "trackExplicitness": "notExplicit",
+     "discCount": 1,
+     "discNumber": 1,
+     "trackCount": 3,
+     "trackNumber": 3,
+     "trackTimeMillis": 120000,
+     "country": "USA",
+     "currency": "USD",
+     "primaryGenreName": "Pop",
+     "releaseDate": "2024-05-03T07:00:00Z",
+     "artworkUrl100": "https://example.com/art/4001/100x100bb.jpg",
+     "isStreamable": true
+    }
+   ]
+  }
+ }
+}

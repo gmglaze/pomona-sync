@@ -1,0 +1,7 @@
+# What the release build needs: the input for requirements-lock.txt, the hashed lock file the release workflow and
+# CI's Windows build install from. Edit this file (or requirements.txt), then refresh the lock as docs/releasing.html#lock says.
+-r requirements.txt
+pyinstaller
+# The release job also runs the code check and the tests before it builds, from the same locked install.
+pyflakes
+pytest

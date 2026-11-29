@@ -1,2 +1,9 @@
-pytest>=8
-pyflakes>=3
+# The tools CI runs (tests, code check, lint, security lint, dependency audit), pinned so that a new release of one
+# can't change CI's verdict unannounced; Dependabot proposes the updates each week. The app itself: requirements.txt.
+pytest==9.2.0
+pytest-cov==7.1.0
+pyflakes==4.1.0
+ruff==0.17.6
+mypy==2.3.1
+bandit==1.9.4
+pip-audit==2.10.1

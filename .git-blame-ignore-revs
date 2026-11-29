@@ -1,0 +1,6 @@
+# Commits that only reformat code; `git blame` skips them when told to:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# GitHub's blame view reads this file by itself. Add a commit here only if it changes nothing but formatting.
+
+# ruff format, line length 120 (review WP8)
+885581a5f20ded52f38cc17be5ebd7157c950359
