@@ -1,16 +1,23 @@
 """Pomona planning: read a copy of the iPod's Music database and build operation lists.
 Pure functions, no device access, so they can be tested offline on any database copy."""
 
+import datetime
 import shutil
 import sqlite3
 import tempfile
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
 from .atcsync import permanent_path, random_pid
+from .models import Asset, Carry, FolderTrack, IpodDb, IpodRow, JSONObject, Operation
 from .mp3info import analyse
 
+if TYPE_CHECKING:
+    from mutagen.id3 import ID3
 
-def open_copy(dbdir: Path):
+
+def open_copy(dbdir: Path) -> tuple[sqlite3.Connection, Path]:
     """Open a private copy (sqlite needs to write the -shm of a WAL database)."""
     tmp = Path(tempfile.mkdtemp(prefix="ipdbq_"))
     for n in ("MediaLibrary.sqlitedb", "MediaLibrary.sqlitedb-wal", "MediaLibrary.sqlitedb-shm"):
@@ -19,12 +26,12 @@ def open_copy(dbdir: Path):
     return sqlite3.connect(str(tmp / "MediaLibrary.sqlitedb")), tmp
 
 
-def read_db(dbdir: Path) -> dict:
+def read_db(dbdir: Path) -> IpodDb:
     c, tmp = open_copy(dbdir)
     try:
         props = dict(c.execute("select key, value from _MLDatabaseProperties").fetchall())
         db_pid, primary = c.execute("select db_pid, primary_container_pid from db_info").fetchone()
-        taken = set()
+        taken: set[int] = set()
         for q in (
             "select sync_id from item_store",
             "select item_pid from item",
@@ -64,7 +71,7 @@ def read_db(dbdir: Path) -> dict:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def tracks_of_albums(dbdir: Path, album_like: str) -> list:
+def tracks_of_albums(dbdir: Path, album_like: str) -> list[dict[str, object]]:
     c, tmp = open_copy(dbdir)
     try:
         return [
@@ -83,18 +90,18 @@ def tracks_of_albums(dbdir: Path, album_like: str) -> list:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def art_id_allocator(db: dict, artworkdb_next: int = 0, state_file: Path | None = None):
+def art_id_allocator(db: IpodDb, artworkdb_next: int = 0, state_file: Path | None = None) -> Callable[[], int]:
     """Cover cache ids are host-assigned. Ours start at 1,000,000, far above iTunes' own counter
     (ArtworkDB nextRecordID, 20721 on 26 Nov 2026), and are never reused: a high-water mark is kept
     in state_file, so a deleted track's id (whose image the iPod may still cache) is not handed out again."""
     import json
 
-    state = {}
+    state: JSONObject = {}  # state.json, the cover-id high-water mark
     if state_file and Path(state_file).exists():
         state = json.loads(Path(state_file).read_text())
     nxt = [max(1_000_000, max(db["art_tokens"] or {0}) + 1, artworkdb_next + 1, int(state.get("next_art_id", 0)))]
 
-    def alloc():
+    def alloc() -> int:
         while nxt[0] in db["art_tokens"]:
             nxt[0] += 1
         v = nxt[0]
@@ -110,7 +117,7 @@ def art_id_allocator(db: dict, artworkdb_next: int = 0, state_file: Path | None 
     return alloc
 
 
-def broken_artwork(dbdir: Path) -> list:
+def broken_artwork(dbdir: Path) -> list[dict[str, object]]:
     """Host-synced songs whose cover the iPod still lacks: a cover token with no image, or no token at all."""
     c, tmp = open_copy(dbdir)
     try:
@@ -144,7 +151,7 @@ def broken_artwork(dbdir: Path) -> list:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def db_info_op(db: dict) -> dict:
+def db_info_op(db: IpodDb) -> Operation:
     return {
         "operation": "update_db_info",
         "pid": db["db_pid"],
@@ -152,7 +159,7 @@ def db_info_op(db: dict) -> dict:
     }
 
 
-def plan_deletes(db: dict, tracks: list) -> list:
+def plan_deletes(db: IpodDb, tracks: Sequence[IpodRow]) -> list[Operation]:
     ops = [db_info_op(db)]
     for t in tracks:
         if not t["sync_id"]:
@@ -161,14 +168,14 @@ def plan_deletes(db: dict, tracks: list) -> list:
     return ops
 
 
-def _txt(tags, *ids):
+def _txt(tags: "ID3", *ids: str) -> str | None:
     for i in ids:
         if i in tags and str(tags[i].text[0]).strip():
             return str(tags[i].text[0]).strip()
     return None
 
 
-def content_rating(title, stem=""):
+def content_rating(title: str | None, stem: str = "") -> int:
     """1 explicit, 2 clean, 0 none, from the EXPLICIT / CLEAN marker at the end of the title (or in the filename)."""
     import re as _re
 
@@ -179,18 +186,19 @@ def content_rating(title, stem=""):
         or _re.search(r"[\(\[](explicit|clean)[\)\]]\s*$", title or "", _re.I)
         or _re.search(r"\b(EXPLICIT|CLEAN)\b", stem or "")
     )
-    return {"EXPLICIT": 1, "CLEAN": 2}.get(m.group(1).upper()) if m else 0
+    return {"EXPLICIT": 1, "CLEAN": 2}[m.group(1).upper()] if m else 0
 
 
-def read_album_folder(folder: Path) -> list:
+def read_album_folder(folder: Path) -> list[FolderTrack]:
     from mutagen.id3 import ID3
 
-    out = []
+    out: list[FolderTrack] = []
     for f in sorted(Path(folder).glob("*.mp3")):
         t = ID3(str(f))
         info = analyse(f)
         year = _txt(t, "TDRC", "TYER")
         trk = _txt(t, "TRCK")
+        bpm = _txt(t, "TBPM")
         out.append(
             {
                 "path": str(f),
@@ -205,9 +213,7 @@ def read_album_folder(folder: Path) -> list:
                 "sort_artist": _txt(t, "TSOP"),
                 "sort_album": _txt(t, "TSOA"),
                 "sort_album_artist": _txt(t, "TSO2"),
-                "bpm": int(float(_txt(t, "TBPM")))
-                if _txt(t, "TBPM") and _txt(t, "TBPM").replace(".", "", 1).isdigit()
-                else None,
+                "bpm": int(float(bpm)) if bpm and bpm.replace(".", "", 1).isdigit() else None,
                 "content_rating": content_rating(_txt(t, "TIT2"), f.stem),
                 **info,
             }
@@ -216,18 +222,24 @@ def read_album_folder(folder: Path) -> list:
 
 
 def plan_inserts(
-    db: dict, tracks: list, now=None, art_alloc=None, album_pid=None, track_count=None, carry=None
-) -> tuple:
+    db: IpodDb,
+    tracks: Sequence[FolderTrack],
+    now: datetime.datetime | None = None,
+    art_alloc: Callable[[], int] | None = None,
+    album_pid: int | None = None,
+    track_count: int | None = None,
+    carry: Mapping[str, Carry] | None = None,
+) -> tuple[list[Operation], dict[str, Asset], dict[str, object]]:
     """One album per call: every track shares one album_pid and one album-artist pid.
     album_pid: add to an album already on the iPod (the iPod uses the computer's album id as its own; test 8).
     carry: {local path: {"date_added": datetime, "stats": {...}}} for a replacement that keeps date and plays."""
     if not tracks:
         raise ValueError("no tracks")
-    album = {t["album"] for t in tracks}
-    aa = {t["album_artist"] for t in tracks}
-    if len(album) != 1 or len(aa) != 1 or None in album or None in aa:
-        raise ValueError(f"album and album artist must be set and identical on every track: {album} / {aa}")
-    album, aa = album.pop(), aa.pop()
+    albums = {t["album"] for t in tracks}
+    aas = {t["album_artist"] for t in tracks}
+    if len(albums) != 1 or len(aas) != 1 or None in albums or None in aas:
+        raise ValueError(f"album and album artist must be set and identical on every track: {albums} / {aas}")
+    album, aa = albums.pop(), aas.pop()
     for t in tracks:
         for k in ("title", "artist", "genre", "track"):
             if not t.get(k):
@@ -237,14 +249,14 @@ def plan_inserts(
     existing_aa = [p for p, name, sid in db["album_artists"] if name == aa]
     artist_pid = existing_aa[0] if existing_aa else random_pid(taken)
     album_pid = album_pid or random_pid(taken)
-    import datetime
-
     now = now or datetime.datetime.now(datetime.UTC).replace(tzinfo=None, microsecond=0)
     taken_paths = set(db["locations"])
-    ops, assets, n = [db_info_op(db)], {}, (len(tracks) if track_count is None else track_count)
+    ops: list[Operation] = [db_info_op(db)]
+    assets: dict[str, Asset] = {}
+    n = len(tracks) if track_count is None else track_count
     for t in tracks:
         pid = random_pid(taken)
-        item = {
+        item: dict[str, object] = {
             "album_pid": album_pid,
             "artist_pid": artist_pid,
             "title": t["title"],
@@ -267,7 +279,7 @@ def plan_inserts(
             "date_added": now,
             "date_modified": now,
         }
-        keep = (carry or {}).get(t["path"], {})
+        keep: Carry = (carry or {}).get(t["path"], {})
         if keep.get("date_added"):
             item["date_created"] = item["date_added"] = keep["date_added"]
         if t.get("year"):
@@ -322,9 +334,7 @@ def plan_inserts(
     )
 
 
-def mac_time(seconds):
-    import datetime
-
+def mac_time(seconds: float | None) -> datetime.datetime | None:
     return datetime.datetime(2001, 1, 1) + datetime.timedelta(seconds=float(seconds)) if seconds else None
 
 
@@ -334,7 +344,7 @@ def find_items(
     album_artist: str | None = None,
     track: int | None = None,
     title_like: str | None = None,
-) -> list:
+) -> list[IpodRow]:
     """iPod tracks by album / album artist / track number / title (SQL LIKE, case-insensitive)."""
     c, tmp = open_copy(dbdir)
     try:
@@ -350,7 +360,7 @@ def find_items(
                left join item_artist ia on ia.item_artist_pid=i.item_artist_pid
                left join base_location b on b.base_location_id=i.base_location_id
                left join item_stats st using(item_pid) where 1=1"""
-        args = []
+        args: list[str | int] = []
         if album is not None:
             q += " and a.album = ?"
             args.append(album)
@@ -384,13 +394,14 @@ def find_items(
             "has_been_played",
             "art_token",
         )
-        return [dict(zip(keys, r, strict=True)) for r in c.execute(q + " order by a.album, i.track_number", args)]
+        rows = c.execute(q + " order by a.album, i.track_number", args)
+        return [cast(IpodRow, dict(zip(keys, r, strict=True))) for r in rows]  # the columns above, by name
     finally:
         c.close()
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def check_album(dbdir: Path, album_name: str) -> dict:
+def check_album(dbdir: Path, album_name: str) -> dict[str, object]:
     c, tmp = open_copy(dbdir)
     try:
         rows = c.execute(

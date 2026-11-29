@@ -8,6 +8,7 @@ Where a value really is untyped (a JSON document parsed from Apple, lrclib or a 
 JSONObject, said once here, and read with .get() where it is used.
 """
 
+import datetime
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Literal, NotRequired, Protocol, TypedDict
@@ -177,6 +178,23 @@ class IpodRow(TypedDict):
     year: NotRequired[int | None]
     bpm: NotRequired[int | None]
     content_rating: NotRequired[int]
+
+
+class PlayStats(TypedDict):
+    """A song's plays and skips, as a replacement carries them over (jobs.album.carry)."""
+
+    play_count_user: int
+    play_count_recent: int
+    skip_count_user: int
+    skip_count_recent: int
+    has_been_played: bool
+
+
+class Carry(TypedDict, total=False):
+    """What an iPod song passes on to the one replacing it (jobs.album.carry; plan.plan_inserts takes either key)."""
+
+    date_added: datetime.datetime | None
+    stats: PlayStats
 
 
 class CdbInfo(TypedDict):
