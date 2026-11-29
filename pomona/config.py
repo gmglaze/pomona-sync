@@ -260,7 +260,7 @@ def keep_bytes() -> int | None:
     try:
         mb = rules().get("upload", {}).get("keep_in_memory_mb")
         return None if mb is None else max(0, int(float(mb) * 1024 * 1024))
-    except (TypeError, ValueError, AttributeError):
+    except TypeError, ValueError, AttributeError:
         return None
 
 

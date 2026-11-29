@@ -20,7 +20,7 @@ DEVICE: dict[str, type[DeviceJob]] = {  # kind -> DeviceJob subclass
     "replace": replace.Replace,
     "send": send.Send,
 }
-LOCAL: "dict[str, Callable[[Manager, Job], dict[str, object]]]" = {  # kind -> function(manager, job) -> result
+LOCAL: dict[str, Callable[[Manager, Job], dict[str, object]]] = {  # kind -> function(manager, job) -> result
     "audit": audit.run,
     "explicit_clean": explicit.clean,
     "explicit_scan": explicit.scan,

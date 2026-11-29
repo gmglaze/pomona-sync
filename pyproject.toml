@@ -8,7 +8,7 @@ dynamic = ["version"]
 description = "Pomona Music Sync: load MP3 albums onto an iPod touch's own Music app without iTunes, in one pass, with your tags cleaned first."
 readme = "README.md"
 license = "GPL-3.0-only"
-requires-python = ">=3.12"
+requires-python = ">=3.14"
 dependencies = [
   "pymobiledevice3>=4.14",
   "mutagen>=1.47",
@@ -19,8 +19,8 @@ dependencies = [
 classifiers = [
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3 :: Only",
-  "Programming Language :: Python :: 3.12",
-  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
   "Operating System :: Microsoft :: Windows",
   "Topic :: Multimedia :: Sound/Audio",
 ]
@@ -58,7 +58,7 @@ fail_under = 85
 skip_empty = true
 
 [tool.ruff]
-target-version = "py312"
+target-version = "py314"
 line-length = 120          # ruff format wraps to this; E501 holds the rest to it too
 # Where first-party modules live, for import sorting: the app, the test helpers (sim, conftest), the tools' own modules.
 src = [".", "tests", "tools"]
@@ -74,7 +74,7 @@ select = [
   "F",       # pyflakes: undefined names, unused imports and variables
   "B",       # bugbear: likely bugs and design problems
   "I",       # import sorting
-  "UP",      # pyupgrade: the Python 3.12 spelling of things
+  "UP",      # pyupgrade: the Python 3.14 spelling of things
   "RUF",     # ruff's own rules (implicit Optional, unused noqa and unpacked names, ambiguous characters)
   "SIM",     # simpler spellings of the same thing
   "PLE", "PLW",  # pylint errors and warnings
@@ -104,7 +104,7 @@ max-complexity = 15
 [tool.mypy]
 # The type check CI runs as `python -m mypy` from the repo root: strict on the engine (pomona.core) and the
 # explicit-content pipeline (pomona.explicit), mypy's default checks on the rest of the app. The shapes that cross modules are TypedDicts in pomona/core/models.py.
-python_version = "3.12"
+python_version = "3.14"
 files = ["pomona"]
 warn_unused_configs = true
 warn_redundant_casts = true

@@ -37,7 +37,7 @@ def _quiet(m: str) -> None:
     pass
 
 
-def run(manager: "Manager", job: Job) -> dict[str, object]:
+def run(manager: Manager, job: Job) -> dict[str, object]:
     root = Path(job.params["folder"])
     if not root.is_dir():
         raise SyncError(f"not a folder: {root}")

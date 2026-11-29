@@ -69,7 +69,7 @@ def to_delete_dir(album: Path, where: str) -> Path:
     return album.parent / "_to_delete" / album.name
 
 
-def _tags(data: bytes) -> "ID3":
+def _tags(data: bytes) -> ID3:
     """The ID3 tag in an MP3's bytes, as it is (an empty one for none; nothing filled in from a file name)."""
     from mutagen.id3 import ID3, ID3NoHeaderError
 

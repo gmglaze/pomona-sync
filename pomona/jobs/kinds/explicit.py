@@ -59,7 +59,7 @@ def _line(rec: TrackRecord) -> str:
     return f"{rec['name']}: {rec['state']}"
 
 
-def scan(manager: "Manager", job: Job) -> dict[str, object]:
+def scan(manager: Manager, job: Job) -> dict[str, object]:
     files = _files(job.params)
     job.tracks = len(files)
     ctx = service.context(job.say, lambda: job.cancelled)
@@ -101,7 +101,7 @@ def scan(manager: "Manager", job: Job) -> dict[str, object]:
     return {"tracks": out, "to_review": review, "failed": failed, "audio_scan": ctx.worker is not None}
 
 
-def clean(manager: "Manager", job: Job) -> dict[str, object]:
+def clean(manager: Manager, job: Job) -> dict[str, object]:
     ctx = service.context(job.say, lambda: job.cancelled)
     if ctx.worker is None:
         raise SyncError(f"no clean copies made: {ctx.worker_note}")
