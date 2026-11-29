@@ -105,10 +105,13 @@ def check(
     found = plan.read_album_folder(work, files)
     names = {t["out_file"]: t["file"] for t in rep["tracks"]}
     sizes: dict[str, set[int]] = {}
+    before = tagwriteback.sizes_before(config.REPORTS / "tag_backups")  # sizes from before earlier write-backs
     rows: list[SendTrack] = []
     for r in found:
         p = Path(r["path"])
         sizes[r["path"]] = {files.size(p), (src / names.get(p.name, p.name)).stat().st_size}
+        if before:
+            sizes[r["path"]] |= before.get(tagwriteback.audio_sha(files.data(p)), set())
         rows.append({**r, "has_cover": bool(files.cover(p))})
     return Prepared(src, work, bool(job.params.get("files")), rules, opts, checks, rep, rows, names, sizes, files)
 
@@ -159,7 +162,7 @@ class LibraryGenre:
     def ask(self, artist: str) -> tuple[str | None, list[tuple[str, int]]]:
         """library_genre for the first preparation, before the session."""
         self.asked, self.artist = True, artist
-        dbdir = jobs.latest_backup()
+        dbdir = jobs.latest_db()
         self.answer = answer = jobs.library_genre(dbdir, artist) if dbdir else (None, [])
         return answer
 

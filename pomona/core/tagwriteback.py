@@ -18,6 +18,7 @@ any file whose content changed since the write-back.
 import datetime
 import hashlib
 import json
+import logging
 import re
 import sys
 from collections.abc import Mapping, Sequence
@@ -31,6 +32,7 @@ from .trackfiles import TrackFiles
 MAGIC = b"POMONA-TAGBAK-1\n"
 OLD_MAGICS = (b"IPODSYNC-TAGBAK-1\n",)  # backups written before the rename still restore
 MANIFEST = "manifest.json"
+log = logging.getLogger(__name__)
 
 
 class _Meta(TypedDict):
@@ -258,6 +260,55 @@ def write_back(
         + (f"; old tags saved in {backup_dir}" if todo else "")
     )
     return done
+
+
+# ---- sizes before ----------------------------------------------------------------------------------------------
+
+_metas: dict[Path, tuple[int, int, str, int] | None] = {}  # backup -> (mtime_ns, size, audio sha, size before)
+
+
+def audio_sha(b: bytes) -> str:
+    """The SHA-256 of an MP3's audio, its tags left out: the same before and after a write-back."""
+    return _sha(split(b)[1])
+
+
+def read_meta(path: Path) -> _Meta | None:
+    """The header of a .tagbak file, without the old tags after it (they hold the covers, so can be large). None for
+    a file that is not a Pomona tag backup or can't be read."""
+    try:
+        with path.open("rb") as f:
+            head = f.read(4096)
+            magic = next((m for m in (MAGIC, *OLD_MAGICS) if head.startswith(m)), None)
+            if magic is None:
+                return None
+            while b"\n" not in head[len(magic) :] and len(head) < 1 << 20:
+                more = f.read(1 << 16)
+                if not more:
+                    break
+                head += more
+        return cast(_Meta, json.loads(head[len(magic) :].split(b"\n", 1)[0]))
+    except (OSError, ValueError) as e:
+        log.debug("tag backup %s not read: %s: %s", path, type(e).__name__, e)
+        return None
+
+
+def sizes_before(backups_root: Path) -> dict[str, set[int]]:
+    """audio SHA-256 -> every size a file with that audio had before Pomona wrote cleaned tags into it, from the tag
+    backups under backups_root (reports/tag_backups). A song iTunes synced is on the iPod as the file was then: the
+    same bytes, though the file's size has changed since, and the iPod's database records only the size."""
+    out: dict[str, set[int]] = {}
+    for p in Path(backups_root).rglob("*.tagbak"):
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        seen = _metas.get(p)
+        if seen is None or seen[:2] != (st.st_mtime_ns, st.st_size):
+            m = read_meta(p)
+            seen = _metas[p] = (st.st_mtime_ns, st.st_size, m["audio_sha256"], m["size"]) if m else None
+        if seen:
+            out.setdefault(seen[2], set()).add(seen[3])
+    return out
 
 
 # ---- restore ---------------------------------------------------------------------------------------------------

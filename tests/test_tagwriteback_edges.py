@@ -328,3 +328,49 @@ def test_a_file_with_two_id3v1_blocks_round_trips(tmp_path):
     head, audio, tail = tagwriteback.split(b)
     assert len(tail) == 256 and audio == tagclean.audio_region(b)
     assert tagwriteback.restore(tagwriteback.make_backup(b, p.name), head + audio) == b  # tags gone, audio kept
+
+
+# ---- sizes before a write-back (tagwriteback.sizes_before) -------------------------------------------------------
+
+
+def _backup(root, uid, name, src):
+    d = root / uid / "01_Album"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"{name}.tagbak").write_bytes(tagwriteback.make_backup(src, name))
+
+
+def test_sizes_before_maps_the_audio_to_each_size_the_file_had(tmp_path):
+    p = _song(tmp_path / "src", "01 One.mp3", "One")
+    first = p.read_bytes()
+    t = ID3(str(p))
+    t.add(TALB(encoding=3, text="A much longer album name than before"))
+    t.save(str(p), v2_version=3)
+    second = p.read_bytes()
+    root = tmp_path / "tag_backups"
+    _backup(root, "20261128_1", "01 One.mp3", first)
+    _backup(root, "20261128_2", "01 One.mp3", second)
+    (root / "20261128_2" / "01_Album" / "junk.tagbak").write_bytes(b"not a backup")
+    (root / "manifest.json").write_text("{}", encoding="utf-8")
+    audio = tagwriteback.audio_sha(first)
+    assert audio == tagwriteback.audio_sha(second) == _sha(AUDIO)
+    assert tagwriteback.sizes_before(root) == {audio: {len(first), len(second)}}
+    assert tagwriteback.sizes_before(tmp_path / "none yet") == {}
+
+
+def test_sizes_before_reads_old_and_long_headers_and_sees_a_changed_backup(tmp_path):
+    root = tmp_path / "tag_backups"
+    p = _song(tmp_path / "src", "01 One.mp3", "One")
+    src = p.read_bytes()
+    blob = tagwriteback.make_backup(src, "x" * 9000 + ".mp3")  # a header past the first read
+    old = tagwriteback.OLD_MAGICS[0] + blob[len(tagwriteback.MAGIC) :]
+    (root / "u1" / "01_A").mkdir(parents=True)
+    (root / "u1" / "01_A" / "long.tagbak").write_bytes(blob)
+    (root / "u1" / "01_A" / "old.tagbak").write_bytes(old)
+    assert tagwriteback.sizes_before(root) == {_sha(AUDIO): {len(src)}}
+    other = AUDIO + mf.frame()
+    (root / "u1" / "01_A" / "old.tagbak").write_bytes(tagwriteback.make_backup(b"ID3" + bytes(7) + other, "b.mp3"))
+    got = tagwriteback.sizes_before(root)
+    assert got == {_sha(AUDIO): {len(src)}, _sha(other): {10 + len(other)}}
+    (root / "u1" / "01_A" / "long.tagbak").write_bytes(tagwriteback.MAGIC + b"{broken")
+    assert tagwriteback.sizes_before(root) == {_sha(other): {10 + len(other)}}
+    assert tagwriteback.read_meta(root / "missing.tagbak") is None

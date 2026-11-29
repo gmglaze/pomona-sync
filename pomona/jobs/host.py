@@ -61,6 +61,18 @@ def latest_backup() -> Path | None:
     return ds[0] if ds else None
 
 
+def latest_db() -> Path | None:
+    """The newest copy of the iPod's database Pomona holds: a backup taken as a session opened, the read taken after
+    one (snapshot/db_<job uid>) or a refresh's plain read (snapshot/db). A preview goes by this one, so straight after
+    a send it sees what the send did (the backup that send took is from before it)."""
+    ds = [
+        p
+        for p in (*config.BACKUPS.iterdir(), config.SNAP / "db", *config.SNAP.glob("db_*"))
+        if (p / "MediaLibrary.sqlitedb").is_file()
+    ]
+    return max(ds, key=lambda p: ((p / "MediaLibrary.sqlitedb").stat().st_mtime_ns, p.name)) if ds else None
+
+
 def library_genre(dbdir: Path, artist: str | None) -> tuple[str | None, list[tuple[str, int]]]:
     c, tmp = plan.open_copy(dbdir)
     try:

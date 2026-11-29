@@ -1,5 +1,5 @@
 """preview: what sending an album folder would do, without the iPod: the checks, the cleaned tags and the plan, made
-against the latest backup of the iPod's database. params as for send."""
+against the newest copy of the iPod's database (jobs.latest_db). params as for send."""
 
 import base64
 import shutil
@@ -22,7 +22,7 @@ def run(manager: "Manager", job: Job) -> dict[str, object]:
     src = Path(job.params["folder"])
     if not src.is_dir():
         raise SyncError(f"not a folder: {src}")
-    dbdir = jobs.latest_backup()
+    dbdir = jobs.latest_db()
     work = config.WORK / "preview" / f"{job.id}"
     prep = album.prepare(job, src, work, partial(jobs.library_genre, dbdir) if dbdir else None, job.say)
     _ip_rows, pl = album.plan_against(job, prep, dbdir, job.params.get("remove_missing", False))

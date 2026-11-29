@@ -107,14 +107,31 @@ async def run(manager: "Manager", job: Job, kind: type[DeviceJob]) -> dict[str, 
 
 async def _read_back(manager: "Manager", ip: Ipod, k: DeviceJob) -> tuple[object, str]:
     """A fresh copy of the iPod's database after the session: the job's own read, the anchor, the new snapshot."""
-    d = await ip.reread()
+    d, kept = await ip.reread(), False
     try:
         back = k.read_back(d)
         anchor = plan.read_db(d)["anchor"]
         await snapshot(manager, d, ip)
+        kept = keep_read(d, k.job.uid)
     finally:
-        shutil.rmtree(d, ignore_errors=True)
+        if not kept:
+            shutil.rmtree(d, ignore_errors=True)
     return back, anchor
+
+
+def keep_read(d: Path, uid: str) -> bool:
+    """Keep the read taken after a session as snapshot/db_<uid>, the newest copy of the database (jobs.latest_db),
+    and let older ones go. A new folder each time, never one a preview may be reading. False: not kept."""
+    dest = config.SNAP / f"db_{uid}"
+    try:
+        shutil.move(str(d), str(dest))
+    except OSError as e:
+        log.warning("could not keep the database read after the session: %s", e)
+        return False
+    for old in config.SNAP.glob("db_*"):
+        if old != dest:
+            shutil.rmtree(old, ignore_errors=True)  # one a preview is reading goes next time
+    return True
 
 
 def _verdict(job: Job, ip: Ipod, anchor: str, check: Check) -> None:
