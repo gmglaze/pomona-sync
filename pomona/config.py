@@ -139,11 +139,22 @@ DEFAULTS = {
 }  # requests as files (pomona/inbox.py): off until switched on
 
 
+_settings_problem = {"msg": None}  # the last problem logged, so a poll doesn't log it again every few seconds
+
+
 def settings() -> dict:
     try:
-        return {**DEFAULTS, **json.loads(SETTINGS.read_text(encoding="utf-8"))}
-    except Exception:
+        s = {**DEFAULTS, **json.loads(SETTINGS.read_text(encoding="utf-8"))}
+    except FileNotFoundError:
+        return dict(DEFAULTS)  # nothing saved yet
+    except (OSError, ValueError, TypeError) as e:  # unreadable, not JSON, or not one {...} object
+        msg = f"{SETTINGS.name} can't be read ({type(e).__name__}: {e}); the default settings are used"
+        if _settings_problem["msg"] != msg:
+            log.warning("%s", msg)
+            _settings_problem["msg"] = msg
         return dict(DEFAULTS)
+    _settings_problem["msg"] = None
+    return s
 
 
 _SETTINGS_LOCK = threading.Lock()

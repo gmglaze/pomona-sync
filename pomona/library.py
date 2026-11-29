@@ -5,8 +5,10 @@ Ids (pids) are 64-bit and are sent to the UI as strings, since JavaScript number
 
 import asyncio
 import collections
+import concurrent.futures
 import datetime
 import json
+import logging
 import re
 import shutil
 import threading
@@ -14,6 +16,8 @@ from pathlib import Path
 
 from . import config
 from .core import plan
+
+log = logging.getLogger(__name__)
 
 ART_BASES = ["iTunes_Control/iTunes/Artwork/Originals", "iTunes_Control/Artwork/Originals"]
 _MAC = datetime.datetime(2001, 1, 1)
@@ -26,7 +30,8 @@ def _iso(mac_seconds):
             if mac_seconds
             else None
         )
-    except Exception:
+    except (ValueError, TypeError, OverflowError) as e:  # a date the iPod stores oddly is shown as none
+        log.debug("unreadable date %r: %s", mac_seconds, e)
         return None
 
 
@@ -192,7 +197,8 @@ class ArtFetcher:
             return f
         try:
             return asyncio.run_coroutine_threadsafe(self._fetch(token, rel_path), self.loop).result(timeout)
-        except Exception:
+        except (TimeoutError, concurrent.futures.CancelledError, RuntimeError) as e:  # slow, cancelled, loop closed
+            log.debug("a cover was not read from the iPod: %s: %s", type(e).__name__, e)
             return None
 
     async def _connect(self):
@@ -224,7 +230,8 @@ class ArtFetcher:
                             return out
                     self.missing.add(token)
                     return None
-                except Exception:
+                except Exception as e:  # noqa: BLE001 - the device service fails in many ways; the connection is made again once
+                    log.debug("reading a cover from the iPod (try %d of 2): %s: %s", attempt, type(e).__name__, e)
                     self.afc = None
                     if attempt == 2:
                         return None
@@ -244,5 +251,6 @@ def _thumb(data: bytes, side: int = 360, quality: int = 85) -> bytes:
         b = io.BytesIO()
         im.save(b, "JPEG", quality=quality)
         return b.getvalue()
-    except Exception:
+    except Exception as e:  # noqa: BLE001 - Pillow raises many kinds of error on a damaged image; it is served as it is
+        log.debug("cover not made smaller: %s: %s", type(e).__name__, e)
         return data
