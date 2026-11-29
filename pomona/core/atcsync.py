@@ -16,6 +16,7 @@ Our own rule: the Media anchor is kept at the value iTunes' copy expects
 
 import asyncio
 import datetime
+import logging
 import plistlib
 import random
 import string
@@ -24,6 +25,8 @@ import zlib
 from pathlib import Path
 
 from .grappa import HOST_REQUEST, FixedHostSession
+
+logger = logging.getLogger(__name__)  # not "log": a session's log is the job's progress lines
 
 STAGING = "iTunes_Control/Sync/Media"
 OPFILE = f"{STAGING}/Sync_00000000.plist"
@@ -95,8 +98,8 @@ class AtcSession:
     async def __aexit__(self, *exc):
         try:
             await self.svc.close()
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - closing the service on the way out must not hide how the session went
+            logger.debug("closing the iPod's sync service: %s: %s", type(e).__name__, e)
 
     # framing: u32 little-endian length + binary plist (docs 02 section 3.1)
     async def send(self, msg: dict):
@@ -129,7 +132,8 @@ class AtcSession:
     async def staging_empty(self) -> bool:
         try:
             return not [n for n in await self.afc.listdir(STAGING) if n not in (".", "..")]
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - a staging folder that can't be listed counts as not empty: the session refuses to start
+            logger.warning("could not list the iPod's staging folder: %s: %s", type(e).__name__, e)
             return False
 
     async def handshake(self) -> FixedHostSession:

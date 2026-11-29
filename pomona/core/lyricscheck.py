@@ -8,12 +8,15 @@ published lyrics, and published lyrics can be incomplete. Apple's flag and this 
 
 import hashlib
 import json
+import logging
 import re
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+
+log = logging.getLogger(__name__)  # what went wrong, never the lyrics
 
 API = "https://lrclib.net/api"
 UA = "Pomona/1.0 (+https://github.com/gmglaze/pomona-sync)"
@@ -116,6 +119,7 @@ def check(artist: str, title: str, album: str, duration: float, cache_dir: Path)
                 **scan(hit.get("plainLyrics") or ""),
             )
         f.write_text(json.dumps(out), encoding="utf-8")
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - an optional online check: any failure is its error; the album goes on without it
         out["error"] = f"{type(e).__name__}: {e}"  # not cached, so it is retried next time
+        log.debug("lyrics lookup for %r: %s", title, out["error"])
     return out
