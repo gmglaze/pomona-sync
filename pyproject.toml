@@ -102,8 +102,9 @@ max-complexity = 15
 "tests/test_grappa.py" = ["E501"]
 
 [tool.mypy]
-# The type check CI runs as `python -m mypy` from the repo root: strict on the engine (pomona.core) and the
-# explicit-content pipeline (pomona.explicit), mypy's default checks on the rest of the app. The shapes that cross modules are TypedDicts in pomona/core/models.py.
+# The type check CI runs as `python -m mypy` from the repo root: strict on the engine (pomona.core), the
+# explicit-content pipeline (pomona.explicit) and the cleanup tools (pomona.cleanup), mypy's default checks on the
+# rest of the app. The shapes that cross modules are TypedDicts in pomona/core/models.py.
 python_version = "3.14"
 files = ["pomona"]
 warn_unused_configs = true
@@ -114,9 +115,9 @@ warn_unused_ignores = true
 untyped_calls_exclude = ["mutagen"]
 
 [[tool.mypy.overrides]]
-# pomona.core and pomona.explicit (the explicit-content pipeline): mypy --strict, flag by flag (a per-module
-# "strict = true" would switch it on everywhere)
-module = ["pomona.core", "pomona.core.*", "pomona.explicit", "pomona.explicit.*"]
+# pomona.core, pomona.explicit (the explicit-content pipeline) and pomona.cleanup (the cleanup tools): mypy --strict,
+# flag by flag (a per-module "strict = true" would switch it on everywhere)
+module = ["pomona.core", "pomona.core.*", "pomona.explicit", "pomona.explicit.*", "pomona.cleanup", "pomona.cleanup.*"]
 disallow_any_generics = true
 disallow_subclassing_any = true
 disallow_untyped_calls = true

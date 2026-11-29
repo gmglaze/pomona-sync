@@ -193,7 +193,7 @@ ul.entries>li{margin:7px 0}
 <div class="card bar"><h3>One tag policy, every time</h3><p>Title, artist, album, album artist, track number (zero-padded), 4-digit year, genre, BPM, one front cover (at most 600x600) and the explicit flag are always set. Lyrics, composer and sort fields are kept when present. Everything else is removed: tracker and encoder junk, disc numbers, compilation flags, grouping, comments, ID3v1 and APE blocks. Files with no tags are filled from their filenames.</p></div>
 <div class="card bar"><h3>Explicit and clean versions</h3><p>EXPLICIT / CLEAN in the title and filename, the iPod's E badge set to match, and a clean edit replaces the explicit original (or the other way round) as a real audio swap.</p></div>
 <div class="card bar"><h3>Checks before it writes</h3><p>Official titles and explicit flags from Apple's public catalogue search, a missing cover fetched, and an optional lyrics screen that only <em>counts</em> strong words (lyrics are never stored or shown).</p></div>
-<div class="card bar"><h3>Library views</h3><p>Albums, Songs (sortable, with small covers) and Recently Added, read from the device's own database. <em>Needs attention</em> lists songs without covers, duplicate track numbers and leftover album records.</p></div>
+<div class="card bar"><h3>Library views</h3><p>Albums, Songs (sortable, with small covers) and Recently Added, read from the device's own database. <em>Cleanup</em> is the one place for things to fix: explicit content, songs without covers, duplicate copies and track numbers.</p></div>
 <div class="card bar"><h3>Safe by default</h3><p>Every write backs up the device's music database first, never moves the sync anchor, reads the device back and verifies. Jobs queue up and wait for the device; nothing is lost if it's unplugged. When a send verifies, the cleaned tags are written back into your files, with the old tags saved for an exact restore.</p></div>
 <div class="card bar"><h3>Three ways in</h3><p>The window, a command line (<code>pomona status</code>, <code>preview</code>, <code>send</code>, <code>replace</code>, <code>remove</code>, <code>audit</code>, <code>fix-tags</code>, ...), and a local API for automation (<code>pomona serve</code>).</p></div>
 </div>
@@ -384,7 +384,7 @@ ul.entries>li{margin:7px 0}
 <div class="tablewrap"><table>
 <thead><tr><th>Table</th><th>Routes</th></tr></thead>
 <tbody>
-<tr><td><code>GET_ROUTES</code></td><td><code>/api/status</code>, <code>/api/library</code>, <code>/api/settings</code>, <code>/api/jobs</code> (the newest 50), <code>/api/imports</code> (the import history), plus <code>/api/art/&lt;token&gt;?s=&lt;size&gt;</code> (a cover), <code>/api/jobs/&lt;id&gt;</code> (one job in full) and <code>/api/imports/&lt;uid&gt;</code> (one import, song by song) in <code>_api_get</code></td></tr>
+<tr><td><code>GET_ROUTES</code></td><td><code>/api/status</code>, <code>/api/library</code>, <code>/api/settings</code>, <code>/api/jobs</code> (the newest 50), <code>/api/imports</code> (the History view: every import), <code>/api/cleanup</code> (the Cleanup view's tools, their state and badges, <a href="#cleanup-tools">below</a>), <code>/api/explicit</code> (the listening queue), plus <code>/api/art/&lt;token&gt;?s=&lt;size&gt;</code> (a cover), <code>/api/jobs/&lt;id&gt;</code> (one job in full) and <code>/api/imports/&lt;uid&gt;</code> (one import, song by song) in <code>_api_get</code></td></tr>
 <tr><td><code>POST_ROUTES</code></td><td><code>settings</code>, the ten kinds in <code>API_JOB_KINDS</code> (preview, send, import, replace, remove, refresh, flag_explicit, fix_covers, explicit_scan, explicit_clean), <code>cancel</code>, <code>dismiss</code> (an import that needed the owner), <code>explicit_decide</code>, <code>explicit_ping</code>, <code>update</code>, <code>resolve</code>, <code>pick</code> (a native file dialog), <code>open</code> (paths from a second launch) and <code>reveal</code> (show a file in Explorer)</td></tr>
 </tbody>
 </table></div>
@@ -456,7 +456,7 @@ ul.entries>li{margin:7px 0}
 <p>A drop or Import posts <code>/api/import</code> (the inbox takes the same kind). With the Settings switch <b>Import without review</b> on (the default, <code>import_without_review</code> in settings.json), <code>App.submit</code> queues a <code>send</code> titled "Import ..." with <code>params.auto = true</code>; with it off, a preview, and the review sheet opens first as before. <code>import</code> is not a job kind of its own: it becomes a send or a preview. An import of a whole folder mirrors it (<code>remove_missing</code>): the folder is the album, so songs gone from it leave the iPod too; an import of selected files never removes anything.</p>
 <p>An import is an ordinary send through the one device pipeline. After <code>Send.plan</code> has planned the album against the session's fresh backup, <code>jobs/concerns.py</code> decides whether anything needs the owner. With nothing, the send goes on unchanged: backup, one signed session, read-back, verdict, write-back. With a concern, nothing is sent: the job ends with the verdict <b>REVIEW</b>, its result holds <code>concerns</code> and a <code>review</code> of the same shape as a preview's result (<code>album.review</code>), and the window opens that in the review sheet. Sending it from the sheet is a reviewed send (no <code>auto</code>), which is never stopped.</p>
 <p>Concerns: albumcheck's flags for a song the import adds or replaces (Apple's explicit and clean editions, a download batch, strong words in the published lyrics); an album split on the iPod that needs a rebuild; two songs with one track number; and a preparation that stopped (the cleaner could not settle one album name, album artist or genre, a song has no number, a selection of a split album). Replacing songs with plays, removing songs, tag fixes and EXPLICIT added by the cleaner are not concerns.</p>
-<p>The history (<code>pomona/imports.py</code>) is read from <code>reports/send_&lt;uid&gt;.json</code> and the sends still queued or running: <code>GET /api/imports</code> lists them newest first with the outcome and the plan's counts; <code>GET /api/imports/&lt;uid&gt;</code> gives per song the plan's action and reasons, the tag changes written back, the file renamed and its <code>.tagbak</code>. An auto import that ended REVIEW, failed or CHECK needs the owner (<code>attention</code> in <code>/api/status</code>, the Imports badge) until <code>POST /api/dismiss</code> marks its report (<code>"dismissed"</code>, the file's age kept for housekeeping) or the same folder is imported again.</p>
+<p>The history (<code>pomona/imports.py</code>) is read from <code>reports/send_&lt;uid&gt;.json</code> and the sends still queued or running: <code>GET /api/imports</code> lists them newest first with the outcome and the plan's counts; <code>GET /api/imports/&lt;uid&gt;</code> gives per song the plan's action and reasons, the tag changes written back, the file renamed and its <code>.tagbak</code>. An auto import that ended REVIEW, failed or CHECK needs the owner (<code>attention</code> in <code>/api/status</code>, the badge on History in the sidebar) until <code>POST /api/dismiss</code> marks its report (<code>"dismissed"</code>, the file's age kept for housekeeping) or the same folder is imported again.</p>
 
 <h3 id="engine">The engine (<code>pomona/core/</code>)</h3>
 <p>Pure where it can be, with no imports from the app layer, and type-checked with mypy's strict flags.</p>
@@ -497,7 +497,7 @@ ul.entries>li{margin:7px 0}
 <tr><td>S5 reconcile</td><td><code>reconcile.py</code></td><td>the rule table (loop artifact, tail hallucination, sub-gate keep, hook-word lookalike, unsupported single hit, Apple flag without lyrics): each candidate confirmed, suspect, expected-unlocated or dropped, with the rule that settled it</td></tr>
 <tr><td>S6 locate</td><td>worker <code>locate</code></td><td>Demucs stems around each word: its vocal share and its start refined to where the hiss begins; then the repeat distances from the word onsets (<code>reconcile.repeat_distances</code>)</td></tr>
 <tr><td>S7 probes</td><td>worker <code>probes</code></td><td>12 s excerpts to listen to: the original, WINCHK and mute at each start bracket, repeat previous and next; the default technique (mute first, a repeat at 50% vocals or more) and the auto-approve bar (off until <code>auto_approve.enabled</code>)</td></tr>
-<tr><td>BB3 listen</td><td><code>ui/explicit.js</code></td><td>the Explicit view: masked word, time, evidence, the probes to play, technique and start to pick, Approve or Not explicit; decisions go into the record (<code>POST /api/explicit_decide</code>)</td></tr>
+<tr><td>BB3 listen</td><td><code>ui/explicit.js</code></td><td>the Cleanup view's Explicit content tool: masked word, time, evidence, the probes to play, technique and start to pick, Approve or Not explicit; decisions go into the record (<code>POST /api/explicit_decide</code>)</td></tr>
 <tr><td>S8 render</td><td>worker <code>render</code></td><td>only the edits spliced into the original decode, every other sample checked identical, a limiter only where an edit would pass the source's ceiling, LAME 320k q0, decode, lag and length checked (<code>worker.rendered</code> refuses any failure)</td></tr>
 <tr><td>S9 install</td><td><code>install.py</code></td><td>the original's tags on the clean copy, the title ending " CLEAN", ITUNESADVISORY 2, checked; a verified copy (<code>.part</code>, read back, atomic rename) as "&lt;name&gt; CLEAN.mp3"; the original's tags backed up and its move listed in the job's tag backup manifest (<code>tagwriteback.backup_move</code>, so <code>pomona restore-tags &lt;uid&gt;</code> moves it back), then the original moved unchanged into <code>_to_delete</code> beside the album folder (<code>&lt;parent&gt;/_to_delete/&lt;album&gt;/</code>; the policy's <code>to_delete: "inside"</code> puts it in <code>&lt;album&gt;/_to_delete/</code>)</td></tr>
 </tbody>
@@ -516,6 +516,133 @@ ul.entries>li{margin:7px 0}
 </table></div>
 <p>The API adds <code>GET /api/explicit</code> (the listening queue) and <code>GET /api/explicit/probe/&lt;sha&gt;/&lt;file&gt;</code> (a probe excerpt; the token as <code>?t=</code>, as for covers) to the GET routes, and <code>explicit_scan</code>, <code>explicit_clean</code>, <code>explicit_decide</code> and <code>explicit_ping</code> to the POST routes. Settings: <code>explicit_scan</code> (off by default), <code>explicit_python</code>, <code>explicit_worker</code> and <code>explicit_models</code>, checked to be absolute paths of a python executable, a .py file and a folder.</p>
 
+<h3 id="cleanup-tools">Cleanup tools as plugins (<code>pomona/cleanup/</code>)</h3>
+<p>The <b>Cleanup</b> view is the one place for things to fix: explicit content, covers and duplicates today (it took over the old Needs Attention view), other kinds of audio cleanup later. Each kind is a <b>cleanup tool</b>: a plugin with a small contract, which says what the tool is, names the job kinds, settings and UI module that belong to it, and reports its state and badge when the window asks. The tool's work stays where it always was (its pipeline, its jobs, its routes); the registry only ties those parts together for the view.</p>
+<div class="callout decision">
+<span class="label">Only Pomona's own code</span>
+<p>Tools are registered by Pomona's own modules, one <code>register()</code> line each in <code>pomona/cleanup/__init__.py</code>. Nothing is loaded from disk, from entry points or from other installed packages, so no code but the app's own ever runs as a tool, and a tool gets the same checks as the rest of the app: its jobs go through <code>App.submit</code> and <code>App.check_paths</code>, its routes through the <code>Handler</code>'s ordered checks.</p>
+</div>
+<figure class="diagram">
+<svg class="dg" viewBox="0 0 960 432" role="img" aria-labelledby="d6-title d6-desc" xmlns="http://www.w3.org/2000/svg">
+<title id="d6-title">How a cleanup tool fits together</title>
+<desc id="d6-desc">At the top, the registry in pomona/cleanup, one tool's description (the Explicit content CleanupTool with its id, title, summary, job kinds, settings keys, UI module and state function) and the explicit-content pipeline it describes, unchanged. The tool is registered in the registry; it names the pipeline's job kinds and settings, and its state function reads the pipeline's set-up and records and the iPod's library. In the middle, the local API: GET /api/cleanup sends the registry's view of every tool with its badge, and each tool's own routes and jobs stay as they were. At the bottom, the window: cleanup.js reads /api/cleanup, draws a tab per tool and the sidebar's badge, and mounts each tool's own module (explicit.js, covers.js, duplicates.js), which calls the tool's own routes and jobs.</desc>
+<defs>
+<marker id="d6-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+<marker id="d6-at" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah teal" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs>
+<!-- row 1: the registry, a tool, the pipeline it describes -->
+<rect class="bx" x="20" y="16" width="260" height="128" rx="10"/>
+<text class="h" x="36" y="42">Registry</text>
+<text class="m" x="112" y="42">pomona/cleanup/</text>
+<text class="s" x="36" y="64"><tspan class="b">registry.py</tspan>: the contract and the registry</text>
+<text class="s" x="36" y="80">(CleanupTool, ToolState, Context)</text>
+<text class="s" x="36" y="102"><tspan class="b">__init__.py</tspan>: one register() line per tool,</text>
+<text class="s" x="36" y="118">in the order of the tabs</text>
+<text class="s" x="36" y="134">a name taken or a job kind owned twice: refused</text>
+<rect class="bx amber" x="330" y="16" width="290" height="128" rx="10"/>
+<text class="h" x="346" y="42">CleanupTool</text>
+<text class="m" x="446" y="42">cleanup/explicit.py</text>
+<text class="s" x="346" y="64"><tspan class="b">id</tspan> explicit · <tspan class="b">title</tspan> Explicit content</text>
+<text class="s" x="346" y="80"><tspan class="b">summary</tspan> one plain sentence</text>
+<text class="s" x="346" y="96"><tspan class="b">job_kinds</tspan> the scan, clean and flag jobs</text>
+<text class="s" x="346" y="112"><tspan class="b">settings_keys</tspan> the four explicit_* settings</text>
+<text class="s" x="346" y="128"><tspan class="b">ui</tspan> explicit · <tspan class="b">state(ctx)</tspan> on, ready, note, badge</text>
+<rect class="bx tint" x="670" y="16" width="270" height="128" rx="10"/>
+<text class="h" x="686" y="42">The pipeline</text>
+<text class="s" x="786" y="42">pomona/explicit, unchanged</text>
+<text class="s" x="686" y="64"><tspan class="b">jobs/kinds/explicit.py</tspan>: explicit_scan and</text>
+<text class="s" x="686" y="80">explicit_clean; kinds/flag_explicit.py</text>
+<text class="s" x="686" y="100"><tspan class="b">config.DEFAULTS</tspan>: the audio scan's switch</text>
+<text class="s" x="686" y="116">and its worker's Python, script and models</text>
+<text class="s" x="686" y="134"><tspan class="b">service.py</tspan>: the worker's set-up, the records</text>
+<path class="ln" d="M330,74 H282" marker-end="url(#d6-a)"/>
+<text class="s" x="305" y="66" text-anchor="middle">register</text>
+<path class="ln" d="M620,74 H668" marker-end="url(#d6-a)"/>
+<text class="s" x="645" y="66" text-anchor="middle">names</text>
+<text class="s" x="645" y="92" text-anchor="middle">reads</text>
+<!-- row 1 to row 2 -->
+<path class="ln" d="M150,144 V194" marker-end="url(#d6-a)"/>
+<text class="s" x="158" y="174">view(ctx)</text>
+<path class="ln" d="M805,144 V194" marker-end="url(#d6-a)"/>
+<text class="s" x="813" y="174">its own routes and jobs</text>
+<!-- row 2: the local API -->
+<rect class="bx" x="20" y="196" width="920" height="72" rx="10"/>
+<text class="h" x="36" y="220">Local API</text>
+<text class="m" x="116" y="220">pomona/server.py</text>
+<text class="s" x="36" y="242"><tspan class="b">GET /api/cleanup</tspan>: each tool's id, title, summary, ui, jobs, state</text>
+<text class="s" x="36" y="258">and badge, worked out with the iPod's library (the manager's snapshot)</text>
+<text class="s" x="520" y="242"><tspan class="b">the tools' own routes and jobs, as before</tspan>: /api/explicit,</text>
+<text class="s" x="520" y="258">its probes, explicit_decide; explicit_scan, flag_explicit, fix_covers, remove</text>
+<!-- row 2 to row 3 -->
+<path class="ln teal" d="M240,268 V314" marker-end="url(#d6-at)"/>
+<text class="s" x="248" y="286">GET /api/cleanup: at start, when the library is read,</text>
+<text class="s" x="248" y="300">every 4 s while the view is open or a tool's job runs</text>
+<path class="ln teal" d="M720,268 V314" marker-end="url(#d6-at)"/>
+<text class="s" x="728" y="294">their own calls</text>
+<!-- row 3: the window -->
+<rect class="bx teal" x="20" y="316" width="440" height="100" rx="10"/>
+<text class="h" x="36" y="340">Cleanup view</text>
+<text class="m" x="140" y="340">pomona/ui/cleanup.js</text>
+<text class="s" x="36" y="362">a tab per tool, in the registry's order; the sidebar's badge,</text>
+<text class="s" x="36" y="378">the sum of the tools' badges; the leftover album records line</text>
+<text class="s" x="36" y="400">for the tools' modules: cleanupUI, cleanupBody, cleanupRefresh</text>
+<rect class="bx" x="500" y="316" width="440" height="100" rx="10"/>
+<text class="h" x="516" y="340">The tools' screens</text>
+<text class="m" x="660" y="340">explicit.js, covers.js, duplicates.js</text>
+<text class="s" x="516" y="362">each registers itself: cleanupUI("covers", {icon, render})</text>
+<text class="s" x="516" y="378">render(el) draws the tool under the tabs; it draws again into</text>
+<text class="s" x="516" y="394">cleanupBody(id), and calls its own routes and jobs</text>
+<path class="ln" d="M460,366 H498" marker-end="url(#d6-a)"/>
+<text class="s" x="479" y="358" text-anchor="middle">mounts</text>
+</svg>
+<figcaption>A tool describes its parts; it doesn't own new machinery. The registry and <code>GET /api/cleanup</code> are the only shared pieces, and the window's <code>cleanup.js</code> the only code that draws the tabs and the sidebar's badge.</figcaption>
+</figure>
+<h4 id="cleanup-contract">The contract (<code>pomona/cleanup/registry.py</code>)</h4>
+<div class="tablewrap"><table class="kv">
+<thead><tr><th>Field</th><th>What it is</th><th>Explicit content</th></tr></thead>
+<tbody>
+<tr><td><code>id</code></td><td>a short lower-case name (<code>[a-z][a-z0-9_]</code>, at most 32): the tool in the API and the UI</td><td><code>explicit</code></td></tr>
+<tr><td><code>title</code></td><td>its tab in the Cleanup view</td><td>Explicit content</td></tr>
+<tr><td><code>summary</code></td><td>one plain sentence on what it does (the tab's tooltip, and for scripts)</td><td>Finds the explicit words in songs, lets you listen to each one and makes clean copies, and sets the iPod's explicit flags to match the titles.</td></tr>
+<tr><td><code>job_kinds</code></td><td>the scan and apply jobs it owns, as a tuple (empty when its fix is a job every view uses); a job kind belongs to one tool</td><td><code>explicit_scan</code>, <code>explicit_clean</code>, <code>flag_explicit</code></td></tr>
+<tr><td><code>settings_keys</code></td><td>the <code>settings.json</code> keys it uses</td><td><code>explicit_scan</code>, <code>explicit_python</code>, <code>explicit_worker</code>, <code>explicit_models</code></td></tr>
+<tr><td><code>ui</code></td><td>its UI module, <code>pomona/ui/&lt;ui&gt;.js</code>, which registers itself under this name</td><td><code>explicit</code></td></tr>
+<tr><td><code>state(ctx)</code></td><td>a <code>ToolState</code>: <code>on</code> (its Settings switch; true for a tool with none), <code>ready</code> (set up for its full work), <code>note</code> (why not, in the user's words) and <code>badge</code> (items waiting for the user). <code>ctx</code>, a <code>Context</code>, holds the iPod's library as the window has it (<code>ctx.library</code>, the manager's snapshot in memory, None before the first read; <code>ctx.albums()</code>, <code>ctx.songs()</code>). Called at every <code>GET /api/cleanup</code>, so it must be quick.</td><td>the audio scan's switch and set-up, as <code>/api/explicit</code> reports them</td></tr>
+</tbody>
+</table></div>
+<p><code>register(tool)</code> adds a tool after the ones before it and refuses a bad description, a name already taken or a job kind another tool owns; <code>tools()</code> gives them in that order and <code>get(id)</code> one by name. <code>view(ctx)</code> is what <code>GET /api/cleanup</code> sends: per tool <code>{"id", "title", "summary", "ui", "jobs", "state": {"on", "ready", "note"}, "badge"}</code>. A <code>state()</code> that raises is logged with its traceback and shown as "its state can't be read" with no badge, and the other tools still show. <code>Registry</code> is the class behind the module's functions, so a test can build a registry of its own.</p>
+<h4 id="cleanup-today">The tools today</h4>
+<div class="tablewrap"><table>
+<thead><tr><th>Tool</th><th>What it shows</th><th>Jobs it owns</th><th>Its badge</th></tr></thead>
+<tbody>
+<tr><td>Explicit content (<code>explicit.js</code>)</td><td>the listening queue (scan a folder, listen, approve, make clean copies) and the iPod's explicit flags with "Flag them on the iPod"</td><td><code>explicit_scan</code>, <code>explicit_clean</code>, <code>flag_explicit</code></td><td>the words waiting for a listen, plus the songs whose title says EXPLICIT or CLEAN while the iPod's own flag doesn't</td></tr>
+<tr><td>Covers (<code>covers.js</code>)</td><td>songs without a cover, album by album, and "Find covers"</td><td><code>fix_covers</code></td><td>the albums with a song without a cover</td></tr>
+<tr><td>Duplicates (<code>duplicates.js</code>)</td><td>extra copies of a song in one album ("Remove extra copies", with the usual confirmation) and track numbers used twice (fixed in the album's folder, then Update from folder; no button)</td><td>none: removing is the ordinary <code>remove</code> job, which every view uses</td><td>the albums with an extra copy or a number used twice</td></tr>
+</tbody>
+</table></div>
+<p>Covers and Duplicates count albums, as the Needs Attention badge did; an album with both problems counts once in each, since each is a different fix. The leftover album records (empty album records only the iPod can drop) have nothing to fix, so they are a line under every tool when there are any, not a tool, and have no badge.</p>
+<div class="callout decision">
+<span class="label">Every badge on the server</span>
+<p>Each badge is worked out by its tool's <code>state(ctx)</code>: the explicit records live on the server, and the library is there too, in memory (the manager's snapshot, the same one <code>/api/library</code> sends), so counting it is cheap. The sidebar's sum then has one source, scripts see the same counts, and an unflagged song is counted by one tool only. The window still draws each tool's lists from the library it already has, and asks for the badges again whenever it reads the library again.</p>
+</div>
+<h4 id="cleanup-parts">How a tool's parts fit</h4>
+<div class="tablewrap"><table class="kv">
+<thead><tr><th>Part</th><th>Where it lives</th></tr></thead>
+<tbody>
+<tr><td>Jobs</td><td>ordinary job kinds (contract <a href="#c4">C4</a>): a module in <code>jobs/kinds/</code>, the name in <code>LOCAL_KINDS</code> or <code>DEVICE_KINDS</code>, and in <code>server.API_JOB_KINDS</code> and <code>inbox.JOB_KINDS</code> with a title in <code>App.submit</code> when the window or scripts start it. <code>job_kinds</code> only says which tool owns them; <code>cleanup.js</code> watches the active jobs for those kinds to keep the badges fresh.</td></tr>
+<tr><td>Settings</td><td>ordinary settings: defaults in <code>config.DEFAULTS</code>, each value checked in <code>config._check_setting</code>. The tool's Settings section is drawn by its UI module (<code>explicitSettings</code> in <code>explicit.js</code>).</td></tr>
+<tr><td>API</td><td><code>GET /api/cleanup</code> is the one route for every tool. A tool's own routes go into <code>GET_ROUTES</code> and <code>POST_ROUTES</code> like any other, so they get every check; Explicit content keeps <code>/api/explicit</code>, its probes, <code>explicit_decide</code> and <code>explicit_ping</code> as they were.</td></tr>
+<tr><td>UI</td><td><code>index.html</code> loads <code>cleanup.js</code> after <code>app.js</code>, then each tool's module. The module calls <code>cleanupUI(&lt;ui&gt;, {icon, render})</code>; <code>render(el)</code> draws the tool into the element under the tabs. <code>cleanupBody(&lt;id&gt;)</code> is that element while the tool shows (null otherwise), so the module can draw itself again; <code>cleanupRefresh()</code> reloads the badges after the user settles something; <code>cleanupAlbums(albums, count)</code> lists albums that open when clicked. A module never touches the sidebar: the badge there is the sum over every tool, from <code>/api/cleanup</code>.</td></tr>
+</tbody>
+</table></div>
+<h4 id="cleanup-add">Adding a tool</h4>
+<ol>
+<li>Its work and its job kinds, as for any job kind (<a href="#c4">C4</a>), and its settings in <code>config.DEFAULTS</code> and <code>_check_setting</code>.</li>
+<li><code>pomona/cleanup/&lt;name&gt;.py</code> builds its <code>CleanupTool</code>, with a quick <code>state(ctx)</code>; one <code>register()</code> line in <code>pomona/cleanup/__init__.py</code>, where its tab should be.</li>
+<li><code>pomona/ui/&lt;ui&gt;.js</code> calls <code>cleanupUI</code> and draws the tool in <code>render(el)</code>; a <code>&lt;script&gt;</code> line for it in <code>index.html</code> after <code>cleanup.js</code>, with no inline handlers, as the CSP requires (<code>tests/test_api_security.py</code> checks that every script in the UI folder is loaded once, as a file).</li>
+<li><code>tests/test_cleanup.py</code> checks that every registered tool names real job kinds the API and the inbox offer, settings Pomona has, and a UI module the window loads after <code>cleanup.js</code> that registers itself under its name.</li>
+</ol>
+
 <h3 id="source-tree">Where the code is</h3>
 <div class="tablewrap"><table class="kv">
 <thead><tr><th>Path</th><th>What is there</th></tr></thead>
@@ -523,6 +650,8 @@ ul.entries>li{margin:7px 0}
 <tr><td><code>pomona/core/</code></td><td>the engine (<code>pomona.core</code>): sync protocol, signing, tag policy, write-back, covers, catalogue</td></tr>
 <tr><td><code>pomona/syncplan.py</code></td><td>folder vs device album: add / fix tags / replace / keep / remove</td></tr>
 <tr><td><code>pomona/jobs/</code></td><td>the one-at-a-time device queue (waits for the device, survives restarts), the one device pipeline every job runs through, and a module per kind of job</td></tr>
+<tr><td><code>pomona/explicit/</code></td><td>the explicit-content pipeline: find the explicit words, listen and decide, make clean copies</td></tr>
+<tr><td><code>pomona/cleanup/</code></td><td>the cleanup tools: the plugin contract and registry the Cleanup view reads, and its tools (Explicit content, Covers, Duplicates)</td></tr>
 <tr><td><code>pomona/server.py</code></td><td>local API on 127.0.0.1 with a token; <code>app.py</code> is the WebView2 window (pywebview)</td></tr>
 <tr><td><code>pomona/ui/</code></td><td>the interface: HTML, CSS, JavaScript, no build step</td></tr>
 <tr><td><code>site/</code></td><td>the download page (Cloudflare Pages)</td></tr>

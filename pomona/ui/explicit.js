@@ -1,13 +1,13 @@
-/* Pomona UI: the Explicit view (the explicit-content pipeline's listening queue) and its Settings section. Loaded
-   after app.js and built on its helpers (api, esc, $, $$, icons, toast, modal, pick, setView, S, T). Words are shown
-   only masked ("f***"); the lyrics and the transcript are never in anything the API sends. No inline handlers: the
-   Content-Security-Policy allows none. */
+/* Pomona UI: the Explicit content tool of the Cleanup view (the explicit-content pipeline's listening queue, and the
+   iPod's explicit flags) and its Settings section. Loaded after app.js and cleanup.js and built on their helpers (api, esc, $, $$, icons, toast,
+   modal, pick, setView, S, T; cleanupUI, cleanupBody, cleanupRefresh). Words are shown only masked ("f***"); the
+   lyrics and the transcript are never in anything the API sends. No inline handlers: the Content-Security-Policy
+   allows none. */
 "use strict";
 
 ICONS.ear = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6.5 9a5.5 5.5 0 1 1 11 0c0 2.6-1.6 3.8-2.7 5.1-.9 1-1.2 2.1-1.6 3.4-.5 1.6-1.8 2.5-3.3 2.5a3 3 0 0 1-2.6-1.5"/><path d="M9.5 9a2.5 2.5 0 0 1 5 0c0 1.4-1.3 2-1.3 3.2"/></svg>';
 ICONS.play = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l10.5-6.5z"/></svg>';
 ICONS.stop = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>';
-icons($("#nav"));
 
 const XP = {data: null, sig: "", audio: new Audio(), playing: null, busy: false};
 const XP_STATE = {review: ["Listen", "amber"], approved: ["Approved", "green"], failed: ["Stopped", "red"],
@@ -24,16 +24,14 @@ async function xpLoad() {
   const sig = JSON.stringify(d);
   const changed = sig !== XP.sig;
   XP.data = d; XP.sig = sig;
-  const n = d.tracks.reduce((k, t) => k + t.pending, 0);
-  $("#c-exp").textContent = n || "";
   return changed;
 }
 
-/* ---------- the view ---------- */
+/* ---------- the tool's screen, under the Cleanup view's tabs (cleanup.js mounts it) ---------- */
 function renderExplicit(el) {
   if (!XP.data) {
     el.innerHTML = `<div class="empty"><span class="spin"></span></div>`;
-    xpLoad().then(() => { if (S.view === "explicit") renderExplicit($("#view")); }).catch(e => toast(e.message, "bad"));
+    xpLoad().then(() => { const at = cleanupBody("explicit"); if (at) renderExplicit(at); }).catch(e => toast(e.message, "bad"));
     return;
   }
   const d = XP.data, setup = d.setup || {};
@@ -48,10 +46,19 @@ function renderExplicit(el) {
       <button class="primary" id="xp-clean" ${approved && setup.ready ? "" : "disabled"}><i data-i="check"></i>Make clean versions${approved ? ` (${approved})` : ""}</button>
     </div>
     ${setup.ready ? "" : `<div class="note amber xp-setup">${esc(xpSentence(setup.note || "the audio scan isn't set up"))} Without it a scan checks Apple's flag and the lyrics only. <a href="#" id="xp-setup">Open Settings</a></div>`}
+    ${xpFlags()}
     ${d.tracks.length ? groups.map(([title, f]) => { const ts = d.tracks.filter(f); return ts.length ? `<h3 class="xp-group">${esc(title)} <span class="dim small">${ts.length}</span></h3>${ts.map(xpTrack).join("")}` : ""; }).join("")
       : `<div class="empty"><i data-i="ear" style="width:44px;height:44px"></i><b>Nothing scanned yet</b><span>Scan an album folder to check its songs for explicit words.</span></div>`}`;
   icons(el);
   xpMarkPlaying(el);
+}
+/* The iPod's side, from the library the window has: songs whose title says EXPLICIT or CLEAN while the iPod's own
+   flag doesn't, and the flag_explicit job that sets it */
+function xpFlags() {
+  if (!S.lib.albums.length) return "";
+  const n = S.lib.songs.filter(s => s.flag).length;
+  return `<div class="xp-flags${n ? "" : " quiet"}"><div class="xp-intro"><b>Explicit flags on the iPod</b><span class="muted">${n ? `${n} song${n > 1 ? "s say" : " says"} EXPLICIT or CLEAN in the title but the iPod's own flag isn't set, so the Music app shows no E.` : "Every EXPLICIT / CLEAN song is flagged on the iPod."}</span></div>
+    ${n ? `<button class="primary" id="xp-flag" ${canSend() ? "" : "disabled"}>Flag them on the iPod</button>` : ""}</div>`;
 }
 function xpTrack(t) {
   const [st, col] = XP_STATE[t.state] || [t.state, ""];
@@ -119,12 +126,13 @@ async function xpDecide(sha, id, action, row) {
     const view = await api("explicit_decide", body);
     const i = XP.data.tracks.findIndex(t => t.sha === sha);
     if (i >= 0) XP.data.tracks[i] = view;
-    renderExplicit($("#view"));
+    const at = cleanupBody("explicit"); if (at) renderExplicit(at);
+    cleanupRefresh();
   } catch (e) { toast(e.message, "bad"); }
 }
 document.addEventListener("click", async e => {
-  if (S.view !== "explicit") return;
-  const b = e.target.closest("button, #xp-setup"); if (!b || !$("#view").contains(b)) return;
+  const root = cleanupBody("explicit"); if (!root) return;
+  const b = e.target.closest("button, #xp-setup"); if (!b || !root.contains(b)) return;
   if (b.id === "xp-setup") { e.preventDefault(); return openSettings(); }
   if (b.id === "xp-scan") {
     const folder = await pick("folder"); if (!folder) return;
@@ -132,13 +140,17 @@ document.addEventListener("click", async e => {
     return;
   }
   if (b.id === "xp-clean") return xpConfirmClean();
+  if (b.id === "xp-flag") {
+    try { const j = await api("flag_explicit", {}); S.watching.add(j.id); toast(j.title + "…"); poll(); } catch (err) { toast(err.message, "bad"); }
+    return;
+  }
   const row = b.closest(".xp-word"), track = b.closest(".xp-track"); if (!row || !track) return;
   const sha = track.dataset.sha, id = row.dataset.id;
   if (b.dataset.act === "play") {
     const file = b.dataset.file;
     if (XP.playing && XP.playing.sha === sha && XP.playing.file === file) { XP.audio.pause(); XP.playing = null; }
     else { XP.audio.src = xpProbeUrl(sha, file); XP.playing = {sha, file}; XP.audio.play().catch(() => {}); }
-    return xpMarkPlaying($("#view"));
+    return xpMarkPlaying(root);
   }
   if (["approve", "not_explicit", "undo"].includes(b.dataset.act)) xpDecide(sha, id, b.dataset.act, row);
 });
@@ -152,19 +164,20 @@ function xpConfirmClean() {
       try { const j = await api("explicit_clean", {}); S.watching.add(j.id); toast(`${j.title}…`); setView("activity"); poll(); } catch (e) { toast(e.message, "bad"); } };
   });
 }
-/* While the view is open it follows the scan: re-drawn only when something changed and nothing is being picked.
-   Elsewhere only the sidebar's count is kept fresh, while an explicit job runs. */
+/* While the tool is open it follows the scan: re-drawn only when something changed and nothing is being picked.
+   Elsewhere its data is kept fresh while an explicit job runs (cleanup.js keeps the sidebar's count). */
 setInterval(async () => {
-  const open = S.view === "explicit";
+  const open = !!cleanupBody("explicit");
   const running = ((S.status || {}).active || []).some(j => String(j.kind).startsWith("explicit_"));
   if (XP.busy || !T || !(open || running)) return;
   XP.busy = true;
   try {
-    const changed = await xpLoad();
-    if (open && changed && !(document.activeElement && document.activeElement.tagName === "SELECT")) renderExplicit($("#view"));
+    const changed = await xpLoad(), at = cleanupBody("explicit");
+    if (at && changed && !(document.activeElement && document.activeElement.tagName === "SELECT")) renderExplicit(at);
   } catch (e) { console.warn(e); } finally { XP.busy = false; }
 }, 4000);
 if (T) xpLoad().catch(() => {});
+cleanupUI("explicit", {icon: "ear", render: renderExplicit});
 
 /* ---------- Settings: the Explicit-content scan section ---------- */
 const explicitSettings = {

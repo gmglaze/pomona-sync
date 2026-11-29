@@ -57,8 +57,7 @@ async function loadLibrary() {
   for (const s of lib.songs) { if (!S.byAlbum.has(s.album_id)) S.byAlbum.set(s.album_id, []); S.byAlbum.get(s.album_id).push(s); }
   for (const v of S.byAlbum.values()) v.sort((a, b) => (a.disc - b.disc) || (a.track - b.track));
   $("#c-albums").textContent = lib.albums.length || ""; $("#c-songs").textContent = lib.songs.length ? lib.songs.length.toLocaleString() : "";
-  const att = lib.albums.filter(a => a.missing_art || (a.duplicate_numbers || []).length).length;
-  $("#c-att").textContent = att || "";
+  if (typeof cleanupRefresh === "function") cleanupRefresh();  // Cleanup's badges count covers, duplicates and flags
   render();
 }
 const artUrl = tok => tok ? `/api/art/${encodeURIComponent(tok)}?t=${encodeURIComponent(T)}` : "";
@@ -129,25 +128,26 @@ function setView(v, album) {
 }
 function render() {
   const v = S.view, el = $("#view");
-  const titles = {albums: "Albums", songs: "Songs", recent: "Recently Added", attention: "Needs Attention", activity: "Activity", explicit: "Explicit"};
+  const titles = {albums: "Albums", songs: "Songs", recent: "Recently Added", activity: "Activity", cleanup: "Cleanup", imports: "History"};
   $("#title").textContent = v === "album" ? "" : titles[v];
   if (!T) {      // a bare address or a reload: the token was only ever in the address the app opened
     el.innerHTML = `<div class="empty"><i data-i="device" style="width:44px;height:44px"></i><b>Open Pomona from its shortcut</b>
       <span>This page was opened without its session key, so it can't reach the app. Close it and start Pomona again.</span></div>`;
     return icons(el);
   }
-  if (v === "explicit" && typeof renderExplicit === "function") return renderExplicit(el);   // explicit.js
-  if (!S.lib.albums.length && !["activity", "imports"].includes(v)) {
-    el.innerHTML = `<div class="empty"><i data-i="device" style="width:44px;height:44px"></i><b>No library yet</b>
-      <span>Plug in the iPod (iTunes closed). The app reads its library automatically, or press "Read iPod again".</span></div>`;
-    return icons(el);
-  }
+  if (v === "cleanup" && typeof renderCleanup === "function") return renderCleanup(el);   // cleanup.js
+  if (!S.lib.albums.length && !["activity", "imports"].includes(v)) return noLibrary(el);
   if (v === "albums" || v === "recent") return renderAlbums(el, v === "recent");
   if (v === "album") return renderAlbum(el);
   if (v === "songs") return renderSongs(el);
-  if (v === "attention") return renderAttention(el);
   if (v === "activity") return renderActivity();
   if (v === "imports") return renderImports(el);
+}
+/* Before the iPod's library is read: what to do (the Cleanup tools that work from the library show it too) */
+function noLibrary(el) {
+  el.innerHTML = `<div class="empty"><i data-i="device" style="width:44px;height:44px"></i><b>No library yet</b>
+    <span>Plug in the iPod (iTunes closed). The app reads its library automatically, or press "Read iPod again".</span></div>`;
+  icons(el);
 }
 function matches(a) {
   if (!S.q) return true;
@@ -255,34 +255,6 @@ function renderSongs(el) {
     S.songSort = {k: kk, dir: S.songSort.k === kk ? -S.songSort.dir : 1}; renderSongs(el);
     api("settings", {settings: {song_sort: S.songSort}}).catch(() => {}); });
   $("#sdel").onclick = () => confirmRemove([...S.sel]);
-}
-function renderAttention(el) {
-  const st = S.lib.stats || {};
-  const noArt = S.lib.albums.filter(a => a.missing_art).sort((a, b) => b.missing_art - a.missing_art);
-  const dupCopies = S.lib.albums.filter(a => (a.dupes || []).length);
-  const dupNums = S.lib.albums.filter(a => (a.duplicate_numbers || []).length && !(a.dupes || []).length);
-  const flagIds = S.lib.songs.filter(s => s.flag).map(s => s.id);
-  const li = (a, n) => `<div class="li" data-id="${esc(a.id)}"><div class="mini">${a.art ? `<img loading="lazy" src="${artUrl(a.art)}" data-optional alt="">` : ""}</div>
-    <div style="min-width:0"><div>${esc(a.album)}</div><div class="small muted">${esc(a.album_artist)}</div></div><span class="cnt warn">${n}</span></div>`;
-  const dis = canSend() ? "" : "disabled";
-  el.innerHTML = `<div class="cards">
-    <div class="card"><h3>Explicit flags on the iPod</h3><p>${flagIds.length ? `${flagIds.length} song${flagIds.length > 1 ? "s say" : " says"} EXPLICIT or CLEAN in the title but the iPod's own flag isn't set, so the Music app shows no E.` : "Every EXPLICIT / CLEAN song is flagged on the iPod."}</p>
-      ${flagIds.length ? `<button class="primary" id="fx-flag" ${dis}>Flag them on the iPod</button>` : ""}</div>
-    <div class="card"><h3>Songs without a cover</h3><p>iTunes re-sends these on every sync. The fix looks for the same song elsewhere on the iPod, then Apple's cover for the album or single.</p>
-      ${noArt.length ? `<button class="primary" id="fx-art" ${dis}>Find covers for ${noArt.reduce((n, a) => n + a.missing_art, 0)} songs</button>` : ""}
-      <div class="list">${noArt.map(a => li(a, a.missing_art)).join("") || '<p class="dim">None.</p>'}</div></div>
-    <div class="card"><h3>Duplicate copies</h3><p>The same song twice in one album (same title, length and file size). The copy with the most plays stays.</p>
-      ${dupCopies.length ? `<button class="danger" id="fx-dup" ${dis}><i data-i="trash"></i>Remove ${dupCopies.reduce((n, a) => n + a.dupes.length, 0)} extra copies</button>` : ""}
-      <div class="list">${dupCopies.map(a => li(a, a.dupes.length)).join("") || '<p class="dim">None.</p>'}</div></div>
-    <div class="card"><h3>Duplicate track numbers</h3><p>Two different songs share a number: usually a bonus disc that restarts at 1, or an edited version beside the original. Fix the numbers in the album's folder, then Update from folder.</p>
-      <div class="list">${dupNums.slice(0, 80).map(a => li(a, a.duplicate_numbers.length)).join("") || '<p class="dim">None.</p>'}</div></div>
-    <div class="card"><h3>Leftover album records</h3><p>${(st.empty_album_records || 0).toLocaleString()} empty album records, left by years of copy-delete-copy. The sync protocol has no way to delete an album record; the iPod drops them on its own terms. They are invisible in the Music app.</p></div>
-  </div>`;
-  icons(el);
-  $$(".li", el).forEach(n => n.onclick = () => setView("album", n.dataset.id));
-  $("#fx-flag") && ($("#fx-flag").onclick = async () => { const j = await api("flag_explicit", {}); S.watching.add(j.id); toast(j.title + "…"); poll(); });
-  $("#fx-art") && ($("#fx-art").onclick = async () => { const j = await api("fix_covers", {}); S.watching.add(j.id); toast(j.title + "…"); setView("activity"); poll(); });
-  $("#fx-dup") && ($("#fx-dup").onclick = () => confirmRemove(dupCopies.flatMap(a => a.dupes), `${dupCopies.reduce((n, a) => n + a.dupes.length, 0)} extra copies`));
 }
 function renderActivity() {
   if (S.view !== "activity") return;
@@ -460,7 +432,8 @@ function confirmReplace(id, file) {
 
 /* ---------- imports: in the background, a line while they run, a badge when one needs you, and their history ----------
    An import (a drop or Import with "Import without review" on) goes onto the iPod on its own. Only one that stopped
-   for a look, failed, or didn't verify asks for attention; Imports lists every send with what it changed. */
+   for a look, failed, or didn't verify asks for attention; the History view (view id "imports") lists every send
+   with what it changed. */
 ICONS.inbox = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 13h4l1.5 3h5L16 13h4"/><path d="M5 5h14l1 8v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-5l1-8z"/><path d="M12 6v6m-2.5-2.5L12 12l2.5-2.5"/></svg>';
 const IMP = {list: [], open: new Set(), detail: new Map(), fetched: 0, attention: null, busy: false};
 const IMP_LABEL = {waiting: "Waiting for the iPod", running: "Importing", added: "Added", updated: "Updated", same: "No changes",
@@ -473,7 +446,7 @@ const impWhat = e => e.album || (e.folder || "").split(/[\\/]/).pop() || "Import
 const impWhen = t => t ? new Date(t * 1000).toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"}) : "";
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
-/* The sidebar: Imports' badge (how many need you, or a spinner while one runs) and one quiet line under the nav */
+/* The sidebar: History's badge (how many imports need you, or a spinner while one runs) and one quiet line under the nav */
 function impStatus(st) {
   const sends = (st.active || []).filter(j => j.kind === "send"), need = st.attention || 0;
   const run = sends.find(j => j.state === "running"), more = sends.length - (run ? 1 : 0);
@@ -508,12 +481,12 @@ async function loadImports() {
 /* An import this window started has ended: say so quietly; only one that needs you asks for more */
 async function importFinished(j) {
   const r = j.result || {}, what = r.album || j.title.replace(/^Import /, "").replace(/ \(automation\)$/, "");
-  if (j.state === "failed") {  // the reason as Imports words it (the cleaner's own words are in the log)
+  if (j.state === "failed") {  // the reason as History words it (the cleaner's own words are in the log)
     const e = await api("imports").then(l => l.find(x => x.job === j.id), () => null);
     toast(`Couldn't import ${what}: ${(e && e.reasons[0]) || (j.error || "").replace(/^\w+: /, "")}`, "bad", () => setView("imports"));
   }
   else if (j.verdict === "REVIEW") toast(`${what} needs you: ${((r.concerns || [])[0] || {}).reason || "have a look"}. Click to review.`, "warn", () => r.review && openSheet(r.review));
-  else if (j.verdict === "CHECK") toast(`${what} was sent, but the iPod didn't show all of it. See Imports.`, "bad", () => setView("imports"));
+  else if (j.verdict === "CHECK") toast(`${what} was sent, but the iPod didn't show all of it. See History.`, "bad", () => setView("imports"));
   else if (!r.ops) toast(`${what} is already on the iPod.`, "ok");
   else toast(r.plan && r.plan.mode === "new" ? `${what} is on the iPod.` : `${what} is updated on the iPod.`, "ok");
   if (S.view === "imports") loadImports();
@@ -565,7 +538,7 @@ function impToggle(uid) {
 }
 function renderImports(el) {
   if (S.view !== "imports") return;
-  $("#title").textContent = "Imports";
+  $("#title").textContent = "History";
   if (!IMP.fetched) { el.innerHTML = '<div class="empty"><span class="spin"></span></div>'; loadImports(); return; }
   for (const e of IMP.list) {  // a detail read before the list goes stale once its import moved on
     const d = IMP.detail.get(e.uid);
