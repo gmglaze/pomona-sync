@@ -1,7 +1,8 @@
 """Signing of the sync operation file (grappa.py): known-answer vectors from rustunes, plus the refusals.
 
-The four vectors are rustunes' own (tests/fixtures/grappa-fixed-vectors.plist, 1,199 bytes, SHA-256 737a226e...6e4e,
-rustunes commit 70f7da8, MIT licence, see THIRD_PARTY_NOTICES.md). They are synthetic: no phone or library data. Each
+The four vectors are rustunes' own, copied into VECTORS below from rustunes' tests/fixtures/grappa-fixed-vectors.plist
+(1,199 bytes, SHA-256 737a226e...6e4e, rustunes commit 70f7da8, MIT licence, see THIRD_PARTY_NOTICES.md); this repo
+has no copy of that file. They are synthetic: no phone or library data. Each
 gives the 83-byte reply, its decoded plaintext, the derived HMAC key, an operation and the 21-byte sidecar the
 iPod expects for it, so every stage of the calculation is pinned, not only the end result."""
 

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Development: docs/ARCHITECTURE.md (the layers, a send's data flow from folder to iPod, the sync protocol in
+  summary, the invariants, the shared contracts and where state lives), CONTRIBUTING.md (the ground rules,
+  condensed) and docs/TESTING.md (the suite and its fixtures, the device simulator and what it assumes, the strict
+  xfails, the coverage gate), linked from README's "Develop". A test ties the inbox's job kinds to the API's.
 - Development: CI's lint job runs mypy, strict on `pomona/core` and with mypy's default checks on the rest of the
   app (settings in `pyproject.toml`, mypy pinned in `requirements-dev.txt`). The data that passes between modules
   (folder tracks, iPod rows, plan actions, catalogue and lyrics results, the job view and others) is described once,

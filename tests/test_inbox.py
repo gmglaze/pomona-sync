@@ -350,3 +350,8 @@ def test_the_client_times_out_when_nobody_reads(lib, capsys):
     cli = _client()
     assert cli.main(["--data", str(config.DATA), "status", "--wait", "0.2"]) == 2
     assert "switched on" in json.loads(capsys.readouterr().out)["error"]
+
+
+def test_the_inbox_offers_exactly_the_job_kinds_the_api_does():
+    """Two hand-kept lists (found by SA-12, 28 Nov): a kind added to one and not the other would be refused there."""
+    assert set(inbox.JOB_KINDS) == set(server.API_JOB_KINDS)

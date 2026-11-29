@@ -53,7 +53,7 @@ source = ["pomona"]
 omit = ["pomona/__main__.py"]
 
 [tool.coverage.report]
-# Raised at each gate of the review plan (40, 60, 75, 85); never lowered.
+# The review plan's gates are 40, 60, 75 and 85%; the gate went 45, 55, 60, then 85. Never lowered.
 fail_under = 85
 skip_empty = true
 
