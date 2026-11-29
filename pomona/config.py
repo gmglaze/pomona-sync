@@ -2,7 +2,7 @@
 
 Everything belongs to the user's data folder, %LOCALAPPDATA%\\Pomona (or POMONA_DATA), never the install folder:
   rules.json      your tag rules: only what differs from pomona/default_rules.json (written by Settings)
-  settings.json   window settings (theme, sorting)
+  settings.json   window settings (theme, sorting, whether an import is reviewed first)
   state.json      the cover-id high-water mark (never reused, even after a song is removed)
   backups\\        iPod database backups taken before every write (about 40 MB each, newest kept)
   reports\\        one JSON report per job, and the old tags of every file written back
@@ -136,8 +136,9 @@ DEFAULTS: JSONObject = {  # settings.json without the user's changes
     "album_sort": "artist",
     "update_channel": "production",
     "update_minutes": 0,  # 0: 5 minutes on staging, 4 hours on production
-    "automation_inbox": False,
-}  # requests as files (pomona/inbox.py): off until switched on
+    "automation_inbox": False,  # requests as files (pomona/inbox.py): off until switched on
+    "import_without_review": True,  # a drop or Import is sent unless something needs the owner (jobs/concerns.py)
+}
 
 
 _settings_problem: dict[str, str | None] = {"msg": None}  # the last problem logged, so a poll doesn't repeat it
@@ -175,7 +176,7 @@ def _check_setting(k: str, v: object) -> object:
         if v not in THEMES:
             raise ValueError(f"must be one of {', '.join(THEMES)}")
         return v
-    if k in ("show_plays", "automation_inbox"):
+    if k in ("show_plays", "automation_inbox", "import_without_review"):
         if not isinstance(v, bool):
             raise ValueError("must be true or false")
         return v
@@ -217,6 +218,12 @@ def save_settings(changes: object) -> JSONObject:
         s.update(clean)
         fsutil.atomic_write_json(SETTINGS, s)
         return s
+
+
+def import_without_review() -> bool:
+    """Whether a drop or Import goes onto the iPod on its own (unless something needs a look), or waits for a review
+    first: the Settings switch "Import without review", on unless switched off."""
+    return settings().get("import_without_review") is not False
 
 
 def theme() -> str:

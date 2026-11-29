@@ -1,10 +1,15 @@
 """send: put an album folder on the iPod: a new album, or the changes to one already there (new, replaced, removed
 or updated songs), or the album rebuilt as one when it is split on the iPod. params {"folder": path, "files": names
-(a selection), "genre", "remove_missing", "rebuild"}.
+(a selection), "genre", "remove_missing", "rebuild", "auto"}.
 
 The folder is prepared before the session opens (the catalogue and lyrics checks, the tag cleaning); in the session
 it is planned against the session's fresh backup, sent, read back and checked track by track, and on a PASS the
-cleaned tags are written back to the folder."""
+cleaned tags are written back to the folder.
+
+An import (params "auto": true, from a drop or Import with "Import without review" on, or a script) is a send that
+nobody has reviewed: once planned, jobs.concerns says whether anything needs the owner. If nothing does, it goes on
+as any send. If something does, nothing is sent: the verdict is REVIEW and the result holds what the review sheet
+shows (its "review"), so the owner can look and send it from there."""
 
 import asyncio
 from collections.abc import Callable, Mapping
@@ -19,6 +24,7 @@ from ...core.ipodsession import Ipod
 from ...core.models import (
     AlbumPlan,
     Asset,
+    Concern,
     IpodDb,
     IpodRow,
     Operation,
@@ -27,7 +33,7 @@ from ...core.models import (
     WriteBackResult,
 )
 from ...core.trackfiles import TrackFiles
-from .. import album
+from .. import album, concerns
 from ..pipeline import Check, DeviceJob, Ops, snapshot
 
 
@@ -82,6 +88,8 @@ class Send(DeviceJob):
             )
         self.ip_rows, self.pl = album.plan_against(job, self.prep, ip.bdir, job.params.get("remove_missing", False))
         pl = self.pl
+        if job.params.get("auto") is True and (found := concerns.concerns(pl, self.prep.checks, self.prep.partial)):
+            return self._stop_for_review(ip, found)
         self.rebuild = not pl.get("partial") and (
             bool(job.params.get("rebuild")) or (pl["mode"] == "update" and not pl["album_id"])
         )
@@ -98,12 +106,30 @@ class Send(DeviceJob):
             self.say("nothing to change: the iPod already matches the folder")
             job.verdict = "PASS"
             await snapshot(self.manager, ip.bdir, ip)
-            return {"plan": pl, "ops": 0}
+            rep = self._prepared().rep
+            return {"plan": pl, "ops": 0, "album": rep["album"], "album_artist": rep["album_artist"]}
         for a in assets.values():
             if (audio := a.get("audio")) and await ip.afc.exists(audio[1]):
                 raise SyncError(f"permanent path already exists: {audio[1]}")
         self._say_sending(ops, assets)
         return Ops(ops, assets)
+
+    def _stop_for_review(self, ip: Ipod, found: list[Concern]) -> dict[str, object]:
+        """An import with something the owner should see: nothing is sent, and the import waits for the owner (the
+        verdict REVIEW) with what the review sheet shows, planned against this session's fresh backup."""
+        prep = self._prepared()
+        self.job.verdict = "REVIEW"
+        why = "; ".join(c["reason"] for c in found[:4]) + (f"; and {len(found) - 4} more" if len(found) > 4 else "")
+        self.say(f"not sent: this import needs you ({why})")
+        return {
+            "plan": self.pl,
+            "ops": 0,
+            "album": prep.rep["album"],
+            "album_artist": prep.rep["album_artist"],
+            "concerns": found,
+            "review": album.review(self.job, prep, self.pl, self.folder, ip.bdir.name, found),
+            "checks": {k: prep.checks.get(k) for k in ("flags", "notes")},
+        }
 
     def _prepared(self) -> album.Prepared:
         """The album as prepared: plan() has made sure of it (prepare leaves None only for plan to check again)."""

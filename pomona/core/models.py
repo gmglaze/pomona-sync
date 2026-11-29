@@ -271,6 +271,15 @@ class AlbumPlan(TypedDict):
     partial: NotRequired[int]  # a selection: how many songs it has (jobs.album.plan_against)
 
 
+class Concern(TypedDict):
+    """Something about an import that needs the owner before it is sent (jobs.concerns): what kind of thing it is,
+    a short reason the window shows, and the song it is about, if it is about one."""
+
+    code: str  # failed, not_ready, explicit, lyrics, flag, split, duplicate_numbers, check
+    reason: str
+    song: NotRequired[int]  # its track number
+
+
 # ---- Apple's catalogue -----------------------------------------------------------------------------------------------
 class CatalogQuery(TypedDict):
     """A numbered local track, as the catalogue matches it to Apple's songs (by title, length and number)."""
@@ -437,7 +446,7 @@ class JobView(TypedDict):
     kind: str
     title: str
     state: str  # queued, waiting, running, done, failed, cancelled
-    verdict: str | None  # PASS, CHECK, READY
+    verdict: str | None  # PASS, CHECK, READY, or REVIEW (an import stopped before sending: it needs the owner)
     error: str | None
     created: float
     started: float | None

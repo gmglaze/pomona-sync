@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 from urllib.parse import parse_qs, urlparse
 
-from . import config, jobs, library
+from . import config, imports, jobs, library
 from .core.models import JobView, JSONObject
 
 if TYPE_CHECKING:
@@ -65,7 +65,7 @@ def _plain_name(n) -> bool:
 
 def _paths_in(kind: str, body: dict) -> list:
     """The paths on disk a request names; each is checked (App.check_paths) before anything is queued or opened."""
-    if kind in ("preview", "send"):
+    if kind in ("preview", "send", "import"):
         folder, files = body.get("folder"), body.get("files")
         if not isinstance(folder, str):
             raise ValueError("folder must be a path")
@@ -147,6 +147,7 @@ class App:
             "pending_paths": pend,
             "fake": self.fake,
             "update": self.updater.view() if self.updater else None,
+            "attention": imports.attention(self.jobs),
         }
 
     def library(self) -> dict[str, object]:
@@ -180,10 +181,14 @@ class App:
             return cached
 
     def submit(self, kind: str, body: JSONObject, source: str | None = None) -> JobView:
-        """Queue a job the API offers; source (e.g. "automation") is shown after its title in Activity."""
+        """Queue a job the API offers; source (e.g. "automation") is shown after its title in Activity. An import is
+        what a drop or Import does: with "Import without review" on, a send that goes straight onto the iPod unless
+        something needs the owner (params auto, jobs/concerns.py); with it off, a preview for the review sheet."""
         J = jobs.Job
         what = _what(body)
-        if kind == "preview":
+        if kind == "import" and config.import_without_review():
+            j = J("send", f"Import {what}", {**body, "auto": True})
+        elif kind in ("preview", "import"):
             j = J("preview", f"Check {what}", body, device=False)
         elif kind == "send":
             j = J("send", f"Send {what}", body)
@@ -326,6 +331,7 @@ GET_ROUTES = {
     "/api/library": lambda app, q: Reply(200, app.library(), gz=True),
     "/api/settings": lambda app, q: Reply(200, _settings_view()),
     "/api/jobs": lambda app, q: Reply(200, [j.view() for j in reversed(app.jobs.list_jobs())][:50]),
+    "/api/imports": lambda app, q: Reply(200, imports.entries(app.jobs), gz=True),
 }
 
 
@@ -341,12 +347,16 @@ def _api_get(app: App, path: str, q: dict) -> Reply | None:
     if m:
         j = app.jobs.get_job(int(m.group(1)))
         return Reply(200, j.view(full=True)) if j else Reply(404, {"error": "no such job"})
+    m = re.fullmatch(r"/api/imports/(\d{8}_\d{6}_[0-9a-f]{6})", path)  # one import, by its job's uid (contract C2)
+    if m:
+        d = imports.detail(app.jobs, m.group(1))
+        return Reply(200, d, gz=True) if d else Reply(404, {"error": "no such import"})
     return None
 
 
 # POST /api/<kind>: each route gets the app and the request's JSON object (its paths already checked), and returns
-# a Reply. The job kinds go to App.submit.
-API_JOB_KINDS = ("preview", "send", "replace", "remove", "refresh", "flag_explicit", "fix_covers")
+# a Reply. The job kinds go to App.submit, and so does import (a send or a preview, as Settings say).
+API_JOB_KINDS = ("preview", "send", "import", "replace", "remove", "refresh", "flag_explicit", "fix_covers")
 
 
 def _post_job(app: App, body: dict, kind: str) -> Reply:
@@ -399,6 +409,7 @@ POST_ROUTES = {
     "pick": lambda app, body: Reply(200, {"path": app.pick(body.get("kind", "folder"))}),
     "open": _post_open,
     "reveal": _post_reveal,
+    "dismiss": lambda app, body: Reply(200, {"ok": imports.dismiss(app.jobs, body.get("uid"))}),
 }
 # Routes only another program may call: a second launch of Pomona sends no Origin. Any request carrying one (a web
 # page, even the window itself) is refused.
@@ -428,7 +439,8 @@ class Handler(BaseHTTPRequestHandler):
           2. the page and /static/ files need nothing more
           3. any other path outside /api/ is 404
           4. the token (X-Token, or ?t= for images), else 403
-          5. the route (GET_ROUTES, covers, job details); an unknown path is 404, an error in a route 500
+          5. the route (GET_ROUTES, covers, job details, import details); an unknown path is 404, an error in a
+             route 500
     POST  1. Host as above, else 421
           2. no Origin (a program) or this server's own, else 403
           3. the token in X-Token (never the query string), else 403

@@ -184,6 +184,29 @@ label.opt{display:flex;gap:9px;align-items:flex-start;padding:9px 0;color:var(--
 .spin.sm{width:11px;height:11px;border-width:2px}
 @media (prefers-reduced-motion: reduce){.spin{animation-duration:2.4s}}
 
+/* imports: the quiet line under the nav, the history, an attention toast */
+.impline{display:flex;flex-direction:column;gap:6px;padding:2px 10px;font-size:12px;color:var(--muted)}
+.impline .row{display:flex;align-items:center;gap:7px;min-width:0} .impline .grow{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;min-width:0}
+.impline .need{display:flex;align-items:center;gap:7px;color:var(--accent);cursor:pointer;font-weight:600} .impline .need:hover{text-decoration:underline}
+.impline svg{width:14px;height:14px}
+.imps{display:flex;flex-direction:column;gap:10px}
+.imp-row{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:10px 14px}
+.imp-row.att{border-color:color-mix(in srgb,var(--accent) 60%,transparent)}
+.imp-row .hd{display:flex;align-items:center;gap:12px;cursor:pointer;min-width:0}
+.imp-row .mini{width:40px;height:40px;border-radius:6px;flex:none;overflow:hidden;background:linear-gradient(150deg,var(--cov1),var(--cov2))}
+.imp-row .mini img{width:100%;height:100%;object-fit:cover;display:block}
+.imp-row .what{min-width:0;flex:1} .imp-row .what b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.imp-row .what small{display:block;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.imp-row .chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:flex-end}
+.imp-row .when{flex:none;min-width:130px;text-align:right}
+.imp-row .reasons{margin:8px 0 0 52px;color:var(--accentl);font-size:12.5px;display:flex;flex-direction:column;gap:2px}
+.imp-row .btns{display:flex;gap:8px;margin:8px 0 2px 52px}
+.imp-row .detail{margin:10px 0 2px 52px} .imp-row .detail .foot{margin-top:10px}
+.imp-row .path{word-break:break-all} .imp-row code{font:12px Consolas,"Cascadia Mono",monospace;color:var(--codetext)}
+.imp-row pre{background:var(--code);border:1px solid var(--codeline);border-radius:9px;padding:10px 12px;margin:8px 0 0;max-height:220px;overflow:auto;font:12px/1.5 Consolas,"Cascadia Mono",monospace;color:var(--codetext);white-space:pre-wrap}
+.toast.warn{border-color:var(--accent)} .toast.click{cursor:pointer} .toast.click:hover{background:var(--hover)}
+.why-list{margin:4px 0 0;padding-left:18px}
+
 /* waiting for the iPod, and the unplug line in the device card */
 .cnt.held{display:inline-flex;align-items:center;gap:6px;color:var(--accent);font-variant-numeric:tabular-nums}
 .pausemark{display:inline-block;width:8px;height:10px;border-left:3px solid currentColor;border-right:3px solid currentColor;box-sizing:border-box;flex:none}
