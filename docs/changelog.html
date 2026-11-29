@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<!-- The changelog. Add each new change as one li element at the top of the list under Unreleased (the ul with id unreleased-list), in plain HTML: code for code, a for links, no em or en dashes. A release moves those entries under a new version heading (an h2 with id v1.2.0, say) and leaves Unreleased empty. In a session with several agents only the coordinating session edits this file. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Changelog: Pomona docs</title>
+<style>
+/* Shared by every page in docs/ (tests/test_docs.py checks that the block is the same on each). */
+:root{--navy:#102A43;--navy2:#1B3A5C;--slate:#627D98;--slate2:#9FB3C8;--line:#D9E2EC;--tint:#F0F4F8;
+  --amber:#E8A33D;--amber2:#F7D9A8;--amber-ink:#8A5A0B;--green:#2E7D5B;--teal:#1B7F79;--red:#C0392B;--ink:#1F2A37}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:70px}
+body{margin:0;background:#fff;color:var(--ink);font:16.5px/1.6 Calibri,Carlito,"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif}
+h1,h2,h3,h4{font-family:Cambria,Caladea,Georgia,"Times New Roman",serif;color:var(--navy);line-height:1.25}
+a{color:var(--teal)} a:hover{color:var(--navy)}
+.wrap{max-width:1060px;margin:0 auto;padding:0 28px}
+/* top nav */
+.topnav{position:sticky;top:0;z-index:10;background:var(--navy);border-bottom:3px solid var(--amber)}
+.topnav .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-height:54px;padding-top:4px;padding-bottom:4px}
+.topnav .brand{color:#fff;text-decoration:none;font:700 19px Cambria,Caladea,Georgia,serif;margin-right:16px}
+.topnav .brand span{color:var(--amber)}
+.topnav .page{color:#C9D6E3;text-decoration:none;font-size:15px;padding:5px 10px;border-radius:6px}
+.topnav .page:hover{color:#fff;background:rgba(255,255,255,.10)}
+.topnav .page[aria-current="page"]{color:var(--navy);background:var(--amber);font-weight:700}
+/* page header */
+.hero{background:linear-gradient(180deg,var(--navy2),var(--navy));padding:34px 0 30px}
+.hero .eyebrow{margin:0 0 8px;color:var(--amber);font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.hero h1{margin:0 0 10px;color:#fff;font-size:38px}
+.hero .lede{margin:0;max-width:52em;color:#C9D6E3;font-size:18px}
+.hero .lede code{background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.18);color:#fff}
+main{padding:26px 28px 34px}
+h2{margin:44px 0 12px;padding-top:14px;border-top:1px solid var(--line);font-size:29px}
+h3{margin:28px 0 8px;font-size:21px}
+h4{margin:18px 0 6px;font-size:17px}
+p,li{max-width:58em}
+ul,ol{padding-left:24px}
+li{margin:4px 0}
+li>ul,li>ol{margin:4px 0}
+.muted{color:var(--slate)}
+.small{font-size:14.5px}
+/* code */
+code{font:.86em/1.4 Consolas,"Cascadia Mono",Menlo,"DejaVu Sans Mono",monospace;background:var(--tint);border:1px solid var(--line);
+  border-radius:4px;padding:1px 5px;color:var(--navy);overflow-wrap:anywhere}
+pre{margin:12px 0 16px;padding:14px 18px;overflow-x:auto;background:var(--navy);color:#E8EFF6;border-radius:10px;
+  font:13.5px/1.55 Consolas,"Cascadia Mono",Menlo,"DejaVu Sans Mono",monospace}
+pre code{background:none;border:0;padding:0;color:inherit;font:inherit;overflow-wrap:normal}
+pre .c{color:var(--slate2)}
+pre .k{color:var(--amber)}
+/* tables */
+.tablewrap{overflow-x:auto;margin:12px 0 18px}
+table{width:100%;border-collapse:collapse;font-size:15px;line-height:1.45}
+th{padding:8px 10px;background:var(--navy);color:#fff;text-align:left;font-weight:700;vertical-align:bottom}
+td{padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+tbody tr:nth-child(even) td{background:var(--tint)}
+td.n,th.n{width:2.6em;text-align:center;color:var(--slate);font-weight:700}
+td code,th code{font-size:.84em}
+table.kv td:first-child{white-space:nowrap;font-weight:700;color:var(--navy)}
+/* contents */
+.toc{margin:0 0 8px;padding:14px 22px 10px;background:var(--tint);border:1px solid var(--line);border-radius:12px}
+.toc h2{margin:0 0 4px;padding:0;border:0;font-size:17px;letter-spacing:.04em;text-transform:uppercase;color:var(--slate)}
+.toc ol{margin:6px 0 4px;padding-left:22px;columns:2;column-gap:40px}
+.toc li{margin:0 0 3px;break-inside:avoid}
+.toc a{text-decoration:none;color:var(--navy)} .toc a:hover{color:var(--teal);text-decoration:underline}
+/* cards and callouts */
+.card{margin:14px 0;padding:14px 20px;background:#fff;border:1px solid var(--line);border-radius:12px}
+.card>h3:first-child,.card>h4:first-child{margin-top:4px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px;margin:14px 0}
+.grid .card{margin:0}
+.grid .card h3{margin:2px 0 6px;font-size:19px}
+.grid .card p{margin:0}
+a.card{display:block;color:var(--ink);text-decoration:none}
+a.card:hover{color:var(--ink);border-color:var(--amber);box-shadow:0 4px 14px rgba(16,42,67,.10)}
+a.card h3{color:var(--navy)}
+.bar{border-left:5px solid var(--amber)}
+.callout{margin:16px 0;padding:11px 18px 12px;background:#fff;border:1px solid var(--line);border-left:5px solid var(--teal);border-radius:8px}
+.callout>:first-child{margin-top:0} .callout>:last-child{margin-bottom:0}
+.callout .label{display:block;margin-bottom:3px;font-size:12.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--teal)}
+.callout.invariant,.callout.warn{border-left-color:var(--red)}
+.callout.invariant .label,.callout.warn .label{color:var(--red)}
+.callout.decision{border-left-color:var(--amber)}
+.callout.decision .label{color:var(--amber-ink)}
+.callout.ok{border-left-color:var(--green)}
+.callout.ok .label{color:var(--green)}
+/* the invariants, as a numbered list of red-bar cards */
+ol.invariants{list-style:none;padding:0;counter-reset:inv}
+ol.invariants>li{position:relative;max-width:none;margin:10px 0;padding:10px 16px 10px 58px;background:#fff;border:1px solid var(--line);
+  border-left:5px solid var(--red);border-radius:8px;counter-increment:inv}
+ol.invariants>li::before{content:counter(inv);position:absolute;left:14px;top:10px;width:28px;height:28px;border-radius:50%;
+  background:var(--navy);color:var(--amber);font:700 14px/28px Calibri,Carlito,sans-serif;text-align:center}
+/* numbered steps */
+.step{position:relative;margin:12px 0;padding:10px 18px 10px 64px;background:#fff;border:1px solid var(--line);border-radius:12px}
+.step>.num{position:absolute;left:16px;top:12px;width:32px;height:32px;border-radius:50%;background:var(--navy);color:var(--amber);
+  font:700 16px/32px Calibri,Carlito,sans-serif;text-align:center}
+.step>h3{margin:4px 0 6px;font-size:19px}
+.step>ul{margin:6px 0}
+/* contracts */
+.contract{margin:16px 0;padding:12px 20px 12px;background:#fff;border:1px solid var(--line);border-left:5px solid var(--navy);border-radius:10px}
+.contract>h3{margin:4px 0 8px}
+.tag{display:inline-block;min-width:2.6em;margin-right:8px;padding:1px 8px;border-radius:12px;background:var(--navy);color:var(--amber);
+  font:700 14px/1.6 Calibri,Carlito,sans-serif;text-align:center;vertical-align:2px}
+.pill{display:inline-block;padding:0 8px;border-radius:10px;font-size:13px;font-weight:700;line-height:1.7}
+.pill.ok{background:#E3F1EA;color:var(--green)} .pill.warn{background:#F8E1DE;color:var(--red)}
+.pill.info{background:#E0F0EF;color:var(--teal)} .pill.amber{background:var(--amber2);color:var(--amber-ink)}
+/* diagrams */
+figure.diagram{margin:18px 0 22px;padding:14px 14px 10px;background:#fff;border:1px solid var(--line);border-radius:12px}
+figure.diagram svg{display:block;width:100%;height:auto}
+figure.diagram figcaption{margin-top:8px;color:var(--slate);font-size:14.5px}
+.dg text{font-family:Calibri,Carlito,"Segoe UI",Arial,sans-serif;font-size:13px;fill:var(--navy)}
+.dg .h{font-family:Cambria,Caladea,Georgia,serif;font-size:15px;font-weight:700}
+.dg .b{font-weight:700}
+.dg .s{font-size:11.5px;fill:var(--slate)}
+.dg .m{font-family:Consolas,"Cascadia Mono",Menlo,"DejaVu Sans Mono",monospace;font-size:11px}
+.dg .w{fill:#fff} .dg .wa{fill:var(--amber)} .dg .ws{fill:var(--slate2)}
+.dg .r{fill:var(--red)} .dg .g{fill:var(--green)} .dg .tl{fill:var(--teal)} .dg .am{fill:var(--amber-ink)}
+.dg .bx{fill:#fff;stroke:var(--slate2);stroke-width:1.2}
+.dg .bx.tint{fill:var(--tint)} .dg .bx.navy{fill:var(--navy);stroke:var(--navy)}
+.dg .bx.amber{fill:#FDF3E1;stroke:var(--amber)} .dg .bx.red{fill:#FBECEA;stroke:var(--red)}
+.dg .bx.green{fill:#E8F3EE;stroke:var(--green)} .dg .bx.teal{fill:#E5F2F1;stroke:var(--teal)}
+.dg .lane{fill:var(--tint);stroke:none} .dg .lane2{fill:#fff;stroke:var(--line)}
+.dg .ln{fill:none;stroke:var(--slate);stroke-width:1.5}
+.dg .ln.dash{stroke-dasharray:5 4} .dg .ln.thin{stroke-width:1}
+.dg .ln.navy{stroke:var(--navy);stroke-width:2} .dg .ln.amber{stroke:var(--amber);stroke-width:2.2}
+.dg .ln.red{stroke:var(--red)} .dg .ln.green{stroke:var(--green)} .dg .ln.teal{stroke:var(--teal)}
+.dg .life{stroke:var(--slate2);stroke-width:1.5;stroke-dasharray:4 4}
+.dg .dot{fill:var(--navy)} .dg .dot.amber{fill:var(--amber)}
+.dg .ah{fill:var(--slate)} .dg .ah.red{fill:var(--red)} .dg .ah.green{fill:var(--green)} .dg .ah.teal{fill:var(--teal)}
+.dg .ah.navy{fill:var(--navy)} .dg .ah.amber{fill:var(--amber)}
+/* details */
+details{margin:14px 0;padding:10px 18px;background:#fff;border:1px solid var(--line);border-radius:10px}
+details[open]{padding-bottom:14px}
+summary{cursor:pointer;color:var(--navy);font-weight:700}
+dl.defs{margin:10px 0}
+dl.defs dt{margin-top:10px;font-weight:700;color:var(--navy)}
+dl.defs dd{margin:2px 0 0 22px;max-width:56em}
+/* changelog */
+.sub{margin:20px 0 4px;font-weight:700;color:var(--navy)}
+ul.entries>li{margin:7px 0}
+/* footer */
+.foot{margin-top:20px;padding:18px 28px 30px;border-top:1px solid var(--line);color:var(--slate);font-size:14.5px}
+.foot p{margin:4px 0}
+@media (max-width:760px){.toc ol{columns:1} .hero h1{font-size:30px} main{padding:20px 18px}}
+@media print{
+  .topnav{display:none} .hero{background:none;padding:10px 0} .hero h1{color:var(--navy)} .hero .lede{color:var(--ink)}
+  pre{background:var(--tint);color:var(--navy);border:1px solid var(--line)} a{color:inherit}
+  h2,h3,.card,.callout,.step,figure.diagram,ol.invariants>li{break-inside:avoid}
+}
+</style>
+</head>
+<body>
+<nav class="topnav" aria-label="Pomona docs">
+<div class="wrap">
+<a class="brand" href="index.html">Pomona <span>docs</span></a>
+<a class="page" href="index.html">Home</a>
+<a class="page" href="architecture.html">Architecture</a>
+<a class="page" href="testing.html">Testing</a>
+<a class="page" href="releasing.html">Releasing</a>
+<a class="page" href="contributing.html">Contributing</a>
+<a class="page" href="privacy.html">Privacy</a>
+<a class="page" href="changelog.html" aria-current="page">Changelog</a>
+<a class="page" href="third-party-notices.html">Third-party notices</a>
+</div>
+</nav>
+<header class="hero">
+<div class="wrap">
+<p class="eyebrow">Pomona developer docs</p>
+<h1>Changelog</h1>
+<p class="lede">What changed in each version of Pomona, newest first: what a user notices in plain words, and the lines starting "Development:" for changes only developers see.</p>
+</div>
+</header>
+<main class="wrap">
+<nav class="toc" aria-label="On this page">
+<h2>On this page</h2>
+<ol>
+<li><a href="#unreleased">Unreleased</a></li>
+<li><a href="#v1.1.0">1.1.0 (on staging as 1.1.0-rc.1, 28 Nov 2026)</a></li>
+<li><a href="#v1.0.0">1.0.0 (27 Nov 2026)</a></li>
+</ol>
+</nav>
+<h2 id="unreleased">Unreleased</h2>
+<ul class="entries" id="unreleased-list">
+<li>On the command line, <code>flag-explicit</code>, <code>fix-covers</code>, <code>set-cover</code> and <code>renumber</code> are dry runs unless <code>--yes</code>, like
+every other command that changes the iPod or your files: without it they list what they would change, from the
+iPod's last read.</li>
+<li>A send reads each MP3 3 times instead of 10 to 11 (a preview once, a replace 3 times): the checks, the cleaner, the
+plan and the upload share one read, and the write-back still re-reads each source to catch changes. Peak memory
+for a large album is about one copy of it (at most 512 MiB) instead of two.</li>
+<li>Uploads to the iPod come from memory or are streamed in 4 MiB pieces, never read whole inside the device session.</li>
+<li>The catalogue and lyrics rate limits hold across threads (a lock and a monotonic clock), so two previews at once
+can't both send inside the gap.</li>
+<li>A damaged catalogue or lyrics cache entry is looked up again instead of failing the send or preview (before, a cut
+off lyrics cache file failed every send and preview for up to 30 days); cache entries are written crash-safe.</li>
+<li>Long file work in a device job (database pulls, write-back, a replace's checks, your cover images) runs off the
+event loop; the sync session no longer calls the deprecated <code>asyncio.get_event_loop()</code>.</li>
+<li>Development: docs/ARCHITECTURE.md (the layers, a send's data flow from folder to iPod, the sync protocol in
+summary, the invariants, the shared contracts and where state lives), CONTRIBUTING.md (the ground rules,
+condensed) and docs/TESTING.md (the suite and its fixtures, the device simulator and what it assumes, the strict
+xfails, the coverage gate), linked from README's "Develop". A test ties the inbox's job kinds to the API's.</li>
+<li>Development: CI's lint job runs mypy, strict on <code>pomona/core</code> and with mypy's default checks on the rest of the
+app (settings in <code>pyproject.toml</code>, mypy pinned in <code>requirements-dev.txt</code>). The data that passes between modules
+(folder tracks, iPod rows, plan actions, catalogue and lyrics results, the job view and others) is described once,
+as TypedDicts in <code>pomona/core/models.py</code>. Nothing changes at run time or in the JSON the window, the reports and
+the inbox receive.</li>
+<li>app.log names the module that wrote each line, and now records errors that used to pass in silence: a job that
+stops, a failed write-back, a cover that couldn't be fetched, a damaged APEv2 block left in a cleaned copy, an
+unreadable settings file, an inbox request file that couldn't be removed. Each job's report records the version of
+Pomona that ran it (<code>app_version</code>).</li>
+<li>Development: blind <code>except Exception</code> (BLE001), try/except/pass (S110) and SIM105 are on, with no file excused;
+every catch-all left says why on its line. A test checks that no log line carries the API token. 934 tests,
+coverage 93%.</li>
+<li>An update whose signature can't be right (a key this copy doesn't trust, or signed for another file or release) is
+refused before its installer is downloaded, and a download that failed its checksum or signature isn't fetched
+again until the release's files change. Before, such a release was downloaded in full every few minutes.</li>
+<li>A send now runs Apple's catalogue check, the lyrics screen and the tag cleaning before it connects to the iPod, so
+the iPod's connection isn't held while they run, and their lines come before "backup saved" in the job's log. A
+send that can't be prepared (a selected file missing, tags the cleaner refuses) stops before connecting, without
+taking a backup. A folder without a genre still gets the artist's usual genre as the iPod has it now.</li>
+<li>Development: <code>pomona/jobs.py</code> is now the <code>pomona/jobs/</code> package: the queue (<code>manager.py</code>), one device pipeline every
+iPod job runs through (back up, plan, send, read back, snapshot, check the anchor and the job's own checks;
+<code>pipeline.py</code>), and a small module per kind of job (<code>kinds/</code>). No function in it is above complexity 15 (the worst
+was 84), and no file is excused from the complexity rule any more. 883 tests, coverage 92.1%.</li>
+<li>The album check no longer crashes on a folder whose tracks carry different album names (KeyError 'collection')
+or on an unnumbered track whose lyrics have strong words (TypeError); the cleaner's own message, naming the
+problem, is what you see. A POST to the local API counts only on a path starting with /api/ (before, /api_settings
+acted as /api/settings; Host, Origin and the token were still required).</li>
+<li>Development: the longest functions are split into named steps, and nothing Pomona does changes. The command line
+has one function per subcommand. The local API makes every check (Host, Origin, token, body size, paths) in one
+place before a route runs, and its routes sit in two tables. The tag cleaner, the album decisions, the sync
+planner, the catalogue lookup and the window's start-up each read as a list of their steps. Ruff's complexity rule
+(C90) is on, at most 15; jobs.py is excused until its split lands. 863 tests, coverage 91.6%.</li>
+<li>Release candidates can be signed automatically with a separate staging key, which only copies on the staging
+channel trust and only for release candidates; releases still need the maintainer's approval and the release
+key. The signing step refuses a key that doesn't fit the tag.</li>
+<li>Development: the code is reformatted once with ruff format (line length 120), and <code>.git-blame-ignore-revs</code> lets
+<code>git blame</code> skip that commit. Lint is widened to ruff E, W, F, B, I, UP, RUF, SIM, PLE, PLW, ASYNC, PGH, PIE, T10
+and LOG, and CI also runs <code>ruff format --check</code>. Pre-commit hooks run ruff, ruff format and the privacy scan
+(README, "Develop"). The unused <code>tagclean.STRIP</code> list is gone. New tests cover the fix_covers fallback to Apple's
+cover, the <code>/api/art</code> cover file, the Settings switches and the <code>ui</code> and <code>serve</code> commands: 736 tests, coverage 90.5%.</li>
+<li>Updates are signed. An installed copy runs only an installer signed with the maintainer's release key (minisign),
+checked when it is downloaded and again right before it runs, as well as against its published SHA-256. Each
+release waits as a draft until the maintainer approves its signing on GitHub, so nothing is offered before then.
+Builds before this one take this release without a signature; from this one on, every update needs it.</li>
+<li>A file ending in two ID3v1 blocks (some tools leave an empty one in front of the one they add) no longer stops
+the send with "audio changed during tagging". Both count as tags, and the cleaned copy drops them all.</li>
+<li>An automation inbox, off until you turn on "Accept automation requests" in Settings. A script or agent that can
+reach Pomona's data folder but not its local API (Claude's shell on this PC, for one) can send jobs as files and
+read the outcome. Each request gets the API's own checks (this run's token, job kinds only, your music folders
+only, at most 10 minutes old), runs once and is marked "(automation)" in Activity. tools/pomona_inbox.py sends
+one and waits for the result.</li>
+<li>Sending a CLEAN version over its explicit original (or back) always re-sends the audio, even when the two
+files are the same size. A clean edit re-encoded at the same bit rate can be, and before this the explicit audio
+could have stayed on the iPod under the CLEAN title. (rc.3 also asked a same-size song to have the same length,
+which split renumbered songs that iTunes had synced into an add and a remove, losing their plays: their lengths on
+the iPod can be seconds off. rc.5 drops that; a preview caught it before anything was sent.)</li>
+<li>Mark explicit and Fix covers leave alone the songs this computer didn't sync (bought or added on the iPod), and
+say how many. Before, Mark explicit sent them with an id that names no song and read CHECK on every run.</li>
+<li>Fake mode (POMONA_FAKE=1) works without a backup in a source checkout: a simulated iPod with a few made-up albums
+stands in, and changes apply. With a real backup it still imitates that iPod and changes nothing. An installed
+build never loads the simulator.</li>
+<li>Development: a device simulator (tests/sim) built from a real iPod touch's database schema. Every device job
+(refresh, send, replace, remove, renumber, fix_covers, flag_explicit) and the command line now run end to end in
+CI and must reach PASS, and the checks that stop a job before it writes are tested too. Of the four problems it
+found, two are fixed (above), one is closed for the clean-edit case that matters (above), and the staging cleanup
+and the cover reader's connection wait for the device session work. 630 tests; coverage 89%, gate raised to 85%.</li>
+<li>Cover art from Apple's catalogue is fetched only from https addresses.</li>
+<li>Python 3.12 is now the lowest supported version for running from source (Pomona.bat checks it).</li>
+<li>Development: every GitHub Action is pinned to a commit, and each CI job gets only the permissions it needs; only
+the release job may write. The installer is built only from a hashed lock file (requirements-lock.txt, Windows,
+Python 3.12), with Inno Setup 6.7.4 pinned by SHA-256, and CI's Windows build installs the same lock on every push.
+CI adds CodeQL (Python and JavaScript), bandit and pip-audit, and runs the tests on Python 3.12 and 3.13 on
+Windows and Linux. Dependabot proposes weekly grouped updates.</li>
+<li>The window gets the API token in its address fragment (#t=), which is never sent to the server; the token is in
+no page or log any more (defect 2). Every response sends a strict Content-Security-Policy: scripts only from the
+app's own files, no inline script, event handlers or eval, images only from the app or data: URLs, no framing
+(defect 7). Inline style attributes are still allowed (the song list positions its rows with them).</li>
+<li>The API uses files and folders only inside your music folders (<code>library_roots</code> in rules.json, or your Music
+folder), or ones you picked, dropped on the window or on the shortcut in this run. Anything else is refused with
+a message naming the folder.</li>
+<li>An MP3 whose stray bytes before the audio happen to look like a frame header is now read correctly: the reader
+only locks on where a second frame follows. Before, such a file could reach the iPod with the wrong format,
+sample rate and channel count.</li>
+<li>Development: unit tests for the engine's pure logic (rustunes' signing vectors, synthetic MP3s for every frame
+layout built by tools/make_fixtures.py, catalogue and lyrics responses shaped like the real ones, album decisions,
+tag-cleaner and write-back edges, the sync planner's pairing rules). 541 tests; coverage 66%, gate raised to 60%.</li>
+</ul>
+<h2 id="v1.1.0">1.1.0 (on staging as 1.1.0-rc.1, 28 Nov 2026)</h2>
+<p>Development: every push now runs ruff, the tests with a coverage gate (55%, up from 31% before these fixes, raised at each review gate),
+and the full Windows build with the exe's selfcheck, so a module the build leaves out shows up before a release.
+The release and the check share tools/build_exe.py, which lists the core modules itself.
+The engine is now a real subpackage, <code>pomona.core</code> (<code>from pomona.core import plan</code>), instead of flat modules
+found through a sys.path insert, so its module names can't clash with other installed packages.</p>
+<ul class="entries">
+<li>A title whose only change is a space removed from the end now reaches the iPod; before, the update was
+skipped and the album's send ended with CHECK.</li>
+</ul>
+<p class="sub">Fixes from the 27 Nov code review (see tests/test_regressions.py):</p>
+<ul class="entries">
+<li>The local API only answers requests addressed to its own name (127.0.0.1 or localhost and its port), so a web
+page that points its own domain at your computer (DNS rebinding) can't read the window or use the API, and a
+POST from any other page's origin is refused (defect 2). Every response sends security headers, so no other page
+can frame the window (defect 7). Settings are checked before they're saved (the theme is one of the five), and
+the page never shows a stored value as markup (defect 4). Request bodies are capped at 1 MB.</li>
+<li><code>pomona serve</code> uses a random port unless --port is given; the port and token are in app.port.</li>
+<li>Tag backups are never overwritten and restore exactly (defects 1 and 6). Every job has its own id, so two
+albums dropped together no longer share a backup, report or working folder. A job's old tags go to
+reports\tag_backups\&lt;job id&gt;\, one subfolder per album folder, with a manifest of every file and its SHA-256
+before and after. New command: <code>pomona restore-tags &lt;job id | backup folder | music folder&gt; [--only FILE]
+[--yes]</code>, a dry run unless --yes, which refuses any file that changed since its write-back (<code>--into FOLDER</code>
+restores a backup made by 1.0.0).</li>
+<li>Your MP3s are never left half-written: each tag write-back goes to a temporary file beside the original and is
+swapped in, retried if another program has the file open for a moment. If a write fails part-way, the files
+already done are listed and stay restorable. The app's own files (settings, rules, the job queue, reports, the
+cover-id counter) are written the same way.</li>
+<li>A rules.json that doesn't parse (one stray comma) is no longer silently ignored and then erased (defect 5): the
+window says so, a copy is kept as rules.json.bad, and Settings won't write over it until it's fixed.</li>
+<li>The job worker can't be stopped by one bad job any more: an unknown job kind is refused when it is queued, an
+old queue.json entry the app can't read is skipped, and an error outside a job is logged while the queue
+carries on (defect 3). The job list is read through a locked copy, so the window's status poll can no longer
+fail while jobs are being added (defect 8). Finished jobs beyond the newest 200 are dropped from memory.</li>
+<li>A job's working copies are removed when it ends, including a full copy of every album sent, unless a failed
+write-back still needs them. The "is iTunes open?" check is kept for 5 seconds instead of starting a Windows
+process on every status poll.</li>
+</ul>
+<h2 id="v1.0.0">1.0.0 (27 Nov 2026)</h2>
+<p>First public version, renamed from its working title. Promoted from 1.0.0-rc.7, which ran on the maintainer's
+PC (self-updated from rc.5, read a 12,800-song library with PASS).</p>
+<p class="sub">1.0.0-rc.7 (rc.6 was built but not published: its smoke test looked for the selfcheck report in the wrong folder):</p>
+<ul class="entries">
+<li>The full version (for example v1.0.0-rc.6) shows under the name in the sidebar and in app.log.</li>
+<li>A smaller build: libraries the app never loads (video codecs, an interactive Python shell and its code-completion
+data) are left out, so the installer is smaller and updates install faster. The release build now runs
+<code>Pomona.exe selfcheck</code>, which imports everything the app needs, and refuses to publish a build that misses one.</li>
+</ul>
+<p>1.0.0-rc.5: the same code as rc.4, published so an installed rc.4 can prove that it updates itself.</p>
+<p class="sub">New in 1.0.0-rc.4:</p>
+<ul class="entries">
+<li>Automatic updates from GitHub Releases: checked at start-up and then every 4 hours (production) or 5 minutes
+(staging), downloaded in the background and verified against the published SHA-256, installed silently at the next
+start-up or when you click the update button. Never during a sync. Settings: release channel, how often to check,
+Check now.</li>
+<li>Each release publishes Pomona-Setup.exe.sha256 next to the installer; each build knows its full version.</li>
+</ul>
+<p class="sub">Staging fixes in 1.0.0-rc.3:</p>
+<ul class="entries">
+<li>rc.2 would not start (a window set-up function was deleted by mistake). Restored, and two new checks would have
+caught it: a code check in CI for undefined names, and a test that starts the window code with a stand-in for pywebview.</li>
+</ul>
+<p class="sub">Staging fixes in 1.0.0-rc.2:</p>
+<ul class="entries">
+<li>Drag and drop no longer freezes the installed window: only the drop itself is handed to the desktop shell, from the
+drop overlay, instead of every drag event with the whole page attached. The overlay hides itself if a drag ends
+outside the window, and Esc closes it. It now says "Drop album folders or songs here".</li>
+<li>The installer recognises the Microsoft Store versions of iTunes and Apple Devices.</li>
+<li>Closing the window ends the app (nothing keeps running in the background).</li>
+<li>app.log records pywebview's messages, uncaught errors, slow requests and start-up details.</li>
+</ul>
+<ul class="entries">
+<li>Album sync without iTunes, in one pass: add, fix tags in place, replace audio (keeping date added and plays),
+remove; split albums rebuilt as one; partial selections leave the album's other songs alone.</li>
+<li>Tag policy v2 (an allowlist): the supported set is always populated, everything else removed; lyrics, composer
+and sort fields kept when present; untagged files filled from their filenames; covers at most 600x600.</li>
+<li>Explicit and clean handling: EXPLICIT / CLEAN in title and filename, the device's E flag, clean edits replace
+explicit originals as real audio swaps.</li>
+<li>Apple catalogue check, missing covers, the lyrics word-count screen.</li>
+<li>Window: Albums, Songs (track number column, small covers, remembered sort), Recently Added, Needs attention,
+Import (songs or album folders), multi-select drag and drop, Activity with live song counts, themed title bar,
+its own taskbar identity.</li>
+<li>Job queue that waits for the device and survives restarts; cancel queued jobs.</li>
+<li>Command line: status, list, preview, send, replace, remove, audit, fix-tags, flag-explicit, fix-covers,
+set-cover, renumber, remove-duplicates; local API (<code>pomona serve</code>).</li>
+<li>User data, rule overrides and settings in <code>%LOCALAPPDATA%\Pomona</code>; defaults in <code>pomona/default_rules.json</code>.</li>
+</ul>
+</main>
+<footer class="foot wrap">
+<p>Last changed 28 Nov 2026, describing the code on <code>stage</code> at 988cc6d. These pages are plain HTML: open them in a browser (github.com shows .html files as source).</p>
+</footer>
+</body>
+</html>

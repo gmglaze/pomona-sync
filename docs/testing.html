@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Testing Pomona: Pomona docs</title>
+<style>
+/* Shared by every page in docs/ (tests/test_docs.py checks that the block is the same on each). */
+:root{--navy:#102A43;--navy2:#1B3A5C;--slate:#627D98;--slate2:#9FB3C8;--line:#D9E2EC;--tint:#F0F4F8;
+  --amber:#E8A33D;--amber2:#F7D9A8;--amber-ink:#8A5A0B;--green:#2E7D5B;--teal:#1B7F79;--red:#C0392B;--ink:#1F2A37}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:70px}
+body{margin:0;background:#fff;color:var(--ink);font:16.5px/1.6 Calibri,Carlito,"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif}
+h1,h2,h3,h4{font-family:Cambria,Caladea,Georgia,"Times New Roman",serif;color:var(--navy);line-height:1.25}
+a{color:var(--teal)} a:hover{color:var(--navy)}
+.wrap{max-width:1060px;margin:0 auto;padding:0 28px}
+/* top nav */
+.topnav{position:sticky;top:0;z-index:10;background:var(--navy);border-bottom:3px solid var(--amber)}
+.topnav .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-height:54px;padding-top:4px;padding-bottom:4px}
+.topnav .brand{color:#fff;text-decoration:none;font:700 19px Cambria,Caladea,Georgia,serif;margin-right:16px}
+.topnav .brand span{color:var(--amber)}
+.topnav .page{color:#C9D6E3;text-decoration:none;font-size:15px;padding:5px 10px;border-radius:6px}
+.topnav .page:hover{color:#fff;background:rgba(255,255,255,.10)}
+.topnav .page[aria-current="page"]{color:var(--navy);background:var(--amber);font-weight:700}
+/* page header */
+.hero{background:linear-gradient(180deg,var(--navy2),var(--navy));padding:34px 0 30px}
+.hero .eyebrow{margin:0 0 8px;color:var(--amber);font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.hero h1{margin:0 0 10px;color:#fff;font-size:38px}
+.hero .lede{margin:0;max-width:52em;color:#C9D6E3;font-size:18px}
+.hero .lede code{background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.18);color:#fff}
+main{padding:26px 28px 34px}
+h2{margin:44px 0 12px;padding-top:14px;border-top:1px solid var(--line);font-size:29px}
+h3{margin:28px 0 8px;font-size:21px}
+h4{margin:18px 0 6px;font-size:17px}
+p,li{max-width:58em}
+ul,ol{padding-left:24px}
+li{margin:4px 0}
+li>ul,li>ol{margin:4px 0}
+.muted{color:var(--slate)}
+.small{font-size:14.5px}
+/* code */
+code{font:.86em/1.4 Consolas,"Cascadia Mono",Menlo,"DejaVu Sans Mono",monospace;background:var(--tint);border:1px solid var(--line);
+  border-radius:4px;padding:1px 5px;color:var(--navy);overflow-wrap:anywhere}
+pre{margin:12px 0 16px;padding:14px 18px;overflow-x:auto;background:var(--navy);color:#E8EFF6;border-radius:10px;
+  font:13.5px/1.55 Consolas,"Cascadia Mono",Menlo,"DejaVu Sans Mono",monospace}
+pre code{background:none;border:0;padding:0;color:inherit;font:inherit;overflow-wrap:normal}
+pre .c{color:var(--slate2)}
+pre .k{color:var(--amber)}
+/* tables */
+.tablewrap{overflow-x:auto;margin:12px 0 18px}
+table{width:100%;border-collapse:collapse;font-size:15px;line-height:1.45}
+th{padding:8px 10px;background:var(--navy);color:#fff;text-align:left;font-weight:700;vertical-align:bottom}
+td{padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+tbody tr:nth-child(even) td{background:var(--tint)}
+td.n,th.n{width:2.6em;text-align:center;color:var(--slate);font-weight:700}
+td code,th code{font-size:.84em}
+table.kv td:first-child{white-space:nowrap;font-weight:700;color:var(--navy)}
+/* contents */
+.toc{margin:0 0 8px;padding:14px 22px 10px;background:var(--tint);border:1px solid var(--line);border-radius:12px}
+.toc h2{margin:0 0 4px;padding:0;border:0;font-size:17px;letter-spacing:.04em;text-transform:uppercase;color:var(--slate)}
+.toc ol{margin:6px 0 4px;padding-left:22px;columns:2;column-gap:40px}
+.toc li{margin:0 0 3px;break-inside:avoid}
+.toc a{text-decoration:none;color:var(--navy)} .toc a:hover{color:var(--teal);text-decoration:underline}
+/* cards and callouts */
+.card{margin:14px 0;padding:14px 20px;background:#fff;border:1px solid var(--line);border-radius:12px}
+.card>h3:first-child,.card>h4:first-child{margin-top:4px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px;margin:14px 0}
+.grid .card{margin:0}
+.grid .card h3{margin:2px 0 6px;font-size:19px}
+.grid .card p{margin:0}
+a.card{display:block;color:var(--ink);text-decoration:none}
+a.card:hover{color:var(--ink);border-color:var(--amber);box-shadow:0 4px 14px rgba(16,42,67,.10)}
+a.card h3{color:var(--navy)}
+.bar{border-left:5px solid var(--amber)}
+.callout{margin:16px 0;padding:11px 18px 12px;background:#fff;border:1px solid var(--line);border-left:5px solid var(--teal);border-radius:8px}
+.callout>:first-child{margin-top:0} .callout>:last-child{margin-bottom:0}
+.callout .label{display:block;margin-bottom:3px;font-size:12.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--teal)}
+.callout.invariant,.callout.warn{border-left-color:var(--red)}
+.callout.invariant .label,.callout.warn .label{color:var(--red)}
+.callout.decision{border-left-color:var(--amber)}
+.callout.decision .label{color:var(--amber-ink)}
+.callout.ok{border-left-color:var(--green)}
+.callout.ok .label{color:var(--green)}
+/* the invariants, as a numbered list of red-bar cards */
+ol.invariants{list-style:none;padding:0;counter-reset:inv}
+ol.invariants>li{position:relative;max-width:none;margin:10px 0;padding:10px 16px 10px 58px;background:#fff;border:1px solid var(--line);
+  border-left:5px solid var(--red);border-radius:8px;counter-increment:inv}
+ol.invariants>li::before{content:counter(inv);position:absolute;left:14px;top:10px;width:28px;height:28px;border-radius:50%;
+  background:var(--navy);color:var(--amber);font:700 14px/28px Calibri,Carlito,sans-serif;text-align:center}
+/* numbered steps */
+.step{position:relative;margin:12px 0;padding:10px 18px 10px 64px;background:#fff;border:1px solid var(--line);border-radius:12px}
+.step>.num{position:absolute;left:16px;top:12px;width:32px;height:32px;border-radius:50%;background:var(--navy);color:var(--amber);
+  font:700 16px/32px Calibri,Carlito,sans-serif;text-align:center}
+.step>h3{margin:4px 0 6px;font-size:19px}
+.step>ul{margin:6px 0}
+/* contracts */
+.contract{margin:16px 0;padding:12px 20px 12px;background:#fff;border:1px solid var(--line);border-left:5px solid var(--navy);border-radius:10px}
+.contract>h3{margin:4px 0 8px}
+.tag{display:inline-block;min-width:2.6em;margin-right:8px;padding:1px 8px;border-radius:12px;background:var(--navy);color:var(--amber);
+  font:700 14px/1.6 Calibri,Carlito,sans-serif;text-align:center;vertical-align:2px}
+.pill{display:inline-block;padding:0 8px;border-radius:10px;font-size:13px;font-weight:700;line-height:1.7}
+.pill.ok{background:#E3F1EA;color:var(--green)} .pill.warn{background:#F8E1DE;color:var(--red)}
+.pill.info{background:#E0F0EF;color:var(--teal)} .pill.amber{background:var(--amber2);color:var(--amber-ink)}
+/* diagrams */
+figure.diagram{margin:18px 0 22px;padding:14px 14px 10px;background:#fff;border:1px solid var(--line);border-radius:12px}
+figure.diagram svg{display:block;width:100%;height:auto}
+figure.diagram figcaption{margin-top:8px;color:var(--slate);font-size:14.5px}
+.dg text{font-family:Calibri,Carlito,"Segoe UI",Arial,sans-serif;font-size:13px;fill:var(--navy)}
+.dg .h{font-family:Cambria,Caladea,Georgia,serif;font-size:15px;font-weight:700}
+.dg .b{font-weight:700}
+.dg .s{font-size:11.5px;fill:var(--slate)}
+.dg .m{font-family:Consolas,"Cascadia Mono",Menlo,"DejaVu Sans Mono",monospace;font-size:11px}
+.dg .w{fill:#fff} .dg .wa{fill:var(--amber)} .dg .ws{fill:var(--slate2)}
+.dg .r{fill:var(--red)} .dg .g{fill:var(--green)} .dg .tl{fill:var(--teal)} .dg .am{fill:var(--amber-ink)}
+.dg .bx{fill:#fff;stroke:var(--slate2);stroke-width:1.2}
+.dg .bx.tint{fill:var(--tint)} .dg .bx.navy{fill:var(--navy);stroke:var(--navy)}
+.dg .bx.amber{fill:#FDF3E1;stroke:var(--amber)} .dg .bx.red{fill:#FBECEA;stroke:var(--red)}
+.dg .bx.green{fill:#E8F3EE;stroke:var(--green)} .dg .bx.teal{fill:#E5F2F1;stroke:var(--teal)}
+.dg .lane{fill:var(--tint);stroke:none} .dg .lane2{fill:#fff;stroke:var(--line)}
+.dg .ln{fill:none;stroke:var(--slate);stroke-width:1.5}
+.dg .ln.dash{stroke-dasharray:5 4} .dg .ln.thin{stroke-width:1}
+.dg .ln.navy{stroke:var(--navy);stroke-width:2} .dg .ln.amber{stroke:var(--amber);stroke-width:2.2}
+.dg .ln.red{stroke:var(--red)} .dg .ln.green{stroke:var(--green)} .dg .ln.teal{stroke:var(--teal)}
+.dg .life{stroke:var(--slate2);stroke-width:1.5;stroke-dasharray:4 4}
+.dg .dot{fill:var(--navy)} .dg .dot.amber{fill:var(--amber)}
+.dg .ah{fill:var(--slate)} .dg .ah.red{fill:var(--red)} .dg .ah.green{fill:var(--green)} .dg .ah.teal{fill:var(--teal)}
+.dg .ah.navy{fill:var(--navy)} .dg .ah.amber{fill:var(--amber)}
+/* details */
+details{margin:14px 0;padding:10px 18px;background:#fff;border:1px solid var(--line);border-radius:10px}
+details[open]{padding-bottom:14px}
+summary{cursor:pointer;color:var(--navy);font-weight:700}
+dl.defs{margin:10px 0}
+dl.defs dt{margin-top:10px;font-weight:700;color:var(--navy)}
+dl.defs dd{margin:2px 0 0 22px;max-width:56em}
+/* changelog */
+.sub{margin:20px 0 4px;font-weight:700;color:var(--navy)}
+ul.entries>li{margin:7px 0}
+/* footer */
+.foot{margin-top:20px;padding:18px 28px 30px;border-top:1px solid var(--line);color:var(--slate);font-size:14.5px}
+.foot p{margin:4px 0}
+@media (max-width:760px){.toc ol{columns:1} .hero h1{font-size:30px} main{padding:20px 18px}}
+@media print{
+  .topnav{display:none} .hero{background:none;padding:10px 0} .hero h1{color:var(--navy)} .hero .lede{color:var(--ink)}
+  pre{background:var(--tint);color:var(--navy);border:1px solid var(--line)} a{color:inherit}
+  h2,h3,.card,.callout,.step,figure.diagram,ol.invariants>li{break-inside:avoid}
+}
+</style>
+</head>
+<body>
+<nav class="topnav" aria-label="Pomona docs">
+<div class="wrap">
+<a class="brand" href="index.html">Pomona <span>docs</span></a>
+<a class="page" href="index.html">Home</a>
+<a class="page" href="architecture.html">Architecture</a>
+<a class="page" href="testing.html" aria-current="page">Testing</a>
+<a class="page" href="releasing.html">Releasing</a>
+<a class="page" href="contributing.html">Contributing</a>
+<a class="page" href="privacy.html">Privacy</a>
+<a class="page" href="changelog.html">Changelog</a>
+<a class="page" href="third-party-notices.html">Third-party notices</a>
+</div>
+</nav>
+<header class="hero">
+<div class="wrap">
+<p class="eyebrow">Pomona developer docs</p>
+<h1>Testing Pomona</h1>
+<p class="lede">How the test suite is organised, the fixtures and the device simulator it is built on, and the techniques earlier work used to prove a change safe.</p>
+</div>
+</header>
+<main class="wrap">
+<nav class="toc" aria-label="On this page">
+<h2>On this page</h2>
+<ol>
+<li><a href="#running">Running it</a></li>
+<li><a href="#layout">How the suite is organised</a></li>
+<li><a href="#fixtures">The fixtures in tests/conftest.py</a></li>
+<li><a href="#simulator">The device simulator (tests/sim)</a></li>
+<li><a href="#mp3">Synthetic MP3 fixtures</a></li>
+<li><a href="#recorded">Recorded responses for the online checks</a></li>
+<li><a href="#xfails">Strict xfails: known gaps held by tests</a></li>
+<li><a href="#coverage">The coverage gate</a></li>
+<li><a href="#unchanged">Proving behaviour unchanged</a></li>
+<li><a href="#new-test">Writing a new test</a></li>
+</ol>
+</nav>
+<p>For the ground rules (failing test first, privacy, the checks CI runs) see <a href="contributing.html">Contributing</a>; for what the code does, <a href="architecture.html">Architecture</a>.</p>
+<div class="callout ok">
+<span class="label">No iPod, no network, no Windows</span>
+<p>The suite needs none of them: every device job runs end to end against a simulated iPod, the online checks answer from recorded-shape fixtures, and <code>tests/conftest.py</code> refuses any request that leaves the machine. It runs in about a minute.</p>
+</div>
+
+<h2 id="running">Running it</h2>
+<pre><code>pip install -r requirements.txt -r requirements-dev.txt
+export POMONA_DATA=/tmp/pomona-tests           <span class="c"># Windows: set POMONA_DATA=%TEMP%\pomona-tests</span>
+
+python -m pytest -q                            <span class="c"># everything</span>
+python -m pytest -q --cov=pomona --cov-branch --cov-report=term   <span class="c"># with the coverage gate, as CI runs it</span>
+python -m pytest -q tests/test_device_jobs.py  <span class="c"># one file</span>
+python -m pytest -q -k "anchor"                <span class="c"># tests whose name matches</span></code></pre>
+<div class="callout warn">
+<span class="label">Set POMONA_DATA first</span>
+<p>Set <code>POMONA_DATA</code> to a throwaway folder before anything imports <code>pomona.config</code>, which creates its folders at import. <code>tests/conftest.py</code> sets a temporary default if you forget, and every test then gets its own data folder (<code>private_data</code>, below), but a script or a REPL you run beside the tests does not.</p>
+</div>
+<p>At the state these pages describe the suite has <b>1030 tests</b>. On Linux with every optional tool installed, 1026 pass, 3 are strict xfails (below) and 1 is skipped (the Windows letter-case test). Others skip where they can't apply: the real-browser CSP check without Chrome and playwright, the minisign compatibility check without the <code>minisign</code> tool, the symlink test where links can't be made. CI runs the suite on Windows and Linux with Python 3.12 and 3.13.</p>
+
+<h2 id="layout">How the suite is organised</h2>
+<p>One file per area, named for what it tests. Test names are sentences that say the behaviour (<code>test_a_check_that_fails_in_the_plan_stops_before_anything_is_sent</code>). Each file's docstring says what it covers.</p>
+<div class="tablewrap"><table>
+<thead><tr><th>Area</th><th>Files</th></tr></thead>
+<tbody>
+<tr><td>The engine's pure logic</td><td><code>test_grappa.py</code> (signing vectors), <code>test_mp3info.py</code> (frame walker), <code>test_catalog.py</code>, <code>test_catalog_steps.py</code>, <code>test_lyricscheck.py</code>, <code>test_albumcheck.py</code>, <code>test_albumcheck_steps.py</code>, <code>test_tag_policy.py</code>, <code>test_tagclean_edges.py</code>, <code>test_tagclean_steps.py</code>, <code>test_tagwriteback_edges.py</code>, <code>test_sync_plan.py</code>, <code>test_syncplan_rules.py</code>, <code>test_syncplan_steps.py</code></td></tr>
+<tr><td>Local file safety</td><td><code>test_file_safety.py</code> (atomic writes, unique job paths, tag backups and restore, rules.json kept)</td></tr>
+<tr><td>The device, end to end against the simulator</td><td><code>test_device_sim.py</code> (the simulator itself), <code>test_device_jobs.py</code> (every device job), <code>test_device_session.py</code> (the session under faults), <code>test_job_pipeline.py</code>, <code>test_send_prepare.py</code>, <code>test_fix_covers_online.py</code>, <code>test_device_cli.py</code>, <code>test_device_db_readers.py</code>, <code>test_device_fake_mode.py</code>, <code>test_art_and_presence.py</code></td></tr>
+<tr><td>Reading, sending and pacing (WP15)</td><td><code>test_trackfiles.py</code> (each file read once, the memory budget), <code>test_read_once.py</code> (full reads per job), <code>test_upload_stream.py</code> (uploads from memory or streamed), <code>test_off_the_loop.py</code> (long file work off the event loop), <code>test_pacing.py</code> (request spacing across threads), <code>test_cache_damage.py</code> (a damaged cache entry is a miss)</td></tr>
+<tr><td>The job queue</td><td><code>test_job_queue.py</code> (waiting, cancelling, restarts), <code>test_job_worker.py</code> (a worker that can't die, the registry)</td></tr>
+<tr><td>The local API and the inbox</td><td><code>test_api_endpoints.py</code>, <code>test_api_routes.py</code>, <code>test_api_security.py</code>, <code>test_inbox.py</code></td></tr>
+<tr><td>The window, the command line, settings</td><td><code>test_app_start.py</code>, <code>test_app_helpers.py</code>, <code>test_cli.py</code>, <code>test_cli_commands.py</code>, <code>test_cli_window_and_serve.py</code>, <code>test_config_switches.py</code>, <code>test_library_helpers.py</code></td></tr>
+<tr><td>Updates</td><td><code>test_updater.py</code> (channels, the checksum and signature gates, the download cap, never during a sync)</td></tr>
+<tr><td>Rules about the code and the docs</td><td><code>test_regressions.py</code> (one test per review defect, C8), <code>test_logging.py</code>, <code>test_complexity_rule.py</code>, <code>test_lint_config.py</code>, <code>test_bandit_findings.py</code>, <code>test_docs.py</code> (these pages: well formed, links that land, the same nav and style on each, no em or en dashes; README's links)</td></tr>
+</tbody>
+</table></div>
+<p>Helpers: <code>tests/conftest.py</code> (the fixtures below), <code>tests/helpers_logic.py</code> (the MP3 builder, a fake clock and a fake HTTP layer for the engine tests), <code>tests/readcount.py</code> (counts full reads per file) and <code>tests/sim/</code> (the device simulator). <code>tests/</code> is on the import path, so a test can <code>import sim</code>, <code>from conftest import make_track</code> or <code>from helpers_logic import FakeHTTP</code>.</p>
+
+<h2 id="fixtures">The fixtures in tests/conftest.py</h2>
+<p>Five fixtures are <code>autouse</code>: every test gets them without asking. Each exists because something went wrong, or would, without it.</p>
+<div class="tablewrap"><table class="kv">
+<thead><tr><th>Fixture</th><th>What it does, and why</th></tr></thead>
+<tbody>
+<tr><td><code>private_data</code></td><td>points every path in <code>pomona.config</code> (<code>DATA</code>, <code>BACKUPS</code>, <code>WORK</code>, <code>CACHE</code>, <code>ART</code>, <code>SNAP</code>, <code>REPORTS</code>, <code>STATE</code>, <code>SETTINGS</code>, <code>RULES</code>) at the test's own <code>tmp_path</code>. Nothing a test does can touch a real install or another test's files. It works because the app reads <code>config.X</code> when it runs; a module that copied a path at import isn't redirected (<code>updater.DIR</code> is the one such path, and <code>test_updater.py</code> patches it itself).</td></tr>
+<tr><td><code>no_internet</code></td><td>replaces <code>urllib.request.urlopen</code> with one that raises <code>URLError</code> for any host but <code>127.0.0.1</code> and <code>localhost</code>. Apple's catalogue, lrclib and GitHub see a network error and fall back as they do offline, while tests of the local API still reach it. A test that wants an online answer replaces <code>urlopen</code> itself with a fake (see <a href="#recorded">Recorded responses</a>).</td></tr>
+<tr><td><code>no_background_watch</code></td><td>makes <code>Manager.watch</code> do nothing. The watcher thread never stops; one left running by a test that starts the whole app would queue iPod reads into whichever test came next, in that test's data folder.</td></tr>
+<tr><td><code>no_background_inbox</code></td><td>makes <code>Inbox.start</code> do nothing, for the same reason. Tests drive the inbox with <code>poll_once()</code>; <code>test_inbox.py</code> keeps the real <code>start</code> to test the loop itself.</td></tr>
+<tr><td><code>no_leftover_device_jobs</code></td><td>records every job a test submits and cancels them all when it ends. Tests hold device jobs in the queue by faking an unplugged iPod; once that stand-in is undone, a fake-mode app always has its iPod, so a held job used to run later, inside another test (seen in CI on 28 Nov 2026).</td></tr>
+</tbody>
+</table></div>
+<p>Two fixtures are asked for by name:</p>
+<div class="tablewrap"><table class="kv">
+<thead><tr><th>Fixture</th><th>What it gives</th></tr></thead>
+<tbody>
+<tr><td><code>api</code></td><td>a real local API (<code>server.App(fake=True, watch=False)</code>) on a random port, and a small HTTP client. It yields <code>(app, port, req)</code>, where <code>req(path, data=None, headers=None, method=None)</code> returns <code>(status, headers, body text)</code>. A test sends a foreign <code>Host</code> or <code>Origin</code> through <code>headers</code> to check a refusal.</td></tr>
+<tr><td><code>sim_ipod</code></td><td>a simulated iPod touch with an empty library, plugged in for this test (contract C7). Seed it with <code>sim_ipod.add_album(...)</code>, run the app's real jobs (<code>jobs.Manager().run_now(job)</code>), and read it back with <code>sim_ipod.tracks()</code>. iTunes is reported closed, so a test on a PC where iTunes is open behaves the same.</td></tr>
+</tbody>
+</table></div>
+<p><code>conftest.py</code> also re-exports <code>FIXTURE</code>, <code>make_track</code> and <code>jpeg</code> from <code>sim.media</code>, so there is one way to build a test track.</p>
+
+<h2 id="simulator">The device simulator (tests/sim)</h2>
+<p>A simulated iPod touch, so every device job runs end to end in CI without one (contract C7). Pomona's own code runs unchanged against it: <code>ipodsession</code>, <code>atcsync</code> with its signing, <code>plan</code>, <code>syncplan</code>, <code>library</code> and <code>jobs</code>. Only the device's side is simulated:</p>
+<div class="tablewrap"><table class="kv">
+<thead><tr><th>Module</th><th>What it imitates</th></tr></thead>
+<tbody>
+<tr><td><code>sim/device.py</code></td><td><code>SimDevice</code>: the iPod as Pomona sees it over USB, and the three entry points Pomona uses (<code>usbmux.list_devices</code>, <code>lockdown.create_using_usbmux</code>, <code>AfcService</code>)</td></tr>
+<tr><td><code>sim/afc.py</code></td><td>the media file system in memory (<code>Tree</code>), and an AFC service with pymobiledevice3's method names that logs every call the host makes</td></tr>
+<tr><td><code>sim/medialib.py</code></td><td>the music database: a real SQLite file pair built from <code>tests/fixtures/medialibrary_schema.sql</code> (exported from a real iPod touch, DDL only), kept in WAL mode with the latest changes in the -wal file, as on the iPod; and the device side of each operation</td></tr>
+<tr><td><code>sim/atc.py</code></td><td>the com.apple.atc service, scripted: Ping, SyncAllowed, ReadyForSync with a fresh Grappa blob, the signature check, the operations applied, AssetManifest, the uploads filed, SyncFinished</td></tr>
+<tr><td><code>sim/files.py</code></td><td>iTunesCDB (dataset 11 anchors, compressed or not), the 1232-byte iTunesPrefs, iTunesPrefs.plist and the ArtworkDB header, built far enough for Pomona's readers</td></tr>
+<tr><td><code>sim/media.py</code></td><td>tiny MP3s and covers: the silent fixture with made-up tags</td></tr>
+</tbody>
+</table></div>
+<div class="callout">
+<span class="label">An independent signature check</span>
+<p>The signature is checked on the device's side independently of <code>pomona/core/grappa.py</code>: the expected <code>.cig</code> is computed in <code>sim/atc.py</code> from the published calculation, so a change to Pomona's signing that a real iPod would refuse fails here too. <code>tests/test_device_sim.py</code> tests the simulator itself; if it fails, the device job tests prove nothing.</p>
+</div>
+<p><code>pomona/fakeipod.py</code> loads the same package for fake mode (<code>POMONA_FAKE=1</code>) in a source checkout, with <code>sim.demo_albums()</code> as its library. <code>tests/sim</code> imports nothing from pytest for that reason. An installed build never loads it.</p>
+
+<h3 id="sim-api">Its API</h3>
+<pre><code><span class="k">import</span> sim
+<span class="k">from</span> pomona <span class="k">import</span> jobs
+
+dev = sim.build_device(tmp_path, albums=[{"album": "Album One", "album_artist": "Example Artist",
+                                          "tracks": ["First Song", "Second Song"]}])
+sim.plug_in(monkeypatch, dev)                        <span class="c"># what the sim_ipod fixture does, with no albums</span>
+j = jobs.Manager().run_now(jobs.Job("refresh", "Read", {}))
+<span class="k">assert</span> j.verdict == "PASS" <span class="k">and</span> len(dev.tracks()) == 2</code></pre>
+<dl class="defs">
+<dt><code>build_device(tmp_path, albums=(), **options)</code></dt>
+<dd>returns a new <code>SimDevice</code> with those albums on it (each a dict of <code>add_album</code>'s arguments). Options: <code>name</code> ("Simulated iPod"), <code>anchor</code> (1401), <code>itunes_anchor</code> (iTunes' copy of the anchor, to make the two disagree), <code>seed</code> (7, for its random ids), <code>wal</code> (True), <code>compressed_cdb</code> (True) and <code>artwork_next</code> (ArtworkDB's next record id).</dd>
+<dt><code>dev.add_album(album, album_artist, tracks, genre, year, cover, artist, folder, date_added)</code></dt>
+<dd>puts an album on the iPod as if an earlier sync had sent it. <code>tracks</code> are titles, or dicts with any of <code>title</code>, <code>artist</code>, <code>track</code>, <code>genre</code>, <code>year</code>, <code>cover</code> (bytes, or None for none), <code>content_rating</code>, <code>plays</code>, <code>bpm</code>, <code>sync_id</code> (0: a song the computer didn't sync) and <code>audio</code> (the file's bytes). <code>folder=</code> takes the songs from a folder of MP3s instead, with their tags, cover and exact bytes. It returns one dict per track: <code>sync_id</code>, <code>item_pid</code>, <code>title</code>, <code>track</code>, <code>path</code>, <code>album_pid</code>.</dd>
+<dt><code>plug_in(monkeypatch, dev)</code></dt>
+<dd>points pymobiledevice3's USB, lockdown and AFC entry points at the device for one test, and skips the 4-second settle a real iPod needs before its database is read back.</dd>
+<dt>The device's own state</dt>
+<dd><code>play(sync_id, times)</code> (a song played on the iPod), <code>leave_in_staging()</code> (a file left by an interrupted sync), <code>unplug()</code> and <code>plug()</code>, <code>set_itunes_anchor(value)</code>.</dd>
+<dt>Read-back helpers</dt>
+<dd><code>tracks(album=None)</code> (every track, or one album's, as dicts: sync_id, item_pid, title, artist, album, album_pid, album_artist, genre, year, track, content_rating, total_time_ms, file_size, path, plays, date_added, cover_id, art, media_type, bpm, has_file), <code>track(sync_id)</code>, <code>cover(sync_id)</code> (the image the iPod shows, as bytes), <code>db_anchor()</code>, <code>staging()</code>, <code>airlock()</code>, <code>database_files()</code> and <code>query(sql, *args)</code> for anything else.</dd>
+<dt>Records</dt>
+<dd><code>sessions</code> (one <code>sim.atc.Session</code> per sync: <code>frames</code>, <code>commands(direction)</code>, <code>ops</code>, <code>revision</code>, <code>anchor_sent</code>, <code>requested</code>, <code>completed</code>, <code>refused</code>, <code>signature_ok</code>, <code>result</code>, <code>pongs</code>, <code>closed</code>), <code>problems</code> (operations or uploads the iPod couldn't use: a test that expects none asserts <code>problems == []</code>), <code>ignored</code> (operation keys the simulator doesn't know), <code>tree.log</code> (every AFC call Pomona made) and <code>tree.host_writes()</code> (the writes among them).</dd>
+<dt>Media helpers (<code>sim.media</code>, also on <code>sim</code>)</dt>
+<dd><code>FIXTURE</code> (the silent MP3), <code>make_track(folder, name, frames=(), v2_version=3, id3v1=False, repeat=1)</code>, <code>album_folder(folder, titles, album, album_artist, ..., untidy=False, first=1, repeat=1)</code> (a folder of tagged silent songs; <code>untidy=True</code> adds tags the cleaner removes, so a send has something to write back), <code>song_frames(...)</code>, <code>song_bytes(...)</code> and <code>jpeg(size, colour)</code>.</dd>
+</dl>
+<h4 id="faults">Fault switches, set as attributes before the job runs</h4>
+<div class="tablewrap"><table>
+<thead><tr><th>Switch</th><th>What the iPod does</th></tr></thead>
+<tbody>
+<tr><td><code>fail_at = "RequestingSync"</code> or <code>"FinishedSyncingMetadata"</code></td><td>refuses the session at that step (SyncFailed)</td></tr>
+<tr><td><code>anchor_on_ready = "&lt;n&gt;"</code></td><td>reports another anchor in ReadyForSync</td></tr>
+<tr><td><code>fill_staging_on_request = True</code></td><td>another host stages a file during the handshake</td></tr>
+<tr><td><code>extra_requests = [sync_id, ...]</code></td><td>also asks for other tracks' audio (Pomona must answer FileError 16)</td></tr>
+<tr><td><code>genius_bit = True</code></td><td>sets bit 4 on every asset request</td></tr>
+<tr><td><code>manifest_batch = n</code></td><td>asks for the assets n at a time, in several manifests</td></tr>
+<tr><td><code>unplug_after = "AssetManifest"</code></td><td>the cable is pulled just as the uploads would start</td></tr>
+<tr><td><code>ping = False</code></td><td>doesn't send its own Ping after the host's</td></tr>
+</tbody>
+</table></div>
+
+<h3 id="assumptions">What it assumes about the iPod</h3>
+<div class="callout warn">
+<span class="label">Not recorded from a device</span>
+<p>The simulator was written from Pomona's code and the rustunes write-up, not recorded from a device. A test that passes against it proves that Pomona does what it believes the iPod wants; it does not prove that a real iPod agrees. These are the device behaviours it assumes (the <code>medialib</code> and <code>atc</code> docstrings say more). Check them on a real iPod before relying on a change to any of them.</p>
+</div>
+<ul>
+<li><code>insert_track</code>: the operation's pid becomes the track's <code>sync_id</code>, and the iPod gives the track an <code>item_pid</code> of its own. The album keeps the computer's <code>album_pid</code>. The album artist row is the given pid, or an existing row of the same name; track artists are filed by a case-blind key, so "Nova McKay" lands on an existing "Nova Mckay".</li>
+<li><code>update_track</code> changes only the fields it names, on the track whose <code>sync_id</code> is the operation's pid.</li>
+<li><code>delete_track</code> removes the track and its file, and leaves the album row (the iPod keeps empty album records).</li>
+<li>A new <code>artwork_cache_id</code> gives the track a cover token at once, but its image, and the "best" token the Music app shows, only once the host has sent the cover.</li>
+<li>The iPod removes the staged op file and <code>.cig</code> when it reads them, applies the operations before it sends AssetManifest, files an upload from <code>Airlock/Media/&lt;id&gt;</code> to the permanent path named in FileComplete, and expects covers as JPEG at <code>Airlock/Media/Artwork/&lt;id&gt;</code>.</li>
+<li>The latest changes sit in the -wal file, so a copy of the main database file alone doesn't show them.</li>
+<li>One known difference: the schema's <code>item_to_container</code> is a virtual table of Apple's own SQLite module, which plain SQLite can't create, so here it is an ordinary table. Pomona never reads it.</li>
+</ul>
+
+<h2 id="mp3">Synthetic MP3 fixtures</h2>
+<p>No real music is ever used. Two sources:</p>
+<div class="grid">
+<div class="card bar"><h3><code>tests/fixtures/silence.mp3</code></h3><p>1.5 seconds of silence, the only MP3 in the repo (the privacy scan and <code>.gitignore</code> refuse every other one). <code>make_track</code> copies it and gives it the ID3 frames a test asks for; <code>repeat=</code> repeats its audio for a longer song whose audio differs from a plain one.</p></div>
+<div class="card bar"><h3><code>tools/make_fixtures.py</code></h3><p>Writes MPEG files frame by frame (a header, then zeros), so no encoder is needed. <code>test_mp3info.py</code> builds them once per session (through <code>helpers_logic.load_make_fixtures</code>), and works out each expected value by hand from the frames, following Apple's rule as rustunes documents it. To look at them: <code>python tools/make_fixtures.py [out folder]</code> (default <code>build/fixtures/mp3</code>, which git ignores).</p></div>
+</div>
+<details>
+<summary>The frame layouts in <code>SPECS</code></summary>
+<p>Each fixture is a spec in <code>SPECS</code>: CBR with an Info header, VBR with Xing or VBRI, mono, MPEG-2 and MPEG-2.5, ID3v2 with a footer, ID3v1 and APEv2 tails, junk before the first frame, a false frame sync, a truncated last frame, Layer II only, a Xing header with no audio.</p>
+</details>
+<p>Covers are made at test time with Pillow (<code>sim.media.jpeg</code>). The Grappa vectors in <code>test_grappa.py</code> are rustunes' own, synthetic, copied into the test. <code>medialibrary_schema.sql</code> holds only <code>CREATE</code> statements; <code>test_device_sim.py</code> checks that it has no rows.</p>
+
+<h2 id="recorded">Recorded responses for the online checks</h2>
+<ul>
+<li><b><code>tests/fixtures/catalog/*.json</code></b>: answers shaped like the public iTunes Search API's (<code>{"search": ..., "lookup": ...}</code>), with made-up artists, albums and songs: an album sold only explicit, explicit and clean editions where search hides the explicit one, two discs, near misses, a download batch looked up song by song.</li>
+<li><b><code>tests/fixtures/lyrics/*.json</code></b>: answers shaped like lrclib's (<code>get</code> and <code>search</code>), with made-up songs and lines.</li>
+<li><code>helpers_logic.FakeHTTP</code> replaces <code>urlopen</code> for a test. Its answer function returns a JSON object, bytes, an exception to raise, or None for a 404; <code>itunes_router</code> answers catalogue URLs from a fixture. It records every URL (<code>calls</code>, and <code>queries()</code> for their parameters). <code>helpers_logic.FakeClock</code> stands in for the module's <code>time</code>, so the requests' spacing and back-off are recorded in <code>sleeps</code> rather than slept. The catalogue and lyrics limiters are <code>pacing.Spacing</code> objects (a lock and a monotonic clock); a test gives the module's <code>_spacing</code> the fake clock, and <code>test_pacing.py</code> proves the spacing holds across two threads with a clock that holds one caller.</li>
+</ul>
+<div class="callout warn">
+<span class="label">Made-up names only</span>
+<p>Names in a fixture come from the test albums only. A new fixture is written by hand in the real API's shape, never saved from a lookup of a real album.</p>
+</div>
+
+<h2 id="xfails">Strict xfails: known gaps held by tests</h2>
+<p>A problem that is known but not fixed yet gets a test that states the behaviour wanted, marked <code>@pytest.mark.xfail(strict=True, reason="...")</code>. CI stays green while it fails; once a change makes it pass, strict turns the unexpected pass into a failure, so that change must remove the marker, and the tracker can't drift from the code. <code>tests/test_regressions.py</code> used the pattern for the eight review defects; all eight are fixed and their markers gone. Three remain:</p>
+<div class="tablewrap"><table>
+<thead><tr><th>Test</th><th>What is wrong</th><th>Waits for</th></tr></thead>
+<tbody>
+<tr><td><code>test_device_session.py::test_a_send_after_a_failed_session_needs_no_manual_cleanup</code></td><td>a session the iPod stops after staging leaves the op file and <code>.cig</code> in the staging folder, so every later sync refuses to start</td><td>WP5 (device session cleanup), with a check on a real iPod</td></tr>
+<tr><td><code>test_device_session.py::test_the_cover_reader_closes_its_connection_when_reset</code></td><td><code>library.ArtFetcher</code> opens AFC by calling <code>__aenter__</code> by hand, and <code>reset()</code> drops the connection without closing it</td><td>WP5</td></tr>
+<tr><td><code>test_device_jobs.py::test_a_different_song_of_the_same_file_size_is_not_taken_for_it</code></td><td>the iPod records only a song's file size, so a different song with the same size, length and bit rate is taken for it</td><td>no package yet: it needs a record of the audio each sync id was sent with</td></tr>
+</tbody>
+</table></div>
+
+<h2 id="coverage">The coverage gate</h2>
+<p>CI runs the suite with branch coverage of <code>pomona</code> (<code>[tool.coverage]</code> in <code>pyproject.toml</code>; <code>pomona/__main__.py</code> is left out) and fails below <code>fail_under</code>. The gate is raised as coverage grows and never lowered:</p>
+<div class="tablewrap"><table>
+<thead><tr><th>Gate</th><th>When</th></tr></thead>
+<tbody>
+<tr><td>45%</td><td>when CI first had one</td></tr>
+<tr><td>55%</td><td>for 1.1.0</td></tr>
+<tr><td>60%</td><td>with the engine's unit tests (WP7)</td></tr>
+<tr><td><b>85%</b></td><td>since the device simulator (WP6): the gate today</td></tr>
+</tbody>
+</table></div>
+<p>At the state these pages describe, coverage is 93.8% (statements and branches together). A package reports its coverage, total and for the modules it touched, and leaves the gate to the coordinating session or the maintainer.</p>
+
+<h2 id="unchanged">Proving behaviour unchanged</h2>
+<p>Most of the review's packages changed structure, not behaviour. Two techniques proved it.</p>
+<h3 id="differential">Differential runs, for refactors</h3>
+<p>The old function and the new one get the same seeded random inputs, and their outputs must be identical. When WP13 split the long functions into steps, 3000 seeded random catalogues (with failing requests among them) gave the same lookup results before and after, 1500 seeded albums gave the same plans through <code>clean_album</code> and <code>decide()</code>, and 6000 seeded albums and iPod states gave the same sync plans, with no existing test changed. The comparison scripts were run once and not kept; the commit messages record the counts.</p>
+<p>To do the same: check out the old revision in a second worktree, run one script against each tree in its own process (<code>python -I compare.py &lt;tree&gt; --seeds 3000</code>, the script putting <code>&lt;tree&gt;</code> first on <code>sys.path</code>), write each run's outputs as JSON, and compare the two files. Then pin each rule where it now lives with tests of its own (the <code>*_steps.py</code> files).</p>
+<h3 id="counting">Counting, for what a job does</h3>
+<p>A test counts what happened, rather than trusting a log line:</p>
+<ul>
+<li><code>len(sim_ipod.sessions)</code> for the number of sync sessions, and <code>sim_ipod.tree.host_writes() == []</code> to prove nothing was written to the iPod (a job that stops on a check, or has nothing to send).</li>
+<li>A monkeypatched function that records its calls: <code>config.prune_backups</code> in <code>test_job_pipeline.py</code> (backups pruned only after something was sent), the catalogue and lyrics stand-ins in <code>test_albumcheck.py</code> (which lookups ran, with what), <code>FakeHTTP.calls</code> and <code>FakeClock.sleeps</code>.</li>
+<li>A small <code>DeviceJob</code> that records each step as it runs (<code>test_job_pipeline.py</code>), which pinned the pipeline's order around one session when WP11 split <code>jobs.py</code>.</li>
+<li>Counting reads: <code>tests/readcount.py</code> patches <code>open</code> to count full reads per file, and <code>test_read_once.py</code> holds a 20-track send to at most 3 full reads per track (it was 10 to 11 before WP15), a preview to 1 and a replace to 3.</li>
+</ul>
+
+<h2 id="new-test">Writing a new test</h2>
+<ol>
+<li>Write it first, and watch it fail for the reason you expect.</li>
+<li>Use made-up names only, and the silent fixture or <code>album_folder</code> for music.</li>
+<li>Don't sleep: use events, <code>FakeClock</code>, or the simulator's switches. A wait that can't be avoided polls with a cap.</li>
+<li>A device test asks for <code>sim_ipod</code>; check the iPod's side through the read-back helpers, and that nothing was written when nothing should be.</li>
+<li>Windows-only behaviour goes behind <code>@pytest.mark.skipif(os.name != "nt", ...)</code>; CI runs Windows too.</li>
+<li>A known gap gets a strict xfail whose reason names the package that will fix it.</li>
+</ol>
+</main>
+<footer class="foot wrap">
+<p>Last changed 28 Nov 2026, describing the code on <code>stage</code> at 988cc6d. These pages are plain HTML: open them in a browser (github.com shows .html files as source).</p>
+</footer>
+</body>
+</html>
