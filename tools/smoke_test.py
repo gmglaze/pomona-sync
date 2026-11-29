@@ -10,6 +10,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+TIMEOUT = 300  # seconds; the selfcheck dumps its stacks and exits after 120 (pomona.cli)
+
 
 def main(folder="dist/Pomona") -> int:
     d = Path(folder).resolve()
@@ -17,11 +19,19 @@ def main(folder="dist/Pomona") -> int:
         print("FAIL: the UI files are missing from the build")
         return 1
     out = Path(tempfile.mkdtemp()) / "selfcheck.txt"  # absolute: the app runs from its own folder
-    env = {**os.environ, "POMONA_DATA": str(Path(tempfile.mkdtemp()) / "pomona-smoke")}
-    rc = subprocess.run(
-        [str(d / "Pomona.exe"), "selfcheck", "--out", str(out)], check=False, env=env, timeout=300
-    ).returncode
+    data = Path(tempfile.mkdtemp()) / "pomona-smoke"
+    env = {**os.environ, "POMONA_DATA": str(data)}
+    try:
+        rc = subprocess.run(
+            [str(d / "Pomona.exe"), "selfcheck", "--out", str(out)], check=False, env=env, timeout=TIMEOUT
+        ).returncode
+    except subprocess.TimeoutExpired:  # run() has killed it by now
+        print(f"FAIL: selfcheck did not finish in {TIMEOUT} s")
+        rc = -1
     print(out.read_text(encoding="utf-8") if out.exists() else "FAIL: selfcheck wrote no report")
+    for extra, what in ((out.with_name(out.name + ".stacks"), "where it hung"), (data / "app.log", "app.log")):
+        if extra.is_file() and extra.stat().st_size:
+            print(f"--- {what} ({extra.name})\n{extra.read_text(encoding='utf-8', errors='replace')}")
     files = [p for p in d.rglob("*") if p.is_file()]
     print(f"build: {len(files)} files, {sum(p.stat().st_size for p in files) / 1048576:.1f} MB")
     if rc != 0 or not out.exists():

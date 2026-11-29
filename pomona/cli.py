@@ -478,12 +478,21 @@ def _restore_tags(where: str, only: str | None = None, apply: bool = False, into
     return 0 if all(r["action"] != "skip" for r in out) else 1
 
 
+SELFCHECK_HANG_AFTER = 120.0  # seconds; the build's smoke test waits 300
+
+
 def _selfcheck(out: str | None = None) -> int:
     """Import every module the app loads when it talks to a device,
     so a build that left one out fails before release."""
+    import faulthandler
     import importlib
     import traceback
 
+    # A build whose import hangs (a native library waiting on something) would otherwise sit there until CI gives up
+    # with nothing to show: after HANG_AFTER seconds every thread's stack goes to <out>.stacks and the check exits.
+    stacks = open(out + ".stacks", "w", encoding="utf-8") if out else None  # noqa: SIM115 - open until the end
+    if stacks:
+        faulthandler.dump_traceback_later(SELFCHECK_HANG_AFTER, exit=True, file=stacks)
     names = [
         "pomona.app",
         "pomona.server",
@@ -529,6 +538,10 @@ def _selfcheck(out: str | None = None) -> int:
     text = f"Pomona {current_version()} selfcheck: {len(names) - len(bad)}/{len(names)} modules ok" + "".join(
         f"\nFAIL {b}" for b in bad
     )
+    if stacks:
+        faulthandler.cancel_dump_traceback_later()
+        stacks.close()
+        os.remove(stacks.name)
     if out:
         with open(out, "w", encoding="utf-8") as f:
             f.write(text + "\n")
