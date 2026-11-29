@@ -1,11 +1,13 @@
 """The shapes of the data that crosses modules, in one place.
 
-Each is a TypedDict: the code still builds and reads plain dicts (so nothing changes at run time, and the JSON that goes
-to the window, the reports and the inbox is exactly what it was); the types only tell mypy, and the reader, which keys
-a dict has and what they hold. A key marked NotRequired is one that only some producers add, as its comment says.
+The data shapes are TypedDicts: the code still builds and reads plain dicts (so nothing changes at run time, and the
+JSON that goes to the window, the reports and the inbox is exactly what it was); the types only tell mypy, and the
+reader, which keys a dict has and what they hold. A key marked NotRequired is one that only some producers add, as its
+comment says. The device connection (pymobiledevice3's objects, or the simulator's) is described as Protocols, at the
+end.
 
-Where a value really is untyped (a JSON document parsed from Apple, lrclib or a file the user can edit), it is
-JSONObject, said once here, and read with .get() where it is used.
+Where a value really is untyped (a JSON document parsed from Apple, lrclib or a file the user can edit, a plist from
+the iPod), it is JSONObject or Plist, said once here, and read with .get() where it is used.
 """
 
 import datetime
@@ -41,7 +43,7 @@ class Mp3Info(TypedDict):
 
 class FolderTrack(Mp3Info):
     """One MP3 of an album folder, as plan.read_album_folder reads it: its tags, then its audio (Mp3Info).
-    Used by plan.plan_inserts, syncplan.plan_album, the send, replace and preview jobs."""
+    plan.plan_inserts takes these (the replace job sends one); SendTrack adds what the send and preview jobs need."""
 
     path: str
     title: str | None
@@ -60,7 +62,8 @@ class FolderTrack(Mp3Info):
 
 
 class SendTrack(FolderTrack):
-    """A cleaned copy made ready to send (jobs.album.check): a folder track, and whether it carries a cover."""
+    """A cleaned copy made ready to send (jobs.album.check): a folder track, and whether it carries a cover.
+    syncplan.plan_album plans these against the iPod's rows."""
 
     has_cover: bool
 
