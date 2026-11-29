@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- On the command line, `flag-explicit`, `fix-covers`, `set-cover` and `renumber` are dry runs unless `--yes`, like
+  every other command that changes the iPod or your files: without it they list what they would change, from the
+  iPod's last read.
 - A send reads each MP3 3 times instead of 10 to 11 (a preview once, a replace 3 times): the checks, the cleaner, the
   plan and the upload share one read, and the write-back still re-reads each source to catch changes. Peak memory
   for a large album is about one copy of it (at most 512 MiB) instead of two.

@@ -146,7 +146,7 @@ def test_replace_dry_run_and_lookup(capsys, tmp_path):
 
 
 def test_device_commands_fail_cleanly_without_an_ipod(capsys):
-    rc, out = run(capsys, "renumber", "11=3")
+    rc, out = run(capsys, "renumber", "11=3", "--yes")
     assert rc == 1 and "plugged in" in out
     rc, out = run(capsys, "refresh")
     assert rc == 1 and "failed" in out
@@ -197,3 +197,44 @@ def test_selfcheck_writes_its_report(capsys, tmp_path):
     text = out.read_text(encoding="utf-8")
     assert "selfcheck" in text and "modules ok" in text
     assert not [line for line in text.splitlines() if line.startswith("FAIL pomona")]  # every app module imports
+
+
+# ---- the four iPod fixes are dry runs without --yes (decided 28 Nov, like send, replace and remove) ----------------
+
+
+def _snapshot_with(**over):
+    _snapshot()
+    from pomona import library
+
+    snap = library.load_snapshot()
+    for k, v in over.items():
+        snap["songs"][0][k] = v
+    library.save_snapshot(snap)
+
+
+@pytest.mark.parametrize(
+    "argv, lines",
+    [
+        (["flag-explicit"], ["would flag explicit: Example Album #01 One"]),
+        (["fix-covers"], ["would look for a cover for: Example Album #01 Two"]),
+        (["fix-covers", "--id", "11"], []),
+        (
+            ["set-cover", "cover.jpg", "--id", "11", "99"],
+            ["would set the cover of: Example Album #01 One from cover.jpg", "id 99: not in the last read of the iPod"],
+        ),
+        (
+            ["renumber", "11=3", "99=4"],
+            ["would renumber: Example Album #01 One -> #03", "id 99: not in the last read of the iPod"],
+        ),
+    ],
+)
+def test_the_ipod_fixes_only_show_what_they_would_do_without_yes(capsys, monkeypatch, argv, lines):
+    _snapshot_with(flag=1)
+    ran = []
+    monkeypatch.setattr(cli, "_run", lambda m, job: ran.append(job.kind) or 0)
+    rc, out = run(capsys, *argv)
+    assert rc == 0 and ran == [] and "add --yes to" in out and "from the iPod as read at" in out
+    for line in lines:
+        assert line in out, out
+    rc, out = run(capsys, *argv, "--yes")
+    assert rc == 0 and len(ran) == 1

@@ -65,13 +65,19 @@ def test_writing_commands_need_yes_and_then_pass(sim_ipod, tmp_path, capsys):
     )
     # flags, covers and numbers
     rc, out = run(capsys, "flag-explicit")
+    assert rc == 0 and "would flag explicit" in out and "add --yes" in out
+    rc, out = run(capsys, "flag-explicit", "--yes")
     assert rc == 0 and next(t for t in sim_ipod.tracks() if t["title"] == "Loud Song EXPLICIT")["content_rating"] == 1
     img = tmp_path / "cover.jpg"
     img.write_bytes(jpeg((400, 400), (0, 120, 120)))
     two = sim_ipod.tracks("Album Two")
     rc, out = run(capsys, "set-cover", img, "--id", two[0]["sync_id"])
+    assert rc == 0 and "would set the cover of" in out and sim_ipod.cover(two[0]["sync_id"]) != img.read_bytes()
+    rc, out = run(capsys, "set-cover", img, "--id", two[0]["sync_id"], "--yes")
     assert rc == 0 and sim_ipod.cover(two[0]["sync_id"]) == img.read_bytes()
     rc, out = run(capsys, "renumber", f"{two[1]['sync_id']}=7")
+    assert rc == 0 and "would renumber" in out and sim_ipod.track(two[1]["sync_id"])["track"] != 7
+    rc, out = run(capsys, "renumber", f"{two[1]['sync_id']}=7", "--yes")
     assert rc == 0 and sim_ipod.track(two[1]["sync_id"])["track"] == 7
     # remove by album
     rc, out = run(capsys, "remove", "--album", "Album Two")

@@ -346,10 +346,9 @@ enforces it.
    and absent otherwise.
 8. **Lyrics are never stored, shown or logged** (only counts and word labels leave `lyricscheck`), and nothing
    personal goes into the repo (the privacy scan must pass).
-9. **The command line is a dry run unless `--yes`** for `send`, `replace`, `remove`, `fix-tags`,
-   `remove-duplicates` and `restore-tags`. Today `flag-explicit`, `fix-covers`, `set-cover` and `renumber` write to
-   the iPod when run, without `--yes` (each changes only what it names, and each is backed up and verified like any
-   device job).
+9. **The command line is a dry run unless `--yes`** for every command that changes the iPod or your files: `send`,
+   `replace`, `remove`, `fix-tags`, `remove-duplicates`, `restore-tags`, `flag-explicit`, `fix-covers`, `set-cover` and
+   `renumber` (`cli.py`). The last four list what they would change from the iPod's last read (decided 28 Nov 2026).
 10. **No update installs while a device job runs** (`Updater.busy`; the start-up install runs before any job). An
     update installs silently, with a status button rather than a dialog.
 11. **The local API answers only its own name on 127.0.0.1, with this run's token**, sends the CSP above, and uses

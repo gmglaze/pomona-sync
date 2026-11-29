@@ -134,8 +134,7 @@ with the code that enforces it.
 - Tag policy v2 stays as `tests/test_tag_policy.py` defines it: ITUNESADVISORY is 1 for explicit, 2 for clean,
   absent otherwise.
 - Lyrics are never stored, shown or logged, and nothing personal goes into the repo.
-- The command line's send, replace, remove, fix-tags, remove-duplicates and restore-tags are a dry run unless
-  `--yes`. (flag-explicit, fix-covers, set-cover and renumber write when run; see ARCHITECTURE.md.)
+- The command line is a dry run unless `--yes`, for every command that changes the iPod or your files.
 - No update installs while a device job runs; updates install silently, without a dialog.
 - The local API answers only its own name on 127.0.0.1, with this run's token, and the window's page stays under
   its strict Content-Security-Policy.

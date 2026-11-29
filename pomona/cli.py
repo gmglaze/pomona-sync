@@ -18,13 +18,14 @@
                                            put back the tags a write-back replaced (a music folder: the newest backup
                                            of each of its files); refuses any file that changed since.
                                            --into: the music folder of a backup made by 1.0.0 (no manifest)
-  pomona flag-explicit                     set the iPod's E flag from EXPLICIT / CLEAN titles
-  pomona fix-covers [--id SYNC_ID ...]     find covers for songs without one
-  pomona set-cover IMAGE --id SYNC_ID ...  set (or replace) songs' cover from an image file
-  pomona renumber SYNC_ID=N ...            fix track numbers in place
+  pomona flag-explicit [--yes]             set the iPod's E flag from EXPLICIT / CLEAN titles
+  pomona fix-covers [--id SYNC_ID ...] [--yes]     find covers for songs without one
+  pomona set-cover IMAGE --id SYNC_ID ... [--yes]  set (or replace) songs' cover from an image file
+  pomona renumber SYNC_ID=N ... [--yes]    fix track numbers in place
   pomona remove-duplicates [--yes]         remove exact second copies inside albums
 
-Without --yes, send / replace / remove only show what they would do."""  # noqa: E501 - argparse prints this as written
+Without --yes, every command that would change the iPod or your files only shows what it would do (the iPod's
+songs as of its last read; `pomona refresh` reads it again)."""  # noqa: E501 - argparse prints this as written
 
 import argparse
 import logging
@@ -128,16 +129,21 @@ def _parser():
         p.add_argument("--yes", action="store_true")
         p.add_argument("--verbose", action="store_true")
         p.set_defaults(func=_cmd_audit)
-    sub.add_parser("flag-explicit").set_defaults(func=_cmd_flag_explicit)
+    p = sub.add_parser("flag-explicit")
+    p.add_argument("--yes", action="store_true")
+    p.set_defaults(func=_cmd_flag_explicit)
     p = sub.add_parser("fix-covers")
     p.add_argument("--id", nargs="*")
+    p.add_argument("--yes", action="store_true")
     p.set_defaults(func=_cmd_fix_covers)
     p = sub.add_parser("set-cover")
     p.add_argument("image")
     p.add_argument("--id", nargs="+", required=True)
+    p.add_argument("--yes", action="store_true")
     p.set_defaults(func=_cmd_set_cover)
     p = sub.add_parser("renumber")
     p.add_argument("pairs", nargs="+", help="SYNC_ID=N ...")
+    p.add_argument("--yes", action="store_true")
     p.set_defaults(func=_cmd_renumber)
     p = sub.add_parser("remove-duplicates")
     p.add_argument("--yes", action="store_true")
@@ -315,12 +321,41 @@ def _cmd_replace(a: argparse.Namespace) -> int:
     return _run(m, jobs.Job("replace", "Replace track", {"file": a.file, "id": tid, "new_date": a.new_date}))
 
 
+def _where(t) -> str:
+    """A song as the dry runs list it: album, track number and title."""
+    return f"{t['album']} #{t.get('track') or 0:02d} {t['title']}"
+
+
+def _songs(m: jobs.Manager) -> list:
+    return (m.snapshot or {"songs": []})["songs"]
+
+
+def _dry_run(m: jobs.Manager, n: int, what: str) -> int:
+    """The end of a dry run: what --yes would do, and how old the list is."""
+    taken = (m.snapshot or {}).get("taken") or "never"
+    print(f"dry run ({n} song{'s' if n != 1 else ''}, from the iPod as read at {taken}): add --yes to {what}")
+    return 0
+
+
 def _cmd_flag_explicit(a: argparse.Namespace) -> int:
-    return _run(_mgr(), jobs.Job("flag_explicit", "Flag explicit and clean songs on the iPod", {}))
+    m = _mgr()
+    if not a.yes:
+        todo = [s for s in _songs(m) if s.get("flag")]
+        for t in todo:
+            print(f"  would flag {'explicit' if t['flag'] == 1 else 'clean'}: {_where(t)}")
+        return _dry_run(m, len(todo), "set the flags")
+    return _run(m, jobs.Job("flag_explicit", "Flag explicit and clean songs on the iPod", {}))
 
 
 def _cmd_fix_covers(a: argparse.Namespace) -> int:
-    return _run(_mgr(), jobs.Job("fix_covers", "Find covers for songs without one", {"ids": a.id or []}))
+    m = _mgr()
+    if not a.yes:
+        want = set(a.id or [])
+        todo = [s for s in _songs(m) if not s.get("art") and (not want or s["id"] in want)]
+        for t in todo:
+            print(f"  would look for a cover for: {_where(t)}")
+        return _dry_run(m, len(todo), "look for covers")
+    return _run(m, jobs.Job("fix_covers", "Find covers for songs without one", {"ids": a.id or []}))
 
 
 def _cmd_audit(a: argparse.Namespace) -> int:
@@ -347,15 +382,34 @@ def _print_tag_changes(result):
             print(f"    {Path(f['folder']).name} / {c['file']}: {'; '.join(c['changes'])}")
 
 
+def _not_read(ids) -> None:
+    for i in ids:
+        print(f"  id {i}: not in the last read of the iPod")
+
+
 def _cmd_set_cover(a: argparse.Namespace) -> int:
     m = _mgr()
     img = str(Path(a.image).resolve())
+    if not a.yes:
+        by = {s["id"]: s for s in _songs(m)}
+        for i in a.id:
+            if i in by:
+                print(f"  would set the cover of: {_where(by[i])} from {Path(img).name}")
+        _not_read(i for i in a.id if i not in by)
+        return _dry_run(m, sum(1 for i in a.id if i in by), "set the covers")
     return _run(m, jobs.Job("fix_covers", "Set covers from an image", {"images": {i: img for i in a.id}}))
 
 
 def _cmd_renumber(a: argparse.Namespace) -> int:
     m = _mgr()
     nums = dict(x.split("=", 1) for x in a.pairs)
+    if not a.yes:
+        by = {s["id"]: s for s in _songs(m)}
+        for i, n in nums.items():
+            if i in by:
+                print(f"  would renumber: {_where(by[i])} -> #{int(n):02d}")
+        _not_read(i for i in nums if i not in by)
+        return _dry_run(m, sum(1 for i in nums if i in by), "renumber")
     return _run(m, jobs.Job("renumber", "Fix track numbers", {"numbers": nums}))
 
 
