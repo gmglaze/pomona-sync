@@ -12,6 +12,7 @@ ended done with PASS (or a status or cancel was answered), 1 when it was refused
 """
 
 import argparse
+import contextlib
 import json
 import secrets
 import sys
@@ -34,10 +35,8 @@ def request(data: Path, kind: str, body: dict, wait: float = 600.0, poll: float 
     while time.time() < deadline:
         f = outbox / f"{rid}.json"
         if f.exists():
-            try:
+            with contextlib.suppress(OSError, ValueError):  # caught mid-write on a share: read it again next time
                 answer = json.loads(f.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                pass  # caught mid-write on a share: read it again next time
             if answer and answer.get("state") != "accepted":
                 return answer
         time.sleep(poll)
