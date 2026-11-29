@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Development: the longest functions are split into named steps, and nothing Pomona does changes. The command line
+  has one function per subcommand. The local API makes every check (Host, Origin, token, body size, paths) in one
+  place before a route runs, and its routes sit in two tables. The tag cleaner, the album decisions, the sync
+  planner, the catalogue lookup and the window's start-up each read as a list of their steps. Ruff's complexity rule
+  (C90) is on, at most 15; jobs.py is excused until its split lands. 863 tests, coverage 91.6%.
 - Release candidates can be signed automatically with a separate staging key, which only copies on the staging
   channel trust and only for release candidates; releases still need the maintainer's approval and the release
   key. The signing step refuses a key that doesn't fit the tag.

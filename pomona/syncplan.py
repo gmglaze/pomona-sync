@@ -124,112 +124,133 @@ def plan_album(cleaned: list, sizes: dict, ipod: list, remove_missing: bool = Fa
             "counts": {"add": len(cleaned)},
         }
     album_ids = {t["album_pid"] for t in ipod}
-    free = {t["sync_id"]: t for t in ipod}
-    pairs = {}  # local path -> iPod row
-
-    def same_audio(t, x):
-        return abs((x["total_time_ms"] or 0) - t["total_time_ms"]) <= 60 and (x.get("bit_rate") or 0) == t["bit_rate"]
-
-    # 1. the exact bytes, wherever they are numbered; 2. the same audio by title and length; 3. the same slot
-    for rule in ("bytes", "audio", "slot"):
-        for t in sorted(cleaned, key=lambda x: x["track"]):
-            if t["path"] in pairs:
-                continue
-            cands = [
-                x
-                for x in free.values()
-                if (rule == "bytes" and x["file_size"] in sizes.get(t["path"], set()))
-                or (rule == "audio" and title_key(x["title"]) == title_key(t["title"]) and same_audio(t, x))
-                or (rule == "slot" and x["track"] == t["track"])
-            ]
-            if not cands:
-                continue
-            cands.sort(key=lambda x: (x["track"] != t["track"], abs((x["total_time_ms"] or 0) - t["total_time_ms"])))
-            pairs[t["path"]] = free.pop(cands[0]["sync_id"])
-    actions = []
-    for t in sorted(cleaned, key=lambda x: x["track"]):
-        old = pairs.get(t["path"])
-        if not old:
-            actions.append(
-                {
-                    "action": "add",
-                    "n": t["track"],
-                    "title": t["title"],
-                    "path": t["path"],
-                    "reasons": ["not on the iPod"],
-                }
-            )
-            continue
-        base = {
-            "n": t["track"],
-            "title": t["title"],
-            "path": t["path"],
-            "ipod_id": old["sync_id"],
-            "ipod_title": old["title"],
-            "plays": old["play_count_user"] or 0,
-        }
-        identical = old["file_size"] in sizes.get(t["path"], set())
-        # A clean edit has the same length and bit rate as its explicit original, and re-encoded at the same bit rate
-        # its file can have the same size too, so neither length nor size can tell them apart: a switch between CLEAN
-        # and not-CLEAN always means new audio (a harmless re-send if it was only a retag). Taking it for the same
-        # bytes would leave the explicit audio on the iPod under the CLEAN title.
-        swap = _is_clean(t["title"]) != _is_clean(old["title"], old.get("content_rating"))
-        if swap:
-            why = (
-                "clean version replaces the explicit one"
-                if _is_clean(t["title"])
-                else "explicit original replaces the clean version"
-            )
-            actions.append({**base, "action": "replace", "reasons": [why]})
-            continue
-        if not (identical or same_audio(t, old)):
-            why = (
-                f"different audio ({_mmss(old['total_time_ms'])} {old.get('bit_rate') or '?'} kbps on the iPod, "
-                f"{_mmss(t['total_time_ms'])} {t['bit_rate']} kbps here)"
-            )
-            actions.append({**base, "action": "replace", "reasons": [why]})
-            continue
-        fields, reasons = {}, []
-        for k_local, k_ipod in META:
-            a, b = t.get(k_local), old.get(k_ipod)
-            if _norm(a) and not same_value(k_local, a, b):
-                fields[k_local] = t[k_local]
-                reasons.append(f"{k_local}: {_shown(b)!r} -> {_shown(a)!r}")
-        if old["track"] != t["track"]:
-            fields["track"] = t["track"]
-            reasons.append(f"track number: {old['track']} -> {t['track']}")
-        if t.get("has_cover") and not old.get("art_token"):
-            fields["cover"] = True
-            reasons.append("cover missing on the iPod")
-        actions.append({**base, "action": "update" if fields else "same", "fields": fields, "reasons": reasons})
-    used = {x["sync_id"] for x in pairs.values()}
-    local_n = {t["track"] for t in cleaned}
-    for t in ipod:
-        if t["sync_id"] in used:
-            continue
-        dup = t["track"] in local_n
-        actions.append(
-            {
-                "action": "remove" if remove_missing else "keep",
-                "n": t["track"],
-                "title": t["title"],
-                "ipod_id": t["sync_id"],
-                "plays": t["play_count_user"] or 0,
-                "reasons": ["another copy with a track number the folder uses" if dup else "not in the folder"],
-            }
-        )
-    counts = {}
-    for a in actions:
-        counts[a["action"]] = counts.get(a["action"], 0) + 1
+    pairs = _pairs(cleaned, sizes, ipod)
+    actions = [_track_action(t, pairs.get(t["path"]), sizes) for t in sorted(cleaned, key=lambda x: x["track"])]
+    actions += _leftover_actions(ipod, pairs, cleaned, remove_missing)
     split = len(album_ids) > 1
     return {
         "mode": "update",
         "album_id": None if split else next(iter(album_ids)),
         "split_on_ipod": split,
         "actions": actions,
-        "counts": counts,
+        "counts": _counts(actions),
         "ipod_tracks": len(ipod),
     }
+
+
+def _same_audio(t: dict, x: dict) -> bool:
+    """A folder track t and an iPod track x hold the same audio: lengths within 60 ms, the same bit rate."""
+    return abs((x["total_time_ms"] or 0) - t["total_time_ms"]) <= 60 and (x.get("bit_rate") or 0) == t["bit_rate"]
+
+
+def _pairable(rule: str, t: dict, x: dict, sizes: dict) -> bool:
+    if rule == "bytes":  # one of the sizes that count as these bytes
+        return x["file_size"] in sizes.get(t["path"], set())
+    if rule == "audio":  # the same title and the same audio
+        return title_key(x["title"]) == title_key(t["title"]) and _same_audio(t, x)
+    return x["track"] == t["track"]  # "slot": the same track number
+
+
+def _pairs(cleaned: list, sizes: dict, ipod: list) -> dict:
+    """local path -> the iPod row it replaces or updates. Each rule pairs what the one before left, in track order:
+    1. the exact bytes, wherever they are numbered; 2. the same audio by title and length; 3. the same slot.
+    Among several candidates, one in the same slot wins, then the closest length."""
+    free = {t["sync_id"]: t for t in ipod}
+    pairs = {}
+    for rule in ("bytes", "audio", "slot"):
+        for t in sorted(cleaned, key=lambda x: x["track"]):
+            if t["path"] in pairs:
+                continue
+            cands = [x for x in free.values() if _pairable(rule, t, x, sizes)]
+            if not cands:
+                continue
+            cands.sort(key=lambda x: (x["track"] != t["track"], abs((x["total_time_ms"] or 0) - t["total_time_ms"])))
+            pairs[t["path"]] = free.pop(cands[0]["sync_id"])
+    return pairs
+
+
+def _track_action(t: dict, old: dict | None, sizes: dict) -> dict:
+    """What to do with one folder track, given the iPod track it is paired with (None: nothing on the iPod)."""
+    if not old:
+        return {
+            "action": "add",
+            "n": t["track"],
+            "title": t["title"],
+            "path": t["path"],
+            "reasons": ["not on the iPod"],
+        }
+    base = {
+        "n": t["track"],
+        "title": t["title"],
+        "path": t["path"],
+        "ipod_id": old["sync_id"],
+        "ipod_title": old["title"],
+        "plays": old["play_count_user"] or 0,
+    }
+    identical = old["file_size"] in sizes.get(t["path"], set())
+    # A clean edit has the same length and bit rate as its explicit original, and re-encoded at the same bit rate
+    # its file can have the same size too, so neither length nor size can tell them apart: a switch between CLEAN
+    # and not-CLEAN always means new audio (a harmless re-send if it was only a retag). Taking it for the same
+    # bytes would leave the explicit audio on the iPod under the CLEAN title.
+    if _is_clean(t["title"]) != _is_clean(old["title"], old.get("content_rating")):
+        why = (
+            "clean version replaces the explicit one"
+            if _is_clean(t["title"])
+            else "explicit original replaces the clean version"
+        )
+        return {**base, "action": "replace", "reasons": [why]}
+    if not (identical or _same_audio(t, old)):
+        why = (
+            f"different audio ({_mmss(old['total_time_ms'])} {old.get('bit_rate') or '?'} kbps on the iPod, "
+            f"{_mmss(t['total_time_ms'])} {t['bit_rate']} kbps here)"
+        )
+        return {**base, "action": "replace", "reasons": [why]}
+    fields, reasons = _changed_fields(t, old)
+    return {**base, "action": "update" if fields else "same", "fields": fields, "reasons": reasons}
+
+
+def _changed_fields(t: dict, old: dict):
+    """(fields to update in place, the reason for each): tags, the track number, a cover the iPod lacks."""
+    fields, reasons = {}, []
+    for k_local, k_ipod in META:
+        a, b = t.get(k_local), old.get(k_ipod)
+        if _norm(a) and not same_value(k_local, a, b):
+            fields[k_local] = t[k_local]
+            reasons.append(f"{k_local}: {_shown(b)!r} -> {_shown(a)!r}")
+    if old["track"] != t["track"]:
+        fields["track"] = t["track"]
+        reasons.append(f"track number: {old['track']} -> {t['track']}")
+    if t.get("has_cover") and not old.get("art_token"):
+        fields["cover"] = True
+        reasons.append("cover missing on the iPod")
+    return fields, reasons
+
+
+def _leftover_actions(ipod: list, pairs: dict, cleaned: list, remove_missing: bool) -> list:
+    """The iPod tracks no folder track was paired with: removed only if the caller asks (remove_missing)."""
+    used = {x["sync_id"] for x in pairs.values()}
+    local_n = {t["track"] for t in cleaned}
+    return [
+        {
+            "action": "remove" if remove_missing else "keep",
+            "n": t["track"],
+            "title": t["title"],
+            "ipod_id": t["sync_id"],
+            "plays": t["play_count_user"] or 0,
+            "reasons": [
+                "another copy with a track number the folder uses" if t["track"] in local_n else "not in the folder"
+            ],
+        }
+        for t in ipod
+        if t["sync_id"] not in used
+    ]
+
+
+def _counts(actions: list) -> dict:
+    counts = {}
+    for a in actions:
+        counts[a["action"]] = counts.get(a["action"], 0) + 1
+    return counts
 
 
 def _mmss(ms):
