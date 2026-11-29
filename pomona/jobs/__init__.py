@@ -22,7 +22,7 @@ from ..core.atcsync import SyncError as SyncError
 from ..core.ipodsession import Ipod as Ipod
 from .album import carry as _carry
 from .album import mmss as _mmss
-from .host import IS_WINDOWS, _itunes, _itunes_lock, itunes_running, latest_backup, library_genre
+from .host import IS_WINDOWS, _itunes, _itunes_lock, itunes_running, latest_backup, latest_db, library_genre
 from .manager import Manager
 from .model import (
     ACTIVE,
@@ -59,6 +59,7 @@ __all__ = [
     "_songs_in",
     "itunes_running",
     "latest_backup",
+    "latest_db",
     "library_genre",
     "new_uid",
     "stamp",

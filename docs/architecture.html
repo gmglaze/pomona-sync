@@ -279,7 +279,7 @@ ul.entries>li{margin:7px 0}
 <text class="s" x="36" y="380"><tspan class="b">kinds/</tspan>: one module per kind of job</text>
 <text class="s" x="300" y="380"><tspan class="b">album.py</tspan>: prepare, plan and write back an album folder</text>
 <text class="s" x="36" y="398"><tspan class="b">model.py</tspan>: the Job, the kinds, the states</text>
-<text class="s" x="300" y="398"><tspan class="b">host.py</tspan>: whether iTunes is open, the latest backup, a usual genre</text>
+<text class="s" x="300" y="398"><tspan class="b">host.py</tspan>: whether iTunes is open, the newest database copy, a usual genre</text>
 <rect class="bx tint" x="700" y="300" width="240" height="104" rx="10"/>
 <text class="b" x="716" y="322">Also used by the jobs</text>
 <text class="s" x="716" y="341"><tspan class="m">library.py</tspan>: snapshot, covers</text>
@@ -446,7 +446,7 @@ ul.entries>li{margin:7px 0}
 <tbody>
 <tr><td><code>refresh</code></td><td>device</td><td>read the library; no backup, nothing sent</td></tr>
 <tr><td><code>send</code>, <code>replace</code>, <code>remove</code>, <code>renumber</code>, <code>fix_covers</code>, <code>flag_explicit</code></td><td>device</td><td>change the iPod, each in one signed session</td></tr>
-<tr><td><code>preview</code></td><td>local</td><td>what a send would do, against the latest backup</td></tr>
+<tr><td><code>preview</code></td><td>local</td><td>what a send would do, against the newest copy of the database</td></tr>
 <tr><td><code>audit</code></td><td>local</td><td>check or fix album folders against the tag policy (the <code>pomona audit</code> and <code>fix-tags</code> commands)</td></tr>
 </tbody>
 </table></div>
@@ -611,14 +611,14 @@ ul.entries>li{margin:7px 0}
 <figcaption>A send, step by step. The left lane is the user's folder, the middle lane Pomona and what it writes in the data folder, the right lane the iPod. Red lines are the checks that stop a job before it writes.</figcaption>
 </figure>
 <div class="step" id="send-request"><span class="num">0</span><h3>The request</h3>
-<p>A drop or Import in the window starts a <code>preview</code> job first (<code>jobs/kinds/preview.py</code>): the same preparation as below against the latest backup, shown as the review sheet. Confirming it posts <code>/api/send</code> (<code>{"folder", "files"?, "remove_missing"?, "rebuild"?}</code>), and the inbox reaches the same job. <code>Manager.submit</code> registers it, puts it on the device queue and saves <code>queue.json</code>. When its turn comes, <code>_await_device</code> holds it until exactly one iPod is on USB and iTunes is closed. (<code>pomona send &lt;folder&gt; --yes</code> makes the same job but runs it at once with <code>run_now</code>, and stops if the iPod isn't ready.)</p></div>
+<p>A drop or Import in the window starts a <code>preview</code> job first (<code>jobs/kinds/preview.py</code>): the same preparation as below against the newest copy of the iPod's database (<code>jobs.latest_db</code>: the backup a session took as it opened, the read taken after one, or a refresh's read), shown as the review sheet. So a preview straight after a send shows what the send did. Confirming it posts <code>/api/send</code> (<code>{"folder", "files"?, "remove_missing"?, "rebuild"?}</code>), and the inbox reaches the same job. <code>Manager.submit</code> registers it, puts it on the device queue and saves <code>queue.json</code>. When its turn comes, <code>_await_device</code> holds it until exactly one iPod is on USB and iTunes is closed. (<code>pomona send &lt;folder&gt; --yes</code> makes the same job but runs it at once with <code>run_now</code>, and stops if the iPod isn't ready.)</p></div>
 <div class="step" id="send-prepare"><span class="num">1</span><h3>Prepare</h3>
 <p>(<code>Send.prepare</code>, <code>album.selection</code>, <code>album.check</code>), before any connection to the iPod:</p>
 <ul>
 <li>A selection of some songs (<code>files</code>) is copied, with the folder's images, into <code>work/selection/&lt;job id&gt;/</code>. The checks and the cleaner read that copy; write-back still targets the real files.</li>
 <li><code>albumcheck.decide</code> runs the online checks (Apple's catalogue, the lyrics screen, a missing cover) and the genre rules, and returns the cleaner's options. Each check degrades to the local rules when the network is down.</li>
 <li><code>tagclean.clean_album</code> writes cleaned copies into <code>work/send_&lt;uid&gt;/</code>. Each copy's audio region must hash the same as its source's, or the job stops ("audio changed during tagging").</li>
-<li>A folder without a genre takes the artist's usual genre from the latest backup; the answer is asked again of the session's fresh backup in step 3 (<code>album.LibraryGenre</code>), so the genre is always the iPod's current one.</li>
+<li>A folder without a genre takes the artist's usual genre from the newest copy of the database; the answer is asked again of the session's fresh backup in step 3 (<code>album.LibraryGenre</code>), so the genre is always the iPod's current one.</li>
 <li>A send that can't be prepared (a selected file missing, tags the cleaner refuses) stops here: no connection, no backup.</li>
 </ul></div>
 <div class="step" id="send-open"><span class="num">2</span><h3>Open the session</h3>
@@ -632,14 +632,14 @@ ul.entries>li{margin:7px 0}
 <div class="step" id="send-plan"><span class="num">3</span><h3>Plan</h3>
 <p>(<code>Send.plan</code>, <code>album.plan_against</code>, <code>syncplan.plan_album</code>, <code>plan.plan_inserts</code>):</p>
 <ul>
-<li>The album is planned against the session's fresh backup (never the iPod itself): <code>syncplan.ipod_album</code> reads the iPod's copy of the album, and <code>plan_album</code> pairs each folder track with an iPod track (same bytes, then same audio, then same slot) and chooses add, update (tags only, no audio re-sent), replace (new audio in the old slot, keeping date added and plays), same, or remove (only with <code>remove_missing</code>). An album split on the iPod is rebuilt as one.</li>
+<li>The album is planned against the session's fresh backup (never the iPod itself): <code>syncplan.ipod_album</code> reads the iPod's copy of the album, and <code>plan_album</code> pairs each folder track with an iPod track (same bytes, then same audio, then same slot; "same bytes" is a file size the iPod records: the cleaned copy's, the source's, or one the source had before Pomona wrote its tags back, which the tag backups record, as a song iTunes synced is on the iPod as the file was then) and chooses add, update (tags only, no audio re-sent), replace (new audio in the old slot, keeping date added and plays), same, or remove (only with <code>remove_missing</code>). An album split on the iPod is rebuilt as one.</li>
 <li>The operations are built: <code>update_db_info</code> first, then <code>delete_track</code>s, <code>insert_track</code>s (with the carried date added and play counts) and <code>update_track</code>s. Each new track gets an asset: its audio (the cleaned copy and a new permanent path <code>iTunes_Control/Music/Fnn/XXXX.mp3</code>) and its cover; an in-place update that changes the cover gets an asset with the cover only. Cover cache ids start at 1,000,000 and are never reused (<code>state.json</code>).</li>
 <li>A check that fails raises <code>SyncError</code> here, before anything is sent (the album already on the iPod, a permanent path taken). A plan with nothing to change ends the job with PASS and no sync session.</li>
 </ul></div>
 <div class="step" id="send-session"><span class="num">4</span><h3>Run one signed sync session</h3>
 <p>(<code>Ipod.run</code>, <code>AtcSession.run</code>): see <a href="#protocol">the protocol summary</a> below.</p></div>
 <div class="step" id="send-read-back"><span class="num">5</span><h3>Read back</h3>
-<p>(<code>pipeline._read_back</code>): after a 4-second settle, a fresh copy of the database is pulled into a temporary folder. From it come the kind's own read (<code>Send.read_back</code>: the album's tracks, and which old tracks are still listed), the anchor, and a new library snapshot (<code>snapshot/library.json</code>) for the window. The copy is then removed.</p></div>
+<p>(<code>pipeline._read_back</code>): after a 4-second settle, a fresh copy of the database is pulled into a temporary folder. From it come the kind's own read (<code>Send.read_back</code>: the album's tracks, and which old tracks are still listed), the anchor, and a new library snapshot (<code>snapshot/library.json</code>) for the window. The copy is then kept as <code>snapshot/db_&lt;uid&gt;/</code>, the newest copy of the database for previews, and the one before it goes.</p></div>
 <div class="step" id="send-verdict"><span class="num">6</span><h3>Verdict</h3>
 <p>(<code>Send.verify</code>, <code>pipeline._verdict</code>): the job's own check (one album, every folder track there once with its title and, if it has one, its cover, old tracks gone, every in-place fix taken) and an unchanged anchor give <span class="pill ok">PASS</span>; anything else gives <span class="pill amber">CHECK</span>, with the problems listed. The log line reads <code>&lt;summary&gt;; anchor &lt;A&gt; -&gt; PASS</code>.</p></div>
 <div class="step" id="send-write-back"><span class="num">7</span><h3>Write back</h3>
@@ -863,7 +863,7 @@ ul.entries>li{margin:7px 0}
 <figure class="diagram">
 <svg class="dg" viewBox="0 0 960 520" role="img" aria-labelledby="d5-title d5-desc" xmlns="http://www.w3.org/2000/svg">
 <title id="d5-title">The data folder as a tree</title>
-<desc id="d5-desc">The data folder, %LOCALAPPDATA%\Pomona or POMONA_DATA, holds the files rules.json, rules.json.bad, settings.json, state.json, queue.json, app.port and app.log, and the folders backups (one ipod_backup folder per write, the newest 10 kept), reports (a report per job and the tag backups, kept for good), snapshot (library.json and db), work (the working copies of sends, replaces, selections, previews and audits, removed when the job ends), cache and art, updates (the release list, a folder per release tag and the installer logs), automation (inbox and outbox), the browser profiles webview and edge, and, for a run from source, venv and install_log.txt.</desc>
+<desc id="d5-desc">The data folder, %LOCALAPPDATA%\Pomona or POMONA_DATA, holds the files rules.json, rules.json.bad, settings.json, state.json, queue.json, app.port and app.log, and the folders backups (one ipod_backup folder per write, the newest 10 kept), reports (a report per job and the tag backups, kept for good), snapshot (library.json, db and the read after the last session), work (the working copies of sends, replaces, selections, previews and audits, removed when the job ends), cache and art, updates (the release list, a folder per release tag and the installer logs), automation (inbox and outbox), the browser profiles webview and edge, and, for a run from source, venv and install_log.txt.</desc>
 <rect class="bx navy" x="20" y="10" width="920" height="46" rx="10"/>
 <text class="m b w" x="36" y="32" style="font-size:13px">%LOCALAPPDATA%\Pomona</text>
 <text class="s ws" x="36" y="48">or POMONA_DATA when it is set: always set it to a throwaway folder in tests and experiments</text>
@@ -1017,6 +1017,7 @@ ul.entries>li{margin:7px 0}
 <tr><td><code>reports/tag_backups/&lt;uid&gt;/</code></td><td>the old tags of every file a job wrote back, and its manifest (contract C3); kept for good</td><td><code>tagwriteback.write_back</code></td></tr>
 <tr><td><code>snapshot/library.json</code></td><td>the iPod's library as last read: what the window and <code>pomona list</code> show</td><td><code>pipeline.snapshot</code></td></tr>
 <tr><td><code>snapshot/db/</code></td><td>the database files a plain read (<code>refresh</code>) pulls</td><td><code>Ipod.__aenter__</code> for refresh</td></tr>
+<tr><td><code>snapshot/db_&lt;uid&gt;/</code></td><td>the database as read after the last session that sent something (only the newest is kept)</td><td><code>pipeline.keep_read</code></td></tr>
 <tr><td><code>work/</code></td><td>working copies: <code>send_&lt;uid&gt;/</code>, <code>replace_&lt;uid&gt;/</code>, <code>selection/&lt;id&gt;/</code>, <code>preview/&lt;id&gt;/</code>, <code>audit/&lt;id&gt;_&lt;n&gt;/</code>; removed when the job ends unless a failed write-back needs them</td><td><code>jobs/album.py</code>, <code>jobs/kinds/audit.py</code>, <code>Manager._clean_up</code></td></tr>
 <tr><td><code>cache/</code></td><td>the catalogue's and the lyrics screen's answers (30 days, then deleted; lyrics as counts only)</td><td><code>catalog.get_json</code>, <code>lyricscheck.check</code>, <code>housekeeping.prune</code></td></tr>
 <tr><td><code>art/</code></td><td>covers read off the iPod (<code>&lt;token&gt;.jpg</code>, 360 px) and list-row thumbnails (<code>&lt;token&gt;_s&lt;size&gt;.jpg</code>)</td><td><code>library.ArtFetcher</code>, <code>App.art_file</code></td></tr>

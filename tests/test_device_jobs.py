@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 import pytest
-from mutagen.id3 import ID3
+from mutagen.id3 import ID3, TXXX
 
 from pomona import cli, config, jobs
 from sim import album_folder, jpeg
@@ -449,3 +449,47 @@ def test_fix_covers_leaves_songs_the_computer_didnt_sync_alone(sim_ipod):
     assert all(o.get("pid") != 0 for o in sim_ipod.sessions[-1].ops[1:])
     assert sim_ipod.cover(mine[0]["sync_id"]) == art
     assert j.result == {"fixed": 1, "found": 1, "missing": 1}
+
+
+def _preview(src):
+    j = jobs.Manager().run_now(jobs.Job("preview", "Check", {"folder": str(src)}, device=False))
+    assert j.state == "done" and j.verdict == "READY", j.error
+    return j
+
+
+def test_a_preview_straight_after_a_send_sees_what_the_send_did(sim_ipod, tmp_path):
+    """Seen on 28 Nov: a preview planned against the backup the send had taken before it, so the album still looked
+    unsent. The read after the session is kept (snapshot/db_<uid>) and is the newest copy; only the last one stays."""
+    src = album_folder(tmp_path / "Album One", ["First Song", "Second Song"])
+    first, _ = run("send", {"folder": str(src)})
+    passed(first)
+    j = _preview(src)
+    assert j.result["plan"]["mode"] == "update" and j.result["plan"]["counts"] == {"same": 2}
+    assert j.result["snapshot_from"] == f"db_{first.uid}"
+    album_folder(src, ["Third Song"], first=3)
+    second, _ = run("send", {"folder": str(src)})
+    passed(second)
+    assert [p.name for p in config.SNAP.glob("db_*")] == [f"db_{second.uid}"]
+    assert _preview(src).result["plan"]["counts"] == {"same": 3}
+
+
+def test_a_song_itunes_synced_stays_the_same_bytes_after_its_tags_are_written_back(sim_ipod, tmp_path):
+    """Seen on 28 Nov: once Pomona wrote cleaned tags into a file, its size no longer matched the copy iTunes had
+    synced, whose length is seconds off the file's, so the next preview called it different audio and would have
+    sent it again. The tag backups keep the size the file had, so it still pairs as the same bytes."""
+    src = album_folder(tmp_path / "Album One", ["First Song", "Second Song"])
+    for f in src.glob("*.mp3"):  # a hidden tag the cleaner drops, too big for the tag's padding to absorb
+        t = ID3(str(f))
+        t.add(TXXX(encoding=3, desc="Provider", text="x" * 20000))
+        t.save(str(f), v2_version=3)
+    before = {f.name: f.stat().st_size for f in src.glob("*.mp3")}
+    sim_ipod.add_album(folder=src)  # as iTunes left it: the files' exact bytes...
+    with sim_ipod.db.edit() as e:  # ...lengths a few seconds off, and a year the send puts right
+        e.c.execute("update item_extra set total_time_ms = total_time_ms + 3000, year = 1999")
+    sent, _ = run("send", {"folder": str(src)})
+    passed(sent)
+    assert sent.result["plan"]["counts"] == {"update": 2} and all(w["changed"] for w in sent.result["write_back"])
+    assert all(f.stat().st_size < before[f.name] for f in src.glob("*.mp3"))
+    assert sorted(t["file_size"] for t in sim_ipod.tracks("Album One")) == sorted(before.values())
+    j = _preview(src)
+    assert j.result["plan"]["counts"] == {"same": 2}, j.result["plan"]["actions"]
