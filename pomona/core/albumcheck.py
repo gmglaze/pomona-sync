@@ -9,12 +9,15 @@ Explicit policy (streaming badges alone are not proof):
 A title or filename already carrying EXPLICIT or CLEAN keeps it.
 """
 
+import logging
 import re
 import urllib.request
 from pathlib import Path
 
 from . import catalog, lyricscheck, tagclean
 from .mp3info import analyse
+
+logger = logging.getLogger(__name__)  # not "log": the functions here take log, the job's progress lines
 
 
 def local_tracks(folder: Path) -> list:
@@ -178,8 +181,9 @@ def _fetch_missing_cover(cat: dict, local: list, cr: dict, f: dict, log):
         with urllib.request.urlopen(req, timeout=15) as r:
             f["cover_jpeg"] = r.read()
         log(f"no cover in the files; using Apple's 600x600 cover ({len(f['cover_jpeg']) // 1024} KB)")
-    except Exception as e:
+    except catalog.FETCH_ERRORS as e:
         f["notes"].append(f"no cover in the files, and Apple's cover could not be fetched ({e})")
+        logger.debug("Apple's cover for %r could not be fetched: %s", cat["collection"].get("name"), e)
 
 
 def _lyrics_screen(local: list, p0: dict, cat, per_track: bool, cache_dir: Path, f: dict, log):

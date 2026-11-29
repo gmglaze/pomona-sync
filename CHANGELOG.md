@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- app.log names the module that wrote each line, and now records errors that used to pass in silence: a job that
+  stops, a failed write-back, a cover that couldn't be fetched, a damaged APEv2 block left in a cleaned copy, an
+  unreadable settings file, an inbox request file that couldn't be removed. Each job's report records the version of
+  Pomona that ran it (`app_version`).
+- Development: blind `except Exception` (BLE001), try/except/pass (S110) and SIM105 are on, with no file excused;
+  every catch-all left says why on its line. A test checks that no log line carries the API token. 934 tests,
+  coverage 93%.
 - An update whose signature can't be right (a key this copy doesn't trust, or signed for another file or release) is
   refused before its installer is downloaded, and a download that failed its checksum or signature isn't fetched
   again until the release's files change. Before, such a release was downloaded in full every few minutes.

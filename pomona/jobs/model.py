@@ -12,7 +12,7 @@ from .. import config, jobs
 from ..core import fsutil
 
 _ids = itertools.count(1)
-log = logging.getLogger("pomona")
+log = logging.getLogger(__name__)
 
 # Every kind of job there is (contract C4): the device queue takes DEVICE_KINDS, previews take LOCAL_KINDS,
 # and anything else is refused on submit and skipped when an old queue.json is read back.
@@ -60,8 +60,8 @@ def _songs_in(kind, params):
             return len(p.get("numbers") or {})
         if kind == "fix_covers":
             return len(p.get("images") or p.get("ids") or [])
-    except Exception:
-        pass
+    except (KeyError, TypeError, AttributeError, ValueError, OSError) as e:  # params of another shape: no first count
+        log.debug("no first song count for a %s job: %s: %s", kind, type(e).__name__, e)
     return 0
 
 
@@ -105,7 +105,12 @@ class Job:
         return v
 
     def report(self):
+        """The job's report in reports/<kind>_<uid>.json (contract C2): its full view, and the version of Pomona that
+        ran it (app_version, as the status and app.log's first line give it)."""
+        from ..updater import current_version  # looked up when the report is written, so a patched version shows
+
+        rep = {**self.view(full=True), "app_version": current_version()}
         try:
-            fsutil.atomic_write_json(config.REPORTS / f"{self.kind}_{self.uid}.json", self.view(full=True), indent=2)
+            fsutil.atomic_write_json(config.REPORTS / f"{self.kind}_{self.uid}.json", rep, indent=2)
         except (OSError, TypeError, ValueError) as e:
             log.warning("could not save the report of job %s: %s", self.uid, e)

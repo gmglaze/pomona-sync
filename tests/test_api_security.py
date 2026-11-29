@@ -465,7 +465,7 @@ def test_the_window_works_under_the_csp_in_a_real_browser(api):
     with sync_api.sync_playwright() as p:
         try:
             browser = p.chromium.launch(executable_path=exe, headless=True)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - skip when Chrome won't start here, whatever Playwright raises
             pytest.skip(f"Chrome would not start here: {e}")
         try:
             page = browser.new_page()

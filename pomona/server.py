@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 
 from . import config, jobs, library
 
-log = logging.getLogger("pomona")
+log = logging.getLogger(__name__)
 
 UI = Path(__file__).resolve().parent / "ui"
 MAX_BODY = 1 << 20  # 1 MB: the largest request the window ever sends is a list of paths
@@ -165,7 +165,8 @@ class App:
         try:
             small.write_bytes(library._thumb(cached.read_bytes(), size, quality=80))
             return small
-        except Exception:
+        except OSError as e:  # the full-size cover is served instead
+            log.debug("small cover not saved: %s", e)
             return cached
 
     def submit(self, kind, body, source=None):
@@ -346,8 +347,8 @@ def _post_settings(app: App, body: dict) -> Reply:
     if body.get("settings", {}).get("theme") and app.on_theme:
         try:
             app.on_theme(body["settings"]["theme"])
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - recolouring the title bar is cosmetic (Win32 calls); the theme is saved
+            log.warning("title bar not recoloured: %s: %s", type(e).__name__, e)
     if body.get("rules"):
         config.save_rule_switches(body["rules"])
     if app.updater and ({"update_channel", "update_minutes"} & set(body.get("settings", {}))):
@@ -499,7 +500,8 @@ class Handler(BaseHTTPRequestHandler):
             reply = _api_get(self.app, u.path, q)
             if reply is not None:
                 return self._send(*reply)
-        except Exception as e:
+        except Exception as e:  # broad on purpose: any error is the request's 500 answer, and the server carries on
+            log.exception("GET %s failed", u.path)  # the path only: a query may carry the token
             return self._send(500, {"error": f"{type(e).__name__}: {e}"})
         return self._send(404, NOT_FOUND)
 
@@ -528,7 +530,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(*route(self.app, body))
         except PathRefused as e:
             return self._send(403, {"error": str(e)})
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - any error is the request's 400 answer, and the server carries on
+            log.info("POST %s answered 400: %s: %s", u.path, type(e).__name__, e)
             return self._send(400, {"error": f"{type(e).__name__}: {e}"})
         return self._send(404, NOT_FOUND)
 

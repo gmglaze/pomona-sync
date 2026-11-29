@@ -4,6 +4,7 @@ params {"images": {sync_id: image path}} sets (or replaces) covers from your own
 params {"ids": [sync_id, ...]} limits the search to those songs."""
 
 import asyncio
+import logging
 import urllib.request
 from pathlib import Path
 
@@ -11,6 +12,8 @@ from ... import config
 from ...core import catalog, cover, plan
 from ...core.atcsync import SyncError
 from ..pipeline import Check, DeviceJob, Ops, query
+
+log = logging.getLogger(__name__)
 
 ARTWORK = ("iTunes_Control/iTunes/Artwork/Originals", "iTunes_Control/Artwork/Originals")
 
@@ -123,8 +126,9 @@ class FixCovers(DeviceJob):
                 self.found[t["sync_id"]] = data
                 self.why[t["sync_id"]] = f"Apple's cover for '{res['collection']['name']}'"
             return True
-        except Exception as e:
+        except catalog.FETCH_ERRORS as e:
             self.say(f"  could not fetch Apple's cover for '{album}' ({e})")
+            log.debug("Apple's cover for %r: %s: %s", album, type(e).__name__, e)
             return False
 
     async def _single_cover(self, t):
@@ -135,8 +139,8 @@ class FixCovers(DeviceJob):
             try:
                 self.found[t["sync_id"]] = await asyncio.to_thread(_fetch, hit["artwork600"])
                 self.why[t["sync_id"]] = f"Apple's cover for '{hit['album']}'"
-            except Exception:
-                pass
+            except catalog.FETCH_ERRORS as e:  # the song keeps no cover, as before; only this line says why
+                log.warning("could not fetch Apple's cover for %r: %s: %s", t["title"], type(e).__name__, e)
 
     def _ops(self, ip):
         alloc = plan.art_id_allocator(ip.db, ip.artdb_next, state_file=config.state_file())

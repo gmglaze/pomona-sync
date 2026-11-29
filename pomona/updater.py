@@ -39,7 +39,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from . import __version__, config
 from .core import fsutil
 
-log = logging.getLogger("pomona")
+log = logging.getLogger(__name__)
 DEFAULT_REPO = "gmglaze/pomona-sync"
 ASSET = "Pomona-Setup.exe"
 SIG = ASSET + ".minisig"
@@ -302,8 +302,10 @@ class Updater:
         old = {}
         try:
             old = json.loads(cache.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            pass
+        except FileNotFoundError:
+            pass  # no list fetched yet
+        except (OSError, ValueError) as e:
+            log.debug("updates: the saved release list can't be read (%s); fetching it whole", e)
         hdr = {"Accept": "application/vnd.github+json", "User-Agent": f"Pomona/{current_version()}"}
         if old.get("etag"):
             hdr["If-None-Match"] = old["etag"]

@@ -8,7 +8,9 @@ returns a result with "ok": False and the uploader carries on with its local rul
 """
 
 import hashlib
+import http.client
 import json
+import logging
 import re
 import time
 import unicodedata
@@ -18,8 +20,13 @@ import urllib.request
 from difflib import SequenceMatcher
 from pathlib import Path
 
+log = logging.getLogger(__name__)
+
 API = "https://itunes.apple.com"
 UA = "Pomona/1.0 (+https://github.com/gmglaze/pomona-sync)"
+# What fetching a URL with urlopen can raise: no network, a refused connection, a timeout or an HTTP error (each an
+# OSError), a URL it can't use (ValueError) and a broken HTTP answer (http.client.HTTPException).
+FETCH_ERRORS = (OSError, ValueError, http.client.HTTPException)
 FEAT = re.compile(
     r"\s*[\(\[]\s*(feat\.?|ft\.?|featuring|with)\s+[^\)\]]*[\)\]]|\s+(feat\.?|ft\.?|featuring)\s+.*$", re.I
 )
@@ -156,8 +163,9 @@ def lookup_album(album_artist: str, album: str, local: list, cache_dir: Path, co
             return res
         res.update(ok=True, **_album_result(c, songs, m, scored, local))
         return res
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - an optional online check: any failure is its reason; the album goes on without it
         res["reason"] = f"catalogue lookup unavailable ({type(e).__name__}: {e})"
+        log.debug("catalogue lookup of %r: %s", album, res["reason"])
         return res
 
 
@@ -300,6 +308,7 @@ def lookup_tracks(local: list, cache_dir: Path, country: str = "us") -> dict:
         if not res["ok"]:
             res["reason"] = "no tracks found in Apple's catalogue"
         return res
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - an optional online check: any failure is its reason; the album goes on without it
         res["reason"] = f"catalogue lookup unavailable ({type(e).__name__}: {e})"
+        log.debug("catalogue lookup of %d single track(s): %s", len(local), res["reason"])
         return res

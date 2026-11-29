@@ -2,6 +2,9 @@
 baseline RGB JPEG of at most 600x600 (the rule for embedded art)."""
 
 import io
+import logging
+
+log = logging.getLogger(__name__)
 
 
 def front_cover(mp3_bytes: bytes):
@@ -9,7 +12,8 @@ def front_cover(mp3_bytes: bytes):
 
     try:
         tags = ID3(io.BytesIO(mp3_bytes))
-    except Exception:
+    except Exception as e:  # noqa: BLE001 - mutagen raises many kinds of error on a missing or damaged tag; each means no cover
+        log.debug("no readable ID3 tag, so no cover: %s: %s", type(e).__name__, e)
         return None
     pics = tags.getall("APIC")
     if not pics:

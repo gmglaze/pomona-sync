@@ -6,6 +6,7 @@ The window gets the API token in its URL fragment (http://127.0.0.1:<port>/#t=<t
 to the server or in a Referer, the page reads it and clears it from the address, and the token is never in a page
 or the log. Paths dropped on the window or given to a launch are allowed for this run (server.App.allow)."""
 
+import http.client
 import json
 import logging
 import os
@@ -19,7 +20,7 @@ from pathlib import Path
 from . import config
 from .server import App, serve
 
-log = logging.getLogger("pomona")
+log = logging.getLogger(__name__)
 
 
 def _running_instance():
@@ -29,7 +30,9 @@ def _running_instance():
         req = urllib.request.Request(f"http://127.0.0.1:{info['port']}/api/status", headers={"X-Token": info["token"]})
         urllib.request.urlopen(req, timeout=1.5).read()
         return info
-    except Exception:
+    except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException) as e:
+        # no app.port, one of another shape or from a run that has ended: this launch opens the window itself
+        log.debug("no running window to hand over to: %s: %s", type(e).__name__, e)
         return None
 
 
@@ -45,7 +48,10 @@ def _hand_over(info, paths):
 
 
 def _setup_logging():
-    """Everything goes to app.log in the data folder: our messages, pywebview's and any uncaught exception."""
+    """Everything goes to app.log in the data folder: our messages, pywebview's and any uncaught exception.
+    Each module logs to its own logger, logging.getLogger(__name__) (pomona.server, pomona.jobs.manager, ...), all
+    under "pomona" with no handler or level of their own, so their records reach the handler on the root logger and
+    the %(name)s field says which module wrote the line."""
     import threading
     import traceback
     from logging.handlers import RotatingFileHandler
@@ -69,7 +75,8 @@ def _setup_logging():
         import importlib.metadata as md
 
         pvv = md.version("pywebview")
-    except Exception:
+    except (ImportError, OSError, ValueError) as e:  # not installed (PackageNotFoundError), or its metadata unreadable
+        log.debug("pywebview's version is unknown: %s: %s", type(e).__name__, e)
         pvv = "?"
     admin = None
     if os.name == "nt":
@@ -77,8 +84,8 @@ def _setup_logging():
             import ctypes
 
             admin = bool(ctypes.windll.shell32.IsUserAnAdmin())
-        except Exception:
-            pass
+        except (AttributeError, OSError) as e:
+            log.debug("could not ask Windows whether this is an administrator: %s", e)
     from .updater import current_version
 
     log.info(
@@ -142,7 +149,7 @@ def run(paths=None, fake=False, port=0):
     try:
         import webview
         from webview.dom import DOMEventHandler
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - pywebview fails to import in many ways (no WebView2 or .NET runtime); each means the Edge window
         log.warning("pywebview not available (%s); opening an Edge app window", e)
         return _fallback(window_url)
     theme = config.settings().get("theme", "midnight")
@@ -166,8 +173,8 @@ def _set_app_id():
         import ctypes
 
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
-    except Exception:
-        pass
+    except (AttributeError, OSError) as e:
+        log.warning("taskbar app id not set: %s", e)
 
 
 def _install_waiting_update(fake):
@@ -198,8 +205,8 @@ def _save_and_exit(app, why):
     log.info(why)
     try:
         app.jobs._save_queue()
-    except Exception:
-        pass
+    except Exception as e:  # broad on purpose: the process must end even when the queue can't be saved
+        log.warning("could not save the job queue on the way out: %s", e, exc_info=True)
     logging.shutdown()
     os._exit(0)
 
@@ -237,7 +244,7 @@ def _drop_binder(app, DOMEventHandler):
 
             w.dom.get_element("#drop").events.drop += DOMEventHandler(on_drop, True, False)
             log.info("drop target ready in %.1f s", time.time() - t0)
-        except Exception:
+        except Exception:  # broad on purpose: pywebview's DOM events fail in many ways; the window works without drops
             log.exception("drag and drop could not be set up")
 
     return bind
@@ -256,12 +263,12 @@ def _icon_setter(app):
             if not hwnd:
                 return
             _set_window_icon(hwnd, ico)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - Win32 calls through ctypes fail in many ways; only the icon is lost
             log.warning("icon not set: %s", e)
             return
         try:
             _taskbar_identity(hwnd, ico)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - Win32 calls through ctypes fail in many ways; only the taskbar pin is lost
             log.warning("taskbar identity not set: %s", e)
         app.hwnd = hwnd
         app.on_theme = lambda t: set_title_bar(hwnd, t)

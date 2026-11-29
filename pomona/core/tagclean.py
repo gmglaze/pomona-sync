@@ -25,8 +25,11 @@ Rules (preferences, 26 Nov 2026):
 
 import collections
 import hashlib
+import logging
 import re
 from pathlib import Path
+
+log = logging.getLogger(__name__)
 
 POLICY_VERSION = 2
 # always written by the cleaner (APIC is normalised separately; TDRC is rewritten as TYER)
@@ -148,7 +151,8 @@ def advisory(t):
         if (fr.desc or "").upper() == "ITUNESADVISORY":
             try:
                 return int(str(fr.text[0]).strip())
-            except Exception:
+            except (ValueError, IndexError) as e:  # not a number, or no value at all: no advisory
+                log.debug("ITUNESADVISORY ignored: %s: %s", type(e).__name__, e)
                 return None
     return None
 
@@ -520,14 +524,16 @@ def _save_v23(t, dst: Path, allowed: set):
 
 def _strip_ape_and_v1(dst: Path, src: bytes) -> list:
     """Remove an APEv2 block, and every ID3v1 block the source ended with (save(v1=0) drops only the last one)."""
+    from mutagen.apev2 import APENoHeaderError, APEv2
+
     changes = []
     try:
-        from mutagen.apev2 import APEv2
-
         APEv2(str(dst)).delete(str(dst))
         changes.append("removed APEv2 block")
-    except Exception:
-        pass
+    except APENoHeaderError:
+        pass  # the usual case: the file has no APEv2 block
+    except Exception as e:  # noqa: BLE001 - mutagen raises many kinds of error on a damaged block; the copy goes on with it, as before
+        log.warning("%s: the APEv2 block could not be removed: %s: %s", dst.name, type(e).__name__, e)
     if src[-128:-125] == b"TAG":
         changes.append("removed ID3v1 block")
         out = dst.read_bytes()

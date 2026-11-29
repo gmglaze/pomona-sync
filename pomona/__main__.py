@@ -7,7 +7,7 @@ try:
     sys.exit(main() or 0)
 except SystemExit:
     raise
-except BaseException:
+except BaseException:  # noqa: BLE001 - raised again below, once it's in app.log
     # the window runs without a console (pythonw), so a startup failure goes to the log
     try:
         from . import config

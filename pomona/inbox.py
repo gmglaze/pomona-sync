@@ -33,7 +33,7 @@ from . import config, jobs
 from .core import fsutil
 from .server import MAX_BODY, PathRefused, _paths_in
 
-log = logging.getLogger("pomona")
+log = logging.getLogger(__name__)
 
 JOB_KINDS = ("preview", "send", "replace", "remove", "refresh", "flag_explicit", "fix_covers")
 MAX_AGE = 600  # seconds a request stays valid after it is written
@@ -86,7 +86,7 @@ class Inbox:
         while not self._stop.is_set():
             try:
                 self.poll_once()
-            except Exception:
+            except Exception:  # broad on purpose: nothing may end the inbox's thread; the next poll tries again
                 log.exception("automation inbox: poll failed")
             self._stop.wait(self.poll)
 
@@ -119,8 +119,8 @@ class Inbox:
         finally:
             try:
                 claimed.unlink()
-            except OSError:
-                pass
+            except OSError as e:  # it stays as <name>.json.reading, which no poll reads again
+                log.warning("automation inbox: could not remove %s: %s", claimed.name, e)
         rid = _safe_id(f.stem)
         try:
             if raw is None:

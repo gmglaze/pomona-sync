@@ -27,11 +27,14 @@
 Without --yes, send / replace / remove only show what they would do."""  # noqa: E501 - argparse prints this as written
 
 import argparse
+import logging
 import os
 import time
 from pathlib import Path
 
 from . import config, jobs
+
+log = logging.getLogger(__name__)  # nothing configures logging here: warnings and worse go to stderr, the rest nowhere
 
 
 def _mgr():
@@ -461,8 +464,9 @@ def _selfcheck(out=None):
     for n in names:
         try:
             importlib.import_module(n)
-        except Exception:
+        except Exception:  # broad on purpose: the selfcheck lists every import that fails, whatever it raises
             bad.append(f"{n}: {traceback.format_exc(limit=1).strip().splitlines()[-1]}")
+            log.debug("selfcheck: %s did not import", n, exc_info=True)
     from .updater import current_version
 
     text = f"Pomona {current_version()} selfcheck: {len(names) - len(bad)}/{len(names)} modules ok" + "".join(

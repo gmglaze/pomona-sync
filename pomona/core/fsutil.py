@@ -44,10 +44,7 @@ def atomic_write_bytes(path, data: bytes):
             os.fsync(f.fileno())
         replace(tmp, path)
     except BaseException:
-        try:
-            tmp.unlink()
-        except FileNotFoundError:
-            pass
+        tmp.unlink(missing_ok=True)
         raise
 
 
