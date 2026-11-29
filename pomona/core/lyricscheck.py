@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from .models import JSONObject, LyricsCounts, LyricsResult
+from .pacing import Spacing
 
 log = logging.getLogger(__name__)  # what went wrong, never the lyrics
 
@@ -45,7 +46,7 @@ MILD = {
     "ko-mild": r"존나|지랄",
 }
 _RX = {k: re.compile(r"(?<![\w])(" + v + r")", re.I) for k, v in {**STRONG, **MILD}.items()}
-_last = 0.0
+_spacing = Spacing(1.0)  # a second between requests to lrclib, shared by every thread that asks it
 
 
 def scan(text: str) -> LyricsCounts:
@@ -58,11 +59,7 @@ def scan(text: str) -> LyricsCounts:
 
 
 def _get(url: str, timeout: float = 12) -> Any:  # lrclib's JSON: an object (/get) or a list (/search)
-    global _last  # noqa: PLW0603 - the rate limiter's clock; WP15 makes it a thread-safe object
-    gap = time.time() - _last
-    if gap < 1.0:
-        time.sleep(1.0 - gap)
-    _last = time.time()
+    _spacing.wait()
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:

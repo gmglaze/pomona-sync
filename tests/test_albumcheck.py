@@ -14,7 +14,7 @@ from mutagen.id3 import APIC, TALB, TCON, TDRC, TIT2, TPE1, TPE2, TRCK
 from conftest import jpeg, make_track
 from helpers_logic import FakeClock
 from pomona import config
-from pomona.core import albumcheck, catalog, lyricscheck
+from pomona.core import albumcheck, catalog, lyricscheck, pacing
 
 RULES = config.default_rules()
 
@@ -279,10 +279,11 @@ def test_an_unknown_album_carries_on_with_local_rules(tmp_path, stubs):
 @pytest.fixture
 def offline_clocks(monkeypatch):
     """The real lookups (the suite's urlopen refuses the internet), with fake clocks so nothing sleeps."""
-    monkeypatch.setattr(catalog, "time", FakeClock())
-    monkeypatch.setattr(catalog, "_last", 0.0)
-    monkeypatch.setattr(lyricscheck, "time", FakeClock())
-    monkeypatch.setattr(lyricscheck, "_last", 0.0)
+    c, lc = FakeClock(), FakeClock()
+    monkeypatch.setattr(catalog, "time", c)
+    monkeypatch.setattr(catalog, "_spacing", pacing.Spacing(catalog.MIN_GAP, clock=c.time, sleep=c.sleep))
+    monkeypatch.setattr(lyricscheck, "time", lc)
+    monkeypatch.setattr(lyricscheck, "_spacing", pacing.Spacing(1.0, clock=lc.time, sleep=lc.sleep))
 
 
 def test_network_down_leaves_every_decision_to_the_local_rules(tmp_path, offline_clocks):

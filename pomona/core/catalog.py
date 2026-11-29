@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import TypedDict, cast
 
 from .models import CatalogCollection, CatalogEditions, CatalogQuery, CatalogResult, CatalogTrack, JSONObject
+from .pacing import Spacing
 
 log = logging.getLogger(__name__)
 
@@ -40,9 +41,9 @@ EDITION = re.compile(
     re.I,
 )
 MARKER = re.compile(r"\s+(EXPLICIT|CLEAN)\s*$")
-MIN_GAP = 3.1  # seconds between requests
+MIN_GAP = 3.1  # seconds between requests: Apple allows roughly 20 requests a minute
 RETRY_WAITS = (5, 15, 30)  # back-off after a rate-limit answer
-_last = 0.0
+_spacing = Spacing(MIN_GAP)  # one for Apple, shared by every thread that asks it
 
 AppleItem = JSONObject  # one result of Apple's Search API (an album or a song): Apple's own keys, read with .get()
 
@@ -68,13 +69,9 @@ def get_json(url: str, cache_dir: Path, max_age_days: float = 30, timeout: float
     if f.exists() and time.time() - f.stat().st_mtime < max_age_days * 86400:
         data = json.loads(f.read_text(encoding="utf-8"))
         return data
-    global _last  # noqa: PLW0603 - the rate limiter's clock; WP15 makes it a thread-safe object
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
     for wait in (*RETRY_WAITS, None):
-        gap = time.time() - _last
-        if gap < MIN_GAP:
-            time.sleep(MIN_GAP - gap)  # Apple allows roughly 20 requests a minute
-        _last = time.time()
+        _spacing.wait()
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 data = json.loads(r.read().decode("utf-8"))
