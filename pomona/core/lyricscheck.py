@@ -14,6 +14,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from typing import Any
+
+from .models import JSONObject, LyricsCounts, LyricsResult
 
 API = "https://lrclib.net/api"
 UA = "Pomona/1.0 (+https://github.com/gmglaze/pomona-sync)"
@@ -42,7 +45,7 @@ _RX = {k: re.compile(r"(?<![\w])(" + v + r")", re.I) for k, v in {**STRONG, **MI
 _last = 0.0
 
 
-def scan(text: str) -> dict:
+def scan(text: str) -> LyricsCounts:
     counts = {k: len(rx.findall(text or "")) for k, rx in _RX.items()}
     return {
         "strong": sum(counts[k] for k in STRONG),
@@ -51,7 +54,7 @@ def scan(text: str) -> dict:
     }
 
 
-def _get(url, timeout=12):
+def _get(url: str, timeout: float = 12) -> Any:  # lrclib's JSON: an object (/get) or a list (/search)
     global _last  # noqa: PLW0603 - the rate limiter's clock; WP15 makes it a thread-safe object
     gap = time.time() - _last
     if gap < 1.0:
@@ -72,7 +75,7 @@ def _short(title: str) -> str:
     return re.sub(r"\s+(EXPLICIT|CLEAN)\s*$", "", t).strip()
 
 
-def check(artist: str, title: str, album: str, duration: float, cache_dir: Path) -> dict:
+def check(artist: str, title: str, album: str, duration: float, cache_dir: Path) -> LyricsResult:
     """-> {"found", "instrumental", "strong", "mild", "labels", "match"}; never the lyrics."""
     cache_dir = Path(cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
@@ -81,22 +84,25 @@ def check(artist: str, title: str, album: str, duration: float, cache_dir: Path)
     ).hexdigest()[:20]
     f = cache_dir / f"lyr_{key}.json"
     if f.exists() and time.time() - f.stat().st_mtime < 30 * 86400:
-        return json.loads(f.read_text(encoding="utf-8"))
-    out = {"found": False, "instrumental": False, "strong": 0, "mild": 0, "labels": [], "match": None}
+        cached: LyricsResult = json.loads(f.read_text(encoding="utf-8"))
+        return cached
+    out: LyricsResult = {"found": False, "instrumental": False, "strong": 0, "mild": 0, "labels": [], "match": None}
     try:
         names = [_short(title)]
         if " (" in names[0]:
             names.append(names[0].split(" (")[0])
-        hit = None
+        hit: JSONObject | None = None
         for name in names:
-            q = {"artist_name": artist, "track_name": name}
+            q: dict[str, str | int] = {"artist_name": artist, "track_name": name}
             if album:
                 q["album_name"] = album
             if duration:
                 q["duration"] = round(duration)
             hit = _get(f"{API}/get?{urllib.parse.urlencode(q)}")
             if not hit:
-                rows = _get(f"{API}/search?{urllib.parse.urlencode({'artist_name': artist, 'track_name': name})}") or []
+                rows: list[JSONObject] = (
+                    _get(f"{API}/search?{urllib.parse.urlencode({'artist_name': artist, 'track_name': name})}") or []
+                )
                 rows = [r for r in rows if r.get("plainLyrics") or r.get("instrumental")]
                 if duration:
                     rows = [r for r in rows if abs((r.get("duration") or 0) - duration) <= 6]
@@ -104,16 +110,21 @@ def check(artist: str, title: str, album: str, duration: float, cache_dir: Path)
             if hit:
                 break
         if hit:
+            counts = scan(hit.get("plainLyrics") or "")
             out.update(
-                found=bool(hit.get("plainLyrics")) or bool(hit.get("instrumental")),
-                instrumental=bool(hit.get("instrumental")),
-                match={
-                    "id": hit.get("id"),
-                    "track": hit.get("trackName"),
-                    "album": hit.get("albumName"),
-                    "duration": hit.get("duration"),
-                },
-                **scan(hit.get("plainLyrics") or ""),
+                {
+                    "found": bool(hit.get("plainLyrics")) or bool(hit.get("instrumental")),
+                    "instrumental": bool(hit.get("instrumental")),
+                    "match": {
+                        "id": hit.get("id"),
+                        "track": hit.get("trackName"),
+                        "album": hit.get("albumName"),
+                        "duration": hit.get("duration"),
+                    },
+                    "strong": counts["strong"],
+                    "mild": counts["mild"],
+                    "labels": counts["labels"],
+                }
             )
         f.write_text(json.dumps(out), encoding="utf-8")
     except Exception as e:

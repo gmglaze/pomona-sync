@@ -15,8 +15,12 @@ import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Sequence
 from difflib import SequenceMatcher
 from pathlib import Path
+from typing import TypedDict, cast
+
+from .models import CatalogCollection, CatalogEditions, CatalogQuery, CatalogResult, CatalogTrack, JSONObject
 
 API = "https://itunes.apple.com"
 UA = "Pomona/1.0 (+https://github.com/gmglaze/pomona-sync)"
@@ -33,13 +37,30 @@ MIN_GAP = 3.1  # seconds between requests
 RETRY_WAITS = (5, 15, 30)  # back-off after a rate-limit answer
 _last = 0.0
 
+AppleItem = JSONObject  # one result of Apple's Search API (an album or a song): Apple's own keys, read with .get()
 
-def get_json(url: str, cache_dir: Path, max_age_days: float = 30, timeout: float = 12) -> dict:
+
+class _AlbumMatch(TypedDict):
+    """What lookup_album adds to its answer when an album matched."""
+
+    collection: CatalogCollection
+    editions: CatalogEditions
+    tracks: dict[int, CatalogTrack]
+    unmatched: list[int]
+    missing: list[str]
+
+
+_Best = tuple[tuple[int, float], AppleItem, list[AppleItem], dict[int, AppleItem]]  # (rank, album, songs, matches)
+
+
+def get_json(url: str, cache_dir: Path, max_age_days: float = 30, timeout: float = 12) -> JSONObject:
     cache_dir = Path(cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
     f = cache_dir / (hashlib.sha1(url.encode(), usedforsecurity=False).hexdigest()[:20] + ".json")
+    data: JSONObject
     if f.exists() and time.time() - f.stat().st_mtime < max_age_days * 86400:
-        return json.loads(f.read_text(encoding="utf-8"))
+        data = json.loads(f.read_text(encoding="utf-8"))
+        return data
     global _last  # noqa: PLW0603 - the rate limiter's clock; WP15 makes it a thread-safe object
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
     for wait in (*RETRY_WAITS, None):
@@ -76,7 +97,7 @@ def album_key(s: str) -> str:
     return _key(EDITION.sub("", s or ""))
 
 
-def art600(url100) -> str | None:
+def art600(url100: object) -> str | None:
     """Apple's 600x600 cover URL from its 100x100 one, or None unless it is https: the caller fetches it with urlopen,
     which would open a file: or ftp: URL just as readily (the answer may also come from the cache folder)."""
     if not isinstance(url100, str) or not url100.lower().startswith("https://"):
@@ -95,15 +116,15 @@ def artist_ok(local: str, apple: str) -> bool:
     return bool(a and b) and (a == b or a in b or b in a)
 
 
-def _guests(title: str) -> set:
+def _guests(title: str | None) -> set[str]:
     m = re.search(r"[\(\[]\s*(?:feat\.?|ft\.?|featuring|with)\s+([^\)\]]*)[\)\]]", straight(title or ""), re.I)
     return {_key(x) for x in re.split(r"\s*(?:&|,| and | x )\s*", m.group(1))} if m else set()
 
 
-def match_tracks(local: list, apple: list) -> dict:
+def match_tracks(local: Sequence[CatalogQuery], apple: list[AppleItem]) -> dict[int, AppleItem]:
     """local: [{"n", "title", "artist", "duration"}]; apple: song results. -> {local n: apple song}"""
     multi_disc = len({a.get("discNumber", 1) for a in apple}) > 1
-    pairs = []
+    pairs: list[tuple[float, int, int]] = []  # (score, local number, Apple's index)
     for lt in local:
         lguests = {_key(x) for x in re.split(r";|&|,", lt.get("artist") or "")} - {""}
         for j, a in enumerate(apple):
@@ -111,7 +132,9 @@ def match_tracks(local: list, apple: list) -> dict:
             if score is not None:
                 pairs.append((score, lt["n"], j))
     pairs.sort(reverse=True)
-    used_l, used_a, out = set(), set(), {}
+    used_l: set[int] = set()
+    used_a: set[int] = set()
+    out: dict[int, AppleItem] = {}
     for _score, n, j in pairs:
         if n in used_l or j in used_a:
             continue
@@ -121,7 +144,7 @@ def match_tracks(local: list, apple: list) -> dict:
     return out
 
 
-def _pair_score(lt: dict, lguests: set, a: dict, multi_disc: bool) -> float | None:
+def _pair_score(lt: CatalogQuery, lguests: set[str], a: AppleItem, multi_disc: bool) -> float | None:
     """How well a local track and an Apple song match (title most, then length, track number and a shared guest),
     or None when they are too far apart to pair."""
     ts = SequenceMatcher(None, title_key(lt["title"]), title_key(a.get("trackName", ""))).ratio()
@@ -134,10 +157,12 @@ def _pair_score(lt: dict, lguests: set, a: dict, multi_disc: bool) -> float | No
     return None
 
 
-def lookup_album(album_artist: str, album: str, local: list, cache_dir: Path, country: str = "us") -> dict:
+def lookup_album(
+    album_artist: str, album: str, local: Sequence[CatalogQuery], cache_dir: Path, country: str = "us"
+) -> CatalogResult:
     """-> {"ok": bool, "reason", "collection": {...}, "editions": {...}, "tracks": {n: {...}},
     "unmatched": [...], "missing": [...]}"""
-    res = {"ok": False, "reason": None}
+    res: CatalogResult = {"ok": False, "reason": None}
     try:
         cands = _search_albums(album_artist, album, cache_dir, country)
         if not cands:
@@ -154,23 +179,33 @@ def lookup_album(album_artist: str, album: str, local: list, cache_dir: Path, co
                 f"only {len(m)} of {len(local)} tracks matched the closest catalogue album ({c.get('collectionName')})"
             )
             return res
-        res.update(ok=True, **_album_result(c, songs, m, scored, local))
+        found = _album_result(c, songs, m, scored, local)
+        res.update(
+            {
+                "ok": True,
+                "collection": found["collection"],
+                "editions": found["editions"],
+                "tracks": found["tracks"],
+                "unmatched": found["unmatched"],
+                "missing": found["missing"],
+            }
+        )
         return res
     except Exception as e:
         res["reason"] = f"catalogue lookup unavailable ({type(e).__name__}: {e})"
         return res
 
 
-def _albums_of(results: list, album_artist: str) -> list:
+def _albums_of(results: list[AppleItem], album_artist: str) -> list[AppleItem]:
     """The albums (collections) in an answer that are by this artist."""
     return [
         c for c in results if c.get("wrapperType") == "collection" and artist_ok(album_artist, c.get("artistName", ""))
     ]
 
 
-def _search_albums(album_artist: str, album: str, cache_dir: Path, country: str) -> dict:
+def _search_albums(album_artist: str, album: str, cache_dir: Path, country: str) -> dict[int, AppleItem]:
     """collectionId -> album: a search for the artist and the album's name without its edition, else for the name."""
-    cands = {}
+    cands: dict[int, AppleItem] = {}
     for term in (f"{album_artist} {album_key(album) or album}", album):
         q = urllib.parse.urlencode({"term": term, "entity": "album", "country": country, "limit": 50})
         for c in _albums_of(get_json(f"{API}/search?{q}", cache_dir).get("results", []), album_artist):
@@ -180,7 +215,7 @@ def _search_albums(album_artist: str, album: str, cache_dir: Path, country: str)
     return cands
 
 
-def _add_artist_albums(cands: dict, album_artist: str, cache_dir: Path, country: str):
+def _add_artist_albums(cands: dict[int, AppleItem], album_artist: str, cache_dir: Path, country: str) -> None:
     """Search can hide explicit editions; the artist's own album list carries every edition: add those."""
     for aid in {c.get("artistId") for c in cands.values() if c.get("artistId")}:
         q = urllib.parse.urlencode({"id": aid, "entity": "album", "country": country, "limit": 200})
@@ -188,26 +223,28 @@ def _add_artist_albums(cands: dict, album_artist: str, cache_dir: Path, country:
             cands.setdefault(c["collectionId"], c)
 
 
-def _score_albums(cands: dict, album: str, n_local: int) -> list:
+def _score_albums(cands: dict[int, AppleItem], album: str, n_local: int) -> list[tuple[float, AppleItem]]:
     """[(score, album)], best first: names at least 0.6 alike, an exact name ahead, then the closest track count; on
     a tie the explicit edition first."""
     ak = album_key(album)
-    scored = []
+    scored: list[tuple[float, AppleItem]] = []
     for c in cands.values():
         sim = SequenceMatcher(None, ak, album_key(c.get("collectionName", ""))).ratio()
         if sim < 0.6:
             continue
         exact = _key(album) == _key(c.get("collectionName", ""))
-        pref = {"explicit": 0.002, "notExplicit": 0.001}.get(c.get("collectionExplicitness"), 0)
+        pref = {"explicit": 0.002, "notExplicit": 0.001}.get(c.get("collectionExplicitness") or "", 0)
         scored.append((sim + 0.15 * exact - 0.005 * abs(c.get("trackCount", 0) - n_local) + pref, c))
     scored.sort(key=lambda x: -x[0])
     return scored
 
 
-def _best_album(scored: list, local: list, cache_dir: Path, country: str):
+def _best_album(
+    scored: list[tuple[float, AppleItem]], local: Sequence[CatalogQuery], cache_dir: Path, country: str
+) -> tuple[AppleItem, list[AppleItem], dict[int, AppleItem]]:
     """(album, its songs, {local n: song}) for the best of the top three: the most tracks matched, then the best
     score. Stops at the first that matches every track."""
-    best = None
+    best: _Best | None = None
     for s, c in scored[:3]:
         q = urllib.parse.urlencode({"id": c["collectionId"], "entity": "song", "country": country})
         songs = [
@@ -221,11 +258,17 @@ def _best_album(scored: list, local: list, cache_dir: Path, country: str):
             best = (rank, c, songs, m)
         if len(m) == len(local):
             break  # every track matched the closest album: done
-    (_, _), c, songs, m = best
+    (_, _), c, songs, m = cast(_Best, best)  # set: lookup_album never asks with nothing scored
     return c, songs, m
 
 
-def _album_result(c: dict, songs: list, m: dict, scored: list, local: list) -> dict:
+def _album_result(
+    c: AppleItem,
+    songs: list[AppleItem],
+    m: dict[int, AppleItem],
+    scored: list[tuple[float, AppleItem]],
+    local: Sequence[CatalogQuery],
+) -> _AlbumMatch:
     """The matched album as lookup_album returns it. Apple sells a clean edition too when another album of the same
     name is, or a song of this one is, "cleaned"."""
     same = [x for _, x in scored if album_key(x.get("collectionName", "")) == album_key(c.get("collectionName", ""))]
@@ -263,10 +306,10 @@ def _album_result(c: dict, songs: list, m: dict, scored: list, local: list) -> d
     }
 
 
-def lookup_tracks(local: list, cache_dir: Path, country: str = "us") -> dict:
+def lookup_tracks(local: Sequence[CatalogQuery], cache_dir: Path, country: str = "us") -> CatalogResult:
     """Track-by-track lookup for folders that are not one catalogue album (download batches, chart drops).
     Titles are only taken when they agree with the local title apart from case, punctuation and the feat. credit."""
-    res = {"ok": False, "reason": None, "mode": "tracks", "tracks": {}, "unmatched": []}
+    res: CatalogResult = {"ok": False, "reason": None, "mode": "tracks", "tracks": {}, "unmatched": []}
     try:
         for lt in local:
             artist = re.split(r";|&|,| x | feat\.? ", lt.get("artist") or "", flags=re.I)[0].strip()
