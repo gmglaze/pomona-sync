@@ -18,6 +18,9 @@ def test_python3t_dll_is_found_beside_python_when_this_python_has_one(tmp_path):
     assert b.abi3t_dll(tmp_path) is None
     (tmp_path / "python3t.dll").write_bytes(b"MZ")
     assert b.abi3t_dll(tmp_path) == tmp_path / "python3t.dll"
+    (tmp_path / "abi3t-compat").mkdir()
+    (tmp_path / "abi3t-compat" / "python3t.dll").write_bytes(b"MZ")  # where python.org's 3.15 keeps it
+    assert b.abi3t_dll(tmp_path) == tmp_path / "abi3t-compat" / "python3t.dll"
 
 
 def test_python3t_dll_is_bundled_when_present(monkeypatch, tmp_path):

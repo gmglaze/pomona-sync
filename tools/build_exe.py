@@ -51,17 +51,17 @@ def abi3t_dll(base: Path | None = None) -> Path | None:
 
     Wheels tagged abi3.abi3t (cryptography 50 for 3.15, for one) link against python3t.dll rather than python3.dll.
     PyInstaller 6.22 bundles python3.dll and python3XY.dll but leaves python3t.dll out, so the frozen app failed to
-    load cryptography ("DLL load failed while importing _rust"). Passed as an extra binary, it lands beside them in
-    _internal, where the app's DLL search finds it."""
+    load cryptography ("DLL load failed while importing _rust"): python.org's 3.15 keeps it in an abi3t-compat folder
+    beside python.exe, where PyInstaller doesn't look. Passed as an extra binary, it lands in _internal beside the
+    other Python DLLs, where the app's DLL search finds it."""
     if base is not None:
-        f = base / "python3t.dll"
-        return f if f.is_file() else None
+        return next((f for f in (base / "abi3t-compat" / "python3t.dll", base / "python3t.dll") if f.is_file()), None)
     if sys.platform != "win32":
         return None
-    f = Path(sys.base_prefix) / "python3t.dll"
-    if f.is_file():
+    f = abi3t_dll(Path(sys.base_prefix))
+    if f:
         return f
-    import ctypes  # not beside python.exe: ask Windows where its loader finds it, as an extension's import would
+    import ctypes  # somewhere else: ask Windows where its loader finds it, as an extension's import would
 
     try:
         h = ctypes.WinDLL("python3t.dll")
