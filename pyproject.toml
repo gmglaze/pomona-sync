@@ -132,7 +132,8 @@ extra_checks = true
 # Third-party code read as untyped. pywebview is installed on Windows only. pymobiledevice3's own annotations change
 # from release to release (requirements.txt doesn't pin it): Pomona types the few device calls it makes through the
 # protocols in pomona/core/models.py (Afc, Lockdown, ServiceConnection), which the device simulator implements too.
-module = ["webview", "webview.*", "pymobiledevice3", "pymobiledevice3.*"]
+# System.* is .NET through pythonnet, which pywebview's Windows code loads (pomona/winplace.py uses its WinForms).
+module = ["webview", "webview.*", "pymobiledevice3", "pymobiledevice3.*", "System.*"]
 ignore_missing_imports = true
 follow_imports = "skip"
 
