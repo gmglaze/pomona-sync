@@ -672,3 +672,61 @@ def test_the_staging_key_in_the_code_is_the_maintainers_and_not_the_release_key(
     assert SHIPPED_STAGING_KEY != updater.NO_KEY and SHIPPED_STAGING_KEY != SHIPPED_KEY
     key_id, _ = updater.public_key(SHIPPED_STAGING_KEY)
     assert key_id[::-1].hex().upper() == "EC17266BC29BB81C"
+
+
+# ---- refusing without downloading, and not downloading the same bad files twice ----------------------------------
+
+
+def _exe_fetches(seen):
+    return [u for u in seen if u.endswith("/Pomona-Setup.exe")]
+
+
+@pytest.mark.parametrize(
+    "sig, words",
+    [
+        (lambda: signature(b"installer", "v1.0.0-rc.4", secret=OTHER_SECRET), "another key"),
+        (lambda: signature(b"installer", "v1.0.0-rc.3"), "is for v1.0.0-rc.3"),
+        (lambda: signature(b"installer", "v1.0.0-rc.4", file="Other.exe"), "is for Other.exe"),
+    ],
+)
+def test_a_signature_that_fails_on_its_own_is_refused_before_the_installer_is_downloaded(
+    monkeypatch, updates_dir, sig, words
+):
+    """Seen 28 Nov: a copy that didn't trust a release's key downloaded the 40 MB installer every 5 minutes, only to
+    refuse it. The key, the trusted comment and its signature need no file, so they are checked first."""
+    seen = []
+    u = staged(monkeypatch, sig=sig(), seen=seen)
+    assert refused(u, updates_dir, words) and "wasn't downloaded" in u.error
+    assert _exe_fetches(seen) == []
+
+
+def test_a_download_that_failed_is_not_fetched_again_until_its_files_change(monkeypatch, updates_dir):
+    seen = []
+    u = staged(monkeypatch, published="0" * 64, seen=seen)
+    assert u.state == "error" and "checksum" in u.error and len(_exe_fetches(seen)) == 1
+    u.check()
+    assert u.state == "error" and "checksum" in u.error and len(_exe_fetches(seen)) == 1  # not fetched again
+    serve(monkeypatch, [rel("v1.0.0-rc.4", pre=True)], seen=seen)  # the release's checksum file is fixed
+    u.check()
+    assert u.state == "ready" and len(_exe_fetches(seen)) == 2
+
+
+def test_a_network_error_mid_download_is_tried_again(monkeypatch, updates_dir):
+    seen, calls = [], {"n": 0}
+    serve(monkeypatch, [rel("v1.0.0-rc.4", pre=True)], seen=seen)
+    real = updater.urllib.request.urlopen
+
+    def flaky(req, timeout=None):
+        url = req.full_url if hasattr(req, "full_url") else req
+        if url.endswith(".exe") and calls["n"] == 0:
+            calls["n"] += 1
+            raise OSError("connection reset")
+        return real(req, timeout)
+
+    monkeypatch.setattr(updater.urllib.request, "urlopen", flaky)
+    config.save_settings({"update_channel": "staging"})
+    u = updater.Updater()
+    u.check()
+    assert u.state == "error" and "connection reset" in u.error
+    u.check()
+    assert u.state == "ready"

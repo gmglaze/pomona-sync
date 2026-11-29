@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- An update whose signature can't be right (a key this copy doesn't trust, or signed for another file or release) is
+  refused before its installer is downloaded, and a download that failed its checksum or signature isn't fetched
+  again until the release's files change. Before, such a release was downloaded in full every few minutes.
 - A send now runs Apple's catalogue check, the lyrics screen and the tag cleaning before it connects to the iPod, so
   the iPod's connection isn't held while they run, and their lines come before "backup saved" in the job's log. A
   send that can't be prepared (a selected file missing, tags the cleaner refuses) stops before connecting, without

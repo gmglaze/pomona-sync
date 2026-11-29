@@ -201,9 +201,11 @@ def trusted_keys(tag: str, channel: str | None = None) -> dict:
     return keys
 
 
-def verify_file(path, signature_text: str, tag: str, channel: str | None = None) -> str:
-    """Check that a key this copy trusts for `tag` (trusted_keys) signed this file as `Pomona-Setup.exe` of release
-    `tag`. Returns the trusted comment; raises SignatureError otherwise (also when this build has no release key)."""
+def verify_signature(signature_text: str, tag: str, channel: str | None = None):
+    """Everything about a .minisig that can be checked without the file: a key this copy trusts for `tag`
+    (trusted_keys), its signature over the trusted comment, and that comment naming Pomona-Setup.exe and `tag`. So a
+    release signed with an untrusted key, or for another release, is refused before its installer is downloaded.
+    Returns (the parsed signature, the key); raises SignatureError."""
     keys = trusted_keys(tag, channel)
     s = read_signature(signature_text)
     if s["key_id"] not in keys:
@@ -214,14 +216,6 @@ def verify_file(path, signature_text: str, tag: str, channel: str | None = None)
             else "it was signed with another key, not the Pomona release key"
         )
     key = keys[s["key_id"]]
-    h = hashlib.blake2b(digest_size=64)
-    with open(path, "rb") as f:
-        for b in iter(lambda: f.read(1 << 20), b""):
-            h.update(b)
-    try:
-        key.verify(s["sig"], h.digest())
-    except InvalidSignature:
-        raise SignatureError("its signature doesn't match the file") from None
     try:
         key.verify(s["global"], s["sig"] + s["trusted"].encode("utf-8"))
     except InvalidSignature:
@@ -231,6 +225,21 @@ def verify_file(path, signature_text: str, tag: str, channel: str | None = None)
         raise SignatureError(f"the signature is for {fields.get('file') or 'an unnamed file'}, not {ASSET}")
     if fields.get("tag") != tag:
         raise SignatureError(f"the signature is for {fields.get('tag') or 'no release'}, not {tag}")
+    return s, key
+
+
+def verify_file(path, signature_text: str, tag: str, channel: str | None = None) -> str:
+    """Check that a key this copy trusts for `tag` (trusted_keys) signed this file as `Pomona-Setup.exe` of release
+    `tag`. Returns the trusted comment; raises SignatureError otherwise (also when this build has no release key)."""
+    s, key = verify_signature(signature_text, tag, channel)
+    h = hashlib.blake2b(digest_size=64)
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    try:
+        key.verify(s["sig"], h.digest())
+    except InvalidSignature:
+        raise SignatureError("its signature doesn't match the file") from None
     return s["trusted"]
 
 
@@ -256,6 +265,7 @@ class Updater:
         self._lock = threading.Lock()
         self._wake = threading.Event()
         self._said_no_key = False
+        self._failed = {}  # tag -> (published checksum, signature) of a download that failed: not fetched again
         DIR.mkdir(parents=True, exist_ok=True)
 
     # ---- settings ----
@@ -370,13 +380,24 @@ class Updater:
                 )
             with self._get(assets[SIG]["browser_download_url"], 30) as r:
                 sig_text = _read_capped(r, MAX_SMALL, "the signature file").decode("utf-8", "replace")
-            self.state, self.progress = "downloading", 0
-            if self._stream(assets[ASSET]["browser_download_url"], part, listed, tag) != want:
-                raise _Refused(f"the download of {tag} didn't match its published checksum, so it was thrown away")
             try:
-                verify_file(part, sig_text, tag)
+                verify_signature(sig_text, tag)  # an untrusted key or another release's signature: no download
             except SignatureError as e:
-                raise _Refused(f"the download of {tag} failed its signature check: {e}") from None
+                raise _Refused(f"{tag} failed its signature check, so it wasn't downloaded: {e}") from None
+            seen = (want, hashlib.sha256(sig_text.encode("utf-8")).hexdigest())
+            if self._failed.get(tag, (None, None))[:2] == seen:
+                raise _Refused(self._failed[tag][2])  # the same files failed before: not fetched again
+            self.state, self.progress = "downloading", 0
+            try:
+                if self._stream(assets[ASSET]["browser_download_url"], part, listed, tag) != want:
+                    raise _Refused(f"the download of {tag} didn't match its published checksum, so it was thrown away")
+                try:
+                    verify_file(part, sig_text, tag)
+                except SignatureError as e:
+                    raise _Refused(f"the download of {tag} failed its signature check: {e}") from None
+            except _Refused as e:
+                self._failed[tag] = (*seen, str(e))
+                raise
         except _Refused as e:
             return self._refuse(d, str(e))
         fsutil.atomic_write_text(d / SIG, sig_text)
