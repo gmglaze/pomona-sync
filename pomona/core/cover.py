@@ -3,17 +3,20 @@ baseline RGB JPEG of at most 600x600 (the rule for embedded art)."""
 
 import io
 import logging
+from pathlib import Path
 
 from .models import CoverInfo
 
 log = logging.getLogger(__name__)
 
 
-def front_cover(mp3_bytes: bytes) -> bytes | None:
+def front_cover(mp3: bytes | Path) -> bytes | None:
+    """The front cover in an MP3's tag (else its first picture): mp3 is the file's bytes, or its path (then only the
+    tag is read)."""
     from mutagen.id3 import ID3
 
     try:
-        tags = ID3(io.BytesIO(mp3_bytes))
+        tags = ID3(str(mp3) if isinstance(mp3, Path) else io.BytesIO(mp3))
     except Exception as e:  # noqa: BLE001 - mutagen raises many kinds of error on a missing or damaged tag; each means no cover
         log.debug("no readable ID3 tag, so no cover: %s: %s", type(e).__name__, e)
         return None

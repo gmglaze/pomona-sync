@@ -11,6 +11,7 @@ from ... import config, jobs
 from ...core import albumcheck, tagclean, tagwriteback
 from ...core.atcsync import SyncError
 from ...core.models import CleanReport, JSONObject
+from ...core.trackfiles import TrackFiles
 from ..model import Job
 
 if TYPE_CHECKING:
@@ -92,13 +93,14 @@ def _folder(job: Job, src: Path, work: Path, rules: JSONObject, totals: dict[str
     try:
         if work.exists():
             shutil.rmtree(work)
-        opts, _ = albumcheck.decide(src, rules, cache_dir=config.CACHE, log=_quiet)
-        rep = tagclean.clean_album(src, work, opts)
+        files = TrackFiles()  # each song read once, for the checks, the cleaner and the write-back
+        opts, _ = albumcheck.decide(src, rules, cache_dir=config.CACHE, log=_quiet, store=files)
+        rep = tagclean.clean_album(src, work, opts, files)
         entry["album"], entry["album_artist"] = rep["album"], rep["album_artist"]
         entry["songs"] = len(rep["tracks"])
         _changes(entry, rep)
         if job.params.get("write") and entry["changed"]:
-            _write(job, entry, rep, work, src, totals)
+            _write(job, entry, rep, work, src, totals, files)
     except Exception as e:  # broad on purpose: one folder's problem is its entry's, and the audit goes on to the next
         entry["problem"] = f"{type(e).__name__}: {e}"
         totals["problems"] += 1
@@ -118,14 +120,16 @@ def _changes(entry: _Folder, rep: CleanReport) -> None:
             entry.setdefault("warnings", []).append(f"{t['file']}: {'; '.join(warn)}")
 
 
-def _write(job: Job, entry: _Folder, rep: CleanReport, work: Path, src: Path, totals: dict[str, int]) -> None:
+def _write(
+    job: Job, entry: _Folder, rep: CleanReport, work: Path, src: Path, totals: dict[str, int], files: TrackFiles
+) -> None:
     """Only the files that change are written back; a write-back that stops is the folder's problem."""
     names = {t["out_file"]: t["file"] for t in rep["tracks"]}
     for t in rep["tracks"]:
         if not any(c["file"] == t["file"] for c in entry["changed"]):
             (work / t["out_file"]).unlink()
     try:
-        wb = tagwriteback.write_back(work, src, jobs.tag_backup_dir(job), names=names, log=_quiet)
+        wb = tagwriteback.write_back(work, src, jobs.tag_backup_dir(job), names=names, log=_quiet, files=files)
     except tagwriteback.WriteBackError as e:
         wb = e.done
         entry["problem"] = f"write-back stopped: {e}"

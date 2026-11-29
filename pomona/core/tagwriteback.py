@@ -24,8 +24,9 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import NotRequired, TypedDict, cast
 
-from . import fsutil
+from . import fsutil, trackfiles
 from .models import Log, ManifestEntry, RestoreResult, TagBackupEntry, WriteBackResult
+from .trackfiles import TrackFiles
 
 MAGIC = b"POMONA-TAGBAK-1\n"
 OLD_MAGICS = (b"IPODSYNC-TAGBAK-1\n",)  # backups written before the rename still restore
@@ -48,6 +49,18 @@ class _Meta(TypedDict):
 class _Manifest(TypedDict):
     version: int
     files: list[ManifestEntry]
+
+
+class _Planned(TypedDict):
+    """One file of a write-back, checked: what the write needs, without the source's bytes (only its backup)."""
+
+    cleaned: Path
+    source: Path
+    target: Path
+    data: bytes | None  # the cleaned copy, if the job holds it in memory (else read again when written)
+    sha_before: str  # the source's SHA-256
+    sha_after: str  # the cleaned copy's
+    backup: bytes | None  # the source's old tags (make_backup), for a file that changes
 
 
 class WriteBackError(IOError):
@@ -133,35 +146,86 @@ def _manifest_add(backup_dir: Path, entry: ManifestEntry) -> None:
     fsutil.atomic_write_json(f, m)
 
 
+def _same_audio(a: bytes, b: bytes) -> bool:
+    """Whether two files hold the same audio (split(a)[1] == split(b)[1]), compared without copying it out."""
+    from .tagclean import audio_bounds
+
+    (s1, e1), (s2, e2) = audio_bounds(a), audio_bounds(b)
+    return memoryview(a)[s1:e1] == memoryview(b)[s2:e2]
+
+
+def _reads_back(path: Path, data: bytes, chunk: int = 1 << 20) -> bool:
+    """Whether the file at path holds exactly data, read back a piece at a time."""
+    view, pos = memoryview(data), 0
+    with open(path, "rb") as f:
+        while piece := f.read(chunk):
+            if view[pos : pos + len(piece)] != piece:
+                return False
+            pos += len(piece)
+    return pos == len(data)
+
+
+def _check(c: Path, source_dir: Path, names: Mapping[str, str], files: TrackFiles) -> _Planned:
+    """One cleaned copy against its source as it is on disk now (read here, whatever the job read before)."""
+    s = source_dir / names.get(c.name, c.name)
+    target = source_dir / c.name
+    if not s.exists():
+        raise FileNotFoundError(f"no source file for {c.name}")
+    if target != s and target.exists():
+        raise FileExistsError(f"{target.name} already exists beside {s.name}; stopping")
+    cb, sb = files.data(c), trackfiles.read(s)
+    if not _same_audio(cb, sb):
+        raise ValueError(f"{c.name}: audio differs between cleaned copy and source; stopping")
+    renamed = target.name if target != s else None
+    changes = not (cb == sb and target == s)
+    return {
+        "cleaned": c,
+        "source": s,
+        "target": target,
+        "data": files.kept(c),
+        "sha_before": _sha(sb),
+        "sha_after": _sha(cb),
+        "backup": make_backup(sb, s.name, renamed, source=str(s)) if changes else None,
+    }
+
+
+def _cleaned(p: _Planned) -> bytes:
+    """The cleaned copy to write: the one in memory, or read again (and checked to be the one checked)."""
+    if p["data"] is not None:
+        return p["data"]
+    cb = trackfiles.read(p["cleaned"])
+    if _sha(cb) != p["sha_after"]:
+        raise ValueError(f"{p['cleaned'].name}: the cleaned copy changed after it was checked; stopping")
+    return cb
+
+
 def write_back(
-    cleaned_dir: Path, source_dir: Path, backup_dir: Path, names: Mapping[str, str] | None = None, log: Log = print
+    cleaned_dir: Path,
+    source_dir: Path,
+    backup_dir: Path,
+    names: Mapping[str, str] | None = None,
+    log: Log = print,
+    files: TrackFiles | None = None,
 ) -> list[WriteBackResult]:
     """Copy each cleaned file over its source; names maps a cleaned file name to its source name when the cleaner
     renamed it (EXPLICIT added), and the source is renamed to match. Every file is checked first; nothing is
-    written if any check fails. If a write fails part-way, WriteBackError says which files were already done."""
+    written if any check fails. If a write fails part-way, WriteBackError says which files were already done.
+    files: the job's files, holding the cleaned copies it made (each source is read from disk all the same, so a file
+    changed under the job is caught). Only the cleaned copies are held through the checks, and only one source at a
+    time: each source is let go once its backup is made."""
     cleaned_dir, source_dir, backup_dir = Path(cleaned_dir), Path(source_dir), Path(backup_dir)
-    plan: list[tuple[Path, Path, Path, bytes, bytes]] = []  # cleaned copy, source, target name, their bytes
-    for c in sorted(cleaned_dir.glob("*.mp3")):
-        s = source_dir / (names or {}).get(c.name, c.name)
-        target = source_dir / c.name
-        if not s.exists():
-            raise FileNotFoundError(f"no source file for {c.name}")
-        if target != s and target.exists():
-            raise FileExistsError(f"{target.name} already exists beside {s.name}; stopping")
-        cb, sb = c.read_bytes(), s.read_bytes()
-        if split(cb)[1] != split(sb)[1]:
-            raise ValueError(f"{c.name}: audio differs between cleaned copy and source; stopping")
-        plan.append((c, s, target, cb, sb))
-    todo = [p for p in plan if not (p[3] == p[4] and p[2] == p[1])]
-    done: list[WriteBackResult] = [
-        {"file": s.name, "changed": False} for c, s, target, cb, sb in plan if (cb == sb and target == s)
-    ]
+    files = files or TrackFiles()
+    plan = [_check(c, source_dir, names or {}, files) for c in sorted(cleaned_dir.glob("*.mp3"))]
+    todo = [p for p in plan if p["backup"] is not None]
+    done: list[WriteBackResult] = [{"file": p["source"].name, "changed": False} for p in plan if p["backup"] is None]
     album = _album_dir(backup_dir, source_dir) if todo else None
-    for _c, s, target, cb, sb in todo:
+    for p in todo:
+        s, target = p["source"], p["target"]
         renamed = target.name if target != s else None
         try:
+            cb = _cleaned(p)
             bak = cast(Path, album) / (s.name + ".tagbak")  # made above: there is something to write
-            fsutil.write_new(bak, make_backup(sb, s.name, renamed, source=str(s)))
+            fsutil.write_new(bak, cast(bytes, p["backup"]))  # in todo: it has one
             fsutil.atomic_write_bytes(s, cb)
             if target != s:
                 s.rename(target)
@@ -171,12 +235,12 @@ def write_back(
                     "source": str(s),
                     "renamed_to": str(target) if renamed else None,
                     "tagbak": str(bak.relative_to(backup_dir)),
-                    "sha256_before": _sha(sb),
-                    "sha256_after": _sha(cb),
+                    "sha256_before": p["sha_before"],
+                    "sha256_after": p["sha_after"],
                     "time": datetime.datetime.now().isoformat(timespec="seconds"),
                 },
             )
-            if target.read_bytes() != cb:
+            if not _reads_back(target, cb):
                 raise OSError(f"{target.name}: written file does not read back as the cleaned copy")
             done.append({"file": s.name, "renamed_to": renamed, "changed": True, "verified": True})
         except Exception as e:

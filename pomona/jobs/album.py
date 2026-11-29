@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import cast
 
 from .. import config, jobs, syncplan
-from ..core import albumcheck, cover, plan, tagclean, tagwriteback
+from ..core import albumcheck, plan, tagclean, tagwriteback
 from ..core.atcsync import SyncError
 from ..core.models import (
     AlbumChecks,
@@ -25,6 +25,7 @@ from ..core.models import (
     SendTrack,
     WriteBackResult,
 )
+from ..core.trackfiles import TrackFiles
 from .model import Job
 
 logger = logging.getLogger(__name__)  # not "log": prepare and check take log, the job's progress lines
@@ -44,12 +45,14 @@ class Prepared:
     rows: list[SendTrack]  # the cleaned copies as tracks to send
     names: dict[str, str]  # cleaned file name -> source file name
     sizes: dict[str, set[int]]  # cleaned copy path -> its size and the source file's
+    files: TrackFiles  # the album's MP3s, each read once (the cleaned copies are in memory for the plan and upload)
 
 
-def selection(job: Job, src: Path) -> Path:
+def selection(job: Job, src: Path, store: TrackFiles | None = None) -> Path:
     """A drop of some songs, not the whole folder: params["files"] names them. Copies of just those songs (and the
     folder's images) go to a staging folder that the checks and the cleaner read; write-back still targets the
-    real files, since the cleaned copies keep the source names."""
+    real files, since the cleaned copies keep the source names. store: the job's files (a song read for its copy
+    is kept there for the checks)."""
     files = job.params.get("files") or []
     if not files:
         return src
@@ -60,8 +63,9 @@ def selection(job: Job, src: Path) -> Path:
     if stage.exists():
         shutil.rmtree(stage)
     stage.mkdir(parents=True)
+    store = store or TrackFiles()
     for f in files:
-        shutil.copy2(src / f, stage / f)
+        store.copy(src / f, stage / f)
     for img in list(src.glob("*.jpg")) + list(src.glob("*.jpeg")) + list(src.glob("*.png")):
         shutil.copy2(img, stage / img.name)
     job.say(
@@ -73,28 +77,40 @@ def selection(job: Job, src: Path) -> Path:
 
 def prepare(job: Job, folder: Path, work: Path, library_genre: GenreLookup | None, log: Log) -> Prepared:
     """Everything about an album folder that needs no iPod: the selection, then check()."""
-    return check(job, selection(job, folder), work, library_genre, log)
+    files = TrackFiles()
+    return check(job, selection(job, folder, files), work, library_genre, log, files)
 
 
-def check(job: Job, src: Path, work: Path, library_genre: GenreLookup | None, log: Log) -> Prepared:
+def check(
+    job: Job, src: Path, work: Path, library_genre: GenreLookup | None, log: Log, files: TrackFiles | None = None
+) -> Prepared:
     """The catalogue and lyrics checks on the songs in src, and the tag cleaner's copies in work.
-    library_genre(artist) answers for a folder without a genre (None: no library to ask)."""
+    library_genre(artist) answers for a folder without a genre (None: no library to ask). files: the job's files;
+    each song is read once for the checks and the cleaner, and the cleaned copies stay in memory for the plan, the
+    upload and the write-back."""
+    files = files or TrackFiles()
     rules = config.rules()
     opts, checks = albumcheck.decide(
-        src, rules, genre_arg=job.params.get("genre"), library_genre=library_genre, cache_dir=config.CACHE, log=log
+        src,
+        rules,
+        genre_arg=job.params.get("genre"),
+        library_genre=library_genre,
+        cache_dir=config.CACHE,
+        log=log,
+        store=files,
     )
     if work.exists():
         shutil.rmtree(work)
-    rep = tagclean.clean_album(src, work, opts)
-    found = plan.read_album_folder(work)
+    rep = tagclean.clean_album(src, work, opts, files)
+    found = plan.read_album_folder(work, files)
     names = {t["out_file"]: t["file"] for t in rep["tracks"]}
     sizes: dict[str, set[int]] = {}
     rows: list[SendTrack] = []
     for r in found:
         p = Path(r["path"])
-        sizes[r["path"]] = {p.stat().st_size, (src / names.get(p.name, p.name)).stat().st_size}
-        rows.append({**r, "has_cover": bool(cover.front_cover(p.read_bytes()))})
-    return Prepared(src, work, bool(job.params.get("files")), rules, opts, checks, rep, rows, names, sizes)
+        sizes[r["path"]] = {files.size(p), (src / names.get(p.name, p.name)).stat().st_size}
+        rows.append({**r, "has_cover": bool(files.cover(p))})
+    return Prepared(src, work, bool(job.params.get("files")), rules, opts, checks, rep, rows, names, sizes, files)
 
 
 def plan_against(
@@ -193,11 +209,14 @@ def mmss(ms: float | None) -> str:
     return f"{s // 60}:{s % 60:02d}"
 
 
-def write_back(job: Job, work: Path, src: Path, names: Mapping[str, str], retry: str) -> list[WriteBackResult] | None:
+def write_back(
+    job: Job, work: Path, src: Path, names: Mapping[str, str], retry: str, files: TrackFiles | None = None
+) -> list[WriteBackResult] | None:
     """Write the cleaned tags back to the source files, their old tags saved first (contract C3). If that fails the
-    iPod is fine: the cleaned copies are kept, and the job says what to do (retry names the files and the job)."""
+    iPod is fine: the cleaned copies are kept, and the job says what to do (retry names the files and the job).
+    files: the job's files, holding the cleaned copies in memory (each source is still read from disk)."""
     try:
-        return tagwriteback.write_back(work, src, jobs.tag_backup_dir(job), names=names, log=job.say)
+        return tagwriteback.write_back(work, src, jobs.tag_backup_dir(job), names=names, log=job.say, files=files)
     except Exception as e:  # broad on purpose: the iPod is already written; any failure is the job's to report
         job.keep_work = True
         job.say(f"write-back failed ({e}); the iPod is fine. Close any app using {retry} again.")

@@ -62,8 +62,9 @@ def _locks(b: bytes, pos: int, h: _Header, end: int) -> bool:
     return nxt is not None and (nxt["ver"], nxt["sr"]) == (h["ver"], h["sr"])
 
 
-def analyse(path: str | Path) -> Mp3Info:
-    b = Path(path).read_bytes()
+def analyse(path: str | Path, data: bytes | None = None) -> Mp3Info:
+    """The MP3 at path, or its bytes in data when the caller has them (path then only names it in an error)."""
+    b = Path(path).read_bytes() if data is None else data
     pos = _id3_end(b)
     end = len(b)
     if end >= 128 and b[end - 128 : end - 125] == b"TAG":

@@ -25,6 +25,7 @@ from ...core.models import (
     SendTrack,
     WriteBackResult,
 )
+from ...core.trackfiles import TrackFiles
 from .. import album
 from ..pipeline import Check, DeviceJob, Ops, snapshot
 
@@ -41,6 +42,7 @@ def _took(k: str, t: IpodRow, r: SendTrack) -> bool:
 class Send(DeviceJob):
     folder: Path  # the album folder dropped
     work: Path  # the cleaned copies
+    files: TrackFiles  # the album's MP3s, each read once (album.check)
     genre: album.LibraryGenre
     src: Path  # what the checks read: the folder, or a selection's staging copy
     prep: album.Prepared | None  # None until the session's fresh backup supplies a genre (see prepare)
@@ -60,9 +62,10 @@ class Send(DeviceJob):
             raise SyncError(f"not a folder: {self.folder}")
         self.work = config.WORK / f"send_{self.job.uid}"
         self.genre = album.LibraryGenre(self.job)
-        self.src = album.selection(self.job, self.folder)
+        self.files = TrackFiles()
+        self.src = album.selection(self.job, self.folder, self.files)
         try:
-            self.prep = album.check(self.job, self.src, self.work, self.genre.ask, self.genre.say)
+            self.prep = album.check(self.job, self.src, self.work, self.genre.ask, self.genre.say, self.files)
         except ValueError:  # the cleaner refused the album: with no genre from the backup, it may lack one
             if not self.genre.asked:
                 raise
@@ -72,7 +75,8 @@ class Send(DeviceJob):
         job = self.job
         if not self.genre.holds(ip.bdir) or self.prep is None:
             fresh = partial(jobs.library_genre, ip.bdir)
-            self.prep = album.check(job, self.src, self.work, fresh, self.genre.say_again)
+            self.files = TrackFiles()  # checked again from the files on disk
+            self.prep = album.check(job, self.src, self.work, fresh, self.genre.say_again, self.files)
         self.ip_rows, self.pl = album.plan_against(job, self.prep, ip.bdir, job.params.get("remove_missing", False))
         pl = self.pl
         self.rebuild = not pl.get("partial") and (
@@ -122,7 +126,9 @@ class Send(DeviceJob):
             self.expect_gone = {t["sync_id"] for t in ip_rows}
         elif any(a[1] == rep["album"] and a[2] == rep["album_artist"] and a[4] > 0 for a in db["albums"]):
             raise SyncError(f"'{rep['album']}' is already on the iPod")
-        ins, a2, _meta = plan.plan_inserts(db, self._prepared().rows, art_alloc=self.alloc, carry=carry)
+        ins, a2, _meta = plan.plan_inserts(
+            db, self._prepared().rows, art_alloc=self.alloc, carry=carry, store=self.files
+        )
         ops += ins[1:]
         assets.update(a2)
 
@@ -152,7 +158,13 @@ class Send(DeviceJob):
         carry = {a["path"]: jobs._carry(old[a["ipod_id"]]) for a in acts if a["action"] == "replace"}
         tc = max((t["track_count"] or 0) for t in self.ip_rows) if self.ip_rows else 0
         ins, a2, _ = plan.plan_inserts(
-            db, new_rows, art_alloc=self.alloc, album_pid=self.pl["album_id"], track_count=tc, carry=carry
+            db,
+            new_rows,
+            art_alloc=self.alloc,
+            album_pid=self.pl["album_id"],
+            track_count=tc,
+            carry=carry,
+            store=self.files,
         )
         ops += ins[1:]
         assets.update(a2)
@@ -171,8 +183,8 @@ class Send(DeviceJob):
         if "content_rating" in f:
             item["content_rating"] = r["content_rating"]
         if f.get("cover"):
-            art = cast(bytes, cover.front_cover(Path(r["path"]).read_bytes()))  # WP15: file I/O in the session
-            jpg, _ = cover.normalise(art)  # (planned only for a copy with a cover)
+            art = cast(bytes, self.files.cover(r["path"]))  # planned only for a copy with a cover
+            jpg, _ = cover.normalise(art)
             item.update(artwork_cache_id=self.alloc(), artwork_checksum=len(jpg) + 1)
             assets[str(a["ipod_id"])] = {"audio": None, "art": jpg}
         return {"operation": "update_track", "pid": int(a["ipod_id"]), "item": item}
@@ -181,7 +193,7 @@ class Send(DeviceJob):
         self.kinds = {}
         for o in ops[1:]:
             self.kinds[o["operation"]] = self.kinds.get(o["operation"], 0) + 1
-        audio = [Path(x[0]).stat().st_size for a in assets.values() if (x := a.get("audio"))]  # WP15: file I/O
+        audio = [self.files.size(x[0]) for a in assets.values() if (x := a.get("audio"))]
         self.say(f"sending: {self.kinds} ({sum(audio) // 1048576} MB of audio)")
 
     def read_back(self, d: Path) -> tuple[list[IpodRow], list[int]]:
@@ -239,7 +251,7 @@ class Send(DeviceJob):
         self.wb = None
         prep = self._prepared()
         if self.job.verdict == "PASS" and prep.rules.get("write_back_to_source", True):
-            self.wb = album.write_back(self.job, self.work, self.folder, prep.names, "the files and send")
+            self.wb = album.write_back(self.job, self.work, self.folder, prep.names, "the files and send", self.files)
 
     def result(self) -> dict[str, object]:
         return {

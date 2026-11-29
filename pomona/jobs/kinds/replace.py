@@ -13,6 +13,7 @@ from ...core import albumcheck, plan, tagclean
 from ...core.atcsync import SyncError
 from ...core.ipodsession import Ipod
 from ...core.models import CleanReport, FolderTrack, IpodRow, JSONObject
+from ...core.trackfiles import TrackFiles
 from ..album import write_back
 from ..pipeline import Check, DeviceJob, Ops
 
@@ -27,9 +28,11 @@ class Replace(DeviceJob):
     work: Path
     rules: JSONObject
     rep: CleanReport
+    files: TrackFiles  # the new file and its cleaned copy, each read once
 
     def prepare(self) -> None:
         self.new, self.tid = Path(self.job.params["file"]), str(self.job.params["id"])
+        self.files = TrackFiles()
         if not self.new.is_file():
             raise SyncError(f"not a file: {self.new}")
 
@@ -59,6 +62,7 @@ class Replace(DeviceJob):
             album_pid=old["album_pid"],
             track_count=old["track_count"] or 0,
             carry=carry,
+            store=self.files,
         )
         return Ops(plan.plan_deletes(ip.db, [old]) + ins[1:], assets)
 
@@ -66,7 +70,7 @@ class Replace(DeviceJob):
         """A copy of the new file, checked and tagged for the old one's album and slot; returns its row."""
         self.stage = stage = Path(tempfile.mkdtemp(prefix="pomona_new_"))
         self.job.temp_paths.append(stage)
-        shutil.copy2(self.new, stage / self.new.name)
+        self.files.copy(self.new, stage / self.new.name)
         self.work = config.WORK / f"replace_{self.job.uid}"
         self.rules = config.rules()
         opts, _checks = albumcheck.decide(
@@ -76,6 +80,7 @@ class Replace(DeviceJob):
             library_genre=lambda a: jobs.library_genre(dbdir, a),
             cache_dir=config.CACHE,
             log=self.job.say,
+            store=self.files,
         )
         opts.update({"album": old["album"], "album_artist": old["album_artist"], "track_override": old["track"]})
         if not opts.get("genre"):  # fall back to the album's own genre on the iPod
@@ -85,8 +90,8 @@ class Replace(DeviceJob):
                 opts["genre"] = max(set(gs), key=gs.count)
         if self.work.exists():
             shutil.rmtree(self.work)
-        self.rep = tagclean.clean_album(stage, self.work, opts)
-        return plan.read_album_folder(self.work)
+        self.rep = tagclean.clean_album(stage, self.work, opts, self.files)
+        return plan.read_album_folder(self.work, self.files)
 
     def read_back(self, d: Path) -> list[IpodRow]:
         return [t for t in plan.find_items(d) if t["album_pid"] == self.old["album_pid"]]
@@ -109,7 +114,7 @@ class Replace(DeviceJob):
     async def finish(self, ip: Ipod) -> None:
         if self.job.verdict == "PASS" and self.rules.get("write_back_to_source", True):
             names = {t["out_file"]: t["file"] for t in self.rep["tracks"]}
-            write_back(self.job, self.work, self.new.parent, names, "the file and replace")
+            write_back(self.job, self.work, self.new.parent, names, "the file and replace", self.files)
         shutil.rmtree(self.stage, ignore_errors=True)
 
     def result(self) -> dict[str, object]:

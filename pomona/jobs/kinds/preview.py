@@ -8,9 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ... import config, jobs, library
-from ...core import cover
 from ...core.atcsync import SyncError
-from ...core.models import SendTrack
 from .. import album
 from ..model import Job
 
@@ -29,7 +27,7 @@ def run(manager: "Manager", job: Job) -> dict[str, object]:
     prep = album.prepare(job, src, work, partial(jobs.library_genre, dbdir) if dbdir else None, job.say)
     _ip_rows, pl = album.plan_against(job, prep, dbdir, job.params.get("remove_missing", False))
     rep, rows, checks = prep.rep, prep.rows, prep.checks
-    art = _cover(rows)
+    art = _cover(prep)
     tracks = _tracks(prep)
     shutil.rmtree(work, ignore_errors=True)
     verb = {"new": "new album", "update": "already on the iPod"}[pl["mode"]]
@@ -51,10 +49,10 @@ def run(manager: "Manager", job: Job) -> dict[str, object]:
     }
 
 
-def _cover(rows: list[SendTrack]) -> str | None:
+def _cover(prep: album.Prepared) -> str | None:
     """The album's cover as the window shows it: the first cleaned copy's front cover, as a small data URL."""
-    for r in rows:
-        data = cover.front_cover(Path(r["path"]).read_bytes())
+    for r in prep.rows:
+        data = prep.files.cover(r["path"])
         if data:
             return "data:image/jpeg;base64," + base64.b64encode(library._thumb(data, 300)).decode()
     return None
