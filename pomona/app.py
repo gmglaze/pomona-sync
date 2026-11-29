@@ -165,12 +165,12 @@ def run(paths=None, fake=False, port=0):
         "Pomona", window_url, width=1320, height=860, min_size=(1000, 640), background_color=theme_colors(theme)[0]
     )
     app.window = window
-    spot = winplace.wanted()  # where it was left, fitted on screen (None: Windows centres it)
+    where = _Where()  # where it was left, fitted on screen; worked out in before_show (see _Where)
     if hasattr(window.events, "before_show"):  # pywebview 5.1 and later
-        window.events.before_show += _placer(spot)
+        window.events.before_show += _placer(where)
     window.events.closing += _close_guard(app, window)
     window.events.shown += _icon_setter(app)
-    window.events.shown += _place_keeper(app, spot)
+    window.events.shown += _place_keeper(app, where)
     webview.start(
         _drop_binder(app, DOMEventHandler), window, private_mode=False, storage_path=str(config.DATA / "webview")
     )
@@ -240,31 +240,41 @@ def _close_guard(app, window):
     return on_closing
 
 
-def _placer(spot: "winplace.Placement | None"):
+class _Where:
+    """Where the window should open (None: Windows centres it). Worked out in before_show, as only by then has
+    pywebview made the process DPI-aware (SetProcessDPIAware, in its own create_window): the saved position, read in
+    physical pixels as the window closed, and the monitor's work area are then in the same pixels. Worked out before
+    webview.start, the work area came back scaled (1440 x 912 on a 200% screen) and the window was squeezed into
+    the screen's top-left corner (29 Nov)."""
+
+    p: "winplace.Placement | None" = None
+
+
+def _placer(where: _Where):
     """The window's before_show handler (on its own thread, before it appears): open where it was left."""
 
     def place(window):
-        if not spot:  # none saved, or not Windows (winplace.wanted)
-            return
         try:
-            winplace.place(window.native, spot)
+            where.p = winplace.wanted()  # None when none is saved, or not on Windows
+            if where.p:
+                winplace.place(window.native, where.p)
         except Exception as e:  # noqa: BLE001 - pythonnet and WinForms fail in many ways; the window opens centred
             log.warning("window not placed where it was left: %s", e)
 
     return place
 
 
-def _place_keeper(app, spot: "winplace.Placement | None"):
+def _place_keeper(app, where: _Where):
     """The window's shown handler: if it appeared anywhere but where it was left, move it there."""
 
     def keep():
-        if not spot:
+        if not where.p:
             return
         try:
             hwnd = getattr(app, "hwnd", None) or _wait_for_own_window("Pomona")
             if hwnd:
                 app.hwnd = hwnd  # also what closing saves the position by
-                winplace.settle(hwnd, spot)
+                winplace.settle(hwnd, where.p)
         except Exception as e:  # noqa: BLE001 - Win32 calls through ctypes fail in many ways; the window stays put
             log.warning("window position not checked: %s", e)
 

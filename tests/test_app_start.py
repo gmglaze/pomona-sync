@@ -62,6 +62,7 @@ def desktop(monkeypatch):
         return started["window"]
 
     def start(func, window, **kw):
+        started["dpi_aware"] = True  # pywebview's Windows code calls SetProcessDPIAware as start begins
         for h in window.events.before_show.handlers:
             h(window)
         func(window)  # what pywebview does once the window exists
@@ -159,15 +160,20 @@ def test_the_window_opens_where_it_was_left_and_saves_where_it_is_at_close(deskt
     from pomona import winplace
 
     left = {"x": 140, "y": 60, "width": 1320, "height": 860, "maximized": False}
-    placed, settled = [], []
-    monkeypatch.setattr(winplace, "wanted", lambda: left)
+    placed, settled, asked = [], [], []
+
+    def wanted():  # 29 Nov: asked before start, the work area came back in scaled pixels and squeezed the window
+        asked.append(desktop.get("dpi_aware", False))
+        return left
+
+    monkeypatch.setattr(winplace, "wanted", wanted)
     monkeypatch.setattr(winplace, "place", lambda native, p: placed.append(p))
     monkeypatch.setattr(winplace, "settle", lambda hwnd, p: settled.append((hwnd, p)))
     monkeypatch.setattr(appmod, "_wait_for_own_window", lambda title: 4242)
     moved = {**left, "x": 600}
     monkeypatch.setattr(winplace, "read", lambda hwnd: moved if hwnd == 4242 else None)
     appmod.run([], fake=True, port=0)
-    assert placed == [left] and settled == [(4242, left)]
+    assert asked == [True] and placed == [left] and settled == [(4242, left)]
     assert desktop["closing_ok"] and winplace.load() == moved
 
 
