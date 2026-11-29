@@ -328,7 +328,8 @@ async function startPreview(folder, opts = {}) {
   let j;
   try { j = await api("import", {folder, ...opts}); } catch (e) { return toast(e.message, "bad"); }
   const what = `${opts.files ? opts.files.length + " song" + (opts.files.length > 1 ? "s" : "") + " from " : ""}${folder.split(/[\\/]/).pop()}`;
-  S.watching.add(j.id); toast(j.kind === "send" ? `Importing ${what}…` : `Checking ${what}…`); poll();
+  // an import compares the folder with the iPod first, whether the album is new or already there, so say so
+  S.watching.add(j.id); toast(j.kind === "send" ? `Importing ${what}: comparing it with the iPod…` : `Checking ${what}…`); poll();
 }
 async function finished(j) {
   const full = await api("jobs/" + j.id);
@@ -446,14 +447,15 @@ const impWhat = e => e.album || (e.folder || "").split(/[\\/]/).pop() || "Import
 const impWhen = t => t ? new Date(t * 1000).toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"}) : "";
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
-/* The sidebar: History's badge (how many imports need you, or a spinner while one runs) and one quiet line under the nav */
+/* The sidebar: History's badge, only the number of imports that need you (History is a record: what is running shows
+   on Activity's badge and in the quiet line under the nav, so History never spins), and that line */
 function impStatus(st) {
   const sends = (st.active || []).filter(j => j.kind === "send"), need = st.attention || 0;
   const run = sends.find(j => j.state === "running"), more = sends.length - (run ? 1 : 0);
   const c = $("#c-imp");
   if (c) {
-    c.className = "cnt" + (need ? " warn" : run ? " run" : "");
-    c.innerHTML = need ? String(need) : run ? '<span class="spin sm"></span>' : "";
+    c.className = "cnt" + (need ? " warn" : "");
+    c.innerHTML = need ? String(need) : "";
     c.title = need ? `${plural(need, "import")} need${need === 1 ? "s" : ""} you` : "";
   }
   const line = $("#impline");
@@ -487,10 +489,18 @@ async function importFinished(j) {
   }
   else if (j.verdict === "REVIEW") toast(`${what} needs you: ${((r.concerns || [])[0] || {}).reason || "have a look"}. Click to review.`, "warn", () => r.review && openSheet(r.review));
   else if (j.verdict === "CHECK") toast(`${what} was sent, but the iPod didn't show all of it. See History.`, "bad", () => setView("imports"));
-  else if (!r.ops) toast(`${what} is already on the iPod.`, "ok");
-  else toast(r.plan && r.plan.mode === "new" ? `${what} is on the iPod.` : `${what} is updated on the iPod.`, "ok");
+  else toast(importOutcome(what, r), "ok");
   if (S.view === "imports") loadImports();
   await loadLibrary();
+}
+/* What an import did, in the plan's words: a check that found nothing to do must not read like an album skipped */
+function importOutcome(what, r) {
+  const c = (r.plan && r.plan.counts) || {}, same = c.same || 0;
+  const did = IMP_COUNTS.filter(([k]) => k !== "same" && c[k]).map(([k, w]) => `${c[k]} ${w}`).join(", ");
+  if (!r.ops) return same ? `${what}: all ${plural(same, "song")} checked against the iPod and already match the folder. Nothing to change.`
+                          : `${what}: checked against the iPod, which already matches the folder. Nothing to change.`;
+  if (r.plan && r.plan.mode === "new") return `${what} is on the iPod${c.add ? ` (${plural(c.add, "song")})` : ""}.`;
+  return `${what} is updated on the iPod${did ? `: ${did}` : ""}${did && same ? `; ${same} unchanged` : ""}.`;
 }
 function impCover(e) {
   const a = e.album && S.lib.albums.find(x => x.album === e.album && x.album_artist === e.album_artist);
