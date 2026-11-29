@@ -81,3 +81,13 @@ def test_an_entry_of_the_wrong_shape_counts_as_damaged_too(tmp_path, monkeypatch
     f.write_text("[]", encoding="utf-8")
     assert lyricscheck.check("Example Artist", "Unknown Song", "", 100, tmp_path)["found"] is False
     assert len(http.calls) == 4 and json.loads(f.read_text(encoding="utf-8"))["found"] is False
+
+
+def test_a_catalogue_entry_of_the_wrong_shape_is_asked_again(tmp_path, monkeypatch):
+    http = FakeHTTP(lambda url: {"resultCount": 0, "results": []})
+    monkeypatch.setattr(catalog.urllib.request, "urlopen", http)
+    url = catalog.API + "/search?term=y"
+    catalog.get_json(url, tmp_path)
+    f = next(tmp_path.glob("*.json"))
+    f.write_text('"cut"', encoding="utf-8")  # valid JSON, but not an answer
+    assert catalog.get_json(url, tmp_path) == {"resultCount": 0, "results": []} and len(http.calls) == 2
