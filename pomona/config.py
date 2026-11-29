@@ -235,6 +235,17 @@ def rule_switches() -> dict[str, bool]:
     }
 
 
+def keep_bytes() -> int | None:
+    """How many bytes of MP3s a send or replace keeps in memory between its steps (beyond that it streams from disk),
+    when the rules file sets it: {"upload": {"keep_in_memory_mb": 0}} streams every upload (used to test that path).
+    None (not set, or not a number): trackfiles.KEEP, 512 MiB."""
+    try:
+        mb = rules().get("upload", {}).get("keep_in_memory_mb")
+        return None if mb is None else max(0, int(float(mb) * 1024 * 1024))
+    except (TypeError, ValueError, AttributeError):
+        return None
+
+
 def apple_covers() -> bool:
     """Whether a cover may be fetched from Apple: only while both the Apple catalogue and its covers are switched on."""
     s = rule_switches()

@@ -33,7 +33,7 @@ class Replace(DeviceJob):
 
     def prepare(self) -> None:
         self.new, self.tid = Path(self.job.params["file"]), str(self.job.params["id"])
-        self.files = TrackFiles()
+        self.files = TrackFiles(keep=config.keep_bytes())
         if not self.new.is_file():
             raise SyncError(f"not a file: {self.new}")
 

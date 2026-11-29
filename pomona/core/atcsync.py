@@ -39,6 +39,14 @@ class SyncError(RuntimeError):
     pass
 
 
+class DeviceGone(SyncError):
+    """The iPod could not be reached as a session opened: nothing was read from it or written to it yet, so the job
+    may be tried once more when it is back (jobs.Manager does)."""
+
+
+MAX_MESSAGE = 16 * 1024 * 1024  # the most a single message from the iPod may claim to be (they are a few KB)
+
+
 def library_id_from_prefs(prefs: bytes) -> str:
     if len(prefs) != 1232 or prefs[:4] != b"frpd" or prefs[8] != 1:
         raise SyncError("iTunesPrefs is not the expected configured 1232-byte image")
@@ -137,7 +145,10 @@ class AtcSession:
 
     async def recv(self, timeout: float) -> Plist:  # noqa: ASYNC109 - the device session API (WP5) takes its wait limits this way
         hdr = await asyncio.wait_for(self.svc.recvall(4), timeout=timeout)
-        body = await asyncio.wait_for(self.svc.recvall(struct.unpack("<I", hdr)[0]), timeout=30)
+        n = struct.unpack("<I", hdr)[0]
+        if n > MAX_MESSAGE:  # a length that can't be right: never read (or hold) that much
+            raise SyncError(f"the iPod sent a message of {n} bytes (at most {MAX_MESSAGE} expected); stopping")
+        body = await asyncio.wait_for(self.svc.recvall(n), timeout=30)
         msg: Plist = plistlib.loads(body)
         self.frames.append(("in", msg.get("Command"), msg.get("Session")))
         if msg.get("Command") == "Ping":
@@ -238,9 +249,27 @@ class AtcSession:
             fmt=plistlib.FMT_BINARY,
         )
         cig = signer.sign(op_bytes)
-        await self.afc.set_file_contents(OPFILE, op_bytes)
-        await self.afc.set_file_contents(OPFILE + ".cig", cig)
-        self.log(f"staged operation file: {len(op_bytes)} bytes, {len(operations)} operations, signed")
+        try:
+            await self.afc.set_file_contents(OPFILE, op_bytes)
+            await self.afc.set_file_contents(OPFILE + ".cig", cig)
+            self.log(f"staged operation file: {len(op_bytes)} bytes, {len(operations)} operations, signed")
+            return await self._send_assets(assets)
+        except Exception:
+            await self._unstage()  # else every later session refuses to start on a staging folder not empty
+            raise
+
+    async def _unstage(self) -> None:
+        """After a session that failed: take our operation file and its signature out of the staging folder again.
+        The iPod consumes them when a session finishes; one it stopped leaves them there."""
+        for p in (OPFILE + ".cig", OPFILE):
+            try:
+                if await self.afc.exists(p):
+                    await self.afc.rm(p)
+            except Exception as e:  # noqa: BLE001 - a dropped connection fails in many ways; the next session's check says so
+                logger.warning("could not take %s out of the staging folder: %s: %s", p, type(e).__name__, e)
+
+    async def _send_assets(self, assets: dict[str, Asset]) -> SyncSummary:
+        """The rest of a session once the operation file is staged: hand over, then serve the iPod's requests."""
         await self.send(
             {
                 "Session": 2,

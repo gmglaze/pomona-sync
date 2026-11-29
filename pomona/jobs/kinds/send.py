@@ -63,7 +63,7 @@ class Send(DeviceJob):
             raise SyncError(f"not a folder: {self.folder}")
         self.work = config.WORK / f"send_{self.job.uid}"
         self.genre = album.LibraryGenre(self.job)
-        self.files = TrackFiles()
+        self.files = TrackFiles(keep=config.keep_bytes())
         self.src = album.selection(self.job, self.folder, self.files)
         try:
             self.prep = album.check(self.job, self.src, self.work, self.genre.ask, self.genre.say, self.files)
@@ -76,7 +76,8 @@ class Send(DeviceJob):
         job = self.job
         if not self.genre.holds(ip.bdir) or self.prep is None:
             fresh = partial(jobs.library_genre, ip.bdir)
-            self.files = TrackFiles()  # checked again from the files on disk, off the event loop
+            # checked again from the files on disk, off the event loop
+            self.files = TrackFiles(keep=config.keep_bytes())
             self.prep = await asyncio.to_thread(
                 album.check, job, self.src, self.work, fresh, self.genre.say_again, self.files
             )

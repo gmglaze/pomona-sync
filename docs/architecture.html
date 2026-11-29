@@ -767,11 +767,9 @@ ul.entries>li{margin:7px 0}
 <dd>A request for any asset that isn't Pomona's (another track, an ancillary file) is declined with <code>FileError</code>, code 16, not visible: a recoverable refusal, so the session carries on.</dd>
 <dt>The end</dt>
 <dd><code>SyncFinished</code> for session 2 ends the session. <code>SyncFailed</code> at any point raises <code>SyncError</code>.</dd>
+<dt>After a failure, and the connection's limits (WP5)</dt>
+<dd>A session that fails once its operation file is staged takes the file and its <code>.cig</code> out of the staging folder again (<code>AtcSession._unstage</code>), so the next handshake finds it empty. A message whose length header claims more than 16 MiB (<code>MAX_MESSAGE</code>) is refused before any of it is read. The database is pulled into <code>&lt;folder&gt;.part</code>, each file's size checked against the iPod's own count (a file that changed while it was read is read once more), and only then takes the folder's place, so a pull cut short never leaves a copy that looks whole; <code>.part</code> and <code>.old</code> folders are never taken for the newest copy. Whatever <code>Ipod.__aenter__</code> opened is closed when a check after the pull stops the job. When the iPod can't be found as a session opens (it dropped off USB between two jobs), the job raises <code>DeviceGone</code>, and <code>Manager._run_on_device</code> waits for the iPod and tries the job once more: nothing was read or written. The cover reader closes its connection on <code>reset()</code> rather than dropping it, so no "Task was destroyed but it is pending" is logged for its reader task.</dd>
 </dl>
-<div class="callout warn">
-<span class="label">Known gap (WP5)</span>
-<p>A session that fails after staging leaves the op file and <code>.cig</code> in the staging folder, and the next handshake then refuses to start until the folder is emptied. Strict xfail: <code>tests/test_device_session.py::test_a_send_after_a_failed_session_needs_no_manual_cleanup</code>. WP5 also pulls the backup into a temporary folder with a size check, closes the connection when <code>Ipod.__aenter__</code> fails, and caps the frame length <code>recv</code> accepts. Any change here needs a check on a real iPod.</p>
-</div>
 
 <h2 id="invariants">The invariants</h2>
 <p>These hold for every change. Weakening any of them needs the maintainer's go-ahead. Each names where the code enforces it.</p>

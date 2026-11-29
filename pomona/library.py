@@ -236,12 +236,30 @@ class ArtFetcher:
                     return None
                 except Exception as e:  # noqa: BLE001 - the device service fails in many ways; the connection is made again once
                     log.debug("reading a cover from the iPod (try %d of 2): %s: %s", attempt, type(e).__name__, e)
-                    self.afc = None
+                    broken, self.afc = self.afc, None
+                    await self._close(broken)
                     if attempt == 2:
                         return None
 
     def reset(self) -> None:
-        self.afc = None
+        """Let the connection go (every device job does this as it ends): closed on the reader's own loop, once any
+        cover being read is done. It used to be dropped unclosed, leaving the iPod's file service open."""
+        old, self.afc = self.afc, None
+        if old is not None:
+            asyncio.run_coroutine_threadsafe(self._close_when_idle(old), self.loop)
+
+    async def _close_when_idle(self, afc) -> None:
+        async with self.lock:
+            await self._close(afc)
+
+    @staticmethod
+    async def _close(afc) -> None:
+        if afc is None:
+            return
+        try:
+            await afc.__aexit__(None, None, None)
+        except Exception as e:  # noqa: BLE001 - closing a connection that already failed fails in many ways; it is gone either way
+            log.debug("closing the cover reader's connection: %s: %s", type(e).__name__, e)
 
 
 def _thumb(data: bytes, side: int = 360, quality: int = 85) -> bytes:
