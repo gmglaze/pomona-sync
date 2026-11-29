@@ -19,6 +19,7 @@ import threading
 from pathlib import Path
 
 from .core import fsutil
+from .core.models import JSONObject
 
 log = logging.getLogger("pomona")
 
@@ -36,14 +37,14 @@ for d in (DATA, BACKUPS, WORK, CACHE, ART, SNAP, REPORTS):
     d.mkdir(parents=True, exist_ok=True)
 
 
-def _merge(base: dict, over: dict) -> dict:
+def _merge(base: JSONObject, over: JSONObject | None) -> JSONObject:
     out = copy.deepcopy(base)
     for k, v in (over or {}).items():
         out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
     return out
 
 
-def default_rules() -> dict:
+def default_rules() -> JSONObject:
     return json.loads(DEFAULT_RULES.read_text(encoding="utf-8"))
 
 
@@ -51,16 +52,16 @@ class RulesFileError(ValueError):
     """rules.json exists but can't be read: nothing may be written over it until the user fixes it."""
 
 
-_rules_problem = {"msg": None}
+_rules_problem: dict[str, str | None] = {"msg": None}  # why rules.json is being ignored, if it is
 
 
-def rules_problem():
+def rules_problem() -> str | None:
     """Why the user's rules.json is being ignored (a parse error), or None. Shown in the window's status."""
     user_rules()
     return _rules_problem["msg"]
 
 
-def _read_user_rules() -> dict:
+def _read_user_rules() -> JSONObject:
     if not RULES.exists():
         return {}
     try:
@@ -72,7 +73,7 @@ def _read_user_rules() -> dict:
         raise RulesFileError(f"{RULES.name} can't be read ({e}); a copy is kept as {RULES.name}.bad") from e
 
 
-def user_rules() -> dict:
+def user_rules() -> JSONObject:
     """The user's own rules. If the file doesn't parse, the defaults are used, the problem is reported (never
     silently ignored), a copy is kept beside it as rules.json.bad, and nothing writes over it until it's fixed."""
     try:
@@ -92,12 +93,12 @@ def user_rules() -> dict:
         return {}
 
 
-def rules() -> dict:
+def rules() -> JSONObject:
     """The defaults with the user's own rules laid over them (the user's values win, key by key)."""
     return _merge(default_rules(), user_rules())
 
 
-def library_roots() -> list:
+def library_roots() -> list[Path]:
     """The music folders the API may use without asking (rules.json "library_roots"; your Music folder when none
     are set). Anything else needs picking or dropping in the window first (see server.App.allowed)."""
     given = rules().get("library_roots")
@@ -107,7 +108,7 @@ def library_roots() -> list:
     return roots or [Path.home() / "Music"]
 
 
-def _save_user_rules(r: dict):
+def _save_user_rules(r: JSONObject) -> None:
     fsutil.atomic_write_json(RULES, r)
 
 
@@ -116,18 +117,18 @@ def state_file() -> Path:
     return STATE
 
 
-def share_state():
+def share_state() -> None:
     """Kept for callers; there is only one state file now."""
     return None
 
 
-def prune_backups():
+def prune_backups() -> None:
     olds = sorted((p for p in BACKUPS.iterdir() if p.is_dir()), key=lambda p: p.name, reverse=True)[KEEP_BACKUPS:]
     for p in olds:
         shutil.rmtree(p, ignore_errors=True)
 
 
-DEFAULTS = {
+DEFAULTS: JSONObject = {  # settings.json without the user's changes
     "theme": "midnight",
     "auto_refresh_minutes": 5,
     "show_plays": False,
@@ -139,7 +140,7 @@ DEFAULTS = {
 }  # requests as files (pomona/inbox.py): off until switched on
 
 
-def settings() -> dict:
+def settings() -> JSONObject:
     try:
         return {**DEFAULTS, **json.loads(SETTINGS.read_text(encoding="utf-8"))}
     except Exception:
@@ -151,13 +152,13 @@ THEMES = ("midnight", "graphite", "daylight", "aurora", "forest")
 _KEY = re.compile(r"[a-z][a-z0-9_]{0,31}")
 
 
-def _int_in(v, lo, hi):
+def _int_in(v: object, lo: int, hi: int) -> int:
     if isinstance(v, bool) or not isinstance(v, (int, float)) or v != int(v) or not lo <= v <= hi:
         raise ValueError(f"must be a whole number from {lo} to {hi}")
     return int(v)
 
 
-def _check_setting(k, v):
+def _check_setting(k: str, v: object) -> object:
     """The one value a setting may take (anything else is refused, never stored: settings are written into pages)."""
     if k == "theme":
         if v not in THEMES:
@@ -188,7 +189,7 @@ def _check_setting(k, v):
     raise ValueError("unknown setting")
 
 
-def save_settings(changes: dict) -> dict:
+def save_settings(changes: object) -> JSONObject:
     """Save the known settings in changes, each checked first; raises ValueError (nothing saved) on a bad value."""
     if not isinstance(changes, dict):
         raise ValueError("settings must be an object")
@@ -213,7 +214,7 @@ def theme() -> str:
     return t if t in THEMES else DEFAULTS["theme"]
 
 
-def rule_switches() -> dict:
+def rule_switches() -> dict[str, bool]:
     r = rules()
     return {
         "write_back": r.get("write_back_to_source", True),
@@ -223,7 +224,7 @@ def rule_switches() -> dict:
     }
 
 
-def save_rule_switches(ch: dict):
+def save_rule_switches(ch: dict[str, object]) -> None:
     """Settings switches go into the user's rules file only; the defaults file is never edited."""
     r = _read_user_rules()  # raises RulesFileError rather than write over a file it couldn't read
     if "write_back" in ch:

@@ -64,7 +64,7 @@ def _safe_id(name: str) -> str:
 class Inbox:
     def __init__(self, app, poll: float = 2.0):
         self.app, self.poll = app, poll
-        self.open = {}  # job id -> request id, for inbox jobs not yet reported
+        self.open: dict[int, str] = {}  # job id -> request id, for inbox jobs not yet reported
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread = None

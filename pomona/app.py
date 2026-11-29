@@ -94,6 +94,8 @@ def _setup_logging():
 def _own_window(title: str):
     """This process's top-level window with that title
     (FindWindow alone can find an Explorer window of the same name)."""
+    if sys.platform != "win32":  # Windows only; this also tells mypy the rest is Windows code (ctypes.windll)
+        return None
     import ctypes
     from ctypes import wintypes
 

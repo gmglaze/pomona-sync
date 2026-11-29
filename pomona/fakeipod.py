@@ -14,23 +14,25 @@ import struct
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any, Self
 
 from . import config
 from .core import plan
 from .core.atcsync import SyncError, itunescdb_info, library_id_from_prefs
 from .core.ipodsession import Ipod, pull
+from .core.models import Log
 
 SIM_MARK = "simulated-ipod.txt"  # in every backup taken from the simulated iPod
 RUN_DELAY = 1.5  # seconds a recorded session takes when imitating a backup
 _SIMULATOR = Path(__file__).resolve().parent.parent / "tests" / "sim"
-_devices = {}  # data folder -> its simulated iPod
+_devices: dict[str, Any] = {}  # data folder -> its simulated iPod (tests/sim, loaded at run time: untyped here)
 
 
 class _Afc:
-    async def exists(self, p):
+    async def exists(self, p: str) -> bool:
         return False
 
-    async def get_device_info(self):
+    async def get_device_info(self) -> dict[str, int]:
         return {"FSTotalBytes": 256_000_000_000, "FSFreeBytes": 109_000_000_000}
 
 
@@ -58,7 +60,7 @@ def simulator():
     return sys.modules[name]
 
 
-def simulated_device():
+def simulated_device() -> Any:  # the simulator's SimDevice
     """This data folder's simulated iPod (made on first use), or None without the simulator."""
     key = str(config.DATA)
     if key not in _devices:
@@ -75,11 +77,11 @@ class SimulatedIpod(Ipod):
     test may be patching pymobiledevice3 itself at the same time). The steps after connecting repeat Ipod's: the
     backup, then the anchor checked against iTunes' copy before anything can be written."""
 
-    def __init__(self, bdir, log, device):
+    def __init__(self, bdir: Path, log: Log, device: Any) -> None:  # device: the simulator's SimDevice
         super().__init__(bdir, log)
         self.sim = device
 
-    async def __aenter__(self):
+    async def __aenter__(self) -> Self:
         self.ld = await self.sim.create_using_usbmux(serial=self.sim.serial, autopair=False)
         self.device = {k: self.ld.all_values.get(k) for k in ("DeviceName", "ProductType", "ProductVersion")}
         self._stack = contextlib.AsyncExitStack()
@@ -104,12 +106,15 @@ class SimulatedIpod(Ipod):
         self.anchor = self.db["anchor"]
         return self
 
-    async def reread(self, settle: float = 0.2) -> Path:
+    async def reread(self, settle: float = 0.2) -> Path:  # the simulator needs no wait
         return await super().reread(settle)
 
 
 class FakeIpod:
-    def __init__(self, bdir, log=print):
+    """Imitates an Ipod session from a backup. Its session methods stay unannotated: it covers only part of Ipod (its
+    AFC answers two calls), so it can't claim Ipod's type, and callers read it as Ipod (jobs.Manager._ipod)."""
+
+    def __init__(self, bdir: Path, log: Log = print) -> None:
         self.bdir, self.log = Path(bdir), log
         self._sim = None
 
