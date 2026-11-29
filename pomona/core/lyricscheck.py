@@ -75,7 +75,7 @@ def _short(title: str) -> str:
     return re.sub(r"\s+(EXPLICIT|CLEAN)\s*$", "", t).strip()
 
 
-def check(artist: str, title: str, album: str, duration: float, cache_dir: Path) -> LyricsResult:
+def check(artist: str, title: str, album: str | None, duration: float, cache_dir: Path) -> LyricsResult:
     """-> {"found", "instrumental", "strong", "mild", "labels", "match"}; never the lyrics."""
     cache_dir = Path(cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)

@@ -359,6 +359,11 @@ class LyricsResult(LyricsCounts):
     error: NotRequired[str]
 
 
+# The genre an artist usually has in the iPod's library, for a folder without one: (that genre or None, the top
+# (genre, songs) rows it was read from). jobs.host.library_genre answers it from a backup of the iPod's database.
+GenreLookup = Callable[[str], tuple[str | None, list[tuple[str, int]]]]
+
+
 class AlbumChecks(TypedDict):
     """albumcheck.decide's findings for the report and the window: the catalogue's answer, its official titles and
     explicit tracks, the tracks flagged for the explicit detector, notes, and the lyrics screen per track."""
