@@ -6,6 +6,7 @@ The folder is prepared before the session opens (the catalogue and lyrics checks
 it is planned against the session's fresh backup, sent, read back and checked track by track, and on a PASS the
 cleaned tags are written back to the folder."""
 
+import asyncio
 from collections.abc import Callable, Mapping
 from functools import partial
 from pathlib import Path
@@ -75,8 +76,10 @@ class Send(DeviceJob):
         job = self.job
         if not self.genre.holds(ip.bdir) or self.prep is None:
             fresh = partial(jobs.library_genre, ip.bdir)
-            self.files = TrackFiles()  # checked again from the files on disk
-            self.prep = album.check(job, self.src, self.work, fresh, self.genre.say_again, self.files)
+            self.files = TrackFiles()  # checked again from the files on disk, off the event loop
+            self.prep = await asyncio.to_thread(
+                album.check, job, self.src, self.work, fresh, self.genre.say_again, self.files
+            )
         self.ip_rows, self.pl = album.plan_against(job, self.prep, ip.bdir, job.params.get("remove_missing", False))
         pl = self.pl
         self.rebuild = not pl.get("partial") and (
@@ -251,7 +254,9 @@ class Send(DeviceJob):
         self.wb = None
         prep = self._prepared()
         if self.job.verdict == "PASS" and prep.rules.get("write_back_to_source", True):
-            self.wb = album.write_back(self.job, self.work, self.folder, prep.names, "the files and send", self.files)
+            self.wb = await asyncio.to_thread(  # the whole album's files: off the event loop
+                album.write_back, self.job, self.work, self.folder, prep.names, "the files and send", self.files
+            )
 
     def result(self) -> dict[str, object]:
         return {

@@ -4,6 +4,7 @@ params["new_date"]. params {"file": path, "id": sync_id, "genre": optional}.
 The new file's catalogue and lyrics checks run inside the session: its album, slot and fallback genre come from the
 iPod's record of the song it replaces, which is only known once the session has backed up the database."""
 
+import asyncio
 import shutil
 import tempfile
 from pathlib import Path
@@ -43,7 +44,7 @@ class Replace(DeviceJob):
             raise SyncError("that track is no longer on the iPod")
         self.old = old
         self.album_rows = [t for t in allrows if t["album_pid"] == old["album_pid"]]
-        rows = self._clean(ip.bdir, old)
+        rows = await asyncio.to_thread(self._clean, ip.bdir, old)  # the checks and the cleaner: off the event loop
         self.r = r = rows[0]
         self.say(
             f"  out: {old['album']} #{old['track']:02d} {old['title']} "
@@ -114,7 +115,9 @@ class Replace(DeviceJob):
     async def finish(self, ip: Ipod) -> None:
         if self.job.verdict == "PASS" and self.rules.get("write_back_to_source", True):
             names = {t["out_file"]: t["file"] for t in self.rep["tracks"]}
-            write_back(self.job, self.work, self.new.parent, names, "the file and replace", self.files)
+            await asyncio.to_thread(
+                write_back, self.job, self.work, self.new.parent, names, "the file and replace", self.files
+            )
         shutil.rmtree(self.stage, ignore_errors=True)
 
     def result(self) -> dict[str, object]:

@@ -91,7 +91,7 @@ class FixCovers(DeviceJob):
             sid = t["sync_id"]
             if str(sid) in self.images:
                 src = Path(self.images[str(sid)])
-                self.found[sid] = src.read_bytes()  # noqa: ASYNC240 - WP15 moves file I/O out of the device session
+                self.found[sid] = await asyncio.to_thread(src.read_bytes)  # an image of any size: off the loop
                 self.why[sid] = f"your image {src.name}"
                 continue
             hit = await self._same_song(ip, t, donors.get(_key(t), []), relk)
