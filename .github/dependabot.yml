@@ -1,4 +1,4 @@
-# Weekly update pull requests, one per ecosystem (grouped), into stage like every other change (docs/RELEASING.md).
+# Weekly update pull requests, one per ecosystem (grouped), into stage like every other change (docs/releasing.html).
 # Dependabot reads this file from the default branch, so it takes effect once it reaches main.
 # cooldown: a release is proposed only after it has been out for a week, so a bad or hijacked release that is pulled
 # within days never reaches the build. Security updates don't wait.
@@ -26,7 +26,7 @@ updates:
       day: monday
     cooldown:
       default-days: 7
-    # requirements-lock.txt is refreshed whole with uv (docs/RELEASING.md, "The lock file"): Dependabot would bump its
+    # requirements-lock.txt is refreshed whole with uv (docs/releasing.html#lock, "The lock file"): Dependabot would bump its
     # pins one at a time, without resolving them together for Windows.
     exclude-paths:
       - requirements-lock.txt

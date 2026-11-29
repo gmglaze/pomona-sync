@@ -22,7 +22,7 @@ jobs:
         with: { persist-credentials: false }   # nothing here pushes with git
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         # No pip cache here: a cache written by another run must never reach a release. pip 25.3 or later, so that
-        # --build-constraint below hash-checks the build tools too (docs/RELEASING.md, "The lock file").
+        # --build-constraint below hash-checks the build tools too (docs/releasing.html#lock, "The lock file").
         with: { python-version: "3.12", pip-version: "26.3" }
 
       - name: Tag matches the app version
@@ -43,7 +43,7 @@ jobs:
           INNO_VERSION: "6.7.4"
           INNO_SHA256: "a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c"
         run: |
-          # Not the runner image's own copy, whose version moves with the image. docs/RELEASING.md says how to move this on.
+          # Not the runner image's own copy, whose version moves with the image. docs/releasing.html#inno says how to move this on.
           $ProgressPreference = "SilentlyContinue"
           $tag = "is-" + $env:INNO_VERSION.Replace(".", "_")
           $setup = Join-Path $env:RUNNER_TEMP "innosetup-$env:INNO_VERSION.exe"
