@@ -22,12 +22,7 @@ def run(manager, job):
     folders = [root] if not job.params.get("recursive") else sorted({p.parent for p in root.rglob("*.mp3")})
     folders = [f for f in folders if any(f.glob("*.mp3"))]
     job.tracks = sum(len(list(f.glob("*.mp3"))) for f in folders)
-    job.say(
-        f"{'fixing' if write else 'checking'} {len(folders)} "
-        f"album folder{'s' if len(folders) != 1 else ''}, "
-        f"{job.tracks} songs, against tag policy v{tagclean.POLICY_VERSION}"
-        + ("" if job.params.get("full") else " (offline)")
-    )
+    job.say(_intro(job, folders, write))
     out, totals = [], {"folders": len(folders), "songs": 0, "songs_changed": 0, "problems": 0, "written": 0}
     for i, src in enumerate(folders, 1):
         entry = _folder(job, src, config.WORK / "audit" / f"{job.id}_{i}", rules, totals)
@@ -35,13 +30,26 @@ def run(manager, job):
         totals["songs_changed"] += len(entry["changed"])
         job.say(f"  {src.name}: " + _outcome(entry, write))
         out.append(entry)
-    job.say(
+    job.say(_summary(job, totals, write))
+    job.verdict = "PASS" if not totals["problems"] and (write or not totals["songs_changed"]) else "CHECK"
+    return {"totals": totals, "folders": out, "policy_version": tagclean.POLICY_VERSION}
+
+
+def _intro(job, folders, write):
+    return (
+        f"{'fixing' if write else 'checking'} {len(folders)} "
+        f"album folder{'s' if len(folders) != 1 else ''}, "
+        f"{job.tracks} songs, against tag policy v{tagclean.POLICY_VERSION}"
+        + ("" if job.params.get("full") else " (offline)")
+    )
+
+
+def _summary(job, totals, write):
+    return (
         f"{totals['songs_changed']} of {totals['songs']} songs need changes in {totals['folders']} folders; "
         f"{totals['problems']} folder(s) with a problem"
         + (f"; {totals['written']} songs fixed, old tags saved in {jobs.tag_backup_dir(job)}" if write else "")
     )
-    job.verdict = "PASS" if not totals["problems"] and (write or not totals["songs_changed"]) else "CHECK"
-    return {"totals": totals, "folders": out, "policy_version": tagclean.POLICY_VERSION}
 
 
 def _rules(job):

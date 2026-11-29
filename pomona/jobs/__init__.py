@@ -1,13 +1,16 @@
 """Jobs: everything that touches the iPod runs here, one at a time, each in its own signed session that never
 moves the sync anchor. Previews (no iPod needed) run beside the queue.
 
-Device jobs: refresh, send (new album, or update an album already on the iPod), replace, remove.
-Every device job backs up the iPod's database first, reads the iPod back afterwards and verifies.
+Device jobs: refresh, send (new album, or update an album already on the iPod), replace, remove, renumber,
+fix_covers, flag_explicit. Every device job backs up the iPod's database first, reads the iPod back afterwards and
+verifies, through the one pipeline in pipeline.py. Local jobs: preview, audit.
 
-  album.py    album work shared by send, replace and the preview
-  model.py    a Job, the kinds of job (contract C4) and their unique ids (C2)
-  host.py     the computer's side: whether iTunes is open, the latest backup, an artist's usual genre
-  manager.py  the Manager: the device queue, the preview pool, the registry (C5), the carried-over queue, the watcher
+  manager.py   the Manager: the device queue, the preview pool, the registry (C5), the carried-over queue, the watcher
+  pipeline.py  the device pipeline every device job runs through, and the DeviceJob a kind of job fills in
+  kinds/       one module per kind of job: a device kind only plans and verifies; a local kind is a function
+  album.py     album work shared by send, replace and the preview: preparing a folder, planning it, writing back
+  model.py     a Job, the kinds of job (contract C4) and their unique ids (C2)
+  host.py      the computer's side: whether iTunes is open, the latest backup, an artist's usual genre
 
 Callers and tests use the names on this package (jobs.Manager, jobs.Job, jobs.itunes_running, jobs.DEVICE_KINDS,
 ...) and patch them here. The modules inside look the package's own names up on it when they run (jobs.X, never a
