@@ -9,9 +9,11 @@ import socket
 import struct
 import tempfile
 from pathlib import Path
+from typing import Self
 
 from . import plan
 from .atcsync import AtcSession, SyncError, itunescdb_info, library_id_from_prefs
+from .models import Afc, Asset, IpodDb, Lockdown, Log, Operation, SyncSummary
 
 FILES = [
     "iTunes_Control/iTunes/MediaLibrary.sqlitedb",
@@ -24,7 +26,7 @@ FILES = [
 ]
 
 
-async def pull(afc, d: Path):
+async def pull(afc: Afc, d: Path) -> None:
     d.mkdir(parents=True, exist_ok=True)  # noqa: ASYNC240 - WP15 moves file I/O out of the device session
     for f in FILES:
         (d / Path(f).name).write_bytes(await afc.get_file_contents(f))
@@ -33,10 +35,19 @@ async def pull(afc, d: Path):
 class Ipod:
     """async with Ipod(backup_dir, log) as ip: ip.db, ip.bdir, ip.session(), await ip.reread()"""
 
-    def __init__(self, backup_dir: Path, log=print):
+    # set when the session opens (__aenter__)
+    ld: Lockdown
+    afc: Afc
+    device: dict[str, object]  # DeviceName, ProductType, ProductVersion, as lockdown gives them
+    db: IpodDb
+    libid: str
+    artdb_next: int  # ArtworkDB's next record id
+    anchor: str
+
+    def __init__(self, backup_dir: Path, log: Log = print) -> None:
         self.bdir, self.log = Path(backup_dir), log
 
-    async def __aenter__(self):
+    async def __aenter__(self) -> Self:
         from pymobiledevice3 import usbmux
         from pymobiledevice3.lockdown import create_using_usbmux
         from pymobiledevice3.services.afc import AfcService
@@ -69,10 +80,10 @@ class Ipod:
         self.anchor = self.db["anchor"]
         return self
 
-    async def __aexit__(self, *exc):
+    async def __aexit__(self, *exc: object) -> None:
         await self._stack.aclose()
 
-    def session(self):
+    def session(self) -> AtcSession:
         return AtcSession(
             self.ld,
             self.afc,
@@ -84,7 +95,7 @@ class Ipod:
             host_version="12.13.12.3",
         )
 
-    async def run(self, ops, assets):
+    async def run(self, ops: list[Operation], assets: dict[str, Asset]) -> SyncSummary:
         async with self.session() as s:
             return await s.run(ops, assets, revision=int(self.anchor) + 1)
 
