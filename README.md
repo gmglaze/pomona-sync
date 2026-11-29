@@ -99,6 +99,9 @@ scan first, as CI does. The code was reformatted in one commit, which `git blame
 Branches: work happens on a session branch, merges into `stage` (the staging site and pre-releases), and `stage`
 is promoted to `main` (production). See [docs/RELEASING.md](docs/RELEASING.md).
 
+How the parts fit together is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), the ground rules for a change in
+[CONTRIBUTING.md](CONTRIBUTING.md), and the test suite and the device simulator in [docs/TESTING.md](docs/TESTING.md).
+
 ```
 pomona/core/       the engine (pomona.core): sync protocol, signing, tag policy, write-back, covers, catalogue
 pomona/syncplan.py folder vs device album: add / fix tags / replace / keep / remove
