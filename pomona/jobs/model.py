@@ -6,10 +6,12 @@ import itertools
 import logging
 import secrets
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from .. import config, jobs
 from ..core import fsutil
+from ..core.models import JobView, JSONObject
 
 _ids = itertools.count(1)
 log = logging.getLogger("pomona")
@@ -32,7 +34,7 @@ CARRY_KINDS = (
 )  # iPod changes worth keeping across restarts
 
 
-def stamp():
+def stamp() -> str:
     return datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
 
 
@@ -42,11 +44,11 @@ def new_uid() -> str:
     return f"{jobs.stamp()}_{secrets.token_hex(3)}"
 
 
-def tag_backup_dir(job) -> Path:
+def tag_backup_dir(job: "Job") -> Path:
     return config.REPORTS / "tag_backups" / job.uid
 
 
-def _songs_in(kind, params):
+def _songs_in(kind: str, params: JSONObject | None) -> int:
     """A first count of the songs a job covers, before it has read anything."""
     p = params or {}
     try:
@@ -66,7 +68,18 @@ def _songs_in(kind, params):
 
 
 class Job:
-    def __init__(self, kind, title, params, device=True):
+    # what a job holds besides its id, kind, title and params (set in __init__ and as it runs)
+    state: str  # queued, waiting, running, done, failed, cancelled
+    verdict: str | None
+    error: str | None
+    result: dict[str, object] | None
+    log: list[str]
+    created: float
+    started: float | None
+    finished: float | None
+    temp_paths: list[Path]
+
+    def __init__(self, kind: str, title: str, params: JSONObject, device: bool = True) -> None:
         self.id, self.kind, self.title, self.params, self.device = next(jobs._ids), kind, title, params, device
         self.state, self.verdict, self.error, self.result = "queued", None, None, None
         self.log, self.created, self.started, self.finished = [], time.time(), None, None
@@ -77,16 +90,16 @@ class Job:
         self.temp_paths = []  # working folders removed when the job ends, whatever happens
         self.keep_work = False  # set when a failed write-back leaves the cleaned copies needed
 
-    def say(self, m):
+    def say(self, m: str) -> None:
         line = f"{datetime.datetime.now():%H:%M:%S} {m}"
         self.log.append(line)
         if self.listener:
             self.listener(self, line)
 
-    listener = None
+    listener: "Callable[[Job, str], object] | None" = None  # told every line (the inbox's reports)
 
-    def view(self, full=False):
-        v = {
+    def view(self, full: bool = False) -> JobView:
+        v: JobView = {
             "id": self.id,
             "kind": self.kind,
             "title": self.title,
@@ -104,7 +117,7 @@ class Job:
             v["params"] = self.params
         return v
 
-    def report(self):
+    def report(self) -> None:
         try:
             fsutil.atomic_write_json(config.REPORTS / f"{self.kind}_{self.uid}.json", self.view(full=True), indent=2)
         except (OSError, TypeError, ValueError) as e:

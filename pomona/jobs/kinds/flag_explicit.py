@@ -1,11 +1,14 @@
 """flag_explicit: set the iPod's own explicit / clean flag (the Music app's E badge) from the EXPLICIT / CLEAN title
 markers. params {"ids": [sync_id, ...]} limits it to those songs."""
 
+from pathlib import Path
+
 from ...core import plan
+from ...core.ipodsession import Ipod
 from ..pipeline import Check, DeviceJob, Ops, query
 
 
-def _wrong(dbdir) -> list:
+def _wrong(dbdir: Path) -> list[tuple[int, str, int]]:
     """(sync id, title, the flag its title's marker asks for) for each song whose flag on the iPod is wrong."""
     rows = query(
         dbdir,
@@ -20,7 +23,10 @@ def _wrong(dbdir) -> list:
 
 
 class FlagExplicit(DeviceJob):
-    async def plan(self, ip):
+    todo: list[tuple[int, str, int]]  # (sync id, title, the flag its marker asks for)
+    ok: int
+
+    async def plan(self, ip: Ipod) -> Ops | dict[str, object]:
         wrong = _wrong(ip.bdir)
         todo = [x for x in wrong if x[0]]  # sync id 0: a song this computer didn't sync, which it can't address
         if len(todo) < len(wrong):
@@ -42,12 +48,12 @@ class FlagExplicit(DeviceJob):
             + [{"operation": "update_track", "pid": int(sid), "item": {"content_rating": cr}} for sid, _, cr in todo]
         )
 
-    def read_back(self, d):
+    def read_back(self, d: Path) -> dict[int, int]:
         return dict(query(d, "select s.sync_id, e.content_rating from item_extra e join item_store s using(item_pid)"))
 
-    async def verify(self, ip, after):
+    async def verify(self, ip: Ipod, after: dict[int, int]) -> Check:
         self.ok = sum(1 for sid, _, cr in self.todo if after.get(sid) == cr)
         return Check(f"flag set on {self.ok} of {len(self.todo)} songs", self.ok == len(self.todo))
 
-    def result(self):
+    def result(self) -> dict[str, object]:
         return {"flagged": self.ok, "of": len(self.todo)}

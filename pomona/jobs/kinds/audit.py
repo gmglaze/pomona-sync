@@ -4,17 +4,36 @@ explicit flags). params: folder, recursive, write, full."""
 
 import shutil
 from pathlib import Path
+from typing import TYPE_CHECKING, NotRequired, TypedDict
 
 from ... import config, jobs
 from ...core import albumcheck, tagclean, tagwriteback
 from ...core.atcsync import SyncError
+from ...core.models import CleanReport, JSONObject
+from ..model import Job
+
+if TYPE_CHECKING:
+    from ..manager import Manager
 
 
-def _quiet(m):
+class _Folder(TypedDict):
+    """One album folder in an audit's result."""
+
+    folder: str
+    songs: int
+    changed: list[dict[str, object]]  # the songs that need changes: file, out_file, changes
+    problem: str | None
+    album: NotRequired[str]
+    album_artist: NotRequired[str]
+    warnings: NotRequired[list[str]]
+    written: NotRequired[int]
+
+
+def _quiet(m: str) -> None:
     pass
 
 
-def run(manager, job):
+def run(manager: "Manager", job: Job) -> dict[str, object]:
     root = Path(job.params["folder"])
     if not root.is_dir():
         raise SyncError(f"not a folder: {root}")
@@ -23,7 +42,8 @@ def run(manager, job):
     folders = [f for f in folders if any(f.glob("*.mp3"))]
     job.tracks = sum(len(list(f.glob("*.mp3"))) for f in folders)
     job.say(_intro(job, folders, write))
-    out, totals = [], {"folders": len(folders), "songs": 0, "songs_changed": 0, "problems": 0, "written": 0}
+    out: list[_Folder] = []
+    totals = {"folders": len(folders), "songs": 0, "songs_changed": 0, "problems": 0, "written": 0}
     for i, src in enumerate(folders, 1):
         entry = _folder(job, src, config.WORK / "audit" / f"{job.id}_{i}", rules, totals)
         totals["songs"] += entry["songs"]
@@ -35,7 +55,7 @@ def run(manager, job):
     return {"totals": totals, "folders": out, "policy_version": tagclean.POLICY_VERSION}
 
 
-def _intro(job, folders, write):
+def _intro(job: Job, folders: list[Path], write: object) -> str:
     return (
         f"{'fixing' if write else 'checking'} {len(folders)} "
         f"album folder{'s' if len(folders) != 1 else ''}, "
@@ -44,7 +64,7 @@ def _intro(job, folders, write):
     )
 
 
-def _summary(job, totals, write):
+def _summary(job: Job, totals: dict[str, int], write: object) -> str:
     return (
         f"{totals['songs_changed']} of {totals['songs']} songs need changes in {totals['folders']} folders; "
         f"{totals['problems']} folder(s) with a problem"
@@ -52,7 +72,7 @@ def _summary(job, totals, write):
     )
 
 
-def _rules(job):
+def _rules(job: Job) -> JSONObject:
     rules = config.rules()
     if not job.params.get("full"):
         rules = {
@@ -63,9 +83,9 @@ def _rules(job):
     return rules
 
 
-def _folder(job, src, work, rules, totals):
+def _folder(job: Job, src: Path, work: Path, rules: JSONObject, totals: dict[str, int]) -> _Folder:
     """One album folder: what the cleaner would change, and with write=True those changes written back."""
-    entry = {"folder": str(src), "songs": 0, "changed": [], "problem": None}
+    entry: _Folder = {"folder": str(src), "songs": 0, "changed": [], "problem": None}
     try:
         if work.exists():
             shutil.rmtree(work)
@@ -84,7 +104,7 @@ def _folder(job, src, work, rules, totals):
     return entry
 
 
-def _changes(entry, rep):
+def _changes(entry: _Folder, rep: CleanReport) -> None:
     for t in rep["tracks"]:
         ch = [c for c in t["changes"] if not c.startswith("WARNING")]
         if ch:
@@ -94,7 +114,7 @@ def _changes(entry, rep):
             entry.setdefault("warnings", []).append(f"{t['file']}: {'; '.join(warn)}")
 
 
-def _write(job, entry, rep, work, src, totals):
+def _write(job: Job, entry: _Folder, rep: CleanReport, work: Path, src: Path, totals: dict[str, int]) -> None:
     """Only the files that change are written back; a write-back that stops is the folder's problem."""
     names = {t["out_file"]: t["file"] for t in rep["tracks"]}
     for t in rep["tracks"]:
@@ -110,7 +130,7 @@ def _write(job, entry, rep, work, src, totals):
     totals["written"] += entry["written"]
 
 
-def _outcome(entry, write):
+def _outcome(entry: _Folder, write: object) -> str:
     if entry["problem"]:
         return f"PROBLEM {entry['problem']}"
     return f"{len(entry['changed'])} of {entry['songs']} songs need changes" + (

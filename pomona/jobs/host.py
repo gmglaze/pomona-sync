@@ -8,6 +8,7 @@ import subprocess
 import threading
 import time
 from pathlib import Path
+from typing import TypedDict
 
 from .. import config, jobs
 from ..core import plan
@@ -15,7 +16,14 @@ from ..core import plan
 log = logging.getLogger("pomona")
 
 IS_WINDOWS = os.name == "nt"
-_itunes = {"at": 0.0, "running": False}
+
+
+class _Seen(TypedDict):
+    at: float  # time.monotonic() of the last answer
+    running: bool
+
+
+_itunes: _Seen = {"at": 0.0, "running": False}
 _itunes_lock = threading.Lock()
 
 
@@ -40,11 +48,11 @@ def itunes_running(max_age: float = 5.0) -> bool:
         except Exception as e:
             log.warning("could not ask Windows whether iTunes is open: %s", e)
             running = False
-        seen.update(at=time.monotonic(), running=running)
+        seen.update({"at": time.monotonic(), "running": running})
         return running
 
 
-def latest_backup() -> Path:
+def latest_backup() -> Path | None:
     ds = sorted(
         (p for p in config.BACKUPS.iterdir() if (p / "MediaLibrary.sqlitedb").exists()),
         key=lambda p: p.name,
@@ -53,7 +61,7 @@ def latest_backup() -> Path:
     return ds[0] if ds else None
 
 
-def library_genre(dbdir, artist):
+def library_genre(dbdir: Path, artist: str | None) -> tuple[str | None, list[tuple[str, int]]]:
     c, tmp = plan.open_copy(dbdir)
     try:
         rows = c.execute(

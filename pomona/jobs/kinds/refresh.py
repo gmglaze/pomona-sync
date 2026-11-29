@@ -1,13 +1,14 @@
 """refresh: read the iPod's library into the snapshot the window shows. A plain read, so no backup is taken and
 nothing is sent; the database stamp it keeps lets the idle check tell later whether the library changed."""
 
+from ...core.ipodsession import Ipod
 from ..pipeline import DeviceJob, db_stamp, snapshot
 
 
 class Refresh(DeviceJob):
     backup = False
 
-    async def plan(self, ip):
+    async def plan(self, ip: Ipod) -> dict[str, object]:
         st = await snapshot(self.manager, ip.bdir, ip)
         self.say(
             f"library: {st['songs']} songs in {st['albums']} albums; {st['missing_art']} without a cover; "

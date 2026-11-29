@@ -3,12 +3,28 @@ selection's staging copy, the catalogue and lyrics checks, the tag cleaner's cop
 copy of the album, what an old track passes on to the one that replaces it, and the write-back of the cleaned tags."""
 
 import shutil
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
 
 from .. import config, jobs, syncplan
 from ..core import albumcheck, cover, plan, tagclean, tagwriteback
 from ..core.atcsync import SyncError
+from ..core.models import (
+    AlbumChecks,
+    AlbumPlan,
+    Carry,
+    CleanOptions,
+    CleanReport,
+    GenreLookup,
+    IpodRow,
+    JSONObject,
+    Log,
+    SendTrack,
+    WriteBackResult,
+)
+from .model import Job
 
 
 @dataclass
@@ -18,16 +34,16 @@ class Prepared:
     src: Path  # what the checks and the cleaner read: the folder, or a selection's staging copy of it
     work: Path  # the cleaned copies
     partial: bool  # a selection of some songs, not the whole folder
-    rules: dict
-    opts: dict  # what the checks decided, for the cleaner
-    checks: dict  # what the checks found (flags, notes, titles, explicit, catalog)
-    rep: dict  # the cleaner's report
-    rows: list  # the cleaned copies as tracks to send
-    names: dict  # cleaned file name -> source file name
-    sizes: dict  # cleaned copy path -> its size and the source file's
+    rules: JSONObject
+    opts: CleanOptions  # what the checks decided, for the cleaner
+    checks: AlbumChecks  # what the checks found (flags, notes, titles, explicit, catalog)
+    rep: CleanReport  # the cleaner's report
+    rows: list[SendTrack]  # the cleaned copies as tracks to send
+    names: dict[str, str]  # cleaned file name -> source file name
+    sizes: dict[str, set[int]]  # cleaned copy path -> its size and the source file's
 
 
-def selection(job, src: Path) -> Path:
+def selection(job: Job, src: Path) -> Path:
     """A drop of some songs, not the whole folder: params["files"] names them. Copies of just those songs (and the
     folder's images) go to a staging folder that the checks and the cleaner read; write-back still targets the
     real files, since the cleaned copies keep the source names."""
@@ -52,12 +68,12 @@ def selection(job, src: Path) -> Path:
     return stage
 
 
-def prepare(job, folder: Path, work: Path, library_genre, log) -> Prepared:
+def prepare(job: Job, folder: Path, work: Path, library_genre: GenreLookup | None, log: Log) -> Prepared:
     """Everything about an album folder that needs no iPod: the selection, then check()."""
     return check(job, selection(job, folder), work, library_genre, log)
 
 
-def check(job, src: Path, work: Path, library_genre, log) -> Prepared:
+def check(job: Job, src: Path, work: Path, library_genre: GenreLookup | None, log: Log) -> Prepared:
     """The catalogue and lyrics checks on the songs in src, and the tag cleaner's copies in work.
     library_genre(artist) answers for a folder without a genre (None: no library to ask)."""
     rules = config.rules()
@@ -67,23 +83,26 @@ def check(job, src: Path, work: Path, library_genre, log) -> Prepared:
     if work.exists():
         shutil.rmtree(work)
     rep = tagclean.clean_album(src, work, opts)
-    rows = plan.read_album_folder(work)
+    found = plan.read_album_folder(work)
     names = {t["out_file"]: t["file"] for t in rep["tracks"]}
-    sizes = {}
-    for r in rows:
+    sizes: dict[str, set[int]] = {}
+    rows: list[SendTrack] = []
+    for r in found:
         p = Path(r["path"])
         sizes[r["path"]] = {p.stat().st_size, (src / names.get(p.name, p.name)).stat().st_size}
-        r["has_cover"] = bool(cover.front_cover(p.read_bytes()))
+        rows.append({**r, "has_cover": bool(cover.front_cover(p.read_bytes()))})
     return Prepared(src, work, bool(job.params.get("files")), rules, opts, checks, rep, rows, names, sizes)
 
 
-def plan_against(job, prep: Prepared, dbdir, remove_missing=False):
+def plan_against(
+    job: Job, prep: Prepared, dbdir: Path | None, remove_missing: bool = False
+) -> tuple[list[IpodRow], AlbumPlan]:
     """The album against the iPod's copy of it in dbdir (None: no copy, so a new album): its tracks there and the
     plan. A selection never removes the songs it leaves out, and can't rebuild an album split on the iPod."""
     if prep.partial:
         remove_missing = False
     rep, rows = prep.rep, prep.rows
-    ip_rows = syncplan.ipod_album(dbdir, rep["album"], rep["album_artist"]) if dbdir else []
+    ip_rows: list[IpodRow] = syncplan.ipod_album(dbdir, rep["album"], rep["album_artist"]) if dbdir else []
     pl = syncplan.plan_album(rows, prep.sizes, ip_rows, remove_missing=remove_missing)
     job.tracks = len(rows) + sum(1 for a in pl["actions"] if a["action"] == "remove")
     if prep.partial:
@@ -108,19 +127,24 @@ class LibraryGenre:
     backup, saying only lines not said already. Either way the genre is the one the iPod's library has now, and the
     log says it once."""
 
-    def __init__(self, job):
+    answer: tuple[str | None, list[tuple[str, int]]] | None  # what ask() got
+    artist: str | None
+    said: list[str]
+    held: list[str]
+
+    def __init__(self, job: Job) -> None:
         self.job = job
         self.asked, self.artist, self.answer = False, None, None
         self.said, self.held = [], []
 
-    def ask(self, artist):
+    def ask(self, artist: str) -> tuple[str | None, list[tuple[str, int]]]:
         """library_genre for the first preparation, before the session."""
         self.asked, self.artist = True, artist
         dbdir = jobs.latest_backup()
-        self.answer = jobs.library_genre(dbdir, artist) if dbdir else (None, [])
-        return self.answer
+        self.answer = answer = jobs.library_genre(dbdir, artist) if dbdir else (None, [])
+        return answer
 
-    def say(self, m):
+    def say(self, m: str) -> None:
         """log for the first preparation: said as it comes until the genre is asked, then held."""
         if self.asked:
             self.held.append(m)
@@ -128,11 +152,12 @@ class LibraryGenre:
             self.said.append(m)
             self.job.say(m)
 
-    def holds(self, dbdir) -> bool:
+    def holds(self, dbdir: Path) -> bool:
         """In the session: whether the first answer is still the library's (the genre itself; only it is used)."""
         if not self.asked:
             return True
-        if jobs.library_genre(dbdir, self.artist)[0] != self.answer[0]:
+        answer = cast(tuple[str | None, list[tuple[str, int]]], self.answer)  # asked, so answered
+        if jobs.library_genre(dbdir, self.artist)[0] != answer[0]:
             return False
         for m in self.held:
             self.said.append(m)
@@ -140,13 +165,13 @@ class LibraryGenre:
         self.held = []
         return True
 
-    def say_again(self, m):
+    def say_again(self, m: str) -> None:
         """log for a second check: only what the first did not already say."""
         if m not in self.said:
             self.job.say(m)
 
 
-def carry(old: dict) -> dict:
+def carry(old: IpodRow) -> Carry:
     """What a track on the iPod passes on to the one replacing it: the date it was added, and its plays and skips."""
     return {
         "date_added": plan.mac_time(old["date_added"]),
@@ -160,12 +185,12 @@ def carry(old: dict) -> dict:
     }
 
 
-def mmss(ms):
+def mmss(ms: float | None) -> str:
     s = int((ms or 0) / 1000)
     return f"{s // 60}:{s % 60:02d}"
 
 
-def write_back(job, work, src, names, retry: str):
+def write_back(job: Job, work: Path, src: Path, names: Mapping[str, str], retry: str) -> list[WriteBackResult] | None:
     """Write the cleaned tags back to the source files, their old tags saved first (contract C3). If that fails the
     iPod is fine: the cleaned copies are kept, and the job says what to do (retry names the files and the job)."""
     try:
