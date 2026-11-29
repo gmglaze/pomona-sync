@@ -485,3 +485,22 @@ def test_the_window_has_the_switch_the_imports_view_and_imports_by_drop():
     assert 'id="s-imp"' in js and "import_without_review: e.target.checked" in js
     assert 'api("import", {folder, ...opts})' in js  # a drop or Import: the server decides how it goes
     assert 'api("imports")' in js and 'api("imports/" + uid)' in js and 'api("dismiss", {uid})' in js
+
+
+def test_history_never_spins_its_badge_counts_only_imports_that_need_you():
+    """History is a record: a running import shows on Activity's badge and in the line under the nav, not on History."""
+    js = (Path(server.UI) / "app.js").read_text(encoding="utf-8")
+    body = js[js.index("function impStatus(st)") : js.index('const line = $("#impline");')]
+    assert 'c.innerHTML = need ? String(need) : "";' in body and 'c.className = "cnt" + (need ? " warn" : "");' in body
+    assert "spin" not in body and '" run"' not in body  # no spinner and no "run" style on the badge
+
+
+def test_the_import_messages_say_it_compares_and_what_it_did():
+    """A drop of an album already on the iPod is compared song by song; "is already on the iPod" read like a skip."""
+    js = (Path(server.UI) / "app.js").read_text(encoding="utf-8")
+    assert "`Importing ${what}: comparing it with the iPod…`" in js
+    assert "is already on the iPod" not in js
+    body = js[js.index("function importOutcome(what, r)") : js.index("function impCover(e)")]
+    assert "checked against the iPod and already match the folder. Nothing to change." in body
+    assert 'IMP_COUNTS.filter(([k]) => k !== "same" && c[k])' in body  # "1 added, 1 replaced", in History's words
+    assert "is updated on the iPod" in body and "unchanged" in body
