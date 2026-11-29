@@ -60,8 +60,8 @@ def test_settings_refuse_a_worker_path_it_cannot_use(key, value):
 def test_settings_keep_the_worker_paths(tmp_path):
     s = config.save_settings(
         {
-            "explicit_python": "/opt/w/bin/python3.12",
-            "explicit_worker": "/opt/w/explicit_worker.py",
+            "explicit_python": str(tmp_path / "w" / "bin" / "python3.12"),  # absolute on Windows too
+            "explicit_worker": str(tmp_path / "w" / "explicit_worker.py"),
             "explicit_models": "",
         }
     )
