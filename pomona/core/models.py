@@ -205,9 +205,17 @@ class CdbInfo(TypedDict):
     anchors: dict[str, int]  # dataclass ("Media", ...) -> anchor
 
 
-# One operation of a sync session's operation file: a plist dict whose keys are Apple's ("operation", "pid", "item",
-# ...), its values ints, strings, dates and nested dicts.
-Operation = dict[str, object]
+class Operation(TypedDict):
+    """One operation of a sync session's operation file (a plist dict; the keys are Apple's). The first operation of
+    every session is update_db_info; then insert_track, update_track and delete_track, each for one track pid."""
+
+    operation: str
+    pid: int
+    item: NotRequired[dict[str, object]]  # insert and update: the track's fields
+    db_info: NotRequired[dict[str, object]]  # update_db_info
+    avformat_info: NotRequired[dict[str, object]]  # insert: the audio
+    location: NotRequired[dict[str, object]]
+    item_stats: NotRequired[dict[str, object]]  # insert: plays and skips
 
 
 class Asset(TypedDict):
@@ -433,6 +441,36 @@ class JobView(TypedDict):
     log: list[str]
     result: NotRequired[dict[str, object] | None]  # the kind's own result ({"trace": ...} for a crash)
     params: NotRequired[JSONObject]  # as the window, the command line or the inbox sent them
+
+
+# ---- the library snapshot the window shows -------------------------------------------------------------------------
+class LibraryStats(TypedDict):
+    """The counts at the top of the library snapshot (also a refresh job's result)."""
+
+    songs: int
+    albums: int
+    empty_album_records: int
+    explicit: int
+    flag_needed: int
+    duplicate_copies: int
+    missing_art: int
+    bytes: int
+
+
+class LibrarySnapshot(TypedDict, total=False):
+    """library.build_snapshot: the iPod's library as the window shows it, saved as snapshot/library.json. Songs and
+    albums are the rows the window's tables read (ids as strings: JavaScript can't hold a 64-bit number). Every key
+    is optional to the reader: the file read back may have been written by an older version, so it is read with
+    .get() (build_snapshot writes them all)."""
+
+    taken: str
+    device: dict[str, object]
+    space: dict[str, int]
+    anchor: str
+    songs: list[dict[str, object]]
+    albums: list[dict[str, object]]
+    stats: LibraryStats
+    art_paths: dict[str, str]  # cover token -> its file on the iPod
 
 
 # ---- the device connection, as Pomona uses it ----------------------------------------------------------------------
