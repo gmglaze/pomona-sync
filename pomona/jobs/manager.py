@@ -96,7 +96,7 @@ class Manager:
                 j = jobs.Job(t["kind"], t.get("title") or t["kind"], t.get("params") or {})
                 j.say("carried over from the last time the app was open; it runs when the iPod is ready (or cancel it)")
                 self.submit(j)
-            except Exception as e:  # one bad entry must not stop the others
+            except Exception as e:  # noqa: BLE001 - one bad entry must not stop the others
                 log.warning("skipping a saved job that can't be read back (%r): %s", t, e)
 
     def cancel(self, job_id: int) -> bool:
@@ -171,7 +171,7 @@ class Manager:
                 if job.cancelled:
                     continue
                 self._run(job)
-            except Exception:
+            except Exception:  # broad on purpose: the device queue must never stop
                 log.exception("job worker: unexpected error (the queue carries on)")
 
     def _run(self, job: Job):
@@ -198,9 +198,10 @@ class Manager:
             else:
                 job.result = fn()
             job.state = "done"
-        except Exception as e:
+        except Exception as e:  # broad on purpose: whatever a job raises ends that job, as failed, and nothing else
             job.state, job.error = "failed", f"{type(e).__name__}: {e}"
             job.say(f"STOPPED: {job.error}")
+            log.info("job %s (%s) stopped: %s", job.uid, job.kind, job.error, exc_info=not isinstance(e, SyncError))
             if not isinstance(e, SyncError):
                 job.result = {"trace": traceback.format_exc()}
         self._clean_up(job)
@@ -262,7 +263,8 @@ class Manager:
 
         try:
             now = asyncio.run(probe())
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - the device service fails in many ways (unplugged, locked, busy); this check is skipped
+            log.debug("light check skipped: %s: %s", type(e).__name__, e)
             return False
         if now and now != getattr(self, "db_stamp", None):
             self.submit(jobs.Job("refresh", "Read the iPod's library (it changed)", {"auto": True}))
@@ -292,8 +294,9 @@ class Manager:
             )
             if usb and not self.device.get("name"):
                 self.device["name"] = (self.snapshot or {}).get("device", {}).get("DeviceName")
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - the device service fails in many ways; the window shows it as not reachable
             self.device.update(connected=False, error=f"Apple's device service isn't reachable ({type(e).__name__})")
+            log.debug("device poll: %s: %s", type(e).__name__, e)
         self.device["checked"] = time.time()
         return self.device
 

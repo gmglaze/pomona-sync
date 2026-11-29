@@ -4,6 +4,7 @@ the app version in each job's report, and no token in any log line."""
 import asyncio
 import http.client
 import importlib
+import json
 import logging
 import pkgutil
 import urllib.error
@@ -14,7 +15,9 @@ from mutagen.id3 import ID3, TXXX
 import pomona
 from conftest import make_track
 from helpers_logic import ape
+from pomona import config, jobs, updater
 from pomona.core import albumcheck, atcsync, cover, tagclean
+from pomona.jobs import kinds
 from sim.media import song_frames
 
 # Importing pomona.__main__ would run the command line.
@@ -120,3 +123,82 @@ def test_closing_the_sync_service_on_the_way_out_never_raises(caplog):
     with caplog.at_level(logging.DEBUG, logger="pomona"):
         asyncio.run(s.__aexit__(None, None, None))
     assert "closing the iPod's sync service: ConnectionResetError: gone" in caplog.text
+
+
+# ---- the jobs ------------------------------------------------------------------------------------------------------
+
+
+def _report(job):
+    return json.loads((config.REPORTS / f"{job.kind}_{job.uid}.json").read_text(encoding="utf-8"))
+
+
+def test_a_job_report_records_the_version_that_ran_it(tmp_path):
+    (tmp_path / "Album One").mkdir()
+    j = jobs.Manager().run_now(jobs.Job("audit", "Check", {"folder": str(tmp_path / "Album One")}, device=False))
+    rep = _report(j)
+    assert rep["app_version"] == updater.current_version() and rep["app_version"].startswith(pomona.__version__)
+    assert {k: v for k, v in rep.items() if k != "app_version"} == json.loads(json.dumps(j.view(full=True)))
+    assert "app_version" not in j.view(full=True)  # the API's view of the job doesn't change
+
+
+def test_a_failed_job_report_records_the_version_too(monkeypatch, caplog):
+    monkeypatch.setattr(updater, "current_version", lambda: "9.9.9-rc.1")
+    j = jobs.Job("audit", "Check", {"folder": "/no/such/folder"}, device=False)
+    with caplog.at_level(logging.INFO, logger="pomona"):
+        jobs.Manager().run_now(j)
+    assert j.state == "failed" and _report(j)["app_version"] == "9.9.9-rc.1"
+    assert f"job {j.uid} (audit) stopped: SyncError: not a folder" in caplog.text  # app.log has it too
+    assert "Traceback" not in caplog.text  # a SyncError is a stop the job explains, not a crash
+
+
+def test_an_unexpected_job_error_goes_to_the_log_with_its_traceback(monkeypatch, caplog):
+    def boom(manager, job):
+        raise KeyError("folder")
+
+    monkeypatch.setitem(kinds.LOCAL, "audit", boom)
+    j = jobs.Job("audit", "Check", {}, device=False)
+    with caplog.at_level(logging.INFO, logger="pomona"):
+        jobs.Manager().run_now(j)
+    assert j.state == "failed" and j.error == "KeyError: 'folder'" and j.log[-1].endswith("STOPPED: KeyError: 'folder'")
+    assert "Traceback" in caplog.text and "boom" in caplog.text
+
+
+def test_no_tasklist_means_itunes_is_not_open(monkeypatch, caplog):
+    def run(*a, **k):
+        raise FileNotFoundError("tasklist")
+
+    monkeypatch.setattr(jobs, "IS_WINDOWS", True)
+    monkeypatch.setattr(jobs.subprocess, "run", run)
+    monkeypatch.setitem(jobs._itunes, "at", 0.0)
+    with caplog.at_level(logging.WARNING, logger="pomona"):
+        assert jobs.itunes_running() is False
+    assert "could not ask Windows whether iTunes is open: tasklist" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "kind, params",
+    [("send", {}), ("send", {"files": 3}), ("remove", ["not", "a", "dict"]), ("preview", {"folder": None})],
+)
+def test_params_of_another_shape_get_no_first_song_count(kind, params, caplog):
+    with caplog.at_level(logging.DEBUG, logger="pomona"):
+        assert jobs._songs_in(kind, params) == 0
+    assert f"no first song count for a {kind} job" in caplog.text
+
+
+def test_a_single_whose_cover_cannot_be_fetched_keeps_none_and_says_why(monkeypatch, caplog):
+    from pomona.jobs.kinds import fix_covers
+
+    def fetch(url):
+        raise urllib.error.URLError("no network")
+
+    monkeypatch.setattr(fix_covers, "_fetch", fetch)
+    hit = {"artwork600": "https://example.com/600x600bb.jpg", "album": "First Song - Single"}
+    monkeypatch.setattr(fix_covers.catalog, "lookup_tracks", lambda one, cache: {"tracks": {1: hit}})
+    fc = fix_covers.FixCovers(None, jobs.Job("fix_covers", "Covers", {}))
+    fc.found, fc.why = {}, {}
+    with caplog.at_level(logging.WARNING, logger="pomona"):
+        asyncio.run(
+            fc._single_cover({"sync_id": "7", "title": "First Song", "artist": "Example Artist", "total_time_ms": 1500})
+        )
+    assert fc.found == {} and fc.why == {}
+    assert "could not fetch Apple's cover for 'First Song': URLError" in caplog.text

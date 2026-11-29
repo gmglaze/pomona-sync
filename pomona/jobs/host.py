@@ -37,7 +37,7 @@ def itunes_running(max_age: float = 5.0) -> bool:
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             ).stdout
             running = "itunes.exe" in out.lower()
-        except Exception as e:
+        except (OSError, ValueError, subprocess.SubprocessError) as e:  # no tasklist, or output it can't decode
             log.warning("could not ask Windows whether iTunes is open: %s", e)
             running = False
         seen.update(at=time.monotonic(), running=running)

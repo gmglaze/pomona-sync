@@ -15,12 +15,15 @@
 
 Each kind of device job is a DeviceJob in jobs/kinds/ that only plans and verifies."""
 
+import logging
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from .. import config, library
 from ..core import plan
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -133,7 +136,8 @@ async def space(ip) -> dict:
     try:
         info = await ip.afc.get_device_info()
         return {"total": int(info.get("FSTotalBytes", 0)), "free": int(info.get("FSFreeBytes", 0))}
-    except Exception:
+    except Exception as e:  # noqa: BLE001 - the device service fails in many ways; the window then shows no free space
+        log.info("the iPod's free space is unknown: %s: %s", type(e).__name__, e)
         return {}
 
 
@@ -152,6 +156,7 @@ async def db_stamp(afc) -> list:
         try:
             st = await afc.stat(f)
             out.append((st.get("st_size"), str(st.get("st_mtime"))))
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - a file the iPod can't stat (the -wal file comes and goes) has no stamp
+            log.debug("no stamp for %s: %s: %s", f.rsplit("/", 1)[-1], type(e).__name__, e)
             out.append(None)
     return out

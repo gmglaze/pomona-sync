@@ -2,6 +2,7 @@
 selection's staging copy, the catalogue and lyrics checks, the tag cleaner's copies), planning it against the iPod's
 copy of the album, what an old track passes on to the one that replaces it, and the write-back of the cleaned tags."""
 
+import logging
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -9,6 +10,8 @@ from pathlib import Path
 from .. import config, jobs, syncplan
 from ..core import albumcheck, cover, plan, tagclean, tagwriteback
 from ..core.atcsync import SyncError
+
+logger = logging.getLogger(__name__)  # not "log": prepare and check take log, the job's progress lines
 
 
 @dataclass
@@ -170,7 +173,10 @@ def write_back(job, work, src, names, retry: str):
     iPod is fine: the cleaned copies are kept, and the job says what to do (retry names the files and the job)."""
     try:
         return tagwriteback.write_back(work, src, jobs.tag_backup_dir(job), names=names, log=job.say)
-    except Exception as e:
+    except Exception as e:  # broad on purpose: the iPod is already written; any failure is the job's to report
         job.keep_work = True
         job.say(f"write-back failed ({e}); the iPod is fine. Close any app using {retry} again.")
+        logger.info(
+            "job %s: write-back failed: %s: %s", job.uid, type(e).__name__, e, exc_info=not isinstance(e, OSError)
+        )
         return None

@@ -2,12 +2,15 @@
 folder against the tag policy. Offline unless full=True (Apple's catalogue and the lyrics screen add titles and
 explicit flags). params: folder, recursive, write, full."""
 
+import logging
 import shutil
 from pathlib import Path
 
 from ... import config, jobs
 from ...core import albumcheck, tagclean, tagwriteback
 from ...core.atcsync import SyncError
+
+log = logging.getLogger(__name__)
 
 
 def _quiet(m):
@@ -76,9 +79,10 @@ def _folder(job, src, work, rules, totals):
         _changes(entry, rep)
         if job.params.get("write") and entry["changed"]:
             _write(job, entry, rep, work, src, totals)
-    except Exception as e:
+    except Exception as e:  # broad on purpose: one folder's problem is its entry's, and the audit goes on to the next
         entry["problem"] = f"{type(e).__name__}: {e}"
         totals["problems"] += 1
+        log.info("audit of %s: %s", src.name, entry["problem"], exc_info=not isinstance(e, OSError))
     finally:
         shutil.rmtree(work, ignore_errors=True)
     return entry
