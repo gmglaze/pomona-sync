@@ -253,3 +253,34 @@ def test_the_real_worker_answers_a_request_it_cannot_take(real_worker, tmp_path)
     )
     ans = json.loads(r.stdout.decode().splitlines()[-1])
     assert r.returncode == 1 and ans["ok"] is False and "not a protocol 1 request" in ans["error"]
+
+
+def test_the_worker_does_not_inherit_the_apps_python_path(monkeypatch, tmp_path):
+    """The installed app sets PYTHONPATH to its own folder; a worker on another Python that inherited it imported the
+    app's 3.15 modules and stopped ("Module use of python315.dll conflicts with this version of Python")."""
+    from pomona.explicit import worker as wk
+
+    base = {
+        "PATH": "C:\\bin",
+        "PYTHONPATH": "C:\\Pomona\\_internal",
+        "PYTHONHOME": "C:\\x",
+        "pythonstartup": "s.py",
+        "_PYI_APPLICATION_HOME_DIR": "C:\\Pomona\\_internal",
+        "_MEIPASS2": "C:\\t",
+        "FAKE_WORKER_MODE": "ok",
+    }
+    env = wk.child_env(base)
+    assert env == {"PATH": "C:\\bin", "FAKE_WORKER_MODE": "ok", "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}
+
+    seen = {}
+
+    def popen(args, **k):
+        seen.update(k["env"])
+        raise OSError("not started in this test")
+
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path / "app"))
+    monkeypatch.setattr(wk.subprocess, "Popen", popen)
+    w = wk.Worker(str(tmp_path / "python.exe"), str(tmp_path / "worker.py"), str(tmp_path), 5.0)
+    with pytest.raises(wk.WorkerError, match="could not be started"):
+        wk.call(w, "ping", {})
+    assert "PYTHONPATH" not in seen and seen["PYTHONIOENCODING"] == "utf-8"

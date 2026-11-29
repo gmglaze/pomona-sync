@@ -92,6 +92,21 @@ def setup(
 # ---- one request ---------------------------------------------------------------------------------------------------
 
 
+# Variables a worker must not inherit from the app. PYTHON*: the installed app runs with PYTHONPATH set to its own
+# folder (Pomona.pyw), so a worker on another Python would import the app's extension modules, built for the app's
+# Python, and stop at once ("Module use of python315.dll conflicts with this version of Python"); a PYTHONHOME or
+# PYTHONPATH set on the PC is no business of the worker's venv either. _PYI_* and _MEIPASS*: PyInstaller's own.
+_NOT_INHERITED = ("PYTHON", "_PYI_", "_MEIPASS")
+
+
+def child_env(base: Mapping[str, str] | None = None) -> dict[str, str]:
+    """The worker's environment: the app's, without what would make the worker's Python load the app's modules,
+    plus UTF-8 and unbuffered pipes for the protocol."""
+    env = {k: v for k, v in (os.environ if base is None else base).items() if not k.upper().startswith(_NOT_INHERITED)}
+    env.update(PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
+    return env
+
+
 def _relay(stream: object, progress: Callable[[str], object] | None, tail: list[str]) -> None:
     """The worker's stderr: progress lines go to progress; the last few other lines are kept for a failure's message."""
     for raw in iter(cast(IO[bytes], stream).readline, b""):
@@ -140,7 +155,7 @@ def call(
     if cache is not None:
         cache.mkdir(parents=True, exist_ok=True)
         req["cache"] = str(cache)
-    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}
+    env = child_env()
     try:
         proc = subprocess.Popen(
             [w.python, w.script],
