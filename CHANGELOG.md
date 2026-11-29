@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The album check no longer crashes on a folder whose tracks carry different album names (KeyError 'collection')
+  or on an unnumbered track whose lyrics have strong words (TypeError); the cleaner's own message, naming the
+  problem, is what you see. A POST to the local API counts only on a path starting with /api/ (before, /api_settings
+  acted as /api/settings; Host, Origin and the token were still required).
 - Development: the longest functions are split into named steps, and nothing Pomona does changes. The command line
   has one function per subcommand. The local API makes every check (Host, Origin, token, body size, paths) in one
   place before a route runs, and its routes sit in two tables. The tag cleaner, the album decisions, the sync

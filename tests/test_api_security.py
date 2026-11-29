@@ -509,3 +509,16 @@ def test_the_window_works_under_the_csp_in_a_real_browser(api):
             assert not [s for s in seen if s[0].startswith("/api/") and s[1] == 200], seen
         finally:
             browser.close()
+
+
+def test_a_post_outside_api_is_not_found_even_with_the_token(api):
+    """Found by SA-9 (28 Nov): a POST's route was the path minus its first five characters, so /api_settings or
+    /xxxxsettings acted as /api/settings. Host, Origin and token were still required; now the path must start with
+    /api/ as well."""
+    app, _, req = api
+    before = config.settings()
+    for path in ("/api_settings", "/xxxxsettings", "/apixsettings", "/api"):
+        code, _, out = _post(req, app, path, {"settings": {"theme": "daylight"}})
+        assert code == 404, (path, code, out)
+    assert config.settings() == before
+    assert _post(req, app, "/api/settings", {"settings": {"theme": "daylight"}})[0] == 200

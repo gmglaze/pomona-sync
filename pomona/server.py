@@ -424,7 +424,7 @@ class Handler(BaseHTTPRequestHandler):
           5. the body a JSON object, else 400
           6. every path it names usable (App.check_paths), else 400 or 403
           7. PROGRAMS_ONLY routes: no Origin at all, else 403
-          8. the route (POST_ROUTES); an unknown kind is 404, an error in a route 400
+          8. the route (POST_ROUTES, by the path after /api/); any other path is 404, an error in a route 400
     Every response carries SECURITY_HEADERS."""
 
     server_version = "Pomona"
@@ -519,7 +519,7 @@ class Handler(BaseHTTPRequestHandler):
             )
         try:
             body = _json_object(self.rfile.read(n))
-            kind = u.path[len("/api/") :]
+            kind = u.path[len("/api/") :] if u.path.startswith("/api/") else None  # anything else: 404
             self.app.check_paths(_paths_in(kind, body))  # before anything is queued or opened
             route = POST_ROUTES.get(kind)
             if route is not None:

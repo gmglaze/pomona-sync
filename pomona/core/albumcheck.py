@@ -54,8 +54,9 @@ def decide(
     names = [p0["album_artist"], p0["album"]] + [t["artist"] for t in local] + [t["title"] for t in local]
     korean = tagclean.is_korean(names, kp.get("artists", []))
 
-    # 1. Apple catalogue
-    per_track = (p0["album_artist"] or "").lower() in {
+    # 1. Apple catalogue: track by track for a download batch, and for a folder without one album name (which is
+    # looked up that way, so its answer must be read that way too; the cleaner then refuses the folder by name)
+    per_track = not p0["album"] or (p0["album_artist"] or "").lower() in {
         x.lower() for x in cr.get("per_track_album_artists", ["Various Artists"])
     }
     cat, lookups = _ask_catalogue(p0, local, cr, per_track, cache_dir, log)
@@ -100,8 +101,13 @@ def _ask_catalogue(p0: dict, local: list, cr: dict, per_track: bool, cache_dir: 
     return cat, lookups
 
 
+def _nn(n) -> str:
+    """A track number as two digits, or "--" for a track without one (the cleaner refuses it later, by name)."""
+    return f"{n:02d}" if isinstance(n, int) else "--"
+
+
 def _numbers(ns) -> str:
-    return ", ".join(f"{n:02d}" for n in ns)
+    return ", ".join(_nn(n) for n in ns)
 
 
 def _log_catalogue_match(cat: dict, p0: dict, local: list, lookups: list, per_track: bool, f: dict, log) -> bool:
@@ -151,7 +157,7 @@ def _catalogue_titles_and_flags(cat: dict, local: list, cr: dict, per_track: boo
         if per_track or both:
             why = "Apple also sells a clean version" if (both or t.get("both_editions")) else "download batch"
             f["flags"].append(
-                f"{n:02d} {t['title']}: explicit in Apple's original; {why}, "
+                f"{_nn(n)} {t['title']}: explicit in Apple's original; {why}, "
                 "so run the explicit detector to tell which this copy is"
             )
         else:
@@ -204,15 +210,15 @@ def _strong_lyrics(t: dict, title: str, r: dict, f: dict):
     explicit detector unless it is EXPLICIT already (marked, or added from the catalogue) or flagged already."""
     if re.search(r"\bCLEAN\s*$", t["title"]):
         f["notes"].append(
-            f"{t['n']:02d} {title}: published lyrics have strong words; this copy is marked CLEAN, so not flagged"
+            f"{_nn(t['n'])} {title}: published lyrics have strong words; this copy is marked CLEAN, so not flagged"
         )
     if (
         t["n"] not in f["explicit"]
         and not re.search(r"\b(EXPLICIT|CLEAN)\s*$", t["title"])
-        and not any(x.startswith(f"{t['n']:02d} ") for x in f["flags"])
+        and not any(x.startswith(f"{_nn(t['n'])} ") for x in f["flags"])
     ):
         f["flags"].append(
-            f"{t['n']:02d} {title}: published lyrics have {r['strong']} strong word(s) "
+            f"{_nn(t['n'])} {title}: published lyrics have {r['strong']} strong word(s) "
             f"({', '.join(x for x in r['labels'])}) "
             "but Apple doesn't flag it; run the explicit detector"
         )

@@ -580,3 +580,26 @@ def test_local_tracks_reads_numbers_titles_and_lengths(tmp_path):
 )
 def test_first_artist(artist, first):
     assert albumcheck._first_artist(artist) == first
+
+
+# ---- folders the cleaner will refuse: decide must still finish, so the cleaner's own message is what you see ----
+
+
+def test_a_folder_with_two_album_names_is_looked_up_and_read_track_by_track(tmp_path, stubs):
+    """Found by SA-9 (28 Nov): such a folder was looked up track by track but the answer read as an album's, which
+    raised KeyError 'collection' whenever Apple found a track. The cleaner then refuses the folder by name."""
+    src = album(tmp_path / "a", [(1, "First Song", None, None)], name="Album One")
+    album(src, [(2, "Second Song", None, None)], name="Another Album")
+    calls = stubs(tracks_result=apple_tracks({1: ("First Song", "notExplicit", False, "Pop")}))
+    _, s, log = run(src)
+    assert calls["album"] == [] and calls["tracks"] == [([1, 2], "us")]
+    assert "track by track" in log and s["catalog"]["ok"]
+
+
+def test_an_unnumbered_track_with_strong_lyrics_does_not_crash_the_check(tmp_path, stubs):
+    """Found by SA-9 (28 Nov): formatting the missing number raised TypeError, hiding the cleaner's clear
+    "no track number" message."""
+    src = album(tmp_path / "a", [(1, "First Song", None, None), (None, "Loose Song", None, None)])
+    stubs(lyrics=lyrics_by_title({"Loose Song": strong()}))
+    _, _, log = run(src)
+    assert "Loose Song" in log and "--" in log
