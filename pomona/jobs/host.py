@@ -52,9 +52,14 @@ def itunes_running(max_age: float = 5.0) -> bool:
         return running
 
 
+def _whole(p: Path) -> bool:
+    """A finished copy of the database: not a pull still filling (.part) or one being replaced (.old)."""
+    return not p.name.endswith((".part", ".old")) and (p / "MediaLibrary.sqlitedb").is_file()
+
+
 def latest_backup() -> Path | None:
     ds = sorted(
-        (p for p in config.BACKUPS.iterdir() if (p / "MediaLibrary.sqlitedb").exists()),
+        (p for p in config.BACKUPS.iterdir() if _whole(p)),
         key=lambda p: p.name,
         reverse=True,
     )
@@ -65,11 +70,7 @@ def latest_db() -> Path | None:
     """The newest copy of the iPod's database Pomona holds: a backup taken as a session opened, the read taken after
     one (snapshot/db_<job uid>) or a refresh's plain read (snapshot/db). A preview goes by this one, so straight after
     a send it sees what the send did (the backup that send took is from before it)."""
-    ds = [
-        p
-        for p in (*config.BACKUPS.iterdir(), config.SNAP / "db", *config.SNAP.glob("db_*"))
-        if (p / "MediaLibrary.sqlitedb").is_file()
-    ]
+    ds = [p for p in (*config.BACKUPS.iterdir(), config.SNAP / "db", *config.SNAP.glob("db_*")) if _whole(p)]
     return max(ds, key=lambda p: ((p / "MediaLibrary.sqlitedb").stat().st_mtime_ns, p.name)) if ds else None
 
 

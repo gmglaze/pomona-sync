@@ -341,12 +341,10 @@ j = jobs.Manager().run_now(jobs.Job("refresh", "Read", {}))
 </div>
 
 <h2 id="xfails">Strict xfails: known gaps held by tests</h2>
-<p>A problem that is known but not fixed yet gets a test that states the behaviour wanted, marked <code>@pytest.mark.xfail(strict=True, reason="...")</code>. CI stays green while it fails; once a change makes it pass, strict turns the unexpected pass into a failure, so that change must remove the marker, and the tracker can't drift from the code. <code>tests/test_regressions.py</code> used the pattern for the eight review defects; all eight are fixed and their markers gone. Three remain:</p>
+<p>A problem that is known but not fixed yet gets a test that states the behaviour wanted, marked <code>@pytest.mark.xfail(strict=True, reason="...")</code>. CI stays green while it fails; once a change makes it pass, strict turns the unexpected pass into a failure, so that change must remove the marker, and the tracker can't drift from the code. <code>tests/test_regressions.py</code> used the pattern for the eight review defects; all eight are fixed and their markers gone, and so are the two WP5 ones (a failed session's staged files, the cover reader's connection). One remains:</p>
 <div class="tablewrap"><table>
 <thead><tr><th>Test</th><th>What is wrong</th><th>Waits for</th></tr></thead>
 <tbody>
-<tr><td><code>test_device_session.py::test_a_send_after_a_failed_session_needs_no_manual_cleanup</code></td><td>a session the iPod stops after staging leaves the op file and <code>.cig</code> in the staging folder, so every later sync refuses to start</td><td>WP5 (device session cleanup), with a check on a real iPod</td></tr>
-<tr><td><code>test_device_session.py::test_the_cover_reader_closes_its_connection_when_reset</code></td><td><code>library.ArtFetcher</code> opens AFC by calling <code>__aenter__</code> by hand, and <code>reset()</code> drops the connection without closing it</td><td>WP5</td></tr>
 <tr><td><code>test_device_jobs.py::test_a_different_song_of_the_same_file_size_is_not_taken_for_it</code></td><td>the iPod records only a song's file size, so a different song with the same size, length and bit rate is taken for it</td><td>no package yet: it needs a record of the audio each sync id was sent with</td></tr>
 </tbody>
 </table></div>

@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from .. import config, jobs, library
 from ..core import fsutil
-from ..core.atcsync import SyncError
+from ..core.atcsync import DeviceGone, SyncError
 from ..core.models import LibrarySnapshot
 from . import kinds, pipeline
 from .model import Job
@@ -197,7 +197,7 @@ class Manager:
                     if self.art:
                         self.art.paused.set()
                     try:
-                        job.result = asyncio.run(fn())
+                        job.result = self._run_on_device(job, fn)
                     finally:
                         if self.art:
                             self.art.paused.clear()
@@ -217,6 +217,20 @@ class Manager:
             self._save_queue()
         job.report()
         config.share_state()
+
+    RETRY_PAUSE = 3.0  # seconds to give USB before looking for an iPod that dropped off again
+
+    def _run_on_device(self, job: Job, fn):
+        """A device job's run, once more if the iPod dropped off USB just as it started (nothing read or written yet;
+        seen on 27 Nov between two jobs of a batch, which then failed)."""
+        try:
+            return asyncio.run(fn())
+        except DeviceGone as e:
+            job.say(f"the iPod could not be reached as the job started ({e}); trying once more when it is back")
+            time.sleep(self.RETRY_PAUSE)
+            if not self._await_device(job):
+                raise SyncError("cancelled while waiting for the iPod to come back") from e
+            return asyncio.run(fn())
 
     def _job_runner(self, job):
         """What runs a job: a device kind's DeviceJob through the device pipeline, a local kind's function."""

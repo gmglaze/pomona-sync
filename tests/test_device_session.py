@@ -55,15 +55,13 @@ def test_a_refusal_after_the_metadata_stops_the_job(sim_ipod, tmp_path):
     assert not list(config.REPORTS.glob("tag_backups/*"))  # and nothing was written back
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="WP5 (plan item 5): AtcSession.run leaves its op file and .cig in the staging "
-    "folder when the iPod stops a session, so every later sync refuses to start",
-)
 def test_a_send_after_a_failed_session_needs_no_manual_cleanup(sim_ipod, tmp_path):
+    """WP5: a session the iPod stopped left its operation file and .cig in the staging folder, so every later sync
+    refused to start until someone emptied it by hand."""
     sim_ipod.add_album(tracks=["First Song"])
     sim_ipod.fail_at = "FinishedSyncingMetadata"
     assert send(tmp_path).state == "failed"
+    assert [n for n in sim_ipod.tree.listdir("iTunes_Control/Sync/Media") if n not in (".", "..")] == []
     sim_ipod.fail_at = None
     j = send(tmp_path)
     assert j.state == "done" and j.verdict == "PASS", j.error
@@ -128,12 +126,8 @@ def test_covers_are_read_off_the_ipod_into_the_cover_cache(sim_ipod):
     assert sim_ipod.cover(t["sync_id"])
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="WP5 (plan item 5): library.ArtFetcher opens AFC by calling __aenter__ by hand "
-    "(library.py:135) and reset() drops the connection without closing it",
-)
 def test_the_cover_reader_closes_its_connection_when_reset(sim_ipod):
+    """WP5: reset() dropped the cover reader's connection without closing it."""
     sim_ipod.add_album(tracks=["First Song"])
     snap = library.build_snapshot(_pull(sim_ipod))
     token = snap["songs"][0]["art"]
