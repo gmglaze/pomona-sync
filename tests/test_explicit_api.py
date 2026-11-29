@@ -244,7 +244,7 @@ def test_the_inbox_offers_the_explicit_jobs_with_the_same_checks(api, tmp_path, 
 
 def test_settings_keep_the_audio_scan_switch_and_paths(api, tmp_path):
     app, _port, req = api
-    py = "/opt/worker/bin/python3"
+    py = str(tmp_path / "worker" / "bin" / "python3")  # absolute on every platform (Windows needs a drive)
     code, got = _post(req, app, "/api/settings", {"settings": {"explicit_scan": True, "explicit_python": py}})
     assert code == 200 and got["settings"]["explicit_scan"] is True and got["settings"]["explicit_python"] == py
     code, got = _post(req, app, "/api/settings", {"settings": {"explicit_worker": "worker.txt"}})
