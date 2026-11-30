@@ -8,8 +8,21 @@ sys.path.insert(0, HERE)
 os.environ["PYTHONPATH"] = HERE + (os.pathsep + os.environ["PYTHONPATH"] if os.environ.get("PYTHONPATH") else "")
 os.chdir(HERE)
 
-from pomona.cli import main  # noqa: E402
+try:
+    from pomona.cli import main
 
-args = sys.argv[1:]
-# the window by default (paths dropped on the shortcut are album folders); "selfcheck" is for the release build
-sys.exit(main(args if args[:1] == ["selfcheck"] else ["ui"] + args) or 0)
+    args = sys.argv[1:]
+    # the window by default (paths dropped on the shortcut are album folders); "selfcheck" is for the release build
+    sys.exit(main(args if args[:1] == ["selfcheck"] else ["ui"] + args) or 0)
+except SystemExit:
+    raise
+except BaseException:  # raised again below, once it's in app.log: there is no console to show it
+    import traceback
+
+    data = Path(os.environ.get("POMONA_DATA") or Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "Pomona")
+    try:
+        data.mkdir(parents=True, exist_ok=True)
+        with open(data / "app.log", "a", encoding="utf-8") as f:
+            f.write(traceback.format_exc())
+    finally:
+        raise

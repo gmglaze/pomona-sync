@@ -5,7 +5,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from ..pipeline import DeviceJob
-from . import audit, fix_covers, flag_explicit, preview, refresh, remove, renumber, replace, send
+from . import audit, explicit, fix_covers, flag_explicit, preview, refresh, remove, renumber, replace, send
 
 if TYPE_CHECKING:
     from ..manager import Manager
@@ -20,7 +20,9 @@ DEVICE: dict[str, type[DeviceJob]] = {  # kind -> DeviceJob subclass
     "replace": replace.Replace,
     "send": send.Send,
 }
-LOCAL: "dict[str, Callable[[Manager, Job], dict[str, object]]]" = {  # kind -> function(manager, job) -> result
+LOCAL: dict[str, Callable[[Manager, Job], dict[str, object]]] = {  # kind -> function(manager, job) -> result
     "audit": audit.run,
+    "explicit_clean": explicit.clean,
+    "explicit_scan": explicit.scan,
     "preview": preview.run,
 }

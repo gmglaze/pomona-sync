@@ -23,7 +23,16 @@ from pathlib import Path
 from typing import TypedDict, cast
 
 from . import fsutil
-from .models import CatalogCollection, CatalogEditions, CatalogQuery, CatalogResult, CatalogTrack, JSONObject
+from .models import (
+    CatalogCollection,
+    CatalogEditions,
+    CatalogQuery,
+    CatalogResult,
+    CatalogSong,
+    CatalogSongResult,
+    CatalogTrack,
+    JSONObject,
+)
 from .pacing import Spacing
 
 log = logging.getLogger(__name__)
@@ -42,6 +51,12 @@ EDITION = re.compile(
     re.I,
 )
 MARKER = re.compile(r"\s+(EXPLICIT|CLEAN)\s*$")
+# A karaoke, cover, tribute or sound-alike version of a song (they often come first in a song search).
+COVER_VERSION = re.compile(
+    r"karaoke|originally performed|in the style of|made famous|as performed by|tribute|cover version|"
+    r"piano version|instrumental version|lullaby|8-bit|music box|sound-?alike",
+    re.I,
+)
 MIN_GAP = 3.1  # seconds between requests: Apple allows roughly 20 requests a minute
 RETRY_WAITS = (5, 15, 30)  # back-off after a rate-limit answer
 _spacing = Spacing(MIN_GAP)  # one for Apple, shared by every thread that asks it
@@ -370,4 +385,56 @@ def lookup_tracks(local: Sequence[CatalogQuery], cache_dir: Path, country: str =
     except Exception as e:  # noqa: BLE001 - an optional online check: any failure is its reason; the album goes on without it
         res["reason"] = f"catalogue lookup unavailable ({type(e).__name__}: {e})"
         log.debug("catalogue lookup of %d single track(s): %s", len(local), res["reason"])
+        return res
+
+
+def _cover_version(s: AppleItem) -> bool:
+    return any(COVER_VERSION.search(str(s.get(k) or "")) for k in ("trackName", "collectionName", "artistName"))
+
+
+def lookup_song(
+    artist: str, title: str, cache_dir: Path, country: str = "us", duration: float | None = None
+) -> CatalogSongResult:
+    """The original song: a song by this artist whose name is this title (the feat. credit and an EXPLICIT / CLEAN
+    marker aside), never a karaoke, cover or tribute version. The explicit edition when Apple has both; with a
+    duration, the closest in length first. Its trackExplicitness is Apple's own explicit flag. Cached like every
+    catalogue answer; any network trouble is a result with "ok": False and the reason."""
+    res: CatalogSongResult = {"ok": False, "reason": None}
+    try:
+        q = urllib.parse.urlencode(
+            {"term": f"{artist} {title_key(title)}", "entity": "song", "country": country, "limit": 25}
+        )
+        songs = [
+            s
+            for s in get_json(f"{API}/search?{q}", cache_dir).get("results", [])
+            if s.get("kind") == "song"
+            and artist_ok(artist, s.get("artistName", ""))
+            and title_key(s.get("trackName", "")) == title_key(title)
+            and not _cover_version(s)
+        ]
+        if not songs:
+            res["reason"] = "no song of that name by that artist in Apple's catalogue"
+            return res
+
+        def rank(s: AppleItem) -> tuple[int, float]:
+            far = abs(duration - s.get("trackTimeMillis", 0) / 1000) if duration else 0.0
+            return (0 if s.get("trackExplicitness") == "explicit" else 1, far)
+
+        pick = min(songs, key=rank)
+        song: CatalogSong = {
+            "track_id": pick.get("trackId"),
+            "collection_id": pick.get("collectionId"),
+            "title": house_title(pick.get("trackName", "")),
+            "artist": pick.get("artistName"),
+            "album": pick.get("collectionName"),
+            "explicitness": pick.get("trackExplicitness"),
+            "clean_edition": any(s.get("trackExplicitness") == "cleaned" for s in songs),
+            "duration": round(pick.get("trackTimeMillis", 0) / 1000, 1) or None,
+            "artwork600": art600(pick.get("artworkUrl100")),
+        }
+        res.update({"ok": True, "song": song})
+        return res
+    except Exception as e:  # noqa: BLE001 - an optional online check: any failure is its reason; the scan goes on without it
+        res["reason"] = f"catalogue lookup unavailable ({type(e).__name__}: {e})"
+        log.debug("catalogue lookup of one song: %s", res["reason"])
         return res

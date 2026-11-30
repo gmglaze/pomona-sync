@@ -239,3 +239,33 @@ def test_a_backup_from_before_manifests_restores_into_its_folder(tmp_path):
         shutil.copyfile(cleaned / f.name, f)
     assert cli.main(["restore-tags", str(old), "--into", str(src), "--yes"]) == 0
     assert {f.name: _sha(f) for f in src.glob("*.mp3")} == before
+
+
+def test_within_keeps_a_built_path_inside_its_folder(tmp_path):
+    """Each path builder fed by a request value (an import's id, a track's key, a probe's name) checks on its own."""
+    from pomona.core import fsutil
+
+    assert fsutil.within(tmp_path, "send_20261129_210000_abcdef.json") == tmp_path / "send_20261129_210000_abcdef.json"
+    assert (
+        fsutil.within(tmp_path, "tag_backups", "20261129_210000_abcdef")
+        == tmp_path / "tag_backups" / "20261129_210000_abcdef"
+    )
+    for bad in ("..", "../x.json", "a/../../x", "/etc/passwd", "", "."):
+        with pytest.raises(ValueError, match="not a name inside"):
+            fsutil.within(tmp_path, bad)
+    with pytest.raises(ValueError):
+        fsutil.within(tmp_path, "probes", "..", "..", "x.mp3")
+
+
+def test_import_and_record_paths_refuse_names_that_leave_their_folder(tmp_path, monkeypatch):
+    from pomona import config, imports
+    from pomona.explicit import record
+
+    monkeypatch.setattr(config, "REPORTS", tmp_path / "reports")
+    assert imports.report_path("20261129_210000_abcdef").parent == tmp_path / "reports"
+    with pytest.raises(ValueError):
+        imports.backups_dir("../../x")
+    st = record.Store(tmp_path / "explicit")
+    with pytest.raises(ValueError):
+        st.path("../" + "a" * 61)  # not a sha: refused before any path is made
+    assert st.probe_file("a" * 64, "../x.mp3") is None  # not a probe name

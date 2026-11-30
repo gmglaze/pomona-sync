@@ -87,7 +87,7 @@ def from_filename(stem: str) -> _FromName:
     return out
 
 
-def read_tags(path: Path, data: bytes | None = None) -> "ID3":
+def read_tags(path: Path, data: bytes | None = None) -> ID3:
     """The file's ID3 tag (an empty one if it has none), with a missing title, artist or track number filled from the
     "NN. Artist - Title" filename. The filled fields are listed in t._pomona_filled. data: the file's bytes, when the
     caller has them (the tag is then read from them, not from disk)."""
@@ -155,7 +155,7 @@ def title_marker(title: str | None) -> str | None:
     return m.group(1).upper() if m else None
 
 
-def _marker(path: Path, explicit: Iterable[int] = (), t: "ID3 | None" = None) -> str | None:
+def _marker(path: Path, explicit: Iterable[int] = (), t: ID3 | None = None) -> str | None:
     """EXPLICIT / CLEAN for a track: the title's marker, else the filename's, else EXPLICIT if listed, else None.
     t: the file's tags (read_tags), when the caller has read them."""
     t = read_tags(path) if t is None else t
@@ -172,7 +172,7 @@ def _marker(path: Path, explicit: Iterable[int] = (), t: "ID3 | None" = None) ->
     return "EXPLICIT" if trk and int(trk.group()) in set(explicit) else None
 
 
-def advisory(t: "ID3") -> int | None:
+def advisory(t: ID3) -> int | None:
     for fr in t.getall("TXXX"):
         if (fr.desc or "").upper() == "ITUNESADVISORY":
             try:
@@ -183,7 +183,7 @@ def advisory(t: "ID3") -> int | None:
     return None
 
 
-def _txt(t: "ID3", k: str) -> str | None:
+def _txt(t: ID3, k: str) -> str | None:
     return str(t[k].text[0]).strip() if k in t and t[k].text and str(t[k].text[0]).strip() else None
 
 
@@ -223,7 +223,7 @@ def plan_album(folder: Path, defaults: CleanOptions | None = None, store: TrackF
     }
 
 
-def _values(tags: Mapping[Path, "ID3"], key: str) -> set[str]:
+def _values(tags: Mapping[Path, ID3], key: str) -> set[str]:
     """The different values the album's tracks have for a frame (tracks without one left out)."""
     return {v for v in (_txt(t, key) for t in tags.values()) if v is not None}
 
@@ -233,7 +233,7 @@ def _only(values: set[str]) -> str | None:
     return next(iter(values)) if len(values) == 1 else None
 
 
-def _shared(tags: Mapping[Path, "ID3"], key: str) -> str | None:
+def _shared(tags: Mapping[Path, ID3], key: str) -> str | None:
     """The value every track has, the same on all of them; else None (an album-level sort field that may stay)."""
     return _only(_values(tags, key)) if all(_txt(t, key) for t in tags.values()) else None
 
@@ -392,7 +392,7 @@ def _clean_track(
     }
 
 
-def _frames_shown(t: "ID3") -> dict[str, str]:
+def _frames_shown(t: ID3) -> dict[str, str]:
     """Every frame as the report shows it: text cut to 80 characters, a picture as its type and size."""
     return {k: (str(v)[:80] if not k.startswith("APIC") else f"{v.mime} {len(v.data)} bytes") for k, v in t.items()}
 
@@ -405,7 +405,7 @@ def _filled_note(filled: list[str]) -> list[str]:
     return [("no tag in file; " if "no tag" in filled else "") + "from the filename: " + ", ".join(named)]
 
 
-def _drop_unlisted(t: "ID3", allowed: set[str]) -> list[str]:
+def _drop_unlisted(t: ID3, allowed: set[str]) -> list[str]:
     """Remove every frame the allowlist doesn't keep; hidden and binary frames are named without their content."""
     changes: list[str] = []
     for k in list(t.keys()):
@@ -419,7 +419,7 @@ def _drop_unlisted(t: "ID3", allowed: set[str]) -> list[str]:
     return changes
 
 
-def _set_album_values(t: "ID3", p: TagPlan) -> list[str]:
+def _set_album_values(t: ID3, p: TagPlan) -> list[str]:
     """Album, album artist and genre: the album's own values (a mixed album keeps the track's genre)."""
     from mutagen.id3 import TALB, TCON, TPE2
 
@@ -432,7 +432,7 @@ def _set_album_values(t: "ID3", p: TagPlan) -> list[str]:
     return changes
 
 
-def _set_year(t: "ID3", album_year: str | None) -> list[str]:
+def _set_year(t: ID3, album_year: str | None) -> list[str]:
     """The year as a 4-digit TYER: the track's own, else the album's; TDRC goes."""
     from mutagen.id3 import TYER
 
@@ -446,7 +446,7 @@ def _set_year(t: "ID3", album_year: str | None) -> list[str]:
     return [f"year: {old_y!r} -> {y!r}"] if old_y != y else []
 
 
-def _track_number(t: "ID3", name: str, opts: CleanOptions, n_files: int) -> tuple[str | None, int]:
+def _track_number(t: ID3, name: str, opts: CleanOptions, n_files: int) -> tuple[str | None, int]:
     """(the TRCK text, the track number): its leading digits, or the override for a one-file album."""
     trk = _txt(t, "TRCK")
     m = re.match(r"\d+", trk) if trk else None
@@ -459,7 +459,7 @@ def _track_number(t: "ID3", name: str, opts: CleanOptions, n_files: int) -> tupl
 
 
 def _new_title(
-    t: "ID3", n: int, marker: str | None, album_artist: str | None, opts: CleanOptions
+    t: ID3, n: int, marker: str | None, album_artist: str | None, opts: CleanOptions
 ) -> tuple[str | None, str | None]:
     """(the title now, the title it gets): the official title if one is given, the guest credit, then the
     EXPLICIT / CLEAN marker at the end."""
@@ -478,7 +478,7 @@ def _new_title(
     return old_title, new_title
 
 
-def _set_advisory(t: "ID3", marker: str | None) -> list[str]:
+def _set_advisory(t: ID3, marker: str | None) -> list[str]:
     """ITUNESADVISORY 1 for EXPLICIT, 2 for CLEAN, and none at all otherwise (tag policy v2)."""
     from mutagen.id3 import TXXX
 
@@ -494,7 +494,7 @@ def _set_advisory(t: "ID3", marker: str | None) -> list[str]:
     return []
 
 
-def _set_title(t: "ID3", old_title: str | None, new_title: str | None) -> list[str]:
+def _set_title(t: ID3, old_title: str | None, new_title: str | None) -> list[str]:
     from mutagen.id3 import TIT2
 
     if new_title == old_title:
@@ -503,7 +503,7 @@ def _set_title(t: "ID3", old_title: str | None, new_title: str | None) -> list[s
     return [f"title: {old_title!r} -> {new_title!r}"]
 
 
-def _set_artist(t: "ID3", new_title: str | None, album_artist: str | None, opts: CleanOptions) -> list[str]:
+def _set_artist(t: ID3, new_title: str | None, album_artist: str | None, opts: CleanOptions) -> list[str]:
     """A guest the title now credits comes out of the artist field (unless guest_out_of_artist is off)."""
     from mutagen.id3 import TPE1
 
@@ -519,7 +519,7 @@ def _set_artist(t: "ID3", new_title: str | None, album_artist: str | None, opts:
     return [f"artist: {old_artist!r} -> {new_artist!r}"]
 
 
-def _set_track(t: "ID3", trk: str | None, new_trk: str) -> list[str]:
+def _set_track(t: ID3, trk: str | None, new_trk: str) -> list[str]:
     """The track number as zero-padded digits only; written every time, reported only when it changes."""
     from mutagen.id3 import TRCK
 
@@ -527,7 +527,7 @@ def _set_track(t: "ID3", trk: str | None, new_trk: str) -> list[str]:
     return [f"TRCK: {trk!r} -> {new_trk!r}"] if trk != new_trk else []
 
 
-def _drop_unshared_sort(t: "ID3", p: TagPlan) -> list[str]:
+def _drop_unshared_sort(t: ID3, p: TagPlan) -> list[str]:
     """The album-level sort fields stay only when every track of the album has the same one."""
     changes: list[str] = []
     for k, keep in (("TSOA", p["keep_sort_album"]), ("TSO2", p["keep_sort_aa"])):
@@ -537,7 +537,7 @@ def _drop_unshared_sort(t: "ID3", p: TagPlan) -> list[str]:
     return changes
 
 
-def _set_cover(t: "ID3", opts: CleanOptions, album_cover: tuple[bytes, str] | None) -> list[str]:
+def _set_cover(t: ID3, opts: CleanOptions, album_cover: tuple[bytes, str] | None) -> list[str]:
     """One front cover, JPEG, at most 600x600: the file's own (normalised), else Apple's, else the album's."""
     from mutagen.id3 import APIC
 
@@ -567,7 +567,7 @@ def _set_cover(t: "ID3", opts: CleanOptions, album_cover: tuple[bytes, str] | No
     return ["WARNING: no cover in file"]
 
 
-def _save_v23(t: "ID3", dst: Path | io.BytesIO, allowed: set[str]) -> None:
+def _save_v23(t: ID3, dst: Path | io.BytesIO, allowed: set[str]) -> None:
     """Save as ID3v2.3 without ID3v1, keeping the v2.4 sort frames iTunes reads in v2.3 (update_to_v23 drops them).
     dst: the file, or the copy in memory."""
     carry = [fr for k in ("TSOP", "TSOA", "TSOT") if k in allowed for fr in t.getall(k)]

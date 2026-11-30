@@ -19,8 +19,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 from urllib.parse import parse_qs, urlparse
 
-from . import config, jobs, library
+from . import cleanup, config, imports, jobs, library
 from .core.models import JobView, JSONObject
+from .explicit import service as explicit
 
 if TYPE_CHECKING:
     from .updater import Updater
@@ -65,7 +66,7 @@ def _plain_name(n) -> bool:
 
 def _paths_in(kind: str, body: dict) -> list:
     """The paths on disk a request names; each is checked (App.check_paths) before anything is queued or opened."""
-    if kind in ("preview", "send"):
+    if kind in ("preview", "send", "import", "explicit_scan"):
         folder, files = body.get("folder"), body.get("files")
         if not isinstance(folder, str):
             raise ValueError("folder must be a path")
@@ -83,6 +84,8 @@ def _paths_in(kind: str, body: dict) -> list:
         return list(images.values())
     if kind == "reveal":
         return [body.get("path")]
+    if kind == "explicit_clean":  # every original it changes, and the _to_delete folder each one moves to
+        return explicit.clean_paths(body)
     return []
 
 
@@ -108,7 +111,7 @@ def _fix_covers_title(body: dict) -> str:
 
 class App:
     window: Any  # pywebview's window (untyped), set by the desktop shell for native dialogs
-    updater: "Updater | None"
+    updater: Updater | None
     on_theme: Callable[[str], object] | None
     hwnd: object  # the window's handle (Windows), set by the desktop shell
 
@@ -147,6 +150,7 @@ class App:
             "pending_paths": pend,
             "fake": self.fake,
             "update": self.updater.view() if self.updater else None,
+            "attention": imports.attention(self.jobs),
         }
 
     def library(self) -> dict[str, object]:
@@ -180,10 +184,17 @@ class App:
             return cached
 
     def submit(self, kind: str, body: JSONObject, source: str | None = None) -> JobView:
-        """Queue a job the API offers; source (e.g. "automation") is shown after its title in Activity."""
+        """Queue a job the API offers; source (e.g. "automation") is shown after its title in Activity. An import is
+        what a drop or Import does: with "Import without review" on, a send that goes straight onto the iPod unless
+        something needs the owner (params auto, jobs/concerns.py); with it off, a preview for the review sheet."""
         J = jobs.Job
         what = _what(body)
-        if kind == "preview":
+        if kind == "import" and config.import_without_review():
+            # a whole folder is the album: songs gone from it leave the iPod too (the owner's call, 27 Nov: "sometimes
+            # removal is the point"); a selection of files never removes anything
+            mirror = body.get("remove_missing", not body.get("files"))
+            j = J("send", f"Import {what}", {**body, "auto": True, "remove_missing": bool(mirror)})
+        elif kind in ("preview", "import"):
             j = J("preview", f"Check {what}", body, device=False)
         elif kind == "send":
             j = J("send", f"Send {what}", body)
@@ -197,6 +208,16 @@ class App:
             j = J("flag_explicit", "Flag explicit and clean songs on the iPod", body)
         elif kind == "fix_covers":
             j = J("fix_covers", _fix_covers_title(body), body)
+        elif kind == "explicit_scan":
+            j = J("explicit_scan", f"Scan {what} for explicit words", body, device=False)
+        elif kind == "explicit_clean":
+            n = len(body["tracks"]) if isinstance(body.get("tracks"), list) else 0
+            j = J(
+                "explicit_clean",
+                f"Make clean versions of {_count(n, 'song') if n else 'the approved songs'}",
+                body,
+                device=False,
+            )
         else:
             raise ValueError(kind)
         if source:
@@ -231,7 +252,7 @@ class App:
                 return False
             real = _real(path)
             tops = self._tops() if tops is None else tops
-        except (OSError, ValueError):
+        except OSError, ValueError:
             return False
         return any(_within(real, t) for t in tops)
 
@@ -326,7 +347,13 @@ GET_ROUTES = {
     "/api/library": lambda app, q: Reply(200, app.library(), gz=True),
     "/api/settings": lambda app, q: Reply(200, _settings_view()),
     "/api/jobs": lambda app, q: Reply(200, [j.view() for j in reversed(app.jobs.list_jobs())][:50]),
+    "/api/imports": lambda app, q: Reply(200, imports.entries(app.jobs), gz=True),  # the History view
+    # the Cleanup view's tools, their state and badges, read with the library as the window has it
+    "/api/cleanup": lambda app, q: Reply(200, cleanup.view(cleanup.Context(library=app.jobs.snapshot))),
+    "/api/explicit": lambda app, q: Reply(200, explicit.queue(), gz=True),  # the listening queue
 }
+# An explicit-content probe excerpt: /api/explicit/probe/<track sha>/<file>, from <data>/explicit/probes/<sha>/
+PROBE = re.compile(r"/api/explicit/probe/([0-9a-f]{64})/([A-Za-z0-9][A-Za-z0-9_.-]{0,80}\.mp3)")
 
 
 def _api_get(app: App, path: str, q: dict) -> Reply | None:
@@ -341,12 +368,31 @@ def _api_get(app: App, path: str, q: dict) -> Reply | None:
     if m:
         j = app.jobs.get_job(int(m.group(1)))
         return Reply(200, j.view(full=True)) if j else Reply(404, {"error": "no such job"})
+    m = re.fullmatch(r"/api/imports/(\d{8}_\d{6}_[0-9a-f]{6})", path)  # one import, by its job's uid (contract C2)
+    if m:
+        d = imports.detail(app.jobs, m.group(1))
+        return Reply(200, d, gz=True) if d else Reply(404, {"error": "no such import"})
+    m = PROBE.fullmatch(path)
+    if m:  # played by an <audio> element, so the token comes as ?t= (as for covers)
+        f = explicit.store().probe_file(m.group(1), m.group(2))
+        return Reply(200, f.read_bytes(), "audio/mpeg") if f else Reply(404, {"error": "no such probe"})
     return None
 
 
 # POST /api/<kind>: each route gets the app and the request's JSON object (its paths already checked), and returns
-# a Reply. The job kinds go to App.submit.
-API_JOB_KINDS = ("preview", "send", "replace", "remove", "refresh", "flag_explicit", "fix_covers")
+# a Reply. The job kinds go to App.submit, and so does import (a send or a preview, as Settings say).
+API_JOB_KINDS = (
+    "preview",
+    "send",
+    "import",
+    "replace",
+    "remove",
+    "refresh",
+    "flag_explicit",
+    "fix_covers",
+    "explicit_scan",
+    "explicit_clean",
+)
 
 
 def _post_job(app: App, body: dict, kind: str) -> Reply:
@@ -399,6 +445,9 @@ POST_ROUTES = {
     "pick": lambda app, body: Reply(200, {"path": app.pick(body.get("kind", "folder"))}),
     "open": _post_open,
     "reveal": _post_reveal,
+    "dismiss": lambda app, body: Reply(200, {"ok": imports.dismiss(app.jobs, body.get("uid"))}),
+    "explicit_decide": lambda app, body: Reply(200, explicit.decide(body)),  # a listener's decision on one word
+    "explicit_ping": lambda app, body: Reply(200, explicit.ping()),  # Settings' Test worker
 }
 # Routes only another program may call: a second launch of Pomona sends no Origin. Any request carrying one (a web
 # page, even the window itself) is refused.
@@ -427,8 +476,9 @@ class Handler(BaseHTTPRequestHandler):
     GET   1. Host is this server by its own name (127.0.0.1:<port> or localhost:<port>), else 421
           2. the page and /static/ files need nothing more
           3. any other path outside /api/ is 404
-          4. the token (X-Token, or ?t= for images), else 403
-          5. the route (GET_ROUTES, covers, job details); an unknown path is 404, an error in a route 500
+          4. the token (X-Token, or ?t= for images and probe excerpts), else 403
+          5. the route (GET_ROUTES, covers, job details, import details, probes); an unknown path is 404, an error in
+             a route 500
     POST  1. Host as above, else 421
           2. no Origin (a program) or this server's own, else 403
           3. the token in X-Token (never the query string), else 403

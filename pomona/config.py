@@ -2,7 +2,7 @@
 
 Everything belongs to the user's data folder, %LOCALAPPDATA%\\Pomona (or POMONA_DATA), never the install folder:
   rules.json      your tag rules: only what differs from pomona/default_rules.json (written by Settings)
-  settings.json   window settings (theme, sorting)
+  settings.json   window settings (theme, sorting, whether an import is reviewed first)
   state.json      the cover-id high-water mark (never reused, even after a song is removed)
   backups\\        iPod database backups taken before every write (about 40 MB each, newest kept)
   reports\\        one JSON report per job, and the old tags of every file written back
@@ -136,8 +136,15 @@ DEFAULTS: JSONObject = {  # settings.json without the user's changes
     "album_sort": "artist",
     "update_channel": "production",
     "update_minutes": 0,  # 0: 5 minutes on staging, 4 hours on production
-    "automation_inbox": False,
-}  # requests as files (pomona/inbox.py): off until switched on
+    "automation_inbox": False,  # requests as files (pomona/inbox.py): off until switched on
+    "import_without_review": True,  # a drop or Import is sent unless something needs the owner (jobs/concerns.py)
+    # The explicit-content audio scan (pomona/explicit): off until switched on, with the worker the user installs.
+    "explicit_scan": False,
+    "explicit_python": "",  # the worker's python.exe
+    "explicit_worker": "",  # tools/explicit_worker.py, wherever the user keeps it
+    "explicit_models": "",  # the folder with the faster-whisper and Demucs models
+    "explicit_ffmpeg": "",  # the folder with ffmpeg and ffprobe; empty: the ones on PATH
+}
 
 
 _settings_problem: dict[str, str | None] = {"msg": None}  # the last problem logged, so a poll doesn't repeat it
@@ -175,7 +182,7 @@ def _check_setting(k: str, v: object) -> object:
         if v not in THEMES:
             raise ValueError(f"must be one of {', '.join(THEMES)}")
         return v
-    if k in ("show_plays", "automation_inbox"):
+    if k in ("show_plays", "automation_inbox", "import_without_review", "explicit_scan"):
         if not isinstance(v, bool):
             raise ValueError("must be true or false")
         return v
@@ -197,6 +204,14 @@ def _check_setting(k: str, v: object) -> object:
         ):
             raise ValueError('must be {"k": key, "dir": 1 or -1}')
         return {"k": v["k"], "dir": v["dir"]}
+    if k in ("explicit_python", "explicit_worker", "explicit_models", "explicit_ffmpeg"):
+        from .explicit import worker
+
+        return {
+            "explicit_python": worker.check_python,
+            "explicit_worker": worker.check_script,
+            "explicit_ffmpeg": worker.check_ffmpeg,
+        }.get(k, worker.check_models)(v)
     raise ValueError("unknown setting")
 
 
@@ -217,6 +232,12 @@ def save_settings(changes: object) -> JSONObject:
         s.update(clean)
         fsutil.atomic_write_json(SETTINGS, s)
         return s
+
+
+def import_without_review() -> bool:
+    """Whether a drop or Import goes onto the iPod on its own (unless something needs a look), or waits for a review
+    first: the Settings switch "Import without review", on unless switched off."""
+    return settings().get("import_without_review") is not False
 
 
 def theme() -> str:
@@ -242,7 +263,7 @@ def keep_bytes() -> int | None:
     try:
         mb = rules().get("upload", {}).get("keep_in_memory_mb")
         return None if mb is None else max(0, int(float(mb) * 1024 * 1024))
-    except (TypeError, ValueError, AttributeError):
+    except TypeError, ValueError, AttributeError:
         return None
 
 

@@ -247,7 +247,7 @@ class _Where:
     webview.start, the work area came back scaled (1440 x 912 on a 200% screen) and the window was squeezed into
     the screen's top-left corner (29 Nov)."""
 
-    p: "winplace.Placement | None" = None
+    p: winplace.Placement | None = None
 
 
 def _placer(where: _Where):

@@ -1,0 +1,138 @@
+"""The cleanup tool contract and the registry the Cleanup view reads.
+
+A tool describes itself (id, title, one plain sentence), names the job kinds and settings it owns and the UI module
+that draws it, and reports its state on demand: whether its Settings switch is on, whether it is set up for its full
+work (and why not), and how many items wait for the user (its badge). Its jobs, settings and API routes are the
+app's ordinary ones (jobs/kinds, config, server); the registry only says which belong to which tool. Every badge is
+worked out here, on the server, from the tool's own data and the iPod's library (Context), so the sidebar's sum
+has one source."""
+
+import logging
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import TypedDict
+
+from ..core.models import JSONObject, LibrarySnapshot
+
+log = logging.getLogger(__name__)
+
+NAME = re.compile(r"[a-z][a-z0-9_]{0,31}")  # a tool's id and its UI module's id: they end up in URLs and file names
+
+
+class ToolState(TypedDict):
+    on: bool  # its own Settings switch is on (always True for a tool without one)
+    ready: bool  # set up to do its full work
+    note: str | None  # when it isn't ready, why, in the user's words
+    badge: int  # items waiting for the user (the sidebar shows the sum over every tool)
+
+
+@dataclass(frozen=True)
+class Context:
+    """What a tool's state may read besides its own data: the iPod's library as the window has it (the manager's
+    snapshot, in memory; None before the first read)."""
+
+    library: LibrarySnapshot | None = None
+
+    def albums(self) -> list[dict[str, object]]:
+        return list(self.library.get("albums") or []) if self.library else []
+
+    def songs(self) -> list[dict[str, object]]:
+        return list(self.library.get("songs") or []) if self.library else []
+
+
+@dataclass(frozen=True)
+class CleanupTool:
+    id: str  # "explicit": the tool in the API and the UI
+    title: str  # "Explicit content": its tab in the Cleanup view
+    summary: str  # one plain sentence on what it does
+    job_kinds: tuple[str, ...]  # the scan and apply jobs it owns (jobs.LOCAL_KINDS or DEVICE_KINDS)
+    settings_keys: tuple[str, ...]  # the settings.json keys it uses (config.DEFAULTS)
+    ui: str  # its UI module: pomona/ui/<ui>.js, which registers itself under this id
+    state: Callable[[Context], ToolState]  # read when the window asks (GET /api/cleanup), so keep it quick
+
+
+def _check(tool: CleanupTool) -> None:
+    for what, v in (("id", tool.id), ("ui", tool.ui)):
+        if not isinstance(v, str) or not NAME.fullmatch(v):
+            raise ValueError(f"a cleanup tool's {what} must be a short lower-case name, not {v!r}")
+    for what, v in (("title", tool.title), ("summary", tool.summary)):
+        if not isinstance(v, str) or not v.strip():
+            raise ValueError(f"cleanup tool {tool.id}: {what} must be text")
+    for what, names in (("job_kinds", tool.job_kinds), ("settings_keys", tool.settings_keys)):
+        if not isinstance(names, tuple) or not all(isinstance(n, str) and NAME.fullmatch(n) for n in names):
+            raise ValueError(f"cleanup tool {tool.id}: {what} must be a tuple of names")
+    if not callable(tool.state):
+        raise ValueError(f"cleanup tool {tool.id}: state must be a function")
+
+
+class Registry:
+    """The tools in the order they were registered, which is the order the Cleanup view shows them."""
+
+    def __init__(self) -> None:
+        self._tools: dict[str, CleanupTool] = {}
+
+    def register(self, tool: CleanupTool) -> CleanupTool:
+        _check(tool)
+        if tool.id in self._tools:
+            raise ValueError(f"a cleanup tool named {tool.id} is already registered")
+        owned = {k: t.id for t in self._tools.values() for k in t.job_kinds}
+        taken = [f"{k} ({owned[k]})" for k in tool.job_kinds if k in owned]
+        if taken:  # a job belongs to one tool, so Activity and the badges never count it twice
+            raise ValueError(f"cleanup tool {tool.id}: job kinds owned by another tool: {', '.join(taken)}")
+        self._tools[tool.id] = tool
+        return tool
+
+    def tools(self) -> list[CleanupTool]:
+        return list(self._tools.values())
+
+    def get(self, tool_id: str) -> CleanupTool | None:
+        return self._tools.get(tool_id)
+
+    def view(self, ctx: Context | None = None) -> list[JSONObject]:
+        """GET /api/cleanup: each tool as the Cleanup view shows it, in order."""
+        return [_entry(t, ctx or Context()) for t in self._tools.values()]
+
+
+def _state(tool: CleanupTool, ctx: Context) -> ToolState:
+    try:
+        s = tool.state(ctx)
+        return {"on": bool(s["on"]), "ready": bool(s["ready"]), "note": s["note"], "badge": max(0, int(s["badge"]))}
+    except Exception as e:  # broad on purpose: one tool whose state can't be read must not hide the others
+        log.warning("cleanup tool %s: state not read", tool.id, exc_info=True)
+        return {"on": False, "ready": False, "note": f"its state can't be read ({type(e).__name__})", "badge": 0}
+
+
+def _entry(tool: CleanupTool, ctx: Context) -> JSONObject:
+    s = _state(tool, ctx)
+    return {
+        "id": tool.id,
+        "title": tool.title,
+        "summary": tool.summary,
+        "ui": tool.ui,
+        "jobs": list(tool.job_kinds),
+        "state": {"on": s["on"], "ready": s["ready"], "note": s["note"]},
+        "badge": s["badge"],
+    }
+
+
+REGISTRY = Registry()  # the app's own tools, registered by pomona/cleanup/__init__.py
+
+
+def register(tool: CleanupTool) -> CleanupTool:
+    """Add a tool after the ones registered before it; ValueError for a bad description, a name already taken or a
+    job kind another tool owns."""
+    return REGISTRY.register(tool)
+
+
+def tools() -> list[CleanupTool]:
+    """The tools in registration order."""
+    return REGISTRY.tools()
+
+
+def get(tool_id: str) -> CleanupTool | None:
+    return REGISTRY.get(tool_id)
+
+
+def view(ctx: Context | None = None) -> list[JSONObject]:
+    return REGISTRY.view(ctx)

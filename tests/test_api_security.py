@@ -180,11 +180,15 @@ def test_a_strict_csp_on_every_response(api, tmp_path):
 
 
 def test_the_page_has_no_inline_script_or_event_handlers():
-    """What the CSP forbids, the UI doesn't use: every script is a file, and no markup carries on...= handlers."""
+    """What the CSP forbids, the UI doesn't use: every script is a file of the UI folder (app.js first, then
+    cleanup.js, then the cleanup tools' modules), and no markup carries on...= handlers."""
     ui = Path(config.PKG_DIR) / "ui"
     html = (ui / "index.html").read_text(encoding="utf-8")
-    assert re.findall(r"<script\b[^>]*>", html) == ['<script src="/static/app.js">']
-    for name in ("index.html", "app.js"):
+    tags = re.findall(r"<script\b[^>]*>", html, re.IGNORECASE)  # a <SCRIPT> would be caught too
+    names = [m.group(1) for t in tags if (m := re.fullmatch(r'<script src="/static/([a-z_]+\.js)">', t))]
+    assert len(names) == len(tags) and names[:2] == ["app.js", "cleanup.js"], tags
+    assert sorted(names) == sorted(p.name for p in ui.glob("*.js")), "every script in the folder, each once"
+    for name in ("index.html", *names):
         text = (ui / name).read_text(encoding="utf-8")
         assert not re.findall(r"<[a-zA-Z][^<>]*\son[a-z]+\s*=", text), name
         assert "javascript:" not in text.lower(), name
@@ -223,11 +227,14 @@ def _path_requests(folder: Path):
         ("/api/replace", {"id": "5", "file": str(song)}),
         ("/api/fix_covers", {"images": {"5": str(image), "6": str(image)}}),
         ("/api/reveal", {"path": str(song)}),
+        ("/api/explicit_scan", {"folder": str(folder)}),
+        ("/api/explicit_scan", {"folder": str(folder), "files": [song.name]}),
     ]
 
 
 def _quiet(app):
     app.jobs.previews.submit = lambda *a, **k: None  # checks are accepted but never run
+    app.jobs.slow.submit = lambda *a, **k: None
 
 
 def test_paths_outside_the_library_roots_are_refused(api, places):

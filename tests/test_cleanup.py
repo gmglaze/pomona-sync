@@ -1,0 +1,363 @@
+"""The Cleanup view's tools (pomona/cleanup): the registry and its contract; Explicit content, Covers and Duplicates,
+in that order, with their state and badges (the words waiting for a listen and the iPod's flags to set, albums
+without a cover, albums with duplicates); GET /api/cleanup with the API's usual guards; and the window's Cleanup view,
+which took over Needs Attention: always in the sidebar, a tab per tool, each tool's own UI module. Made-up songs and
+masked words only."""
+
+import json
+import logging
+import re
+from pathlib import Path
+
+import pytest
+
+from pomona import cleanup, config, inbox, jobs, server
+from pomona.cleanup import covers, duplicates
+from pomona.cleanup import explicit as explicit_tool
+from pomona.cleanup.registry import CleanupTool, Context, Registry
+from pomona.explicit import record, service
+
+UI = Path(server.UI)
+SWITCHED_OFF = "audio scan not set up: it is switched off in Settings"
+
+
+def _tool(tool_id="loudness", kinds=("loudness_scan",), badge=0, **over):
+    fields = {
+        "id": tool_id,
+        "title": tool_id.title(),
+        "summary": f"Does {tool_id} things.",
+        "job_kinds": kinds,
+        "settings_keys": (),
+        "ui": tool_id,
+        "state": lambda ctx: {"on": True, "ready": True, "note": None, "badge": badge},
+    }
+    return CleanupTool(**{**fields, **over})
+
+
+def _candidate(cid, decision=None, action="clean", status="confirmed"):
+    c = {
+        "id": cid,
+        "t0": 12.5,
+        "t1": 12.8,
+        "label": "f-word",
+        "cls": "strong",
+        "masked": "f***",
+        "action": action,
+        "status": status,
+        "rule": "predicted",
+        "reason": "heard where the lyrics have it",
+        "evidence": {
+            "reads_agreeing": 2,
+            "reads_run": 6,
+            "p_max": 0.69,
+            "models": ["base"],
+            "lyric": "predicted",
+            "flags": {},
+            "hits": [],
+            "apple": None,
+        },
+        "window": [12.4, 12.9],
+    }
+    if decision:
+        c["decision"] = {"by": "human", "action": decision, "technique": None, "offset_ms": 0, "at": 1.0}
+    return c
+
+
+def _record(sha, *candidates, state="review"):
+    rec = record.new(sha, Path("/music/Glass Album") / f"{sha[:4]} Nova - Glass Heart EXPLICIT.mp3")
+    rec["state"], rec["stage"], rec["candidates"] = state, "S7", list(candidates)
+    service.store().save(rec)
+    return rec
+
+
+# ---- the registry -----------------------------------------------------------------------------------------------
+
+
+def test_tools_come_back_in_the_order_they_were_registered():
+    r = Registry()
+    a, b, c = _tool("zeta", ("zeta_scan",)), _tool("alpha", ("alpha_scan", "alpha_apply")), _tool("mid", ())
+    for t in (a, b, c):
+        assert r.register(t) is t
+    assert r.tools() == [a, b, c] and [e["id"] for e in r.view()] == ["zeta", "alpha", "mid"]
+    assert r.get("alpha") is b and r.get("nothing") is None
+
+
+def test_a_name_already_taken_is_refused_and_the_first_tool_stays():
+    r = Registry()
+    first = r.register(_tool("loudness"))
+    with pytest.raises(ValueError, match="already registered"):
+        r.register(_tool("loudness", ("other_scan",), summary="Another one."))
+    assert r.tools() == [first]
+
+
+def test_a_job_kind_belongs_to_one_tool():
+    r = Registry()
+    r.register(_tool("loudness", ("loudness_scan", "shared_apply")))
+    with pytest.raises(ValueError, match=r"shared_apply \(loudness\)"):
+        r.register(_tool("silence", ("silence_scan", "shared_apply")))
+    assert [t.id for t in r.tools()] == ["loudness"]
+
+
+@pytest.mark.parametrize(
+    "over, error",
+    [
+        ({"id": "Loud Ness"}, "id must be"),
+        ({"id": "../x"}, "id must be"),
+        ({"id": ""}, "id must be"),
+        ({"ui": "ui/loud.js"}, "ui must be"),
+        ({"title": " "}, "title must be text"),
+        ({"summary": ""}, "summary must be text"),
+        ({"job_kinds": ["loudness_scan"]}, "job_kinds must be a tuple"),
+        ({"job_kinds": ("Loudness Scan",)}, "job_kinds must be a tuple"),
+        ({"settings_keys": ("bad key",)}, "settings_keys must be a tuple"),
+        ({"state": "on"}, "state must be a function"),
+    ],
+)
+def test_a_tool_that_describes_itself_badly_is_refused(over, error):
+    with pytest.raises(ValueError, match=error):
+        Registry().register(_tool(**over))
+
+
+def test_the_view_gives_each_tool_its_state_and_badge():
+    r = Registry()
+    r.register(_tool("loudness", ("loudness_scan", "loudness_apply"), badge=3))
+    assert r.view() == [
+        {
+            "id": "loudness",
+            "title": "Loudness",
+            "summary": "Does loudness things.",
+            "ui": "loudness",
+            "jobs": ["loudness_scan", "loudness_apply"],
+            "state": {"on": True, "ready": True, "note": None},
+            "badge": 3,
+        }
+    ]
+
+
+def test_a_tool_whose_state_cannot_be_read_does_not_hide_the_others(caplog):
+    def broken(ctx):
+        raise OSError("disk gone")
+
+    r = Registry()
+    r.register(_tool("broken", ("broken_scan",), state=broken))
+    r.register(_tool("fine", ("fine_scan",), badge=2))
+    with caplog.at_level(logging.WARNING, logger="pomona.cleanup.registry"):
+        got = {e["id"]: e for e in r.view()}
+    assert got["broken"]["state"] == {"on": False, "ready": False, "note": "its state can't be read (OSError)"}
+    assert got["broken"]["badge"] == 0 and got["fine"]["badge"] == 2
+    assert "cleanup tool broken: state not read" in caplog.text and "disk gone" in caplog.text
+
+
+def test_a_negative_badge_counts_as_none():
+    r = Registry()
+    r.register(_tool("odd", ("odd_scan",), badge=-4))
+    assert r.view()[0]["badge"] == 0
+
+
+# ---- the app's own tools ----------------------------------------------------------------------------------------
+
+# A library as the window has it: covers missing in two albums, duplicates in two (one album has both), two songs
+# whose title says EXPLICIT or CLEAN while the iPod's flag doesn't
+LIBRARY = {
+    "taken": "2026-11-29T10:00:00",
+    "albums": [
+        {"id": "a1", "album": "Glass Album", "missing_art": 2, "duplicate_numbers": [], "dupes": []},
+        {"id": "a2", "album": "Second Album", "missing_art": 0, "duplicate_numbers": [3], "dupes": ["s9"]},
+        {"id": "a3", "album": "Third Album", "missing_art": 1, "duplicate_numbers": [5], "dupes": []},
+        {"id": "a4", "album": "Fine Album", "missing_art": 0, "duplicate_numbers": [], "dupes": []},
+        {"id": "a5", "album": "Copies Album", "missing_art": 0, "duplicate_numbers": [], "dupes": ["s7", "s8"]},
+    ],
+    "songs": [{"id": "s1", "flag": 1}, {"id": "s2", "flag": 2}, {"id": "s3", "flag": 0}, {"id": "s4"}],
+    "stats": {"empty_album_records": 4},
+}
+
+
+def test_the_tools_are_explicit_content_covers_and_duplicates_in_that_order():
+    assert [t.id for t in cleanup.tools()] == ["explicit", "covers", "duplicates"]
+    assert [t.title for t in cleanup.tools()] == ["Explicit content", "Covers", "Duplicates"]
+    assert cleanup.get("explicit") is explicit_tool.TOOL and cleanup.get("covers") is covers.TOOL
+    assert explicit_tool.TOOL.job_kinds == ("explicit_scan", "explicit_clean", "flag_explicit")
+    assert covers.TOOL.job_kinds == ("fix_covers",)
+    assert duplicates.TOOL.job_kinds == ()  # its fix is the ordinary remove job, which every view uses
+    with pytest.raises(ValueError, match="already registered"):
+        cleanup.register(explicit_tool.TOOL)  # importing the package again can't register a tool twice either
+    assert len(cleanup.tools()) == 3
+
+
+def test_every_tool_names_real_jobs_settings_and_a_ui_module_the_window_loads():
+    html = (UI / "index.html").read_text(encoding="utf-8")
+    scripts = re.findall(r'<script src="/static/([a-z_]+)\.js"></script>', html)
+    for t in cleanup.tools():
+        assert set(t.job_kinds) <= jobs.LOCAL_KINDS | jobs.DEVICE_KINDS, t.id
+        assert set(t.job_kinds) <= set(server.API_JOB_KINDS) and set(t.job_kinds) <= set(inbox.JOB_KINDS), t.id
+        assert set(t.settings_keys) <= set(config.DEFAULTS), t.id
+        js = (UI / f"{t.ui}.js").read_text(encoding="utf-8")
+        assert f'cleanupUI("{t.ui}", ' in js, t.ui  # it registers itself under its ui id
+        assert scripts.index(t.ui) > scripts.index("cleanup") > scripts.index("app"), scripts  # after cleanup.js
+
+
+def test_the_explicit_tool_counts_the_words_waiting_for_a_listen():
+    def badge():
+        return explicit_tool.state(Context())["badge"]
+
+    assert badge() == 0
+    _record("ab" * 32, _candidate("c1"), _candidate("c2"), _candidate("c3", decision="approve"))
+    _record("cd" * 32, _candidate("c1", status="dropped"), _candidate("c2", action="keep"), state="clean")
+    _record("ef" * 32, _candidate("c1"))
+    assert badge() == 3  # decided, dropped and kept words wait for nobody
+    service.decide({"sha": "ef" * 32, "id": "c1", "action": "not_explicit"})
+    assert badge() == 2
+    service.decide({"sha": "ef" * 32, "id": "c1", "action": "undo"})
+    assert badge() == 3
+
+
+def test_the_explicit_tool_also_counts_the_songs_whose_flag_the_ipod_needs():
+    assert explicit_tool.state(Context(library=LIBRARY))["badge"] == 2  # s1 and s2, as the flags card lists them
+    _record("ab" * 32, _candidate("c1"))
+    assert explicit_tool.state(Context(library=LIBRARY))["badge"] == 3
+
+
+def test_the_explicit_tool_reports_the_audio_scan_as_the_listening_queue_does(tmp_path):
+    s = explicit_tool.state(Context())
+    assert s == {"on": False, "ready": False, "note": SWITCHED_OFF, "badge": 0}
+    assert s["note"] == service.queue()["setup"]["note"]
+    config.save_settings({"explicit_scan": True})
+    s = explicit_tool.state(Context())
+    assert s["on"] is True and s["ready"] is False and s["note"] == service.queue()["setup"]["note"]
+    py, script, models = tmp_path / "python.exe", tmp_path / "explicit_worker.py", tmp_path / "models"
+    py.write_bytes(b"")
+    script.write_text("", encoding="utf-8")
+    models.mkdir()
+    config.SETTINGS.write_text(
+        json.dumps(
+            {
+                "explicit_scan": True,
+                "explicit_python": str(py),
+                "explicit_worker": str(script),
+                "explicit_models": str(models),
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert explicit_tool.state(Context()) == {"on": True, "ready": True, "note": None, "badge": 0}
+
+
+def test_covers_and_duplicates_count_albums_as_needs_attention_did():
+    ctx = Context(library=LIBRARY)
+    assert covers.state(ctx) == {"on": True, "ready": True, "note": None, "badge": 2}  # a1, a3
+    assert duplicates.state(ctx) == {"on": True, "ready": True, "note": None, "badge": 3}  # a2, a3, a5
+    # a3 counts in both: two different fixes (Needs Attention counted it once, for either)
+    for tool in (covers, duplicates):  # before the iPod's library is read
+        assert tool.state(Context()) == {"on": True, "ready": False, "note": covers.NOT_READ, "badge": 0}
+    assert duplicates.state(Context(library={"taken": "x"}))["badge"] == 0  # an old snapshot without albums
+
+
+# ---- GET /api/cleanup -------------------------------------------------------------------------------------------
+
+
+def test_the_api_lists_the_tools_with_their_state_and_badge(api):
+    app, _port, req = api
+    _record("ab" * 32, _candidate("c1"), _candidate("c2"))
+    app.jobs.snapshot = LIBRARY
+    code, headers, text = req("/api/cleanup", headers={"X-Token": app.token})
+    assert code == 200 and headers["Content-Type"] == "application/json"
+    got = json.loads(text)
+    assert got[0] == {
+        "id": "explicit",
+        "title": "Explicit content",
+        "summary": explicit_tool.TOOL.summary,
+        "ui": "explicit",
+        "jobs": ["explicit_scan", "explicit_clean", "flag_explicit"],
+        "state": {"on": False, "ready": False, "note": SWITCHED_OFF},
+        "badge": 4,  # two words to listen to, two songs to flag
+    }
+    assert [(t["id"], t["ui"], t["jobs"], t["badge"]) for t in got[1:]] == [
+        ("covers", "covers", ["fix_covers"], 2),
+        ("duplicates", "duplicates", [], 3),
+    ]
+    assert sum(t["badge"] for t in got) == 9  # the sidebar's one badge
+    assert "f***" not in text and "Glass Heart" not in text and "Glass Album" not in text  # counts only
+    app.jobs.snapshot = None
+    got = json.loads(req("/api/cleanup", headers={"X-Token": app.token})[2])
+    assert [t["badge"] for t in got] == [2, 0, 0] and got[1]["state"]["note"] == covers.NOT_READ
+
+
+def test_the_api_needs_the_token_and_its_own_host(api):
+    app, port, req = api
+    assert req("/api/cleanup")[0] == 403
+    assert req("/api/cleanup", headers={"X-Token": "not it"})[0] == 403
+    assert req(f"/api/cleanup?t={app.token}")[0] == 200  # as every GET: X-Token, or ?t= (covers and probes use it)
+    assert req("/api/cleanup", headers={"X-Token": app.token, "Host": f"attacker.example:{port}"})[0] == 421
+    assert server._api_get(app, "/api/cleanup/explicit", {}) is None  # one route, no per-tool paths
+
+
+def test_the_existing_explicit_routes_are_unchanged():
+    assert "/api/explicit" in server.GET_ROUTES and server.PROBE.pattern.startswith("/api/explicit/probe/")
+    assert {"explicit_scan", "explicit_clean", "flag_explicit"} <= set(server.API_JOB_KINDS)
+    assert {"explicit_decide", "explicit_ping"} <= set(server.POST_ROUTES)
+
+
+# ---- the window -------------------------------------------------------------------------------------------------
+
+
+def _nav(html: str) -> dict[str, str]:
+    """The sidebar's items: view id -> its whole <a> element."""
+    return {view: a for a, view in re.findall(r'(<a data-view="([a-z]+)"[^>]*>.*?</a>)', html)}
+
+
+def _ui(*names: str) -> str:
+    return "".join((UI / n).read_text(encoding="utf-8") for n in names)
+
+
+TOOL_JS = ("cleanup.js", "explicit.js", "covers.js", "duplicates.js")
+
+
+def test_the_sidebar_always_shows_cleanup_with_one_badge_for_every_tool():
+    html = (UI / "index.html").read_text(encoding="utf-8")
+    nav = _nav(html)
+    assert list(nav) == [
+        "albums",
+        "songs",
+        "recent",
+        "cleanup",
+        "activity",
+        "imports",
+    ]  # no Explicit, no Needs Attention
+    badge = '<span class="cnt warn" id="c-cleanup"></span>'
+    assert nav["cleanup"] == f'<a data-view="cleanup"><i data-i="broom"></i>Cleanup{badge}</a>'
+    assert "hidden" not in nav["cleanup"]  # shown whether or not the audio scan is switched on
+    js = _ui("app.js", *TOOL_JS)
+    assert "c-exp" not in js and "c-att" not in js and js.count("#c-cleanup") == 1  # only cleanup.js writes the sum
+    assert not re.search(r"#c-cleanup.{0,80}(hidden|display)", js)
+    assert "cleanupRefresh()" in _ui("app.js")  # a library read again refreshes the badges (covers, duplicates, flags)
+
+
+def test_the_cleanup_view_has_its_title_a_tab_per_tool_and_mounts_their_modules():
+    app_js, cl = _ui("app.js"), _ui("cleanup.js")
+    assert 'cleanup: "Cleanup"' in app_js and 'explicit: "Explicit"' not in app_js
+    assert 'if (v === "cleanup" && typeof renderCleanup === "function") return renderCleanup(el);' in app_js
+    assert 'api("cleanup")' in cl and "function cleanupUI(id, mod)" in cl and "function cleanupBody(id)" in cl
+    assert 'class="cl-tab' in cl and 'role="tab"' in cl and "mod.render(body)" in cl
+    assert 'cleanupUI("explicit", {icon: "ear", render: renderExplicit});' in _ui("explicit.js")
+    assert 'cleanupUI("covers", {icon: "album", render: renderCovers});' in _ui("covers.js")
+    assert 'cleanupUI("duplicates", {icon: "copy", render: renderDuplicates});' in _ui("duplicates.js")
+    xp = _ui("explicit.js")
+    assert 'S.view === "explicit"' not in xp and 'S.view !== "explicit"' not in xp
+
+
+def test_needs_attention_is_gone_and_its_cards_live_in_the_cleanup_tools():
+    js = _ui("app.js", *TOOL_JS)
+    assert "renderAttention" not in js and '"attention"' not in js and "Needs Attention" not in js
+    assert "Needs Attention" not in (UI / "index.html").read_text(encoding="utf-8")
+    xp, cov, dup, cl = _ui("explicit.js"), _ui("covers.js"), _ui("duplicates.js"), _ui("cleanup.js")
+    # Explicit content: the iPod's flags, with the same job
+    assert "Explicit flags on the iPod" in xp and 'api("flag_explicit", {})' in xp and "s.flag" in xp
+    # Covers: the same fix, and Activity opens on it as before
+    assert "Songs without a cover" in cov and 'api("fix_covers", {})' in cov and 'setView("activity")' in cov
+    # Duplicates: extra copies removed through the usual confirmation; track numbers are guidance only
+    assert "Duplicate copies" in dup and "confirmRemove(copies.flatMap(a => a.dupes)" in dup
+    numbers = dup[dup.index("<h3>Duplicate track numbers</h3>") :]
+    assert "Update from folder" in numbers and "<button" not in numbers.split("</div>")[0]
+    # Leftover album records: a line on the Cleanup page, not a tool
+    assert "Leftover album records" in cl and "empty_album_records" in cl
+    assert "leftover" not in [t.id for t in cleanup.tools()]

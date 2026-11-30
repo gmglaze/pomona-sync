@@ -1,0 +1,290 @@
+"""Imports: the history of what each import changed, and which ones wait for the owner.
+
+An import is a send job: one an import made (params "auto": true, see jobs/kinds/send.py and jobs/concerns.py), one
+sent from the review sheet, the command line or a script. The history is read from the send jobs' reports
+(reports/send_<uid>.json, kept 90 days by housekeeping.py) and the sends still queued or running, newest first.
+
+  entries(manager)        one line per import: when, which folder and album, the outcome, the plan's counts, and
+                          whether it needs the owner (attention) and why
+  detail(manager, uid)    one import in full: per song the plan's action and reasons, the tag changes written back,
+                          the file renamed, where its old tags were saved; the log, the problems, the review
+  dismiss(manager, uid)   the owner has seen one that needed them: it no longer does
+  attention(manager)      how many imports need the owner, for the window's status
+
+Only an import (auto) can need the owner: one stopped for review (REVIEW), one that failed, or one whose read-back
+did not match (CHECK). It stops needing them when dismissed, or when the same folder is imported again (or the same
+songs of it, or more of them): what happens to that import is what counts now. A dismissal is kept in the import's
+report ("dismissed": the time), whose file keeps its age for housekeeping."""
+
+import json
+import logging
+import os
+import re
+import threading
+import time
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any, NotRequired, TypedDict
+
+from . import config, jobs
+from .core import fsutil
+from .jobs import album, concerns
+
+log = logging.getLogger(__name__)
+
+UID = re.compile(r"\d{8}_\d{6}_[0-9a-f]{6}")  # contract C2: YYYYmmdd_HHMMSS_<6 hex>
+LIMIT = 150  # imports listed, newest first
+COUNTED = ("add", "update", "replace", "remove", "same", "keep")
+NEEDS_OWNER = ("review", "failed", "check")
+
+
+class Entry(TypedDict):
+    """One import in the history list."""
+
+    uid: str
+    job: int | None  # its id this run (for /api/jobs/<id>), None for one from an earlier run
+    created: float | None
+    finished: float | None
+    folder: str
+    files: list[str] | None  # a selection of some songs
+    album: str | None
+    album_artist: str | None
+    auto: bool  # an import nobody reviewed first
+    state: str
+    verdict: str | None
+    outcome: str  # waiting, running, added, updated, same, review, failed, check, cancelled
+    counts: dict[str, int]
+    reasons: list[str]  # why it needs the owner (or needed them)
+    dismissed: float | None
+    attention: NotRequired[bool]  # set by entries(): it needs the owner now
+
+
+def report_path(uid: str) -> Path:
+    return fsutil.within(config.REPORTS, f"send_{uid}.json")
+
+
+def backups_dir(uid: str) -> Path:
+    """Where a send's old tags went (contract C3)."""
+    return fsutil.within(config.REPORTS, "tag_backups", uid)
+
+
+def _plan(result: Mapping[str, Any]) -> Mapping[str, Any]:
+    return result.get("plan") or (result.get("review") or {}).get("plan") or {}
+
+
+def outcome(view: Mapping[str, Any]) -> str:
+    """What became of an import, in a word the window shows."""
+    state, verdict, result = view.get("state"), view.get("verdict"), view.get("result") or {}
+    if state in ("queued", "waiting"):
+        return "waiting"
+    if state in ("running", "failed", "cancelled"):
+        return str(state)
+    if verdict == "REVIEW":
+        return "review"
+    if verdict == "CHECK":
+        return "check"
+    if not result.get("ops"):
+        return "same"
+    return "added" if _plan(result).get("mode") == "new" else "updated"
+
+
+def summary(uid: str, view: Mapping[str, Any], job_id: int | None = None) -> Entry:
+    """One import's line in the history, from its job's view (full) or its report."""
+    params, result = view.get("params") or {}, view.get("result") or {}
+    rep = result.get("tag_report") or {}
+    counts = _plan(result).get("counts") or {}
+    out = outcome(view)
+    return {
+        "uid": uid,
+        "job": job_id,
+        "created": view.get("created"),
+        "finished": view.get("finished"),
+        "folder": str(params.get("folder") or ""),
+        "files": list(params.get("files") or []) or None,
+        "album": rep.get("album") or result.get("album"),
+        "album_artist": rep.get("album_artist") or result.get("album_artist"),
+        "auto": params.get("auto") is True,
+        "state": str(view.get("state")),
+        "verdict": view.get("verdict"),
+        "outcome": out,
+        "counts": {k: int(counts[k]) for k in COUNTED if counts.get(k)},
+        "reasons": [c["reason"] for c in concerns.of_job(view)] if out in NEEDS_OWNER else [],
+        "dismissed": view.get("dismissed"),
+    }
+
+
+# ---- reading the reports ----------------------------------------------------------------------------------------
+_cache: dict[Path, tuple[int, int, Entry]] = {}  # report -> (mtime_ns, size, its line): the window polls the list
+_cache_lock = threading.Lock()
+
+
+def _read(p: Path) -> dict[str, Any] | None:
+    try:
+        rep = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:  # gone since it was listed, being written, or damaged: left out
+        log.debug("import report %s not read: %s: %s", p.name, type(e).__name__, e)
+        return None
+    return rep if isinstance(rep, dict) else None
+
+
+def _from_disk(p: Path) -> Entry | None:
+    try:
+        st = p.stat()
+    except OSError:
+        return None
+    with _cache_lock:
+        hit = _cache.get(p)
+    if hit and hit[:2] == (st.st_mtime_ns, st.st_size):
+        return hit[2]
+    rep = _read(p)
+    if rep is None:
+        return None
+    e = summary(p.stem[len("send_") :], rep)
+    with _cache_lock:
+        _cache[p] = (st.st_mtime_ns, st.st_size, e)
+    return e
+
+
+def _all(manager: jobs.Manager) -> list[Entry]:
+    """Every import there is a record of, newest first: the sends this run still holds that have no report yet (or
+    are still to finish), then the reports on disk."""
+    out: dict[str, Entry] = {}
+    live: dict[str, int] = {}
+    for j in manager.list_jobs():
+        if j.kind != "send":
+            continue
+        live[j.uid] = j.id
+        if j.state in jobs.ACTIVE or not report_path(j.uid).exists():
+            out[j.uid] = summary(j.uid, j.view(full=True), j.id)
+    reports = list(config.REPORTS.glob("send_*.json"))
+    for p in reports:
+        uid = p.stem[len("send_") :]
+        if uid in out or not UID.fullmatch(uid):
+            continue
+        e = _from_disk(p)
+        if e is not None:
+            out[uid] = {**e, "job": live.get(uid)}
+    with _cache_lock:  # reports housekeeping deleted are forgotten too
+        for gone in set(_cache) - set(reports):
+            del _cache[gone]
+    # newest first: by the time each was made (two made in one second have uids in a random order), then the uid
+    return sorted(out.values(), key=lambda e: (e["created"] or 0.0, e["uid"]), reverse=True)
+
+
+def _covers(newer: Entry, older: Entry) -> bool:
+    """Whether a newer import of the same folder takes an older one's place: the whole folder, or the same songs."""
+    if newer["outcome"] == "cancelled":
+        return False
+    return not newer["files"] or (bool(older["files"]) and set(older["files"] or []) <= set(newer["files"]))
+
+
+def _mark(entries: list[Entry]) -> list[Entry]:
+    """Set attention on each entry (newest first): an import that needs the owner, not dismissed, not followed by
+    another import of the same songs."""
+    newer: dict[str, list[Entry]] = {}
+    for e in entries:
+        key = os.path.normcase(os.path.normpath(e["folder"])) if e["folder"] else ""
+        later = newer.setdefault(key, [])
+        e["attention"] = (
+            e["auto"] and e["outcome"] in NEEDS_OWNER and not e["dismissed"] and not any(_covers(n, e) for n in later)
+        )
+        later.append(e)
+    return entries
+
+
+def entries(manager: jobs.Manager, limit: int = LIMIT) -> list[Entry]:
+    """The history, newest first: at most limit imports."""
+    return _mark(_all(manager))[:limit]
+
+
+def attention(manager: jobs.Manager) -> int:
+    """How many imports wait for the owner."""
+    return sum(1 for e in _mark(_all(manager)) if e.get("attention"))
+
+
+# ---- one import in full ------------------------------------------------------------------------------------------
+def _view(manager: jobs.Manager, uid: str) -> tuple[dict[str, Any] | None, int | None]:
+    """An import's job view: the job this run holds while it has no report, else its report."""
+    j = next((j for j in manager.list_jobs() if j.uid == uid and j.kind == "send"), None)
+    if j is not None and (j.state in jobs.ACTIVE or not report_path(uid).exists()):
+        return dict(j.view(full=True)), j.id
+    return _read(report_path(uid)), (j.id if j else None)
+
+
+def _manifest(uid: str) -> dict[str, str]:
+    """Where each file's old tags went (contract C3): the source's name -> its .tagbak, from the job's manifest."""
+    d = backups_dir(uid)
+    m = _read(d / "manifest.json") or {}
+    return {Path(e["source"]).name: str(d / e["tagbak"]) for e in m.get("files") or [] if e.get("source")}
+
+
+def _songs(result: Mapping[str, Any], old_tags: Mapping[str, str]) -> list[dict[str, Any]]:
+    """Per song: the plan's action and its reasons, and for a file written back its tag changes, its new name and
+    where its old tags are."""
+    tracks = {t.get("out_file"): t for t in (result.get("tag_report") or {}).get("tracks") or []}
+    wrote = {w.get("file"): w for w in result.get("write_back") or []}
+    order = {k: i for i, k in enumerate(("add", "replace", "update", "remove", "keep", "same"))}
+    songs = []
+    for a in sorted(_plan(result).get("actions") or [], key=lambda a: (a.get("n") or 0, order.get(a.get("action"), 9))):
+        t = tracks.get(Path(a["path"]).name) if a.get("path") else None
+        source = (t or {}).get("file")
+        w = wrote.get(source) or {}
+        written = bool(w.get("changed"))
+        songs.append(
+            {
+                "n": a.get("n"),
+                "title": a.get("title"),
+                "action": a.get("action"),
+                "reasons": a.get("reasons") or [],
+                "plays": a.get("plays"),
+                "ipod_title": a.get("ipod_title"),
+                "file": source,
+                "tags_written": written,
+                "tag_changes": album.shown_changes((t or {}).get("changes") or []) if written else [],
+                "renamed_to": w.get("renamed_to"),
+                "old_tags": old_tags.get(source) if written and source else None,
+            }
+        )
+    return songs
+
+
+def detail(manager: jobs.Manager, uid: str) -> dict[str, Any] | None:
+    """One import in full, or None for a uid that names none."""
+    if not UID.fullmatch(uid):
+        return None
+    view, job_id = _view(manager, uid)
+    if view is None:
+        return None
+    result = view.get("result") or {}
+    backups = backups_dir(uid)
+    entry = next((e for e in _mark(_all(manager)) if e["uid"] == uid), None) or _mark([summary(uid, view, job_id)])[0]
+    return {
+        **entry,
+        "songs": _songs(result, _manifest(uid)),
+        "concerns": concerns.of_job(view),
+        "review": result.get("review"),
+        "problems": result.get("problems") or [],
+        "error": view.get("error"),
+        "log": view.get("log") or [],
+        "tag_backup": str(backups) if (backups / "manifest.json").exists() else None,
+        "restore": f"pomona restore-tags {uid}" if (backups / "manifest.json").exists() else None,
+        "app_version": view.get("app_version"),
+    }
+
+
+def dismiss(manager: jobs.Manager, uid: object) -> bool:
+    """The owner has dealt with an import that needed them. False for one with no report (still to finish, or none)."""
+    if not isinstance(uid, str) or not UID.fullmatch(uid):
+        raise ValueError("uid must be an import's id")
+    p = report_path(uid)
+    rep = _read(p)
+    if rep is None:
+        return False
+    rep["dismissed"] = time.time()
+    st = p.stat()
+    fsutil.atomic_write_json(p, rep, indent=2)
+    os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns))  # its age for housekeeping stays the job's
+    with _cache_lock:
+        _cache.pop(p, None)
+    log.info("import %s dismissed", uid)
+    return True

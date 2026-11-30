@@ -45,6 +45,7 @@ from .core.models import JSONObject
 log = logging.getLogger(__name__)
 DEFAULT_REPO = "gmglaze/pomona-sync"
 ASSET = "Pomona-Setup.exe"
+KEEP_LOGS = 5  # installer logs kept after an update (the newest)
 SIG = ASSET + ".minisig"
 DIR = config.DATA / "updates"
 DEFAULT_MINUTES = {"staging": 5, "production": 240}
@@ -137,7 +138,7 @@ def installed() -> bool:
 def _b64(text: str, size: int, what: str) -> bytes:
     try:
         raw = base64.b64decode(text.strip(), validate=True)
-    except (binascii.Error, ValueError):
+    except binascii.Error, ValueError:
         raise SignatureError(f"the {what} isn't valid base64") from None
     if len(raw) != size:
         raise SignatureError(f"the {what} has the wrong length")
@@ -290,7 +291,7 @@ class Updater:
     def minutes(self) -> int:
         try:
             m = int(config.settings().get("update_minutes") or 0)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             m = 0
         return m if m > 0 else DEFAULT_MINUTES[self.channel()]
 
@@ -459,11 +460,18 @@ class Updater:
                 self._discard(p)
 
     def cleanup(self):
-        """After an update: remove downloads for this version or older."""
+        """After an update: remove downloads for this version or older, and all but the newest KEEP_LOGS installer
+        logs (one is written per update, half a megabyte or more each)."""
         cur = parse(current_version()) or (0,)
         for d in DIR.iterdir() if DIR.exists() else []:
             if d.is_dir() and parse(d.name) and parse(d.name) <= cur:
                 self._discard(d)
+        logs = sorted(DIR.glob("install_*.log") if DIR.exists() else [], key=lambda f: f.stat().st_mtime, reverse=True)
+        for f in logs[KEEP_LOGS:]:
+            try:
+                f.unlink()
+            except OSError as e:
+                log.warning("update: couldn't remove %s: %s", f, e)
 
     # ---- installing ----
     def ready_installer(self):

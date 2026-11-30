@@ -206,7 +206,7 @@ set POMONA_FAKE=1 &amp; python -m pomona ui                 <span class="c"># fa
 <li><b>Pre-commit hooks.</b> After <code>pre-commit install</code>, every commit runs ruff and ruff format on the Python files it touches and the privacy scan over the whole repo, as CI does; <code>pre-commit run --all-files</code> runs them on everything. The ruff in <code>.pre-commit-config.yaml</code> is pinned to the same version as in <code>requirements-dev.txt</code> (<code>tests/test_lint_config.py</code> checks it): bump both together.</li>
 <li><b>Blame.</b> The code was reformatted in one commit, which <code>git blame</code> skips after <code>git config blame.ignoreRevsFile .git-blame-ignore-revs</code> (GitHub's blame view skips it already).</li>
 <li><b>Fake mode</b> (<code>POMONA_FAKE=1</code>, <code>pomona/fakeipod.py</code>). With a backup of a real iPod in the data folder, it imitates that iPod from the newest backup and changes nothing, so verdicts read CHECK. Without one, in a source checkout, a simulated iPod with a few made-up albums stands in and changes apply. An installed build never loads the simulator.</li>
-<li><b>Running from source on Windows.</b> Install Python 3.12 or newer, then double-click <code>Pomona.bat</code>. The first run creates a private environment in <code>%LOCALAPPDATA%\Pomona\venv</code>. <code>install_shortcuts.bat</code> adds Desktop, Start menu and Send to shortcuts.</li>
+<li><b>Running from source on Windows.</b> Install Python 3.14 or newer, then double-click <code>Pomona.bat</code>. The first run creates a private environment in <code>%LOCALAPPDATA%\Pomona\venv</code>. <code>install_shortcuts.bat</code> adds Desktop, Start menu and Send to shortcuts.</li>
 </ul>
 
 <h2 id="checks">The checks every change must pass</h2>
@@ -218,7 +218,7 @@ python tools/privacy_scan.py                <span class="c"># nothing personal i
 python tools/check_code.py                  <span class="c"># undefined names and similar mistakes (pyflakes)</span>
 python -m ruff check pomona tools tests     <span class="c"># the lint rules in pyproject.toml</span>
 python -m ruff format --check pomona tools tests
-python -m mypy                              <span class="c"># strict on pomona/core, the default checks on the rest</span>
+python -m mypy                              <span class="c"># strict on pomona/core, explicit and cleanup; the default checks on the rest</span>
 python -m bandit -c pyproject.toml -r pomona -q
 python -m pytest -q --cov=pomona --cov-branch --cov-report=term   <span class="c"># the coverage gate is in pyproject.toml</span></code></pre>
 <div class="tablewrap"><table class="kv">
@@ -227,12 +227,12 @@ python -m pytest -q --cov=pomona --cov-branch --cov-report=term   <span class="c
 <tr><td>Privacy scan</td><td>anything personal in the repo (<a href="#privacy">Privacy</a> below)</td></tr>
 <tr><td>Code check</td><td>undefined names and similar mistakes (pyflakes)</td></tr>
 <tr><td>Ruff, ruff format</td><td>the lint rules in <code>pyproject.toml</code>, and the code as <code>ruff format</code> writes it</td></tr>
-<tr><td>mypy</td><td>types: strict on <code>pomona/core</code>, the default checks on the rest (settings in <code>pyproject.toml</code>)</td></tr>
+<tr><td>mypy</td><td>types: strict on <code>pomona/core</code>, <code>pomona/explicit</code> and <code>pomona/cleanup</code>, the default checks on the rest (settings in <code>pyproject.toml</code>)</td></tr>
 <tr><td>bandit</td><td>the security lint (each skip is explained in <code>pyproject.toml</code>)</td></tr>
 <tr><td>pytest</td><td>the suite, with the coverage gate</td></tr>
 </tbody>
 </table></div>
-<p>CI also runs pip-audit on <code>requirements-lock.txt</code>, the tests on Windows and Linux with Python 3.12 and 3.13, the Windows build from the lock file with the built exe's selfcheck, and CodeQL (on <code>stage</code>, <code>main</code> and pull requests).</p>
+<p>CI also runs pip-audit on <code>requirements-lock.txt</code>, the tests on Windows and Linux with Python 3.14 and 3.15, the Windows build from the lock file with the built exe's selfcheck (a hang prints where it hung, and a startup error prints <code>app.log</code>), and CodeQL (on <code>stage</code>, <code>main</code> and pull requests).</p>
 <h3 id="lint">What the lint rules ask of new code</h3>
 <p>The reasons are in <code>pyproject.toml</code>.</p>
 <ul>

@@ -19,7 +19,10 @@ log = logging.getLogger(__name__)
 # Every kind of job there is (contract C4): the device queue takes DEVICE_KINDS, previews take LOCAL_KINDS,
 # and anything else is refused on submit and skipped when an old queue.json is read back.
 DEVICE_KINDS = frozenset({"refresh", "send", "replace", "remove", "renumber", "fix_covers", "flag_explicit"})
-LOCAL_KINDS = frozenset({"preview", "audit"})
+LOCAL_KINDS = frozenset({"preview", "audit", "explicit_scan", "explicit_clean"})
+# Local kinds that can run for minutes (the explicit-content pipeline's audio work): one at a time on a thread of their
+# own, so previews never wait behind them, and cancellable while they run.
+SLOW_LOCAL_KINDS = frozenset({"explicit_scan", "explicit_clean"})
 KEEP_FINISHED = 200  # finished jobs kept in memory (their reports stay on disk)
 
 PENDING = ("queued", "waiting")
@@ -44,7 +47,7 @@ def new_uid() -> str:
     return f"{jobs.stamp()}_{secrets.token_hex(3)}"
 
 
-def tag_backup_dir(job: "Job") -> Path:
+def tag_backup_dir(job: Job) -> Path:
     return config.REPORTS / "tag_backups" / job.uid
 
 
@@ -52,8 +55,10 @@ def _songs_in(kind: str, params: JSONObject | None) -> int:
     """A first count of the songs a job covers, before it has read anything."""
     p = params or {}
     try:
-        if kind in ("preview", "send"):
+        if kind in ("preview", "send", "explicit_scan"):
             return len(p["files"]) if p.get("files") else len(list(Path(p["folder"]).glob("*.mp3")))
+        if kind == "explicit_clean":
+            return len(p.get("tracks") or [])
         if kind == "remove":
             return len(p.get("ids") or [])
         if kind == "replace":
@@ -96,7 +101,7 @@ class Job:
         if self.listener:
             self.listener(self, line)
 
-    listener: "Callable[[Job, str], object] | None" = None  # told every line (the inbox's reports)
+    listener: Callable[[Job, str], object] | None = None  # told every line (the inbox's reports)
 
     def view(self, full: bool = False) -> JobView:
         v: JobView = {

@@ -271,6 +271,15 @@ class AlbumPlan(TypedDict):
     partial: NotRequired[int]  # a selection: how many songs it has (jobs.album.plan_against)
 
 
+class Concern(TypedDict):
+    """Something about an import that needs the owner before it is sent (jobs.concerns): what kind of thing it is,
+    a short reason the window shows, and the song it is about, if it is about one."""
+
+    code: str  # failed, not_ready, explicit, lyrics, flag, split, duplicate_numbers, check
+    reason: str
+    song: NotRequired[int]  # its track number
+
+
 # ---- Apple's catalogue -----------------------------------------------------------------------------------------------
 class CatalogQuery(TypedDict):
     """A numbered local track, as the catalogue matches it to Apple's songs (by title, length and number)."""
@@ -344,6 +353,28 @@ class CatalogResult(TypedDict):
     missing: NotRequired[list[str]]  # Apple's songs not in the folder ("05. Title")
 
 
+class CatalogSong(TypedDict):
+    """The original of one song in Apple's catalogue (catalog.lookup_song, for the explicit pipeline's S1)."""
+
+    track_id: int | None
+    collection_id: int | None
+    title: str | None  # in the house style
+    artist: str | None
+    album: str | None
+    explicitness: str | None  # Apple's trackExplicitness: explicit, cleaned or notExplicit
+    clean_edition: bool  # Apple sells a cleaned edition of it too
+    duration: float | None
+    artwork600: str | None
+
+
+class CatalogSongResult(TypedDict):
+    """catalog.lookup_song: ok False with a reason when no song matched (or the network failed)."""
+
+    ok: bool
+    reason: str | None
+    song: NotRequired[CatalogSong]
+
+
 # ---- the lyrics screen ---------------------------------------------------------------------------------------------
 class LyricsCounts(TypedDict):
     """lyricscheck.scan: counts of strong and mild words and their labels. Never the words or the lyrics."""
@@ -369,6 +400,16 @@ class LyricsResult(LyricsCounts):
     found: bool
     instrumental: bool
     match: LyricsMatch | None
+    error: NotRequired[str]
+
+
+class LyricLines(TypedDict):
+    """lyricscheck.lines: the published lyrics' lines, for the explicit pipeline to count and align in memory. Never
+    cached, stored, shown or logged. error: the lookup failed."""
+
+    found: bool
+    instrumental: bool
+    lines: list[str]
     error: NotRequired[str]
 
 
@@ -437,7 +478,7 @@ class JobView(TypedDict):
     kind: str
     title: str
     state: str  # queued, waiting, running, done, failed, cancelled
-    verdict: str | None  # PASS, CHECK, READY
+    verdict: str | None  # PASS, CHECK, READY, or REVIEW (an import stopped before sending: it needs the owner)
     error: str | None
     created: float
     started: float | None

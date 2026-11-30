@@ -8,7 +8,7 @@ dynamic = ["version"]
 description = "Pomona Music Sync: load MP3 albums onto an iPod touch's own Music app without iTunes, in one pass, with your tags cleaned first."
 readme = "README.md"
 license = "GPL-3.0-only"
-requires-python = ">=3.12"
+requires-python = ">=3.14"
 dependencies = [
   "pymobiledevice3>=4.14",
   "mutagen>=1.47",
@@ -19,8 +19,8 @@ dependencies = [
 classifiers = [
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3 :: Only",
-  "Programming Language :: Python :: 3.12",
-  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
   "Operating System :: Microsoft :: Windows",
   "Topic :: Multimedia :: Sound/Audio",
 ]
@@ -58,7 +58,7 @@ fail_under = 85
 skip_empty = true
 
 [tool.ruff]
-target-version = "py312"
+target-version = "py314"
 line-length = 120          # ruff format wraps to this; E501 holds the rest to it too
 # Where first-party modules live, for import sorting: the app, the test helpers (sim, conftest), the tools' own modules.
 src = [".", "tests", "tools"]
@@ -74,7 +74,7 @@ select = [
   "F",       # pyflakes: undefined names, unused imports and variables
   "B",       # bugbear: likely bugs and design problems
   "I",       # import sorting
-  "UP",      # pyupgrade: the Python 3.12 spelling of things
+  "UP",      # pyupgrade: the Python 3.14 spelling of things
   "RUF",     # ruff's own rules (implicit Optional, unused noqa and unpacked names, ambiguous characters)
   "SIM",     # simpler spellings of the same thing
   "PLE", "PLW",  # pylint errors and warnings
@@ -102,9 +102,10 @@ max-complexity = 15
 "tests/test_grappa.py" = ["E501"]
 
 [tool.mypy]
-# The type check CI runs as `python -m mypy` from the repo root: strict on the engine (pomona.core), mypy's default
-# checks on the rest of the app. The shapes that cross modules are TypedDicts in pomona/core/models.py.
-python_version = "3.12"
+# The type check CI runs as `python -m mypy` from the repo root: strict on the engine (pomona.core), the
+# explicit-content pipeline (pomona.explicit) and the cleanup tools (pomona.cleanup), mypy's default checks on the
+# rest of the app. The shapes that cross modules are TypedDicts in pomona/core/models.py.
+python_version = "3.14"
 files = ["pomona"]
 warn_unused_configs = true
 warn_redundant_casts = true
@@ -114,8 +115,9 @@ warn_unused_ignores = true
 untyped_calls_exclude = ["mutagen"]
 
 [[tool.mypy.overrides]]
-# pomona.core: mypy --strict, flag by flag (a per-module "strict = true" would switch it on everywhere)
-module = ["pomona.core", "pomona.core.*"]
+# pomona.core, pomona.explicit (the explicit-content pipeline) and pomona.cleanup (the cleanup tools): mypy --strict,
+# flag by flag (a per-module "strict = true" would switch it on everywhere)
+module = ["pomona.core", "pomona.core.*", "pomona.explicit", "pomona.explicit.*", "pomona.cleanup", "pomona.cleanup.*"]
 disallow_any_generics = true
 disallow_subclassing_any = true
 disallow_untyped_calls = true
@@ -154,7 +156,9 @@ skips = [
            # the updater checks against the release's SHA-256 (integrity only, review U1; WP17 adds a signature)
   "B311",  # random in core/atcsync.py: new database ids and file names on the iPod, not secrets
   "B404",  # importing subprocess: every call passes an argument list, never a shell string
-  "B603",  # subprocess without a shell (4): fixed programs (tasklist, explorer, Edge) and the downloaded installer,
-           # whose trust is the updater's check above, not the call
+  "B603",  # subprocess without a shell (5): fixed programs (tasklist, explorer, Edge), the downloaded installer,
+           # whose trust is the updater's check above, not the call, and the explicit-content audio worker
+           # (pomona/explicit/worker.py): the Python and script the user names in Settings, checked to be a python
+           # executable and a .py file, with the request on stdin and never a shell
   "B607",  # tasklist and explorer by name: Windows system tools; whoever controls PATH controls the user already
 ]

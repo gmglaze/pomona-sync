@@ -23,13 +23,28 @@ def _raw(port, method, path, body=b"", headers=None):
 
 
 POST_KINDS = sorted(server.POST_ROUTES)
-GET_PATHS = [*sorted(server.GET_ROUTES), "/api/art/tok", "/api/jobs/1"]
+GET_PATHS = [
+    *sorted(server.GET_ROUTES),
+    "/api/art/tok",
+    "/api/jobs/1",
+    "/api/imports/20261129_101500_a1b2c3",
+    f"/api/explicit/probe/{'a' * 64}/c1_mute_0.mp3",
+]
 
 
 def test_the_tables_hold_the_routes_the_window_uses():
     assert set(server.API_JOB_KINDS) <= set(server.POST_ROUTES)
-    assert {"settings", "cancel", "update", "resolve", "pick", "open", "reveal"} <= set(server.POST_ROUTES)
-    assert set(server.GET_ROUTES) == {"/api/status", "/api/library", "/api/settings", "/api/jobs"}
+    assert {"settings", "cancel", "update", "resolve", "pick", "open", "reveal", "dismiss"} <= set(server.POST_ROUTES)
+    assert {"explicit_decide", "explicit_ping"} <= set(server.POST_ROUTES)
+    assert set(server.GET_ROUTES) == {
+        "/api/status",
+        "/api/library",
+        "/api/settings",
+        "/api/jobs",
+        "/api/imports",
+        "/api/cleanup",
+        "/api/explicit",
+    }
     assert set(server.PROGRAMS_ONLY) == {"open"}
 
 
@@ -70,9 +85,14 @@ def test_a_programs_only_route_refuses_any_origin_after_reading_the_body(api):
 
 def test_api_get_answers_none_for_a_path_it_does_not_have(api):
     app, _port, _req = api
-    for path in ("/api/nothing", "/api/jobs/x", "/api/jobs/1/", "/api/status/", "/api/"):
+    for path in ("/api/nothing", "/api/jobs/x", "/api/jobs/1/", "/api/status/", "/api/", "/api/imports/../x"):
         assert server._api_get(app, path, {}) is None, path
+    for path in ("/api/imports/1", "/api/imports/20261129_101500_a1b2c3/", "/api/imports/20261129_101500_A1B2C3"):
+        assert server._api_get(app, path, {}) is None, path  # an import is named by its job's uid alone
     assert server._api_get(app, "/api/jobs/424242", {}) == server.Reply(404, {"error": "no such job"})
+    assert server._api_get(app, "/api/imports/20261129_101500_a1b2c3", {}) == server.Reply(
+        404, {"error": "no such import"}
+    )
     assert server._api_get(app, "/api/art/none", {"s": ["50"]}) == server.Reply(404, {"error": "no cover"})
     with pytest.raises(ValueError):
         server._api_get(app, "/api/art/none", {"s": ["big"]})  # the handler answers 500
