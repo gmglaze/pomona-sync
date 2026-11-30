@@ -15,5 +15,5 @@ class Refresh(DeviceJob):
             f"{st['empty_album_records']} empty album records"
         )
         self.job.verdict = "PASS"
-        self.manager.db_stamp = await db_stamp(ip.afc)
+        self.manager.db_stamp, self.manager.db_stamp_of = await db_stamp(ip.afc), ip.serial
         return {"stats": st}

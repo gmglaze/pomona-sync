@@ -6,6 +6,11 @@ to whichever is plugged in. The first iPod Pomona opens a session with becomes t
 into Settings (main_device, main_device_name). Any other iPod is left alone: never opened (opening an iPod this PC
 isn't paired with would make it ask "Trust this computer?"), never read, never written, and the window says so.
 Settings can forget the main iPod, and the next iPod plugged in on its own becomes the main one.
+
+With Settings' wifi_sync on, the main iPod can also be reached over Wi-Fi when it isn't plugged in (reachable): Apple's
+device service lists an iPod that allows Wi-Fi sync a second time, with the connection type "Network". Only the main
+iPod is ever reached that way: another iPod on the network isn't listed for Pomona at all, and a new main iPod is
+always the one plugged in on its own. USB is used whenever the cable is in, being about six times faster.
 """
 
 from __future__ import annotations
@@ -50,6 +55,26 @@ def choose(usb: Sequence[Any], udid: str = "", name: str = "") -> Choice:
     return Choice(
         None, len(usb), "More than one iPod is plugged in. Plug in only the one Pomona should use, the first time."
     )
+
+
+def is_usb(device: Any) -> bool:
+    return str(device.connection_type).upper().startswith("USB")
+
+
+def via(device: Any) -> str:
+    """How a listed device is reached: "USB" or "Wi-Fi"."""
+    return "USB" if is_usb(device) else "Wi-Fi"
+
+
+def reachable(devices: Sequence[Any], wifi: bool | None = None) -> list[Any]:
+    """The listed devices Pomona may use: those on USB, and the main iPod over Wi-Fi when wifi (default: Settings'
+    wifi_sync) allows it and it isn't plugged in."""
+    usb = [d for d in devices if is_usb(d)]
+    udid = main()[0]
+    allowed = bool(config.settings().get("wifi_sync")) if wifi is None else wifi
+    if not allowed or not udid or any(d.serial == udid for d in usb):
+        return usb
+    return usb + [d for d in devices if d.serial == udid and not is_usb(d)][:1]
 
 
 def choose_now(usb: Sequence[Any]) -> Choice:

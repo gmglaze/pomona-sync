@@ -118,6 +118,7 @@ class FakeIpod:
     def __init__(self, bdir: Path, log: Log = print) -> None:
         self.bdir, self.log = Path(bdir), log
         self._sim = None
+        self.serial, self.via = "FAKE-IPOD-BACKUP", "USB"  # as Ipod's
 
     async def __aenter__(self):
         from .jobs import latest_backup

@@ -66,7 +66,7 @@ class FakeLockdown:
         return {}
 
     async def start_lockdown_service(self, name: str, *a, **k):
-        if not self.dev.plugged:
+        if not self.dev.connected():
             raise ConnectionError("the simulated iPod was unplugged")
         if name != "com.apple.atc":
             raise ConnectionError(f"the simulated iPod has no service {name}")
@@ -405,6 +405,10 @@ class SimDevice:
     # ---- the connection points Pomona uses ------------------------------------------------------------------------
     def _listed_on_wifi(self) -> bool:
         return self.wifi_sync and self.on_wifi and self.wifi_listed_after <= 0
+
+    def connected(self) -> bool:
+        """Reachable at all: by the cable, or over Wi-Fi (a session's services fail once neither holds)."""
+        return self.plugged or self._listed_on_wifi()
 
     async def list_devices(self, *a, **k) -> list:
         found = ([MuxDevice(self.serial)] if self.plugged else []) + [MuxDevice(s) for s in self.others]

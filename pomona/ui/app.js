@@ -106,7 +106,7 @@ function renderDevice() {
   const used = sp.total ? Math.round(100 * (sp.total - sp.free) / sp.total) : null;
   $("#device").innerHTML = `
     <div class="row"><span class="dot ${d.connected ? (st.itunes_running ? "warn" : "on") : ""}"></span><b>${esc(name)}</b></div>
-    <div class="meta">${d.connected ? "Connected by USB" : "Not connected"}${dev.ProductVersion ? " · iOS " + esc(dev.ProductVersion) : ""}${st.fake ? " · test mode" : ""}</div>
+    <div class="meta">${d.connected ? (d.via === "Wi-Fi" ? "Connected over Wi-Fi" : "Connected by USB") : "Not connected"}${dev.ProductVersion ? " · iOS " + esc(dev.ProductVersion) : ""}${st.fake ? " · test mode" : ""}</div>
     ${used !== null ? `<div class="bar"><span style="width:${used}%"></span></div><div class="meta">${gb(sp.free)} free of ${gb(sp.total)}</div>` : ""}
     ${warn}${unplugLine(st, d)}`;
   icons($("#device"));
@@ -612,6 +612,7 @@ async function openSettings() {
     <div class="set-row"><span>Check the iPod for changes<small>Re-reads the library only when the iPod's database changed (songs deleted or played on the iPod).</small></span>
       <select id="s-ar">${[[0, "Off"], [1, "Every minute"], [5, "Every 5 minutes"], [15, "Every 15 minutes"]].map(([v, l]) => `<option value="${v}" ${+st.auto_refresh_minutes === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
     <div class="set-row"><span>Main iPod<small id="s-main-line">${mainLine(st)}</small></span><button id="s-forget" ${st.main_device ? "" : "disabled"}>Forget</button></div>
+    <label class="set-row"><span>Use Wi-Fi when the iPod isn't plugged in<small>Only the main iPod, when it allows Wi-Fi sync (iTunes' "Sync with this iPod over Wi-Fi") and is on the same network as this PC. About six times slower than the cable, which is used whenever it's in.</small></span><input type="checkbox" id="s-wifi" ${st.wifi_sync ? "checked" : ""}></label>
     <label class="set-row"><span>Import without review<small>Drops and Import go straight onto the iPod, unless something needs a look. Off: every import opens the review first.</small></span><input type="checkbox" id="s-imp" ${st.import_without_review !== false ? "checked" : ""}></label>
     <label class="set-row"><span>Show play counts<small>A Plays column in albums and songs, and "Most played" sorting.</small></span><input type="checkbox" id="s-plays" ${st.show_plays ? "checked" : ""}></label>
     ${tog("write_back", "Write cleaned tags back to my files", "After a verified send; the old tags are kept for an exact restore.")}
@@ -635,6 +636,7 @@ async function openSettings() {
     $$(".sw", m).forEach(x => x.onclick = async () => { $$(".sw", m).forEach(y => y.classList.remove("on")); x.classList.add("on");
       document.documentElement.dataset.theme = x.dataset.k; await api("settings", {settings: {theme: x.dataset.k}}); });
     $("#s-ar", m).onchange = e => api("settings", {settings: {auto_refresh_minutes: +e.target.value}});
+    $("#s-wifi", m).onchange = e => api("settings", {settings: {wifi_sync: e.target.checked}});
     $("#s-forget", m).onclick = async e => {     // two clicks: the first asks, the second forgets
       const b = e.currentTarget;
       if (!b.classList.contains("armed")) { b.classList.add("armed", "danger"); b.textContent = "Forget it?"; return; }

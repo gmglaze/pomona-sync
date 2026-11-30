@@ -33,7 +33,7 @@ def test_a_second_drop_fails_the_job_saying_why(sim_ipod, monkeypatch):
     monkeypatch.setattr(manager_mod.time, "sleep", lambda s: None)
     sim_ipod.unplug()
     j = m.run_now(jobs.Job("refresh", "Read", {}))
-    assert j.state == "failed" and "DeviceGone" in j.error and "found 0" in j.error
+    assert j.state == "failed" and j.error == "DeviceGone: no iPod is connected"
 
 
 def test_a_pull_cut_short_leaves_no_copy_that_looks_whole_and_closes_the_connection(sim_ipod, monkeypatch, tmp_path):

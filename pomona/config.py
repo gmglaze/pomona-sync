@@ -147,6 +147,7 @@ DEFAULTS: JSONObject = {  # settings.json without the user's changes
     "explicit_ffmpeg": "",  # the folder with ffmpeg and ffprobe; empty: the ones on PATH
     "main_device": "",  # the main iPod's UDID: the only iPod Pomona reads or writes (devices/main.py)
     "main_device_name": "",  # its name, for the window
+    "wifi_sync": False,  # reach the main iPod over Wi-Fi when it isn't plugged in (devices/main.reachable)
 }
 
 
@@ -193,7 +194,7 @@ def _check_setting(k: str, v: object) -> object:
         if v not in THEMES:
             raise ValueError(f"must be one of {', '.join(THEMES)}")
         return v
-    if k in ("show_plays", "automation_inbox", "import_without_review", "explicit_scan"):
+    if k in ("show_plays", "automation_inbox", "import_without_review", "explicit_scan", "wifi_sync"):
         if not isinstance(v, bool):
             raise ValueError("must be true or false")
         return v

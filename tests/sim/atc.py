@@ -84,7 +84,7 @@ class FakeAtc:
 
     # ---- the socket ---------------------------------------------------------------------------------------------
     async def sendall(self, data: bytes):
-        if not self.dev.plugged:
+        if not self.dev.connected():
             raise ConnectionResetError("the simulated iPod was unplugged")
         self._in += data
         while len(self._in) >= 4:

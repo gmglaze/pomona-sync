@@ -11,6 +11,7 @@ import threading
 import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
+from typing import Any
 
 from .. import config, jobs, library
 from ..core import fsutil
@@ -29,6 +30,7 @@ class Manager:
     snapshot: LibrarySnapshot | None  # the iPod's library as last read
     device: dict[str, object]  # connected, name, checked, error (and count): what the window shows
     db_stamp: list[tuple[object, str] | None]  # the database files' size and time at the last refresh
+    db_stamp_of: str  # the UDID of the iPod that refresh read
 
     def __init__(
         self,
@@ -290,20 +292,20 @@ class Manager:
             from pymobiledevice3.lockdown import create_using_usbmux
             from pymobiledevice3.services.afc import AfcService
 
-            usb = [x for x in await usbmux.list_devices() if str(x.connection_type).upper().startswith("USB")]
-            pick = main_device.choose_now(usb)
+            pick = main_device.choose_now(main_device.reachable(await usbmux.list_devices()))
             if pick.device is None:
                 return None
-            ld = await create_using_usbmux(serial=pick.device.serial, autopair=False, connection_type="USB")
+            serial, kind = pick.device.serial, str(pick.device.connection_type)
+            ld = await create_using_usbmux(serial=serial, autopair=False, connection_type=kind)
             async with AfcService(ld) as afc:
-                return await pipeline.db_stamp(afc)
+                return serial, await pipeline.db_stamp(afc)
 
         try:
             now = asyncio.run(probe())
         except Exception as e:  # noqa: BLE001 - the device service fails in many ways (unplugged, locked, busy); this check is skipped
             log.debug("light check skipped: %s: %s", type(e).__name__, e)
             return False
-        if now and now != getattr(self, "db_stamp", None):
+        if now and now != (getattr(self, "db_stamp_of", ""), getattr(self, "db_stamp", None)):
             self.submit(jobs.Job("refresh", "Read the iPod's library (it changed)", {"auto": True}))
             return True
         return False
@@ -322,13 +324,17 @@ class Manager:
         async def probe():
             from pymobiledevice3 import usbmux
 
-            return [x for x in await usbmux.list_devices() if str(x.connection_type).upper().startswith("USB")]
+            return main_device.reachable(await usbmux.list_devices())
 
         try:
-            usb = asyncio.run(probe())
-            pick = main_device.choose_now(usb)  # only the main iPod counts: any other is left alone (devices/main.py)
+            found = asyncio.run(probe())
+            pick = main_device.choose_now(found)  # only the main iPod counts: any other is left alone (devices/main.py)
             self.device.update(
-                connected=pick.device is not None, count=len(usb), others=pick.others, error=pick.why or None
+                connected=pick.device is not None,
+                via=main_device.via(pick.device) if pick.device is not None else None,
+                count=len(found),
+                others=pick.others,
+                error=pick.why or None,
             )
             if pick.device is not None:  # the main iPod's name; before there is one, the name last read
                 self.device["name"] = main_device.main()[1] or (self.snapshot or {}).get("device", {}).get("DeviceName")
@@ -342,20 +348,30 @@ class Manager:
 
     def watch(self, every: float = 3.0, auto_refresh: bool = True) -> None:
         def loop() -> None:
-            was: object = False  # connected at the last poll
-            last_check = time.time()
+            state: dict[str, Any] = {"was": False, "last_check": time.time()}
             while True:
-                if not self.busy.locked():
-                    d = self.poll_device()
-                    idle = not any(j.state in jobs.ACTIVE and j.device for j in self.list_jobs())
-                    if d["connected"] and not was and auto_refresh and idle:
-                        self.submit(jobs.Job("refresh", "Read the iPod's library", {}))
-                        last_check = time.time()
-                    mins = float(config.settings().get("auto_refresh_minutes", 5) or 0)
-                    if d["connected"] and was and idle and mins > 0 and time.time() - last_check > mins * 60:
-                        last_check = time.time()
-                        self.light_check()
-                    was = d["connected"]
+                self.watch_step(state, auto_refresh)
                 time.sleep(every)
 
         threading.Thread(target=loop, daemon=True, name="watch").start()
+
+    def watch_step(self, state: dict[str, Any], auto_refresh: bool = True) -> None:
+        """One look by the watcher. state: was (connected at the last look) and last_check (time). When the iPod
+        connects, its library is read; when it comes back after this run has read it (the cable plugged in again, or
+        the iPod back on Wi-Fi after sleeping), only if it changed. Every auto_refresh_minutes while connected, the
+        light check."""
+        if self.busy.locked():
+            return
+        d = self.poll_device()
+        idle = not any(j.state in jobs.ACTIVE and j.device for j in self.list_jobs())
+        if d["connected"] and not state["was"] and auto_refresh and idle:
+            if getattr(self, "db_stamp", None) is not None:
+                self.light_check()
+            else:
+                self.submit(jobs.Job("refresh", "Read the iPod's library", {}))
+            state["last_check"] = time.time()
+        mins = float(config.settings().get("auto_refresh_minutes", 5) or 0)
+        if d["connected"] and state["was"] and idle and mins > 0 and time.time() - state["last_check"] > mins * 60:
+            state["last_check"] = time.time()
+            self.light_check()
+        state["was"] = d["connected"]

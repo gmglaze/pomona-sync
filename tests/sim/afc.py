@@ -139,7 +139,7 @@ class FakeAfc:
         if self.closed:
             raise ConnectionError("AFC connection to the simulated iPod is closed")
         self.tree.log.append((op, norm(path)))
-        if not self.dev.plugged:
+        if not self.dev.connected():
             raise ConnectionError("the simulated iPod was unplugged")
 
     async def get_file_contents(self, filename: str) -> bytes:

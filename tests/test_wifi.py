@@ -70,7 +70,7 @@ def test_looking_only_reads_the_setting_and_touches_nothing(sim_ipod):
     assert j.state == "done" and j.verdict == "PASS", j.error
     found = j.result["wifi"]
     assert (found["before"], found["now"]) == (False, False) and sim_ipod.wifi_sync is False
-    assert found["usb_read"]["bytes"] > 0 and "Network" not in sim_ipod.via
+    assert found["session_read"]["bytes"] > 0 and "Network" not in sim_ipod.via
     assert "Wi-Fi sync is off on the iPod" in j.log[-1]
 
 
@@ -88,7 +88,7 @@ def test_turning_it_on_reaches_the_ipod_over_wifi_and_times_a_read(sim_ipod, mon
     assert j.state == "done" and j.verdict == "PASS", j.error
     found = j.result["wifi"]
     assert (found["before"], found["now"], found["waited"]) == (False, True, 0.0) and sim_ipod.wifi_sync is True
-    assert found["wifi"]["name"] == sim_ipod.name and found["wifi"]["read"]["bytes"] == found["usb_read"]["bytes"]
+    assert found["wifi"]["name"] == sim_ipod.name and found["wifi"]["read"]["bytes"] == found["session_read"]["bytes"]
     assert [via for via, _ in opened] == ["USB", "Network"] and all(ld.closed for _, ld in opened[1:])
     assert any("Wi-Fi sync turned on on the iPod" in line for line in j.log)
     assert "Wi-Fi sync is on (turned on now); reached over Wi-Fi in" in j.log[-1] and "MB/s over USB" in j.log[-1]

@@ -111,12 +111,16 @@ def summary(found: dict[str, Any]) -> str:
     if not found["now"]:
         return "Wi-Fi sync is off on the iPod" + (" (turned off now)" if found["before"] else "")
     lead = "Wi-Fi sync is on" + (" (turned on now)" if not found["before"] else "")
+    s = found["session_read"]
+    if found.get("via") == "Wi-Fi":
+        size = f"{s['bytes'] / 1e6:.1f} MB"
+        return f"{lead}; this session is over Wi-Fi: the library database ({size}) read at {s['mb_per_s']} MB/s"
     if found.get("waited") is None:
         return f"{lead}, but the iPod wasn't reached over Wi-Fi"
     if "error" in found:
         return f"{lead}; the iPod is listed over Wi-Fi but couldn't be opened: {found['error']}"
-    w, u = found["wifi"]["read"], found["usb_read"]
+    w = found["wifi"]["read"]
     return (
         f"{lead}; reached over Wi-Fi in {found['wifi']['connect_seconds']} s: the library database "
-        f"({w['bytes'] / 1e6:.1f} MB) read at {w['mb_per_s']} MB/s over Wi-Fi, {u['mb_per_s']} MB/s over USB"
+        f"({w['bytes'] / 1e6:.1f} MB) read at {w['mb_per_s']} MB/s over Wi-Fi, {s['mb_per_s']} MB/s over USB"
     )
