@@ -237,7 +237,8 @@ def test_a_lock_in_uvs_layout_is_read():
 def test_a_program_runs_with_its_lines_relayed_and_its_code_returned():
     seen = []
     code = "import sys; print('one'); print(); print('two', file=sys.stderr); sys.exit(3)"
-    ran = seams.run([sys.executable, "-c", code], timeout=60, cancelled=lambda: False, on_line=seen.append)
+    # -u: a child's stdout is block-buffered into a pipe, so without it "two" (stderr) can arrive before "one"
+    ran = seams.run([sys.executable, "-u", "-c", code], timeout=60, cancelled=lambda: False, on_line=seen.append)
     assert ran.code == 3 and ran.lines == ["one", "two"] and seen == ["one", "two"]
 
 

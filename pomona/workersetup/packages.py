@@ -36,7 +36,8 @@ def installed_lock(lay: layout.Layout) -> str | None:
 def pip_args(lay: layout.Layout) -> list[str]:
     return [
         str(lay.venv_python),
-        "-I",
+        "-I",  # isolated: no PYTHON* variables, so PYTHONUNBUFFERED doesn't reach it either
+        "-u",  # unbuffered, so pip's lines reach Activity as they happen and in order
         "-m",
         "pip",
         "install",

@@ -63,7 +63,7 @@ class FakeRun:
                 return seams.Ran(self.venv_code, ["Error: venv said no"])
             self.add_python(self.lay.venv_python)
             return seams.Ran(0, [])
-        if argv[1:4] == ["-I", "-m", "pip"]:
+        if argv[1:5] == ["-I", "-u", "-m", "pip"]:
             if self.pip_cache:
                 (self.lay.cache / "pip").mkdir(parents=True, exist_ok=True)  # pip's downloads, as it would keep them
             for line in self.pip_lines:
@@ -85,7 +85,7 @@ class FakeRun:
         test = {
             "probe": lambda a: a[1:3] == ["-I", "-c"],
             "venv": lambda a: a[1:4] == ["-I", "-m", "venv"],
-            "pip": lambda a: a[1:4] == ["-I", "-m", "pip"],
+            "pip": lambda a: a[1:5] == ["-I", "-u", "-m", "pip"],
             "manager": lambda a: a[1:2] == ["install"],
         }[what]
         return [a for a in self.calls if test(a)]
