@@ -160,7 +160,7 @@ def test_the_users_own_worker_settings_are_left_unless_they_agreed(rig, tmp_path
 
 def test_settings_changed_to_the_users_own_while_it_ran_are_left_too(rig, tmp_path):
     theirs = _their_worker(tmp_path)
-    rig.run.on_call = lambda argv: config.save_settings(theirs) if argv[1:4] == ["-I", "-m", "pip"] else None
+    rig.run.on_call = lambda argv: config.save_settings(theirs) if argv[1:5] == ["-I", "-u", "-m", "pip"] else None
     out = workersetup.run(rig.ctx())  # started with empty settings
     assert (
         out.result["settings"] == "left as they were"
@@ -257,7 +257,7 @@ def test_a_running_setup_job_can_be_cancelled(manager, rig):
     at_pip = threading.Event()
 
     def hold(argv):
-        if argv[1:4] == ["-I", "-m", "pip"]:
+        if argv[1:5] == ["-I", "-u", "-m", "pip"]:
             at_pip.set()
             t0 = time.monotonic()
             while not j.cancelled and time.monotonic() - t0 < 20:

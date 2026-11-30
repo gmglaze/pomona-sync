@@ -277,7 +277,7 @@ def test_the_environment_is_made_and_the_lock_installed_with_every_check_on(lay,
     [venv] = run.ran("venv")
     assert venv == [str(tmp_path / "base" / "python.exe"), "-I", "-m", "venv", str(lay.venv)]
     [pip] = run.ran("pip")
-    assert pip[0] == str(lay.venv_python) and pip[4] == "install"
+    assert pip[0] == str(lay.venv_python) and pip[1:6] == ["-I", "-u", "-m", "pip", "install"]
     for flag in ("--isolated", "--require-hashes", "--no-input", "--disable-pip-version-check"):
         assert flag in pip, flag
     opt = {
