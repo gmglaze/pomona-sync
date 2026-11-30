@@ -60,7 +60,12 @@ class Entry(TypedDict):
 
 
 def report_path(uid: str) -> Path:
-    return config.REPORTS / f"send_{uid}.json"
+    return fsutil.within(config.REPORTS, f"send_{uid}.json")
+
+
+def backups_dir(uid: str) -> Path:
+    """Where a send's old tags went (contract C3)."""
+    return fsutil.within(config.REPORTS, "tag_backups", uid)
 
 
 def _plan(result: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -208,7 +213,7 @@ def _view(manager: jobs.Manager, uid: str) -> tuple[dict[str, Any] | None, int |
 
 def _manifest(uid: str) -> dict[str, str]:
     """Where each file's old tags went (contract C3): the source's name -> its .tagbak, from the job's manifest."""
-    d = config.REPORTS / "tag_backups" / uid
+    d = backups_dir(uid)
     m = _read(d / "manifest.json") or {}
     return {Path(e["source"]).name: str(d / e["tagbak"]) for e in m.get("files") or [] if e.get("source")}
 
@@ -251,7 +256,7 @@ def detail(manager: jobs.Manager, uid: str) -> dict[str, Any] | None:
     if view is None:
         return None
     result = view.get("result") or {}
-    backups = config.REPORTS / "tag_backups" / uid
+    backups = backups_dir(uid)
     entry = next((e for e in _mark(_all(manager)) if e["uid"] == uid), None) or _mark([summary(uid, view, job_id)])[0]
     return {
         **entry,

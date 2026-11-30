@@ -18,6 +18,17 @@ RETRIES, RETRY_DELAY = 5, 0.2
 StrPath = str | os.PathLike[str]  # a path as a string or a Path
 
 
+def within(root: StrPath, *parts: str) -> Path:
+    """root joined with parts, refused (ValueError) unless the result stays inside root. For paths built from
+    values that came in a request (an import's id, a track's key, a probe's name): each is checked where it arrives
+    too, and this keeps every path builder safe on its own rather than trusting its callers."""
+    base = os.path.normpath(os.fspath(root))
+    full = os.path.normpath(os.path.join(base, *parts))
+    if not full.startswith(base + os.sep):
+        raise ValueError(f"{os.path.join(*parts) if parts else ''!r} is not a name inside {base}")
+    return Path(full)
+
+
 def _tmp_beside(path: Path) -> Path:
     return path.with_name(f".{path.name}.{os.getpid()}.tmp")
 
