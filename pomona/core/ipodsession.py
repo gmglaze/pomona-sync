@@ -12,7 +12,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, Self
 
-from . import plan
+from . import afcread, plan
 from .atcsync import AtcSession, DeviceGone, SyncError, itunescdb_info, library_id_from_prefs
 from .models import Afc, Asset, IpodDb, Lockdown, Log, Operation, SyncSummary
 
@@ -48,8 +48,8 @@ async def _read_whole(afc: Afc, f: str) -> bytes:
     """One file off the iPod, its size checked against the iPod's own count. A file that changed as it was read (a
     song played on the iPod meanwhile) is read once more before giving up."""
     for _ in (1, 2):
-        data = await afc.get_file_contents(f)
-        size = int((await afc.stat(f)).get("st_size", -1))
+        data = await afcread.read_file(afc, f)
+        size = int((await afc.stat(f)).get("st_size", -1))  # still the size it was read at: it didn't change meanwhile
         if size == len(data):
             return data
     raise SyncError(f"{f} read as {len(data)} bytes but the iPod counts {size}; try again")

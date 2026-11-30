@@ -14,7 +14,7 @@ import shutil
 import threading
 from pathlib import Path
 
-from .core import plan
+from .core import afcread, plan
 from .core.models import LibrarySnapshot
 from .devices import main as main_device
 from .devices import store
@@ -239,7 +239,7 @@ class ArtFetcher:
                     for base in ([self.base] if self.base else []) + [b for b in ART_BASES if b != self.base]:
                         p = f"{base}/{rel}"
                         if await self.afc.exists(p):
-                            data = await self.afc.get_file_contents(p)
+                            data = await afcread.read_file(self.afc, p)
                             self.base = base
                             out.write_bytes(_thumb(data))
                             return out

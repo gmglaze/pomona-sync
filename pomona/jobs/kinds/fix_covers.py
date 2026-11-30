@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from ... import config
-from ...core import catalog, cover, plan
+from ...core import afcread, catalog, cover, plan
 from ...core.atcsync import SyncError
 from ...core.models import Asset, CatalogQuery, IpodRow, Operation
 from ...devices import store
@@ -113,7 +113,7 @@ class FixCovers(DeviceJob):
             for base in ARTWORK:
                 p = f"{base}/{relk[str(d['art_token'])]}"
                 if await ip.afc.exists(p):
-                    return await ip.afc.get_file_contents(p), f"same song in '{d['album']}'"
+                    return await afcread.read_file(ip.afc, p), f"same song in '{d['album']}'"
         return None
 
     async def _from_apple(self, rows: list[IpodRow]) -> None:

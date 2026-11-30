@@ -467,6 +467,7 @@ ul.entries>li{margin:7px 0}
 <div class="tablewrap"><table class="kv">
 <thead><tr><th>Module</th><th>What it does</th></tr></thead>
 <tbody>
+<tr><td><code>afcread.py</code></td><td><code>read_file</code>: a whole file off the iPod in 1 MB pieces, asking again until it is all there (an iPod over Wi-Fi can answer a read short, and pymobiledevice3's <code>get_file_contents</code> takes a short answer as the whole piece)</td></tr>
 <tr><td><code>ipodsession.py</code></td><td><code>Ipod</code>: find the USB iPod (<code>_pick</code>: the only one; the app's subclass in <code>pomona/devices</code> picks the main iPod), pull its database files into a backup folder, check the anchor against iTunes' copy, run one signed session, pull a fresh copy afterwards (<code>reread</code>)</td></tr>
 <tr><td><code>atcsync.py</code></td><td><code>AtcSession</code>: the com.apple.atc sync session (framing, handshake, staging checks, the signed op file, the manifest checks, uploads, FileError 16); readers for iTunesCDB and iTunesPrefs; <code>SyncError</code></td></tr>
 <tr><td><code>grappa.py</code></td><td>the Grappa signature (<code>.cig</code>) of the operation file, from the iPod's Ready blob</td></tr>

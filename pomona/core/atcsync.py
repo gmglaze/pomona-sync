@@ -25,6 +25,7 @@ import zlib
 from pathlib import Path
 from typing import BinaryIO, Self, cast
 
+from . import afcread
 from .grappa import HOST_REQUEST, FixedHostSession
 from .models import Afc, Asset, CdbInfo, Lockdown, Log, Operation, Plist, ServiceConnection, SyncSummary
 
@@ -318,7 +319,7 @@ class AtcSession:
                         await self.afc.makedirs("Airlock/Media/Artwork")
                     ap = f"Airlock/Media/Artwork/{aid}"
                     await self.afc.set_file_contents(ap, art)
-                    if await self.afc.get_file_contents(ap) != art:
+                    if await afcread.read_file(self.afc, ap) != art:
                         raise SyncError(f"cover read-back mismatch for {aid}")
                     summary["art"].append({"id": aid, "bytes": len(art)})
                 if parts & 1:

@@ -9,6 +9,7 @@ import pytest
 
 from conftest import jpeg
 from pomona import library
+from sim.afc import PieceReads
 
 # ---- dates -----------------------------------------------------------------------------------------------------
 
@@ -104,8 +105,8 @@ def test_a_picture_that_wont_decode_is_kept_as_it_is():
 # ---- the cover fetcher -----------------------------------------------------------------------------------------
 
 
-class FakeAfc:
-    """The two AFC calls the fetcher makes, over an in-memory file tree. fail: how many reads raise first."""
+class FakeAfc(PieceReads):
+    """The AFC calls the fetcher makes, over an in-memory file tree. fail: how many reads raise first."""
 
     def __init__(self, files, fail=0, delay=0.0):
         self.files, self.fail, self.delay, self.reads = files, fail, delay, []
@@ -121,6 +122,9 @@ class FakeAfc:
             self.fail -= 1
             raise ConnectionError("cable pulled")
         return self.files[p]
+
+    async def stat(self, p):
+        return {"st_size": len(self.files[p])}
 
 
 @pytest.fixture

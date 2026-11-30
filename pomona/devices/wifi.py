@@ -17,6 +17,8 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
+from ..core import afcread
+
 DOMAIN, KEY = "com.apple.mobile.wireless_lockdown", "EnableWifiConnections"
 PROBE_FILE = "iTunes_Control/iTunes/MediaLibrary.sqlitedb"  # read over each connection to time it
 MAX_WAIT = 120  # seconds the check waits at most for the iPod to show up over Wi-Fi
@@ -84,7 +86,7 @@ async def wait_listed(
 async def timed_read(afc: Any, clock: Callable[[], float] = time.monotonic) -> dict[str, Any]:
     """Read the library database once and say how long it took."""
     t = clock()
-    data = await afc.get_file_contents(PROBE_FILE)
+    data = await afcread.read_file(afc, PROBE_FILE)
     took = max(clock() - t, 1e-6)
     return {"bytes": len(data), "seconds": round(took, 2), "mb_per_s": round(len(data) / 1e6 / took, 2)}
 

@@ -215,3 +215,40 @@ def test_the_light_check_runs_every_few_minutes_while_connected(on_wifi, monkeyp
 def test_the_window_says_how_the_ipod_is_connected_and_settings_offer_the_switch(api):
     js = api[2]("/static/app.js")[2]
     assert "Connected over Wi-Fi" in js and 'id="s-wifi"' in js and "wifi_sync: e.target.checked" in js
+
+
+# ---- short answers (seen 30 Nov 2026 over Wi-Fi on iOS 12: a 4 MB database file read back as 3.3 MB) -------------
+def test_reads_that_come_back_short_are_asked_again_until_whole(tmp_path):
+    from pomona.core import afcread
+    from sim.afc import PieceReads
+
+    data = bytes(range(256)) * 40_000  # about 10 MB: several pieces
+
+    class Short(PieceReads):
+        async def get_file_contents(self, p):
+            return data
+
+        async def stat(self, p):
+            return {"st_size": str(len(data))}
+
+        async def fread(self, handle, sz):  # never more than 300 kB an answer
+            return await super().fread(handle, min(sz, 300_000))
+
+    assert asyncio.run(afcread.read_file(Short(), "x")) == data
+
+
+def test_a_send_over_wifi_with_short_answers_lands_whole(on_wifi, tmp_path):
+    on_wifi.add_album(tracks=["First Song"])
+    on_wifi.unplug()
+    on_wifi.short_reads = 4096  # every read answered a piece at a time
+    m = jobs.Manager()
+    assert m.run_now(jobs.Job("refresh", "Read", {})).verdict == "PASS"
+    src = album_folder(tmp_path / "Album Two", ["Other Song", "Last Song"], album="Album Two")
+    j = m.run_now(jobs.Job("send", "Send", {"folder": str(src)}))
+    assert j.state == "done" and j.verdict == "PASS", j.error
+    assert [t["title"] for t in on_wifi.tracks("Album Two")] == ["Other Song", "Last Song"]
+
+
+def test_the_window_says_syncing_over_wifi(api):
+    js = api[2]("/static/app.js")[2]
+    assert "Syncing over Wi-Fi: keep the iPod on this network" in js and "Nothing syncing" in js

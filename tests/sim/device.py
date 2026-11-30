@@ -112,6 +112,7 @@ class SimDevice:
         self.wifi_delay = 0  # listings after the setting is turned on before the iPod shows up over Wi-Fi
         self.wifi_listed_after = 0
         self.wifi_fails = None  # an exception opening it over Wi-Fi raises, if any
+        self.short_reads = None  # bytes: no AFC read answers with more (an iPod over Wi-Fi may answer short)
         self.sessions, self.problems, self.ignored = [], [], []
         self.fail_at = self.anchor_on_ready = None
         self.fill_staging_on_request = self.genius_bit = False

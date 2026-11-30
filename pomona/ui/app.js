@@ -113,11 +113,14 @@ function renderDevice() {
   icons($("#device"));
   $("#snapinfo").textContent = snap.taken ? `Library read ${new Date(snap.taken).toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"})}` : "Library not read yet";
 }
-function unplugLine(st, d) {
+function unplugLine(st, d) {     // the shown iPod: is a job working on it, and is it safe to unplug
   const local = k => ["preview", "audit"].includes(k) || String(k).startsWith("explicit_");   // jobs that never touch the iPod
-  const act = st.active || [], running = act.some(j => j.state === "running" && !local(j.kind)), held = act.filter(j => j.state === "waiting").length;
-  if (running) return `<div class="unplug busy"><span class="spin sm"></span>Syncing: keep the iPod plugged in</div>`;
+  const mine = j => !j.ipod || !st.shown || j.ipod === st.shown;   // this iPod's jobs (another iPod's are its own)
+  const act = (st.active || []).filter(mine), running = act.some(j => j.state === "running" && !local(j.kind)), held = act.filter(j => j.state === "waiting").length;
+  const wifi = d.via === "Wi-Fi";
+  if (running) return `<div class="unplug busy"><span class="spin sm"></span>${wifi ? "Syncing over Wi-Fi: keep the iPod on this network" : "Syncing: keep the iPod plugged in"}</div>`;
   if (!d.connected) return held ? `<div class="unplug held"><span class="pausemark"></span>${held} job${held > 1 ? "s" : ""} waiting for the iPod</div>` : "";
+  if (wifi) return `<div class="unplug ok"><i data-i="check"></i>Nothing syncing${held ? ` · ${held} waiting` : ""}</div>`;
   return `<div class="unplug ok"><i data-i="check"></i>Safe to unplug${held ? ` · ${held} waiting` : ""}</div>`;
 }
 const canSend = () => S.status && S.status.device && S.status.device.connected && !S.status.itunes_running;
@@ -264,7 +267,7 @@ function renderActivity() {
   const el = $("#view");
   const jobs = S.jobs;
   el.innerHTML = jobs.length ? jobs.map(j => `<div class="job"><div class="hd">${j.state === "running" ? '<span class="spin"></span>' : ""}
-      <b>${esc(j.title)}</b>${j.tracks ? `<span class="dim small">${j.tracks} song${j.tracks > 1 ? "s" : ""}</span>` : ""}<span class="chip ${j.state === "failed" ? "red" : j.verdict === "PASS" ? "green" : j.verdict === "CHECK" || j.state === "waiting" ? "amber" : j.state === "cancelled" ? "" : "teal"}">${esc(j.verdict || j.state)}</span>
+      <b>${esc(j.title)}</b>${j.ipod_name && ((S.status || {}).devices || []).length > 1 ? `<span class="dim small">${esc(j.ipod_name)}</span>` : ""}${j.tracks ? `<span class="dim small">${j.tracks} song${j.tracks > 1 ? "s" : ""}</span>` : ""}<span class="chip ${j.state === "failed" ? "red" : j.verdict === "PASS" ? "green" : j.verdict === "CHECK" || j.state === "waiting" ? "amber" : j.state === "cancelled" ? "" : "teal"}">${esc(j.verdict || j.state)}</span>
       <span class="dim small" style="margin-left:auto">${new Date(j.created * 1000).toLocaleTimeString()}</span>
       ${["queued", "waiting"].includes(j.state) || (j.state === "running" && String(j.kind).startsWith("explicit_")) ? `<button class="rowbtn cancel" data-id="${j.id}" style="opacity:1">Cancel</button>` : ""}</div>
       ${j.error ? `<div class="note red">${esc(j.error)}</div>` : ""}${(j.log || []).length ? `<pre>${esc(j.log.join("\n"))}</pre>` : `<div class="dim small" style="padding:2px 2px 4px">Waiting its turn.</div>`}</div>`).join("")

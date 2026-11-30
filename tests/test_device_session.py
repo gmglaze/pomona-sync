@@ -172,5 +172,5 @@ def test_the_device_files_are_backed_up_before_a_write(sim_ipod, tmp_path):
     for name in ("iTunesCDB", "iTunesPrefs", "iTunesPrefs.plist", "ArtworkDB", "MediaLibrary.sqlitedb-shm"):
         assert (b / name).exists(), name
     first_write = next(i for i, (op, _) in enumerate(sim_ipod.tree.log) if op == "set_file_contents")
-    reads = [p for op, p in sim_ipod.tree.log[:first_write] if op == "get_file_contents"]
+    reads = [p for op, p in sim_ipod.tree.log[:first_write] if op in ("get_file_contents", "read_file")]
     assert "iTunes_Control/iTunes/MediaLibrary.sqlitedb-wal" in reads and "iTunes_Control/iTunes/iTunesCDB" in reads

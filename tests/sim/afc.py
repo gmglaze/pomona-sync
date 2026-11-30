@@ -6,7 +6,8 @@ can tell exactly what the host wrote."""
 import datetime
 import posixpath
 
-WRITES = ("set_file_contents", "fopen", "fwrite", "makedirs", "rename", "rm")  # Pomona opens a file only to write it
+WRITES = ("set_file_contents", "fopen", "fwrite", "makedirs", "rename", "rm")  # "fopen": opened to write
+READS = ("get_file_contents", "read_file")  # "read_file": opened to read (fopen "r"), then read a piece at a time
 
 
 class AfcFileNotFound(FileNotFoundError):
@@ -115,13 +116,34 @@ class Tree:
         return [(op, p) for op, p in self.log if op in WRITES]
 
 
+class PieceReads:
+    """fopen, fread and fclose over a test double's own get_file_contents, so core/afcread.read_file can read it."""
+
+    async def fopen(self, path, mode="r"):
+        self._open = getattr(self, "_open", {})
+        handle = len(self._open) + 1
+        self._open[handle] = [await self.get_file_contents(path), 0]
+        return handle
+
+    async def fread(self, handle, sz):
+        data, at = self._open[handle]
+        piece = data[at : at + sz]
+        self._open[handle][1] = at + len(piece)
+        return piece
+
+    async def fclose(self, handle):
+        self._open.pop(handle, None)
+
+
 class FakeAfc:
     """One AFC connection to the simulated iPod (pymobiledevice3's AfcService API, async)."""
 
     def __init__(self, device):
         self.dev, self.tree = device, device.tree
         self.closed = False
-        self._handles, self._next = {}, 1  # handle -> path of a file open for writing (fopen), the next handle
+        self._handles, self._next = {}, 1  # handle -> path of an open file (fopen), the next handle
+        self._read_at: dict = {}  # handle -> how far a file open for reading has been read
+        self._writing: set = set()  # handles open for writing
 
     async def __aenter__(self):
         self.dev.afc_opened += 1
@@ -151,16 +173,35 @@ class FakeAfc:
         self.tree.write(filename, data)
 
     async def fopen(self, filename: str, mode: str = "r") -> int:
-        """Open a file to write it a piece at a time (fwrite, then fclose), as a streamed upload does: like the
-        iPod, "w" creates the file (its folder must exist) or empties it. Only "w" is simulated: it is all Pomona
-        uses."""
-        self._log("fopen", filename)
-        if mode != "w":
-            raise NotImplementedError(f"the simulated iPod opens files only to write them, not {mode!r}")
-        self.tree.write(filename, b"")
+        """Open a file to read it a piece at a time (fread) or to write it (fwrite), then fclose. Like the iPod, "w"
+        creates the file (its folder must exist) or empties it, and "r" needs it to exist."""
+        self._log("fopen" if mode == "w" else "read_file", filename)
+        if mode not in ("r", "w"):
+            raise NotImplementedError(f"the simulated iPod opens files to read or write them, not {mode!r}")
+        if mode == "w":
+            self.tree.write(filename, b"")
+        else:
+            self.tree.read(filename)  # raises for a missing file
         handle, self._next = self._next, self._next + 1
         self._handles[handle] = filename
+        self._read_at[handle] = 0
+        if mode == "w":
+            self._writing.add(handle)
         return handle
+
+    async def fread(self, handle: int, sz: int) -> bytes:
+        """The next sz bytes, or fewer: dev.short_reads caps every answer, as the iPod's answers over Wi-Fi can be."""
+        path = self._handles[handle]
+        if self.closed:
+            raise ConnectionError("AFC connection closed")
+        if not self.dev.connected():
+            raise ConnectionError("the simulated iPod was unplugged")
+        cap = getattr(self.dev, "short_reads", None)
+        n = min(sz, cap) if cap else sz
+        at = self._read_at[handle]
+        piece = self.tree.read(path)[at : at + n]
+        self._read_at[handle] = at + len(piece)
+        return piece
 
     async def fwrite(self, handle: int, data: bytes, chunk_size: int = 1 << 30) -> None:
         path = self._handles[handle]
@@ -168,7 +209,11 @@ class FakeAfc:
         self.tree.write(path, self.tree.read(path) + bytes(data))
 
     async def fclose(self, handle: int) -> None:
-        self._log("fclose", self._handles.pop(handle))
+        reading = self._read_at.pop(handle, None) is not None and handle not in self._writing
+        self._writing.discard(handle)
+        path = self._handles.pop(handle)
+        if not reading:
+            self._log("fclose", path)
 
     async def exists(self, filename: str) -> bool:
         self._log("exists", filename)

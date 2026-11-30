@@ -13,6 +13,7 @@ from pomona import config, jobs
 from pomona.core import atcsync, ipodsession
 from pomona.jobs import manager as manager_mod
 from sim import album_folder
+from sim.afc import PieceReads
 
 
 def test_a_job_tries_once_more_when_the_ipod_drops_off_as_it_starts(sim_ipod, monkeypatch):
@@ -68,17 +69,16 @@ def test_a_session_that_stops_after_the_pull_still_closes_its_connection(monkeyp
 
 @pytest.mark.parametrize("disagree_times, ok", [(1, True), (2, False)])
 def test_pull_reads_a_changing_file_once_more_then_gives_up(tmp_path, disagree_times, ok):
-    class Afc:
+    class Afc(PieceReads):
         def __init__(self):
-            self.reads, self.stats = 0, 0
+            self.reads = 0
 
         async def get_file_contents(self, f):
             self.reads += 1
             return b"x" * 10
 
-        async def stat(self, f):
-            self.stats += 1
-            wrong = f.endswith("MediaLibrary.sqlitedb") and self.stats <= disagree_times
+        async def stat(self, f):  # the database grows as it is read, disagree_times reads running
+            wrong = f.endswith("MediaLibrary.sqlitedb") and self.reads <= disagree_times and self.reads > 0
             return {"st_size": "14" if wrong else "10"}
 
     afc, d = Afc(), tmp_path / "copy"
@@ -93,7 +93,7 @@ def test_pull_reads_a_changing_file_once_more_then_gives_up(tmp_path, disagree_t
 
 
 def test_a_pull_into_a_folder_holding_an_earlier_read_replaces_it_whole(tmp_path):
-    class Afc:
+    class Afc(PieceReads):
         async def get_file_contents(self, f):
             return b"new"
 
