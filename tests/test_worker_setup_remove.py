@@ -39,11 +39,11 @@ def test_the_folder_is_removed_its_settings_cleared_and_the_scan_switched_off(ma
     assert not made.root.exists() and made.root.parent.is_dir()
     assert said == [
         f"Removing the audio worker in {made.root}",
-        "Removing explicit_worker.py (1 MB)",
-        "Removing worker-lock.txt (1 MB)",
-        "Removing models (1 MB)",
-        "Removing venv (1 MB)",
-        "Removed: 1 MB freed",
+        "Removing explicit_worker.py (1 KB)",
+        "Removing worker-lock.txt (1 KB)",
+        "Removing models (5 KB)",
+        "Removing venv (4 KB)",
+        "Removed: 9 KB freed",
         "Settings: the worker's Python, script and model folder are cleared, and the audio scan is switched off",
     ]
     s = config.settings()
@@ -75,7 +75,7 @@ def test_a_folder_removed_while_settings_name_only_the_users_own_worker_leaves_t
     out = remove.run(_ctx(made, said))
     assert out.result["settings_cleared"] == [] and config.settings()["explicit_scan"] is True
     assert said[-2:] == [
-        "Removed: 1 MB freed",
+        "Removed: 9 KB freed",
         "Settings: the worker settings that name your own worker are left as they are",
     ]
 
@@ -112,7 +112,7 @@ def test_without_a_folder_there_is_nothing_to_remove_but_settings_into_it_are_cl
     said = []
     out = remove.run(_ctx(lay, said))
     assert out.result["settings_cleared"] == ["explicit_python"] and config.settings()["explicit_scan"] is False
-    assert said[1] == "Removed: 0 MB freed"
+    assert said[1] == "Removed: 0 KB freed"
 
 
 def test_a_cancel_stops_between_parts_and_leaves_the_mark_to_finish_later(made):
@@ -173,7 +173,8 @@ def test_sizes_are_counted_without_following_links(tmp_path):
         os.symlink(outside, tmp_path / "d" / "link")
     n = layout.size_of(tmp_path / "d")
     assert 15 <= n < 1000 and layout.size_of(tmp_path / "d" / "a") == 10 and layout.size_of(tmp_path / "none") == 0
-    assert [layout.mb(x) for x in (0, 1, 5 << 20, 3 << 30)] == ["0 MB", "1 MB", "5 MB", "3.0 GB"]
+    sizes = (0, 1, 20_000, 1 << 20, 5 << 20, 3 << 30)
+    assert [layout.size_text(x) for x in sizes] == ["0 KB", "1 KB", "20 KB", "1 MB", "5 MB", "3.0 GB"]
 
 
 def test_a_file_gone_while_it_is_counted_is_skipped(tmp_path, monkeypatch):
@@ -267,7 +268,9 @@ def test_remove_requests_it_cannot_take_are_a_400_or_403(queued, tmp_path):
 def test_the_confirm_gets_the_folders_size(api, made):
     app, _port, req = api
     v = json.loads(req("/api/explicit_setup?size=1", headers={"X-Token": app.token})[2])
-    assert v["size"] == 9000 + 8 + 8 + made.mark.stat().st_size and v["size_text"] == "1 MB"
+    assert (
+        v["size"] == 9000 + 8 + 8 + made.mark.stat().st_size and v["size_text"] == "9 KB"
+    )  # a 9 KB folder, not "1 MB"
 
 
 def test_remove_is_not_an_inbox_kind_and_the_tables_hold_it():
@@ -285,7 +288,7 @@ def test_the_remove_job_runs_on_the_manager(made):
         assert time.monotonic() - t0 < 20, j.log
         time.sleep(0.02)
     assert (j.state, j.verdict) == ("done", "PASS") and not made.root.exists()
-    assert j.result["settings_cleared"] and "Removed: 1 MB freed" in j.log[-2]
+    assert j.result["settings_cleared"] and "Removed: 9 KB freed" in j.log[-2]
 
 
 def test_a_remove_job_on_a_folder_that_lost_its_mark_fails_with_the_reason(made):

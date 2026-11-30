@@ -37,7 +37,7 @@ def _remove_parts(ctx: Ctx, freed: list[int]) -> None:
         ctx.check()
         part = lay.root / name
         n = layout.size_of(part)
-        ctx.say(f"Removing {name} ({layout.mb(n)})")
+        ctx.say(f"Removing {name} ({layout.size_text(n)})")
         try:
             layout.remove(lay, part)
         except PermissionError as e:
@@ -65,7 +65,7 @@ def run(ctx: Ctx) -> Outcome:
             lay.root.rmdir()
         except OSError:
             ctx.say(f"{lay.root} isn't empty: something else was put there, so it was left")
-    ctx.say(f"Removed: {layout.mb(sum(freed))} freed")
+    ctx.say(f"Removed: {layout.size_text(sum(freed))} freed")
     cleared = settings.clear(lay)
     if cleared:
         ctx.say(

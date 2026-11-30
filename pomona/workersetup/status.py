@@ -36,4 +36,4 @@ def view(
 
 def _size(lay: layout.Layout) -> JSONObject:
     n = layout.size_of(lay.root)
-    return {"size": n, "size_text": layout.mb(n)}
+    return {"size": n, "size_text": layout.size_text(n)}
