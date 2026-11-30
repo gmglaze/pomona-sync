@@ -10,7 +10,7 @@ import socket
 import struct
 import tempfile
 from pathlib import Path
-from typing import Self
+from typing import Any, Self
 
 from . import plan
 from .atcsync import AtcSession, DeviceGone, SyncError, itunescdb_info, library_id_from_prefs
@@ -80,6 +80,16 @@ class Ipod:
     def __init__(self, backup_dir: Path, log: Log = print) -> None:
         self.bdir, self.log = Path(backup_dir), log
 
+    def _pick(self, usb: list[Any]) -> Any:
+        """The USB device to open: here, the only one plugged in. The app's Ipod (pomona/devices/session.py) picks
+        its main iPod instead, so a second iPod is never opened."""
+        if len(usb) != 1:
+            raise SyncError(f"expected one USB device, found {len(usb)}")
+        return usb[0]
+
+    def _opened(self, serial: str) -> None:
+        """Called once the device is open (self.device is set); the app's Ipod remembers its main iPod here."""
+
     async def __aenter__(self) -> Self:
         from pymobiledevice3 import usbmux
         from pymobiledevice3.lockdown import create_using_usbmux
@@ -94,13 +104,13 @@ class Ipod:
         usb = [x for x in devs if str(x.connection_type).upper().startswith("USB")]
         if not usb:
             raise DeviceGone("expected one USB device, found 0")
-        if len(usb) != 1:
-            raise SyncError(f"expected one USB device, found {len(usb)}")
+        serial = self._pick(usb).serial
         try:
-            self.ld = await create_using_usbmux(serial=usb[0].serial, autopair=False)
+            self.ld = await create_using_usbmux(serial=serial, autopair=False)
         except (ConnectionError, OSError) as e:  # gone again between the listing and the connection
             raise DeviceGone(f"the iPod went away as the session opened ({type(e).__name__}: {e})") from e
         self.device = {k: self.ld.all_values.get(k) for k in ("DeviceName", "ProductType", "ProductVersion")}
+        self._opened(serial)
         self._stack = contextlib.AsyncExitStack()
         try:
             await self._open()

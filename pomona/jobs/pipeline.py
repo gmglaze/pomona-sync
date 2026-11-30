@@ -23,8 +23,8 @@ from typing import TYPE_CHECKING, Any
 
 from .. import config, library
 from ..core import plan
-from ..core.ipodsession import Ipod
 from ..core.models import Afc, Asset, LibraryStats, Operation, SyncSummary
+from ..devices.session import Ipod
 from .model import Job
 
 if TYPE_CHECKING:

@@ -16,6 +16,7 @@ from .. import config, jobs, library
 from ..core import fsutil
 from ..core.atcsync import DeviceGone, SyncError
 from ..core.models import LibrarySnapshot
+from ..devices import main as main_device
 from . import kinds, pipeline
 from .model import Job
 
@@ -45,7 +46,7 @@ class Manager:
         self.previews = ThreadPoolExecutor(2, thread_name_prefix="preview")
         self.slow = ThreadPoolExecutor(1, thread_name_prefix="explicit")  # jobs.SLOW_LOCAL_KINDS, one at a time
         self.snapshot = library.load_snapshot()
-        self.device = {"connected": False, "name": None, "checked": None, "error": None}
+        self.device = {"connected": False, "name": None, "checked": None, "error": None, "others": 0}
         self.busy = threading.Lock()
         threading.Thread(target=self._worker, daemon=True, name="jobs").start()
         if keep_queue:
@@ -129,7 +130,12 @@ class Manager:
         if jobs.itunes_running():
             return False, "iTunes is open"
         d = self.poll_device() if not self.busy.locked() else self.device
-        return bool(d.get("connected")), (None if d.get("connected") else "the iPod isn't plugged in")
+        if d.get("connected"):
+            return True, None
+        if d.get("others"):  # only iPods other than the main one are plugged in (devices/main.py)
+            udid, name = main_device.main()
+            return False, f"{name or 'the main iPod'} isn't plugged in" if udid else "more than one iPod is plugged in"
+        return False, "the iPod isn't plugged in"
 
     def _await_device(self, job: Job) -> bool:
         """Hold a job until the iPod is plugged in and iTunes is closed. False if it was cancelled meanwhile."""
@@ -146,6 +152,8 @@ class Manager:
                 raise SyncError(
                     "iTunes is running. Quit iTunes, then try again."
                     if why == "iTunes is open"
+                    else f"{why[:1].upper()}{why[1:]}."
+                    if why
                     else "The iPod isn't plugged in."
                 )
             if why != said:
@@ -283,9 +291,10 @@ class Manager:
             from pymobiledevice3.services.afc import AfcService
 
             usb = [x for x in await usbmux.list_devices() if str(x.connection_type).upper().startswith("USB")]
-            if len(usb) != 1:
+            pick = main_device.choose_now(usb)
+            if pick.device is None:
                 return None
-            ld = await create_using_usbmux(serial=usb[0].serial, autopair=False)
+            ld = await create_using_usbmux(serial=pick.device.serial, autopair=False)
             async with AfcService(ld) as afc:
                 return await pipeline.db_stamp(afc)
 
@@ -317,13 +326,16 @@ class Manager:
 
         try:
             usb = asyncio.run(probe())
+            pick = main_device.choose_now(usb)  # only the main iPod counts: any other is left alone (devices/main.py)
             self.device.update(
-                connected=len(usb) == 1, count=len(usb), error=None if len(usb) <= 1 else "more than one device"
+                connected=pick.device is not None, count=len(usb), others=pick.others, error=pick.why or None
             )
-            if usb and not self.device.get("name"):
-                self.device["name"] = (self.snapshot or {}).get("device", {}).get("DeviceName")
+            if pick.device is not None:  # the main iPod's name; before there is one, the name last read
+                self.device["name"] = main_device.main()[1] or (self.snapshot or {}).get("device", {}).get("DeviceName")
         except Exception as e:  # noqa: BLE001 - the device service fails in many ways; the window shows it as not reachable
-            self.device.update(connected=False, error=f"Apple's device service isn't reachable ({type(e).__name__})")
+            self.device.update(
+                connected=False, others=0, error=f"Apple's device service isn't reachable ({type(e).__name__})"
+            )
             log.debug("device poll: %s: %s", type(e).__name__, e)
         self.device["checked"] = time.time()
         return self.device

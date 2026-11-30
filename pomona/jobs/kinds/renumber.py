@@ -5,8 +5,8 @@ from pathlib import Path
 
 from ...core import plan
 from ...core.atcsync import SyncError
-from ...core.ipodsession import Ipod
 from ...core.models import IpodRow
+from ...devices.session import Ipod
 from ..pipeline import Check, DeviceJob, Ops
 
 

@@ -1,7 +1,7 @@
 """refresh: read the iPod's library into the snapshot the window shows. A plain read, so no backup is taken and
 nothing is sent; the database stamp it keeps lets the idle check tell later whether the library changed."""
 
-from ...core.ipodsession import Ipod
+from ...devices.session import Ipod
 from ..pipeline import DeviceJob, db_stamp, snapshot
 
 

@@ -97,10 +97,11 @@ function renderActBadge(active) {
 function renderDevice() {
   const st = S.status; if (!st) return;
   const d = st.device || {}, snap = st.snapshot || {}, sp = snap.space || {}, dev = snap.device || {};
-  const name = dev.DeviceName || d.name || "iPod";
+  const name = (d.connected && d.name) || dev.DeviceName || d.name || "iPod";
   let warn = "";
   if (st.itunes_running) warn = `<div class="warnline"><i data-i="alert"></i>iTunes is open: quit it before sending.</div>`;
   else if (d.error) warn = `<div class="warnline"><i data-i="alert"></i>${esc(d.error)}</div>`;
+  else if (d.connected && d.others) warn = `<div class="meta">${d.others > 1 ? `${d.others} other iPods are` : "Another iPod is"} plugged in too: Pomona leaves ${d.others > 1 ? "them" : "it"} alone.</div>`;
   if (st.rules_problem) warn += `<div class="warnline"><i data-i="alert"></i>Your tag rules aren't being used: ${esc(st.rules_problem)}. Fix the file, or delete it to go back to the defaults.</div>`;
   const used = sp.total ? Math.round(100 * (sp.total - sp.free) / sp.total) : null;
   $("#device").innerHTML = `
@@ -596,6 +597,11 @@ function updLine() {
   const st = u.state === "error" ? `Last check failed: ${esc(u.error)}` : u.latest ? `${esc(u.latest)} found` : "You have the latest";
   return `Pomona ${esc(u.current)}. ${st} (checked ${when}). Automatic: every ${u.channel === "staging" ? "5 minutes" : "4 hours"}.`;
 }
+function mainLine(st) {      // Settings: the one iPod Pomona reads and writes (pomona/devices/main.py)
+  return st.main_device
+    ? `${esc(st.main_device_name || "iPod")}. Pomona reads and writes only this iPod and leaves any other alone. Forget it to use another: the next iPod plugged in on its own becomes the main one.`
+    : "None yet: the first iPod Pomona reads becomes its main iPod. Until Pomona keeps each iPod apart, it works with one.";
+}
 async function openSettings() {
   const cur = await api("settings");
   const st = cur.settings, ru = cur.rules;
@@ -605,6 +611,7 @@ async function openSettings() {
     <p>Theme</p><div class="themes">${sw}</div>
     <div class="set-row"><span>Check the iPod for changes<small>Re-reads the library only when the iPod's database changed (songs deleted or played on the iPod).</small></span>
       <select id="s-ar">${[[0, "Off"], [1, "Every minute"], [5, "Every 5 minutes"], [15, "Every 15 minutes"]].map(([v, l]) => `<option value="${v}" ${+st.auto_refresh_minutes === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+    <div class="set-row"><span>Main iPod<small id="s-main-line">${mainLine(st)}</small></span><button id="s-forget" ${st.main_device ? "" : "disabled"}>Forget</button></div>
     <label class="set-row"><span>Import without review<small>Drops and Import go straight onto the iPod, unless something needs a look. Off: every import opens the review first.</small></span><input type="checkbox" id="s-imp" ${st.import_without_review !== false ? "checked" : ""}></label>
     <label class="set-row"><span>Show play counts<small>A Plays column in albums and songs, and "Most played" sorting.</small></span><input type="checkbox" id="s-plays" ${st.show_plays ? "checked" : ""}></label>
     ${tog("write_back", "Write cleaned tags back to my files", "After a verified send; the old tags are kept for an exact restore.")}
@@ -628,6 +635,13 @@ async function openSettings() {
     $$(".sw", m).forEach(x => x.onclick = async () => { $$(".sw", m).forEach(y => y.classList.remove("on")); x.classList.add("on");
       document.documentElement.dataset.theme = x.dataset.k; await api("settings", {settings: {theme: x.dataset.k}}); });
     $("#s-ar", m).onchange = e => api("settings", {settings: {auto_refresh_minutes: +e.target.value}});
+    $("#s-forget", m).onclick = async e => {     // two clicks: the first asks, the second forgets
+      const b = e.currentTarget;
+      if (!b.classList.contains("armed")) { b.classList.add("armed", "danger"); b.textContent = "Forget it?"; return; }
+      const r = await api("settings", {settings: {main_device: "", main_device_name: ""}});
+      b.classList.remove("armed", "danger"); b.textContent = "Forget"; b.disabled = true;
+      $("#s-main-line", m).textContent = mainLine(r && r.settings ? r.settings : {});
+    };
     $("#s-imp", m).onchange = e => { S.settings.import_without_review = e.target.checked; api("settings", {settings: {import_without_review: e.target.checked}}); };
     $("#s-plays", m).onchange = async e => { S.settings.show_plays = e.target.checked; await api("settings", {settings: {show_plays: e.target.checked}}); syncSortOptions(); render(); };
     $("#s-auto", m).onchange = e => api("settings", {settings: {automation_inbox: e.target.checked}});

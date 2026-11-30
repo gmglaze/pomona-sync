@@ -21,7 +21,7 @@ copy taken at import), so a patch on pomona.jobs reaches them."""
 import subprocess as subprocess  # jobs.subprocess, as before the split: a test patches subprocess.run through it
 
 from ..core.atcsync import SyncError as SyncError
-from ..core.ipodsession import Ipod as Ipod
+from ..devices.session import Ipod as Ipod
 from .album import carry as _carry
 from .album import mmss as _mmss
 from .host import IS_WINDOWS, _itunes, _itunes_lock, itunes_running, latest_backup, latest_db, library_genre

@@ -145,6 +145,8 @@ DEFAULTS: JSONObject = {  # settings.json without the user's changes
     "explicit_worker": "",  # tools/explicit_worker.py, wherever the user keeps it
     "explicit_models": "",  # the folder with the faster-whisper and Demucs models
     "explicit_ffmpeg": "",  # the folder with ffmpeg and ffprobe; empty: the ones on PATH
+    "main_device": "",  # the main iPod's UDID: the only iPod Pomona reads or writes (devices/main.py)
+    "main_device_name": "",  # its name, for the window
 }
 
 
@@ -177,6 +179,14 @@ def _int_in(v: object, lo: int, hi: int) -> int:
     return int(v)
 
 
+_TEXT = {  # the settings that are one string of a given shape
+    "album_sort": (_KEY, "must be a sort key"),
+    # a UDID: letters, digits and dashes (40 hex digits, or 8 and 16 with a dash since 2018)
+    "main_device": (re.compile(r"[0-9A-Za-z-]{0,64}"), "must be an iPod's UDID"),
+    "main_device_name": (re.compile(r"[^\x00-\x1f]{0,100}"), "must be a name of up to 100 characters"),
+}
+
+
 def _check_setting(k: str, v: object) -> object:
     """The one value a setting may take (anything else is refused, never stored: settings are written into pages)."""
     if k == "theme":
@@ -195,9 +205,10 @@ def _check_setting(k: str, v: object) -> object:
         if v not in ("production", "staging"):
             raise ValueError("must be production or staging")
         return v
-    if k == "album_sort":
-        if not isinstance(v, str) or not _KEY.fullmatch(v):
-            raise ValueError("must be a sort key")
+    if k in _TEXT:
+        pattern, why = _TEXT[k]
+        if not isinstance(v, str) or not pattern.fullmatch(v):
+            raise ValueError(why)
         return v
     if k == "song_sort":
         if not (

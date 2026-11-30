@@ -466,7 +466,7 @@ ul.entries>li{margin:7px 0}
 <div class="tablewrap"><table class="kv">
 <thead><tr><th>Module</th><th>What it does</th></tr></thead>
 <tbody>
-<tr><td><code>ipodsession.py</code></td><td><code>Ipod</code>: find the one USB iPod, pull its database files into a backup folder, check the anchor against iTunes' copy, run one signed session, pull a fresh copy afterwards (<code>reread</code>)</td></tr>
+<tr><td><code>ipodsession.py</code></td><td><code>Ipod</code>: find the USB iPod (<code>_pick</code>: the only one; the app's subclass in <code>pomona/devices</code> picks the main iPod), pull its database files into a backup folder, check the anchor against iTunes' copy, run one signed session, pull a fresh copy afterwards (<code>reread</code>)</td></tr>
 <tr><td><code>atcsync.py</code></td><td><code>AtcSession</code>: the com.apple.atc sync session (framing, handshake, staging checks, the signed op file, the manifest checks, uploads, FileError 16); readers for iTunesCDB and iTunesPrefs; <code>SyncError</code></td></tr>
 <tr><td><code>grappa.py</code></td><td>the Grappa signature (<code>.cig</code>) of the operation file, from the iPod's Ready blob</td></tr>
 <tr><td><code>plan.py</code></td><td>read a private copy of the iPod's MediaLibrary database (<code>read_db</code>, <code>find_items</code>) and build operations (<code>db_info_op</code>, <code>plan_inserts</code>, <code>plan_deletes</code>); cover ids (<code>art_id_allocator</code>); a cleaned folder as tracks (<code>read_album_folder</code>)</td></tr>
@@ -752,6 +752,17 @@ ul.entries>li{margin:7px 0}
 <li><code>tests/test_cleanup.py</code> checks that every registered tool names real job kinds the API and the inbox offer, settings Pomona has, and a UI module the window loads after <code>cleanup.js</code> that registers itself under its name.</li>
 </ol>
 
+<h3 id="main-ipod">The main iPod (<code>pomona/devices/</code>)</h3>
+<p>Pomona keeps one set of everything it reads from an iPod: the library and its snapshot, the backups, the anchor it checks. So it works with one iPod, its <b>main iPod</b>, named by UDID in <code>settings.json</code> (<code>main_device</code>, with <code>main_device_name</code> for the window). Before 1.3.2 it used whichever single iPod was on USB, so a second iPod plugged in for a moment was read over the first one's library, and a queued drop would have gone to it.</p>
+<ul>
+<li>The first iPod a session opens becomes the main iPod (<code>devices.session.Ipod._opened</code> calls <code>main.adopt</code>); later sessions keep its name current, since it can be renamed on the iPod.</li>
+<li><code>main.choose</code> picks from what usbmux lists: the main iPod if it is there; with none chosen yet, the only iPod plugged in; otherwise nothing, with the reason the window shows ("Another iPod is plugged in. Pomona works only with ... for now." or "More than one iPod is plugged in ...").</li>
+<li>An iPod that isn't the main one is never opened, so it never asks "Trust this computer?". The device poll counts it (<code>device.others</code>) but reports the iPod as connected only when the main one is there, so jobs wait for the main iPod, naming it ("waiting: Blue iPod isn't plugged in"), and the watcher's read on plug-in never starts for another iPod.</li>
+<li>Settings, Main iPod, <b>Forget</b> clears both settings; the next iPod plugged in on its own becomes the main one.</li>
+<li><code>pomona/core</code> imports nothing from the app, so core's <code>Ipod</code> has two hooks with the old behaviour (<code>_pick</code>: exactly one USB iPod; <code>_opened</code>: nothing) and the app's <code>Ipod</code> overrides them. The device simulator lists other iPods beside itself (<code>SimDevice.others</code>) and records every serial Pomona opens (<code>SimDevice.opened</code>).</li>
+</ul>
+<p>This is step 0 of the multi-device work: next, a folder and a library per iPod, so several can be used side by side and kept in sync.</p>
+
 <h3 id="source-tree">Where the code is</h3>
 <div class="tablewrap"><table class="kv">
 <thead><tr><th>Path</th><th>What is there</th></tr></thead>
@@ -762,6 +773,7 @@ ul.entries>li{margin:7px 0}
 <tr><td><code>pomona/explicit/</code></td><td>the explicit-content pipeline: find the explicit words, listen and decide, make clean copies</td></tr>
 <tr><td><code>pomona/workersetup/</code></td><td>Set up audio scan: the audio worker made in Pomona's own folder, one module per step, with the worker's hash-pinned lock</td></tr>
 <tr><td><code>pomona/cleanup/</code></td><td>the cleanup tools: the plugin contract and registry the Cleanup view reads, and its tools (Explicit content, Covers, Duplicates)</td></tr>
+<tr><td><code>pomona/devices/</code></td><td>which iPod Pomona works with: its main iPod (<code>main.py</code>, <a href="#main-ipod">below</a>), and the session the jobs open, core's <code>Ipod</code> opening only that one (<code>session.py</code>)</td></tr>
 <tr><td><code>pomona/server.py</code></td><td>local API on 127.0.0.1 with a token; <code>app.py</code> is the WebView2 window (pywebview)</td></tr>
 <tr><td><code>pomona/ui/</code></td><td>the interface: HTML, CSS, JavaScript, no build step</td></tr>
 <tr><td><code>site/</code></td><td>the download page (Cloudflare Pages)</td></tr>
@@ -1063,6 +1075,7 @@ ul.entries>li{margin:7px 0}
 <li><b>The local API answers only its own name on 127.0.0.1, with this run's token</b>, sends the CSP above, and uses paths only inside the music folders or chosen this run (contract C6).</li>
 <li><b>Every file Pomona rewrites is written atomically</b> (contract C1): the user's MP3s and Pomona's own state.</li>
 <li><b>The job worker never stops</b>, and the iPod gets one job at a time.</li>
+<li><b>Pomona reads and writes only its main iPod</b> until it keeps each iPod apart: any other iPod plugged in is never opened, read or written (<code>devices/main.choose</code>, used by <code>devices.session.Ipod</code>, the device poll, the light check and the cover reader; decided 30 Nov 2026).</li>
 <li><b>No em dashes</b> in UI text or docs; a hyphen at most.</li>
 </ol>
 

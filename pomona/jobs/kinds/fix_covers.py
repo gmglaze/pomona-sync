@@ -13,8 +13,8 @@ from pathlib import Path
 from ... import config
 from ...core import catalog, cover, plan
 from ...core.atcsync import SyncError
-from ...core.ipodsession import Ipod
 from ...core.models import Asset, CatalogQuery, IpodRow, Operation
+from ...devices.session import Ipod
 from ..pipeline import Check, DeviceJob, Ops, query
 
 log = logging.getLogger(__name__)

@@ -17,6 +17,7 @@ from pathlib import Path
 from . import config
 from .core import plan
 from .core.models import LibrarySnapshot
+from .devices import main as main_device
 
 log = logging.getLogger(__name__)
 
@@ -211,9 +212,10 @@ class ArtFetcher:
         from pymobiledevice3.services.afc import AfcService
 
         usb = [x for x in await usbmux.list_devices() if str(x.connection_type).upper().startswith("USB")]
-        if len(usb) != 1:
-            raise RuntimeError("no single USB iPod")
-        ld = await create_using_usbmux(serial=usb[0].serial, autopair=False)
+        pick = main_device.choose_now(usb)  # covers come only from the main iPod, whose library is the one shown
+        if pick.device is None:
+            raise RuntimeError(pick.why or "the iPod isn't plugged in")
+        ld = await create_using_usbmux(serial=pick.device.serial, autopair=False)
         afc = AfcService(ld)
         await afc.__aenter__()
         self.afc = afc
