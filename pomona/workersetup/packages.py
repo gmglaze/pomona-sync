@@ -96,15 +96,15 @@ def step(ctx: Ctx, py: Found) -> str:
         _make_venv(ctx, py)
     ctx.check()
     try:
-        text = layout.LOCK.read_text(encoding="utf-8")
-        pins = lockfile.parse(text)
-    except (OSError, lockfile.LockError) as e:
+        data = layout.LOCK.read_bytes()  # copied byte for byte: its hash is how a later setup knows it is installed
+        pins = lockfile.parse(data.decode("utf-8"))
+    except (OSError, UnicodeDecodeError, lockfile.LockError) as e:
         raise SetupError(f"This copy of Pomona has no usable list of the worker's packages ({e}).") from e
     sha = layout.sha256(layout.LOCK)
     if installed_lock(lay) == sha:
         ctx.say("Packages: already installed")
         return "up to date"
-    fsutil.atomic_write_text(lay.lock, text)
+    fsutil.atomic_write_bytes(lay.lock, data)
     ctx.say(
         f"Packages: installing {len(pins)} packages, each file checked against the hashes this version of Pomona lists"
     )

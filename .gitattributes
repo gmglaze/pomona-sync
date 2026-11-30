@@ -3,3 +3,5 @@
 *.mp3 binary
 *.ico binary
 *.png binary
+# the worker's lock: setup knows an installed lock by its SHA-256, so its bytes must be the same in every checkout
+pomona/workersetup/worker-lock.txt text eol=lf
