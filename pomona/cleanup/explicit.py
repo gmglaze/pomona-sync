@@ -30,7 +30,7 @@ TOOL = CleanupTool(
         "explicit flags to match the titles."
     ),
     job_kinds=("explicit_scan", "explicit_clean", "flag_explicit"),
-    settings_keys=("explicit_scan", "explicit_python", "explicit_worker", "explicit_models"),
+    settings_keys=("explicit_scan", "explicit_python", "explicit_worker", "explicit_models", "explicit_ffmpeg"),
     ui="explicit",
     state=state,
 )

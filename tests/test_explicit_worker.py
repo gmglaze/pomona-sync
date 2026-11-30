@@ -284,3 +284,65 @@ def test_the_worker_does_not_inherit_the_apps_python_path(monkeypatch, tmp_path)
     with pytest.raises(wk.WorkerError, match="could not be started"):
         wk.call(w, "ping", {})
     assert "PYTHONPATH" not in seen and seen["PYTHONIOENCODING"] == "utf-8"
+
+
+def _ffmpeg_folder(tmp_path, names=("ffmpeg.exe", "ffprobe.exe")):
+    d = tmp_path / "ffmpeg"
+    d.mkdir()
+    for n in names:
+        (d / n).write_bytes(b"MZ")
+    return d
+
+
+def test_the_ffmpeg_folder_setting_sends_both_tools_by_full_path(tmp_path):
+    from pomona.explicit import worker as wk
+
+    d = _ffmpeg_folder(tmp_path)
+    w = wk.Worker("py", "w.py", str(tmp_path), 5.0, str(d))
+    req = wk.request(w, "ping", {"x": 1})
+    assert req["ffmpeg"] == str(d / "ffmpeg.exe") and req["ffprobe"] == str(d / "ffprobe.exe")
+    assert req["op"] == "ping" and req["models"] == str(tmp_path) and req["x"] == 1
+    assert "ffmpeg" not in wk.request(wk.Worker("py", "w.py", str(tmp_path)), "ping", {})  # empty: the ones on PATH
+
+
+def test_ffmpeg_tools_needs_both_and_takes_names_without_exe(tmp_path):
+    from pomona.explicit import worker as wk
+
+    assert wk.ffmpeg_tools(str(_ffmpeg_folder(tmp_path, ("ffmpeg.exe",)))) == {}
+    other = tmp_path / "other"
+    other.mkdir()
+    for n in ("ffmpeg", "ffprobe"):
+        (other / n).write_bytes(b"\x7fELF")
+    assert wk.ffmpeg_tools(str(other)) == {"ffmpeg": str(other / "ffmpeg"), "ffprobe": str(other / "ffprobe")}
+
+
+def test_setup_says_when_the_ffmpeg_folder_lacks_ffmpeg(tmp_path):
+    from pomona.explicit import worker as wk
+
+    py, script = tmp_path / "python.exe", tmp_path / "w.py"
+    py.write_bytes(b"")
+    script.write_text("")
+    st = {
+        "explicit_scan": True,
+        "explicit_python": str(py),
+        "explicit_worker": str(script),
+        "explicit_models": str(tmp_path),
+    }
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    w, why = wk.setup({**st, "explicit_ffmpeg": str(empty)})
+    assert w is None and "ffmpeg and ffprobe in the ffmpeg folder" in why
+    d = _ffmpeg_folder(tmp_path)
+    w, why = wk.setup({**st, "explicit_ffmpeg": str(d)})
+    assert w is not None and w.ffmpeg == str(d) and why == ""
+    w, _ = wk.setup(st)
+    assert w is not None and w.ffmpeg == ""
+
+
+def test_the_ffmpeg_folder_setting_is_checked_like_the_other_paths(tmp_path):
+    from pomona import config
+
+    assert config._check_setting("explicit_ffmpeg", "") == ""
+    assert config._check_setting("explicit_ffmpeg", str(tmp_path)) == str(tmp_path)
+    with pytest.raises(ValueError, match="ffmpeg folder must be the full path"):
+        config._check_setting("explicit_ffmpeg", "relative\\ffmpeg")

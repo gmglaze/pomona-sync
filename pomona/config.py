@@ -143,6 +143,7 @@ DEFAULTS: JSONObject = {  # settings.json without the user's changes
     "explicit_python": "",  # the worker's python.exe
     "explicit_worker": "",  # tools/explicit_worker.py, wherever the user keeps it
     "explicit_models": "",  # the folder with the faster-whisper and Demucs models
+    "explicit_ffmpeg": "",  # the folder with ffmpeg and ffprobe; empty: the ones on PATH
 }
 
 
@@ -203,12 +204,14 @@ def _check_setting(k: str, v: object) -> object:
         ):
             raise ValueError('must be {"k": key, "dir": 1 or -1}')
         return {"k": v["k"], "dir": v["dir"]}
-    if k in ("explicit_python", "explicit_worker", "explicit_models"):
+    if k in ("explicit_python", "explicit_worker", "explicit_models", "explicit_ffmpeg"):
         from .explicit import worker
 
-        return {"explicit_python": worker.check_python, "explicit_worker": worker.check_script}.get(
-            k, worker.check_models
-        )(v)
+        return {
+            "explicit_python": worker.check_python,
+            "explicit_worker": worker.check_script,
+            "explicit_ffmpeg": worker.check_ffmpeg,
+        }.get(k, worker.check_models)(v)
     raise ValueError("unknown setting")
 
 
