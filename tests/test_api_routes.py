@@ -130,3 +130,66 @@ def test_each_handler_class_serves_its_own_app():
     a, b = object(), object()
     ha, hb = server.make_handler(a), server.make_handler(b)
     assert ha.app is a and hb.app is b and issubclass(ha, server.Handler) and ha is not hb
+
+
+class _FakeRefused:
+    """Just enough of a handler for Handler._refuse: headers, a body to read, a socket, and a recorded answer."""
+
+    def __init__(self, length, body):
+        import io
+
+        self.headers = {"Content-Length": length}
+        self.rfile = io.BytesIO(body)
+        self.timeouts, self.sent, self.close_connection = [], [], False
+        self.connection = type("Conn", (), {"settimeout": lambda _s, t: self.timeouts.append(t)})()
+
+    def _send(self, code, body):
+        self.sent.append((code, body))
+
+
+def test_a_refused_post_reads_its_small_body_before_answering_and_closes():
+    """Closing with the body unread lets Windows reset the connection; the reset can beat the answer (seen in CI)."""
+    f = _FakeRefused("2", b"{}next")
+    server.Handler._refuse(f, 421, "wrong host")
+    assert f.rfile.tell() == 2 and f.timeouts == [server.DRAIN_TIMEOUT]
+    assert f.sent == [(421, {"error": "wrong host"})] and f.close_connection is True
+
+
+@pytest.mark.parametrize("length", [str(server.DRAIN_MAX + 1), "0", "-5", "abc"])
+def test_a_refused_post_with_a_large_empty_or_odd_length_is_answered_without_reading(length):
+    f = _FakeRefused(length, b"x" * 10)
+    server.Handler._refuse(f, 403, "forbidden")
+    assert f.rfile.tell() == 0 and f.timeouts == [] and f.sent == [(403, {"error": "forbidden"})] and f.close_connection
+
+
+def _post_raw(port, head, body, wait=5.0):
+    """A POST over a bare socket; returns everything the server sent before it closed."""
+    import socket
+
+    s = socket.create_connection(("127.0.0.1", port), timeout=wait)
+    try:
+        s.sendall(head + body)
+        got = b""
+        while chunk := s.recv(65536):
+            got += chunk
+        return got
+    finally:
+        s.close()
+
+
+def test_a_refused_caller_gets_the_whole_answer_before_the_connection_closes(api):
+    _app, port, _req = api
+    head = f"POST /api/send HTTP/1.1\r\nHost: attacker.example:{port}\r\nContent-Length: 2\r\n\r\n".encode()
+    got = _post_raw(port, head, b"{}")
+    assert got.startswith(b"HTTP/1.0 421") and got.endswith(b'{"error": "wrong host"}')
+
+
+def test_a_caller_that_never_sends_its_body_cant_hold_the_server(api, monkeypatch):
+    import time
+
+    _app, port, _req = api
+    monkeypatch.setattr(server, "DRAIN_TIMEOUT", 0.3)
+    head = f"POST /api/send HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: 50\r\n\r\n".encode()
+    t0 = time.monotonic()
+    got = _post_raw(port, head, b"{}")  # 2 of the 50 bytes it declared, then nothing; no token either
+    assert got.startswith(b"HTTP/1.0 403") and time.monotonic() - t0 < 3

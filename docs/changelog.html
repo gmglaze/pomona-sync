@@ -173,6 +173,7 @@ ul.entries>li{margin:7px 0}
 <h2>On this page</h2>
 <ol>
 <li><a href="#unreleased">Unreleased</a></li>
+<li><a href="#v1.3.1">1.3.1 (30 Nov 2026)</a></li>
 <li><a href="#v1.3.0">1.3.0 (30 Nov 2026)</a></li>
 <li><a href="#v1.2.0">1.2.0 (29 Nov 2026)</a></li>
 <li><a href="#v1.1.0">1.1.0 (29 Nov 2026)</a></li>
@@ -181,6 +182,11 @@ ul.entries>li{margin:7px 0}
 </nav>
 <h2 id="unreleased">Unreleased</h2>
 <ul class="entries" id="unreleased-list">
+</ul>
+<h2 id="v1.3.1">1.3.1 (30 Nov 2026)</h2>
+<p>On staging as 1.3.1-rc.1 (30 Nov 2026); this release is its code.</p>
+<ul class="entries">
+<li>A request Pomona refuses before reading it (the wrong host, origin or token) now gets its answer reliably on Windows. The server answered without reading the request's small body, and closing a connection with unread data makes Windows reset it, sometimes before the answer arrived (seen once in CI). It now reads and drops a body of up to 64 KB first, for at most one second, since the caller is one Pomona doesn't trust, then answers and closes.</li>
 </ul>
 <h2 id="v1.3.0">1.3.0 (30 Nov 2026)</h2>
 <p>On staging as release candidates 1.3.0-rc.1 and 1.3.0-rc.2 (30 Nov 2026); Set up audio scan and Remove were run on the maintainer's PC with rc.1. This release is rc.2's code.</p>
