@@ -184,7 +184,7 @@ def test_the_page_has_no_inline_script_or_event_handlers():
     cleanup.js, then the cleanup tools' modules), and no markup carries on...= handlers."""
     ui = Path(config.PKG_DIR) / "ui"
     html = (ui / "index.html").read_text(encoding="utf-8")
-    tags = re.findall(r"<script\b[^>]*>", html)
+    tags = re.findall(r"<script\b[^>]*>", html, re.IGNORECASE)  # a <SCRIPT> would be caught too
     names = [m.group(1) for t in tags if (m := re.fullmatch(r'<script src="/static/([a-z_]+\.js)">', t))]
     assert len(names) == len(tags) and names[:2] == ["app.js", "cleanup.js"], tags
     assert sorted(names) == sorted(p.name for p in ui.glob("*.js")), "every script in the folder, each once"
