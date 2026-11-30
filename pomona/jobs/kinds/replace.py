@@ -12,9 +12,9 @@ from pathlib import Path
 from ... import config, jobs, syncplan
 from ...core import albumcheck, plan, tagclean
 from ...core.atcsync import SyncError
-from ...core.ipodsession import Ipod
 from ...core.models import CleanReport, FolderTrack, IpodRow, JSONObject
 from ...core.trackfiles import TrackFiles
+from ...devices.session import Ipod
 from ..album import write_back
 from ..pipeline import Check, DeviceJob, Ops
 

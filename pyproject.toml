@@ -103,8 +103,8 @@ max-complexity = 15
 
 [tool.mypy]
 # The type check CI runs as `python -m mypy` from the repo root: strict on the engine (pomona.core), the
-# explicit-content pipeline (pomona.explicit), the cleanup tools (pomona.cleanup) and Set up audio scan
-# (pomona.workersetup), mypy's default checks on the rest of the app. The shapes that cross modules are TypedDicts in
+# explicit-content pipeline (pomona.explicit), the cleanup tools (pomona.cleanup), Set up audio scan
+# (pomona.workersetup) and the main iPod (pomona.devices), mypy's default checks on the rest of the app. The shapes that cross modules are TypedDicts in
 # pomona/core/models.py.
 python_version = "3.14"
 files = ["pomona"]
@@ -116,12 +116,12 @@ warn_unused_ignores = true
 untyped_calls_exclude = ["mutagen"]
 
 [[tool.mypy.overrides]]
-# pomona.core, pomona.explicit (the explicit-content pipeline), pomona.cleanup (the cleanup tools) and
-# pomona.workersetup (Set up audio scan): mypy --strict, flag by flag (a per-module "strict = true" would switch it on
+# pomona.core, pomona.explicit (the explicit-content pipeline), pomona.cleanup (the cleanup tools),
+# pomona.workersetup (Set up audio scan) and pomona.devices (which iPod): mypy --strict, flag by flag (a per-module "strict = true" would switch it on
 # everywhere)
 module = [
   "pomona.core", "pomona.core.*", "pomona.explicit", "pomona.explicit.*", "pomona.cleanup", "pomona.cleanup.*",
-  "pomona.workersetup", "pomona.workersetup.*",
+  "pomona.workersetup", "pomona.workersetup.*", "pomona.devices", "pomona.devices.*",
 ]
 disallow_any_generics = true
 disallow_subclassing_any = true

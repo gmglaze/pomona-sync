@@ -87,6 +87,8 @@ class SimDevice:
         for f in FOLDERS:
             self.tree.makedirs(f)
         self.plugged, self.afc_opened, self.afc_closed = True, 0, 0
+        self.others: list = []  # serials of other iPods plugged in beside this one: listed, never openable
+        self.opened: list = []  # every serial Pomona asked lockdown to open, in order
         self.sessions, self.problems, self.ignored = [], [], []
         self.fail_at = self.anchor_on_ready = None
         self.fill_staging_on_request = self.genius_bit = False
@@ -380,9 +382,10 @@ class SimDevice:
 
     # ---- the connection points Pomona uses ------------------------------------------------------------------------
     async def list_devices(self, *a, **k) -> list:
-        return [MuxDevice(self.serial)] if self.plugged else []
+        return ([MuxDevice(self.serial)] if self.plugged else []) + [MuxDevice(s) for s in self.others]
 
     async def create_using_usbmux(self, serial=None, *a, **k) -> FakeLockdown:
+        self.opened.append(serial)
         if not self.plugged or (serial and serial != self.serial):
             raise ConnectionError(f"no device {serial} on USB")
         return FakeLockdown(self)

@@ -4,7 +4,7 @@ markers. params {"ids": [sync_id, ...]} limits it to those songs."""
 from pathlib import Path
 
 from ...core import plan
-from ...core.ipodsession import Ipod
+from ...devices.session import Ipod
 from ..pipeline import Check, DeviceJob, Ops, query
 
 

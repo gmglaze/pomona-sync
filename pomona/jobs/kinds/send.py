@@ -20,7 +20,6 @@ from typing import cast
 from ... import config, jobs, syncplan
 from ...core import cover, plan
 from ...core.atcsync import SyncError
-from ...core.ipodsession import Ipod
 from ...core.models import (
     AlbumPlan,
     Asset,
@@ -33,6 +32,7 @@ from ...core.models import (
     WriteBackResult,
 )
 from ...core.trackfiles import TrackFiles
+from ...devices.session import Ipod
 from .. import album, concerns
 from ..pipeline import Check, DeviceJob, Ops, snapshot
 
