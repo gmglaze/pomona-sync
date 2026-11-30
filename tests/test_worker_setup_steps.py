@@ -178,7 +178,10 @@ def test_the_settings_python_is_used_when_it_is_3_14_and_skipped_when_not(lay, t
     said = []
     got = pythons.step(_ctx(lay, run, said, settings={"explicit_python": str(old)}))
     assert got.source == "own" and got.exe == own
-    assert said[0] == "Python: the worker's Python in Settings isn't a 64-bit Python 3.14, so it isn't used"
+    assert said[0] == "Python: the worker's Python in Settings isn't used: it is Python 3.12.1, not 3.14"
+    said.clear()
+    pythons.step(_ctx(lay, run, said, settings={"explicit_python": str(tmp_path / "gone" / "python.exe")}))
+    assert said[0] == "Python: the worker's Python in Settings isn't used: it can't be run"
 
 
 def test_the_install_manager_unpacks_a_copy_into_the_worker_folder(lay):

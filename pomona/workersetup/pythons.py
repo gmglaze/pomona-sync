@@ -110,10 +110,12 @@ def _from_settings(ctx: Ctx) -> Found | None:
     py = str(ctx.settings.get("explicit_python") or "")
     if not py or Path(py) == ctx.layout.venv_python:
         return None
-    found = _try(ctx, Path(py), "settings")
-    if found is None:
-        ctx.say("Python: the worker's Python in Settings isn't a 64-bit Python 3.14, so it isn't used")
-    return found
+    info = probe(ctx, Path(py))
+    why = unsuitable(info)
+    if why or info is None:
+        ctx.say(f"Python: the worker's Python in Settings isn't used: {why}")
+        return None
+    return Found(_base(info, Path(py)), _version(info), "settings")
 
 
 def _manager(ctx: Ctx) -> Found | None:
