@@ -166,6 +166,10 @@ def size_of(path: Path) -> int:
     return total
 
 
-def mb(n: int) -> str:
-    """A size for the user: "685 MB", "2.1 GB"."""
-    return f"{n / 1073741824:.1f} GB" if n >= 1 << 30 else f"{max(1, round(n / 1048576))} MB" if n else "0 MB"
+def size_text(n: int) -> str:
+    """A size for the user: "20 KB", "685 MB", "2.1 GB" (a file under 1 MB in KB, so it doesn't read as "1 MB")."""
+    if n >= 1 << 30:
+        return f"{n / 1073741824:.1f} GB"
+    if n >= 1 << 20:
+        return f"{round(n / 1048576)} MB"
+    return f"{max(1, round(n / 1024))} KB" if n else "0 KB"
