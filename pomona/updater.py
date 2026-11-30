@@ -13,7 +13,9 @@
 - The signature is checked again right before the installer runs, so an installer swapped in the updates folder is
   refused (and the folder removed) at the next start-up.
 - It is installed silently (no wizard): at the next start-up, before the window opens, or when the user clicks the
-  update button. Never while a sync with the device is running: then it waits until the job is done.
+  update button. Never while a sync with the device is running, or while the audio worker is being set up or removed
+  (queued or running: quitting for the installer would cut it short): then it waits until the job is done, and the
+  status says what it waits for.
 - Only an installed copy updates itself; running from source just reports what is available. The test-only
   environment variables (POMONA_UPDATE_TEST, POMONA_UPDATE_REPO) are ignored by an installed copy.
 """
@@ -272,7 +274,11 @@ class Updater:
     checked: float | None
     progress: int  # percent of a download
 
-    def __init__(self, busy: Callable[[], bool] = lambda: False, exit_app: Callable[[], object] | None = None) -> None:
+    def __init__(
+        self, busy: Callable[[], bool | str] = lambda: False, exit_app: Callable[[], object] | None = None
+    ) -> None:
+        """busy: what an install must wait for, or a false value when nothing: True (the current sync) or a phrase
+        ("the audio scan setup")."""
         self.busy, self.exit_app = busy, exit_app or (lambda: os._exit(0))
         self.state, self.latest, self.error, self.checked, self.progress = "idle", None, None, None, 0
         self.apply_when_idle = False
@@ -308,8 +314,23 @@ class Updater:
             "checked": self.checked,
             "progress": self.progress,
             "after_sync": self.apply_when_idle,
+            "waiting": self.waiting() if self.apply_when_idle else None,
             "can_install": installed() and key_ready(),
         }
+
+    def _waits_for(self) -> str:
+        """What an install must wait for now ("" when nothing)."""
+        why = self.busy()
+        return (why if isinstance(why, str) else "the current sync") if why else ""
+
+    def waiting(self) -> str | None:
+        """The status line of an install that waits: "waiting for the audio scan setup to finish"."""
+        try:
+            why = self._waits_for()
+        except Exception as e:  # noqa: BLE001 - the status poll must answer whatever the busy check raises
+            log.debug("update: the busy check failed: %s", e)
+            return None
+        return f"waiting for {why} to finish" if why else None
 
     # ---- talking to GitHub ----
     def _releases(self) -> list:
@@ -499,9 +520,10 @@ class Updater:
             return "nothing to install"
         if not installed():
             return "running from source: install it from the Releases page instead"
-        if self.busy():
+        why = self._waits_for()
+        if why:
             self.apply_when_idle = True
-            return "after the current sync"
+            return "after the current sync" if why == "the current sync" else f"waiting for {why} to finish"
         tag = exe.parent.name
         tries = exe.parent / "tries"
         n = int(tries.read_text()) if tries.exists() else 0

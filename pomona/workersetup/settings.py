@@ -6,7 +6,9 @@ made. Settings the user filled in themselves are never replaced without their sa
   theirs  at least one names something else, the user's own worker: setup replaces them only when the request says
           so (replace, which the window asks the user for first); otherwise it leaves them and says so
 
-The ffmpeg folder is filled only when it is empty and ffmpeg was found where winget put it (off PATH)."""
+The ffmpeg folder is filled only when it is empty and ffmpeg was found where winget put it (off PATH). Remove clears
+the three worker settings that still point inside the folder it removed, and then switches the audio scan off;
+settings that name anything else, and the ffmpeg folder, are left alone."""
 
 import os
 from collections.abc import Mapping
@@ -39,6 +41,24 @@ def claim(settings: Mapping[str, object], lay: Layout) -> Claim:
     if not any(got.values()):
         return "empty"
     return "ours" if all(not v or _same(v, mine[k]) for k, v in got.items()) else "theirs"
+
+
+def points_inside(value: str, lay: Layout) -> bool:
+    """A setting's path is in the worker folder (the folder may be gone: compared as written, normalised)."""
+    if not value or not os.path.isabs(value):
+        return False
+    root = os.path.normcase(os.path.normpath(lay.root))
+    return os.path.normcase(os.path.normpath(value)).startswith(root.rstrip(os.sep) + os.sep)
+
+
+def clear(lay: Layout) -> list[str]:
+    """After Remove: the worker settings that point inside the removed folder emptied, and the audio scan switched
+    off if any was. Returns the keys cleared."""
+    now = config.settings()
+    gone = [k for k in KEYS if points_inside(str(now.get(k) or ""), lay)]
+    if gone:
+        config.save_settings({**dict.fromkeys(gone, ""), "explicit_scan": False})
+    return gone
 
 
 def theirs_ok(settings: Mapping[str, object]) -> bool:

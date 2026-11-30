@@ -217,10 +217,13 @@ def _ui(*names):
 def test_settings_has_the_set_up_button_and_its_states():
     xp = _ui("explicit.js")
     assert '<button class="primary" id="xs-go">Set up audio scan</button>' in xp
-    assert '"Setting up…" : s.settings === "ours" ? "Set up again" : "Set up audio scan"' in xp
+    assert (
+        'xsRemoving(s) ? "Removing…" : xsBusy(s) ? "Setting up…" : s.settings === "ours" ? "Set up again" '
+        ': "Set up audio scan"'
+    ) in xp
     assert "go.disabled = xsBusy(s);" in xp  # one setup at a time from the window too
-    assert 'XS.s = await api("explicit_setup");' in xp and 'await api("explicit_setup", body);' in xp
-    assert "S.watching.add(j.id)" in xp[xp.index("async function xsStart") :]  # Activity follows it
+    assert 'XS.s = await api("explicit_setup");' in xp and 'return xsSubmit(m, "explicit_setup", body,' in xp
+    assert "const j = await api(path, body);" in xp and "S.watching.add(j.id)" in xp  # Activity follows it
     # the four path fields and Test worker stay, for anyone who sets the worker up themselves
     for field in ("xp-py", "xp-script", "xp-models", "xp-ffmpeg", "xp-test"):
         assert f'"{field}"' in xp, field
@@ -229,10 +232,13 @@ def test_settings_has_the_set_up_button_and_its_states():
 def test_the_users_own_worker_is_switched_only_from_the_confirm_button():
     xp = _ui("explicit.js")
     assert xp.count("body.replace = true") == 1 and "if (replace) body.replace = true;" in xp
-    assert "xsStart(m, true)" in xp and xp.count("xsStart(m, true)") == 1
-    assert "if (yes) yes.onclick = () => xsStart(m, true);" in xp
-    assert 'if (XS.s && XS.s.settings === "theirs") { XS.confirm = true; xsRender(m); } else xsStart(m, false);' in xp
-    assert "Your own install stays as it is." in xp and ">Keep mine</button>" in xp
+    assert xp.count("xsStart(m, ") == 3  # its definition aside: the confirm's button and Set up again
+    assert 'on("xs-yes", () => xsStart(m, s.settings === "theirs"));' in xp
+    assert (
+        'if (XS.s && XS.s.settings !== "ours") { XS.confirm = "setup"; xsRender(m); } else xsStart(m, false);'
+    ) in xp
+    assert "Settings switch to Pomona's own worker once it is ready; your own install stays as it is." in xp
+    assert '"Keep mine" : "Not now"' in xp
 
 
 def test_ffmpeg_and_python_help_come_from_the_server():
@@ -246,8 +252,12 @@ def test_ffmpeg_and_python_help_come_from_the_server():
 
 def test_the_window_follows_a_setup_job_and_says_how_it_ended():
     app_js, xp = _ui("app.js"), _ui("explicit.js")
-    assert 'if (full.kind === "explicit_setup" && typeof xsFinished === "function") return xsFinished(full);' in app_js
-    assert "The audio scan is set up and ready." in xp and "Setup stopped: " in xp
+    assert (
+        'if (["explicit_setup", "explicit_remove_worker"].includes(full.kind) && typeof xsFinished === "function") '
+        "return xsFinished(full);"
+    ) in app_js
+    assert "The audio scan is set up and ready." in xp and "${what} stopped: ${xsPlain(j.error)}" in xp
+    assert 'const what = j.kind === XS_REMOVE ? "Removing" : "Setup";' in xp
     # Activity's Cancel works on it as on the scans, and it never says "keep the iPod plugged in"
     assert '(j.state === "running" && String(j.kind).startsWith("explicit_"))' in app_js
     assert 'const local = k => ["preview", "audit"].includes(k) || String(k).startsWith("explicit_");' in app_js
@@ -273,3 +283,40 @@ NEW = [
 @pytest.mark.parametrize("path", [p for p in NEW if p.suffix in (".py", ".txt", ".in", ".js")], ids=lambda p: p.name)
 def test_no_em_or_en_dash_in_set_up_audio_scans_files(path):
     assert not re.search("[\u2013\u2014]", path.read_text(encoding="utf-8"))
+
+
+def test_remove_is_offered_only_for_pomonas_folder_and_confirmed_with_its_size():
+    xp = _ui("explicit.js")
+    assert '<button class="hidden" id="xs-rm">Remove</button>' in xp
+    assert 'rm.classList.toggle("hidden", !s.made || xsBusy(s));' in xp  # never while a setup or removal runs
+    assert 'XS.size = (await api("explicit_setup?size=1")).size_text; XS.confirm = "remove";' in xp
+    assert "Remove the audio worker in <code>${esc(s.folder)}</code> (${esc(XS.size)})?" in xp
+    assert ">Remove it</button>" in xp and ">Keep it</button>" in xp
+    assert 'on("xs-rm-yes", () => xsRemove(m));' in xp and xp.count("xsRemove(m)") == 1
+    assert "xsSubmit(m, XS_REMOVE, {}, " in xp and 'const XS_REMOVE = "explicit_remove_worker";' in xp
+    assert "The audio worker is removed." in xp
+
+
+def test_the_models_terms_line_links_their_pages_in_the_browser():
+    xp = _ui("explicit.js")
+    assert "are downloaded from their authors' Hugging Face pages and are covered by their authors' terms" in xp
+    assert '<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">' in xp  # pywebview opens these outside
+    assert '<p class="xs-own" id="xs-models"></p>' in xp and '$("#xs-models", m).innerHTML = xsModels(s);' in xp
+    assert "${xsModels(s)}" in xp[xp.index("function xsConfirm") : xp.index("function xsMore")]  # in the confirm too
+    assert "huggingface.co" not in xp and "s.models" in xp  # the pages come from the pins, by the server
+    links = [a for a in re.findall(r"<a [^>]*>", xp) if 'href="#"' not in a]  # "#": the window's own links
+    assert links and all('target="_blank" rel="noopener noreferrer"' in a for a in links), links
+
+
+def test_the_view_lists_the_models_with_their_pages():
+    from pomona.workersetup import models
+
+    v = status.view({}, Seams(which=lambda n: None, environ={}))
+    assert [m["repo"] for m in v["models"]] == [m.repo for m in models.PINS]
+    assert all(m["url"] == f"https://huggingface.co/{m['repo']}" for m in v["models"])
+
+
+def test_the_update_button_says_what_an_install_waits_for():
+    app_js = _ui("app.js")
+    assert '${u.waiting ? esc(u.waiting) : "as soon as the current sync is done"}' in app_js
+    assert 'r.result.startsWith("waiting for") ? `Update ready: Pomona is ${r.result}, then it installs.`' in app_js

@@ -323,6 +323,30 @@ def test_never_installs_during_a_sync_and_installs_once_it_is_done(monkeypatch):
     assert "/VERYSILENT" in launched[0] and "/RELAUNCH=1" in launched[0]
 
 
+def test_never_installs_while_the_audio_worker_is_set_up_and_says_what_it_waits_for(monkeypatch):
+    serve(monkeypatch, [rel("v1.0.0-rc.4", pre=True)])
+    config.save_settings({"update_channel": "staging"})
+    busy = {"why": "the audio scan setup"}
+    launched, exited = launches(monkeypatch), []
+    u = updater.Updater(busy=lambda: busy["why"], exit_app=lambda: exited.append(1))
+    u.check()
+    assert u.view()["waiting"] is None  # nothing asked to install yet
+    assert u.apply() == "waiting for the audio scan setup to finish" and not launched and u.apply_when_idle
+    v = u.view()
+    assert v["after_sync"] is True and v["waiting"] == "waiting for the audio scan setup to finish"
+    busy["why"] = "the audio worker's removal"
+    assert u.view()["waiting"] == "waiting for the audio worker's removal to finish"
+    busy["why"] = ""
+    assert u.view()["waiting"] is None
+    assert u.apply() == "installing" and exited == [1]
+
+
+def test_a_busy_check_that_fails_leaves_the_status_without_a_reason():
+    u = updater.Updater(busy=lambda: 1 / 0)
+    u.apply_when_idle = True
+    assert u.view()["waiting"] is None
+
+
 @pytest.mark.parametrize("swap", ["installer", "installer and signature", "signature removed"])
 def test_an_installer_swapped_in_the_updates_folder_is_refused_at_start_up_and_removed(monkeypatch, swap):
     u = staged(monkeypatch)

@@ -1,16 +1,17 @@
-"""POST /api/explicit_setup: what the window may ask of setup, checked before a job is queued.
+"""POST /api/explicit_setup and /api/explicit_remove_worker: what the window may ask, checked before a job is queued.
 
   {"python"?: the python.exe of a Python 3.14 to start from (checked as Settings check the worker's Python),
    "replace"?: true to switch Settings from the user's own worker to Pomona's once it is made}
 
 When Settings name the user's own worker, a request without replace is refused, so nothing (not even a script with
-the token) can switch them without asking; the window asks the user first."""
+the token) can switch them without asking; the window asks the user first. A removal takes no fields, and only a
+folder Pomona made (remove.check)."""
 
 from collections.abc import Mapping
 
 from ..core.models import JSONObject
 from ..explicit import worker
-from . import layout, settings
+from . import layout, remove, settings
 
 KEYS = {"python", "replace"}
 THEIRS = (
@@ -33,3 +34,10 @@ def params(body: Mapping[str, object], current: Mapping[str, object]) -> JSONObj
     if settings.claim(current, layout.default()) == "theirs" and not replace:
         raise ValueError(THEIRS)
     return {"python": py, "replace": replace}
+
+
+def remove_params(body: Mapping[str, object]) -> JSONObject:
+    if body:
+        raise ValueError(f"unknown field {sorted(body)[0]!r}: removing the worker takes no fields")
+    remove.check(layout.default())
+    return {}

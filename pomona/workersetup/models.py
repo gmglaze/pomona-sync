@@ -9,8 +9,10 @@ for the large files; for the small ones, hash the file at that revision), and up
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 
 from .. import __version__
+from ..core import fsutil
 from . import download
 from .context import Ctx
 
@@ -95,13 +97,18 @@ def _progress(ctx: Ctx, m: Model, f: File) -> Callable[[int, int], None]:
     return tell
 
 
+def dest(models: Path, m: Model, f: File) -> Path:
+    """Where a pinned file goes: built through fsutil.within, so a name in the table can't lead out of the folder."""
+    return fsutil.within(models, m.folder, f.name)
+
+
 def step(ctx: Ctx) -> dict[str, int]:
     """Every pinned file in place and checked; returns how many were downloaded and how many were already there."""
     got = had = 0
     headers = {"User-Agent": USER_AGENT}
     for m in PINS:
         ctx.check()
-        missing = [f for f in m.files if not download.matches(ctx.layout.models / m.folder / f.name, m.pin(f))]
+        missing = [f for f in m.files if not download.matches(dest(ctx.layout.models, m, f), m.pin(f))]
         if not missing:
             ctx.say(f"Models: {m.folder}: already downloaded and checked")
             had += len(m.files)
@@ -109,7 +116,7 @@ def step(ctx: Ctx) -> dict[str, int]:
         ctx.say(f"Models: {m.folder}, the {m.what}: downloading {_mb(sum(f.size for f in missing))}")
         fetched = sum(
             download.fetch(
-                m.pin(f), ctx.layout.models / m.folder / f.name, ctx.seams, headers, ctx.cancelled, _progress(ctx, m, f)
+                m.pin(f), dest(ctx.layout.models, m, f), ctx.seams, headers, ctx.cancelled, _progress(ctx, m, f)
             )
             for f in missing
         )

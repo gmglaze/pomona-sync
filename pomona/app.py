@@ -18,7 +18,7 @@ import urllib.request
 from pathlib import Path
 from typing import NoReturn
 
-from . import config, winplace
+from . import config, jobs, winplace
 from .core.models import JSONObject
 from .server import App, serve
 
@@ -200,12 +200,25 @@ def _install_waiting_update(fake: bool) -> None:
     pre.cleanup()
 
 
+def _update_waits_for(app: App) -> str:
+    """What an update must wait for ("" when nothing): a device job running, or the audio worker being set up or
+    removed, queued too (it runs on its own thread, and quitting for the installer would cut it short)."""
+    from . import workersetup
+
+    running = app.jobs.list_jobs()
+    if any(j.device and j.state == "running" for j in running):
+        return "the current sync"
+    worker = next((j for j in running if j.kind in workersetup.WORKER_JOBS and j.state in jobs.ACTIVE), None)
+    return workersetup.WORKER_JOBS[worker.kind] if worker else ""
+
+
 def _attach_updater(app: App, fake: bool) -> None:
-    """The app's updater: it waits while a device job runs, and quits the app (queue saved) to install."""
+    """The app's updater: it waits while a device job runs or the audio worker is being set up or removed, and quits
+    the app (queue saved) to install."""
     from .updater import Updater
 
     app.updater = Updater(
-        busy=lambda: any(j.device and j.state == "running" for j in app.jobs.list_jobs()),
+        busy=lambda: _update_waits_for(app),
         exit_app=lambda: _save_and_exit(app, "closing for the update"),
     )
     if not fake:

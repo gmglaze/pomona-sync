@@ -10,14 +10,19 @@
         cache\\                     pip's downloads while it installs (removed once it is done)
 
 The app ships the lock (worker-lock.txt, beside this module) and the worker script (tools/explicit_worker.py, which
-the frozen app carries beside this module too). Nothing outside the worker folder is changed by setup but the
-settings, and nothing inside it is removed unless the folder carries the mark."""
+the frozen app carries beside this module too). Nothing outside the worker folder is changed by setup or Remove but
+the settings, and nothing inside it is removed unless the folder carries the mark.
+
+Every step takes its folder from a Layout, and only default() says where that is, so a later setting could put the
+worker on another drive by changing default() alone."""
 
 import hashlib
 import json
 import logging
 import os
 import shutil
+import stat
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -129,11 +134,38 @@ def inside(lay: Layout, path: Path) -> bool:
     return os.path.normcase(p).startswith(os.path.normcase(root.rstrip(os.sep) + os.sep))
 
 
+def _writable(func: Callable[[str], object], path: str, exc: BaseException) -> None:
+    """rmtree's error handler: a read-only file (Windows refuses to delete one) is made writable and tried again."""
+    if not isinstance(exc, PermissionError) or os.stat(path, follow_symlinks=False).st_mode & stat.S_IWRITE:
+        raise exc
+    os.chmod(path, stat.S_IWRITE)
+    func(path)
+
+
 def remove(lay: Layout, path: Path) -> None:
     """Remove a folder or file of Pomona's own worker folder; anything else is refused."""
     if not (owned(lay) and inside(lay, path)):
         raise SetupError(f"not removing {path}: it isn't in Pomona's own worker folder")
     if path.is_dir() and not path.is_symlink():
-        shutil.rmtree(path)
+        shutil.rmtree(path, onexc=_writable)
     else:
         path.unlink(missing_ok=True)
+
+
+def size_of(path: Path) -> int:
+    """The bytes a folder (or file) takes, links not followed; 0 when it isn't there."""
+    if not path.is_dir() or path.is_symlink():
+        return path.lstat().st_size if path.is_file() or path.is_symlink() else 0
+    total = 0
+    for top, _dirs, files in os.walk(path):
+        for f in files:
+            try:
+                total += os.lstat(os.path.join(top, f)).st_size
+            except OSError:
+                continue  # gone while it was counted
+    return total
+
+
+def mb(n: int) -> str:
+    """A size for the user: "685 MB", "2.1 GB"."""
+    return f"{n / 1073741824:.1f} GB" if n >= 1 << 30 else f"{max(1, round(n / 1048576))} MB" if n else "0 MB"

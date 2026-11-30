@@ -339,7 +339,7 @@ async function finished(j) {
     if (full.state === "done") openSheet(full.result); else toast(`Check failed: ${full.error}`, "bad");
     return;
   }
-  if (full.kind === "explicit_setup" && typeof xsFinished === "function") return xsFinished(full);   // explicit.js
+  if (["explicit_setup", "explicit_remove_worker"].includes(full.kind) && typeof xsFinished === "function") return xsFinished(full);   // explicit.js
   toast(`${full.title}: ${full.state === "failed" ? full.error : full.verdict}`, full.state === "failed" || full.verdict === "CHECK" ? "bad" : "ok");
   await loadLibrary();
 }
@@ -576,13 +576,14 @@ function renderUpdate(u) {
   const show = u && ["ready", "downloading", "available"].includes(u.state) && u.latest;
   b.classList.toggle("hidden", !show); if (!show) return;
   b.classList.toggle("busy", u.state !== "ready" || u.after_sync);
-  b.innerHTML = u.after_sync ? `Updating to ${esc(u.latest)}<small>as soon as the current sync is done</small>`
+  b.innerHTML = u.after_sync ? `Updating to ${esc(u.latest)}<small>${u.waiting ? esc(u.waiting) : "as soon as the current sync is done"}</small>`
     : u.state === "ready" ? `Update ready: ${esc(u.latest)}<small>Click to restart with it</small>`
     : u.state === "downloading" ? `Downloading ${esc(u.latest)}<small>${u.progress || 0}%</small>`
     : `${esc(u.latest)} is available<small>Install it from the Releases page</small>`;
   b.onclick = u.state === "ready" && !u.after_sync ? async () => {
     const r = await api("update", {action: "apply"});
-    if (r.result !== "installing") toast(r.result === "after the current sync" ? "Pomona will update when the current sync is done." : r.result);
+    if (r.result !== "installing") toast(r.result === "after the current sync" ? "Pomona will update when the current sync is done."
+      : r.result.startsWith("waiting for") ? `Update ready: Pomona is ${r.result}, then it installs.` : r.result);
   } : null;
 }
 

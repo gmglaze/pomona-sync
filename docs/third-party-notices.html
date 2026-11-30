@@ -219,18 +219,23 @@ SOFTWARE.</code></pre>
 </div>
 
 <h2 id="worker">Downloaded by Set up audio scan</h2>
-<p>The explicit-content audio worker is not part of Pomona: Set up audio scan downloads it on your PC when you press it (<a href="architecture.html#worker-setup">Architecture</a>), and Pomona only runs it as a separate program. Its main parts and their licenses:</p>
+<p>The explicit-content audio worker is not part of Pomona. Pomona never bundles, hosts or mirrors any of it, model weights included: Set up audio scan downloads it on your own PC when you press it (<a href="architecture.html#worker-setup">Architecture</a>), the models from their authors' own Hugging Face pages at pinned revisions, as running the libraries yourself would, and Pomona runs the worker as a separate program. Each part is covered by its authors' terms.</p>
 <div class="tablewrap"><table>
-<thead><tr><th>Part</th><th>License</th><th>Used for</th></tr></thead>
+<thead><tr><th>Part</th><th>From</th><th>License</th><th>Used for</th></tr></thead>
 <tbody>
-<tr><td><a href="https://github.com/SYSTRAN/faster-whisper">faster-whisper</a> and <a href="https://github.com/OpenNMT/CTranslate2">CTranslate2</a></td><td>MIT</td><td>speech recognition (the audio scan's reads)</td></tr>
-<tr><td>Whisper base and small, converted by Systran (<a href="https://huggingface.co/Systran/faster-whisper-base">faster-whisper-base</a>, <a href="https://huggingface.co/Systran/faster-whisper-small">faster-whisper-small</a>)</td><td>MIT</td><td>the speech models</td></tr>
-<tr><td><a href="https://github.com/adefossez/demucs">Demucs</a>, with its htdemucs weights (<a href="https://huggingface.co/adefossez/HTDemucs">adefossez/HTDemucs</a>)</td><td>MIT (Demucs); the weights are published with it, and their Hugging Face page names no license of its own</td><td>separating the vocals from the music</td></tr>
-<tr><td><a href="https://pytorch.org">PyTorch</a> (the CPU build)</td><td>BSD-3-Clause</td><td>what Demucs runs on</td></tr>
-<tr><td><a href="https://numpy.org">NumPy</a></td><td>BSD-3-Clause</td><td>the audio as numbers</td></tr>
+<tr><td>faster-whisper base and small (Whisper, converted by Systran)</td><td><a href="https://huggingface.co/Systran/faster-whisper-base">Systran/faster-whisper-base</a>, <a href="https://huggingface.co/Systran/faster-whisper-small">Systran/faster-whisper-small</a></td><td>MIT, as their model pages state</td><td>the speech models</td></tr>
+<tr><td>HTDemucs weights (the Demucs authors, Meta)</td><td><a href="https://huggingface.co/adefossez/HTDemucs">adefossez/HTDemucs</a>, the page demucs 4.1.0 itself loads them from</td><td>not settled: see below</td><td>separating the vocals from the music</td></tr>
+<tr><td><a href="https://github.com/SYSTRAN/faster-whisper">faster-whisper</a> and <a href="https://github.com/OpenNMT/CTranslate2">CTranslate2</a></td><td>PyPI</td><td>MIT</td><td>speech recognition</td></tr>
+<tr><td><a href="https://github.com/adefossez/demucs">Demucs</a> (the code)</td><td>PyPI</td><td>MIT</td><td>running the separation model</td></tr>
+<tr><td><a href="https://pytorch.org">PyTorch</a> (the CPU build)</td><td>the PyTorch package index</td><td>BSD-3-Clause</td><td>what Demucs runs on</td></tr>
+<tr><td><a href="https://numpy.org">NumPy</a></td><td>PyPI</td><td>BSD-3-Clause</td><td>the audio as numbers</td></tr>
 </tbody>
 </table></div>
-<p>The full list, at exact versions, is <code>pomona/workersetup/worker-lock.txt</code>; each package carries its own license in the worker's environment.</p>
+<div class="callout warn" id="htdemucs-license">
+<span class="label">The HTDemucs weights' license</span>
+<p>The Demucs code is MIT: its README says "Demucs is released under the MIT license" and says nothing of the weights on their own. The weights' Hugging Face page was labelled <code>license: mit</code> when it was published (July 2026); its latest revision, the one Pomona pins (cbc8a9b, 31 Aug 2026, "Remove license from model card"), carries no license label. An open discussion on that page asks whether the weights are meant to be MIT, since the author said earlier that they were for research use (the MusDB dataset's terms), and some third parties treat them as having no explicit grant. Pomona does not redistribute them.</p>
+</div>
+<p>The full list of packages, at exact versions, is <code>pomona/workersetup/worker-lock.txt</code>; each package carries its own license in the worker's environment.</p>
 
 <h2 id="services">Online services</h2>
 <ul>
