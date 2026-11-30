@@ -249,7 +249,12 @@ def test_the_job_runs_on_the_explicit_thread_with_its_verdict_and_report(manager
     _wait(j)
     assert (j.state, j.verdict, j.error) == ("done", "PASS", None) and seen[0].startswith("explicit")
     assert j.result["settings"] == "pointed at it" and any("Test worker: ready" in ln for ln in j.log)
-    rep = json.loads((config.REPORTS / f"explicit_setup_{j.uid}.json").read_text(encoding="utf-8"))
+    report = config.REPORTS / f"explicit_setup_{j.uid}.json"
+    t0 = time.monotonic()
+    while not report.exists():  # the manager marks the job done just before it writes the report
+        assert time.monotonic() - t0 < 5, "no report"
+        time.sleep(0.02)
+    rep = json.loads(report.read_text(encoding="utf-8"))
     assert rep["kind"] == "explicit_setup" and rep["verdict"] == "PASS"
 
 
