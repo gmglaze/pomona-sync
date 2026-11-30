@@ -29,6 +29,7 @@ from ..core.models import (
     WriteBackResult,
 )
 from ..core.trackfiles import TrackFiles
+from ..devices import main as main_device
 from .model import Job
 
 logger = logging.getLogger(__name__)  # not "log": prepare and check take log, the job's progress lines
@@ -221,7 +222,7 @@ class LibraryGenre:
     def ask(self, artist: str) -> tuple[str | None, list[tuple[str, int]]]:
         """library_genre for the first preparation, before the session."""
         self.asked, self.artist = True, artist
-        dbdir = jobs.latest_db()
+        dbdir = jobs.latest_db(self.job.udid or main_device.main()[0])
         self.answer = answer = jobs.library_genre(dbdir, artist) if dbdir else (None, [])
         return answer
 

@@ -1,7 +1,6 @@
-"""Pomona's main iPod (pomona/devices/main.py): until Pomona keeps each iPod apart, it reads and writes one iPod only.
-The first iPod a session opens becomes the main one; any other iPod plugged in is never opened (so it never asks
-"Trust this computer?"), never read and never written, and the window says why nothing happens. Settings can forget
-the main iPod, and the next one plugged in on its own takes its place."""
+"""Pomona's main iPod and which iPod a job uses (pomona/devices/main.py): a job names its iPod and waits for it; one
+that names none takes the main iPod, or before there is one the only iPod connected, which becomes the main one.
+Settings can forget the main iPod or make another one main."""
 
 import asyncio
 
@@ -9,7 +8,7 @@ import pytest
 
 from pomona import config, jobs, library
 from pomona.core.atcsync import DeviceGone, SyncError
-from pomona.devices import main
+from pomona.devices import main, registry
 from pomona.devices.session import Ipod
 from pomona.jobs import manager as manager_mod
 from sim.device import MuxDevice
@@ -21,34 +20,34 @@ def _usb(*serials):
     return [MuxDevice(s) for s in serials]
 
 
-# ---- choosing ----------------------------------------------------------------------------------------------------
-def test_without_a_main_ipod_the_only_one_plugged_in_is_chosen():
-    c = main.choose(_usb("A"))
-    assert c.device.serial == "A" and c.others == 0 and c.why == ""
+# ---- the default iPod -------------------------------------------------------------------------------------------
+def test_with_a_main_ipod_the_default_is_it_connected_or_not():
+    main.adopt("A", "G7")
+    assert main.default_target(_usb("B", "A")) == ("A", "")
+    assert main.default_target(_usb("B")) == ("A", "")  # the job waits for it
 
 
-def test_without_a_main_ipod_two_plugged_in_are_both_left_alone():
-    c = main.choose(_usb("A", "B"))
-    assert c.device is None and c.others == 2 and "More than one iPod" in c.why
+def test_without_a_main_ipod_the_default_is_the_only_one_connected():
+    assert main.default_target(_usb("B")) == ("B", "")
+    assert main.default_target([]) == ("", "no iPod is connected")
+    assert main.default_target(_usb("A", "B")) == ("", "more than one iPod is connected: choose one in the window")
 
 
-def test_the_main_ipod_is_chosen_from_among_others():
-    c = main.choose(_usb("B", "A", "C"), "A", "G7")
-    assert c.device.serial == "A" and c.others == 2 and c.why == ""
+def test_pick_finds_an_ipod_by_its_udid():
+    found = _usb("A", "B")
+    assert main.pick(found, "B") is found[1] and main.pick(found, "C") is None
 
 
-@pytest.mark.parametrize(("plugged", "what"), [(("B",), "Another iPod is"), (("B", "C"), "2 other iPods are")])
-def test_another_ipod_alone_is_not_used_and_the_window_says_so(plugged, what):
-    c = main.choose(_usb(*plugged), "A", "Blue iPod")
-    assert c.device is None and c.others == len(plugged)
-    assert c.why == f"{what} plugged in. Pomona works only with Blue iPod for now."
+def test_an_ipods_label_is_the_name_it_had_when_last_opened():
+    assert main.label("A") == "iPod"
+    main.adopt("A", "Blue iPod")
+    assert main.label("A") == "Blue iPod"  # the main iPod's name from Settings
+    registry.seen("A", "Renamed iPod")
+    registry.seen("B", "Second iPod")
+    assert (main.label("A"), main.label("B")) == ("Renamed iPod", "Second iPod")
 
 
-def test_nothing_plugged_in_is_no_choice_and_no_message():
-    assert main.choose([], "A", "G7") == main.Choice(None, 0, "") and main.choose([]) == main.Choice(None, 0, "")
-
-
-# ---- adopting and forgetting -----------------------------------------------------------------------------------
+# ---- adopting, forgetting, making another main ------------------------------------------------------------------
 def test_the_first_ipod_is_adopted_and_a_second_is_not():
     assert main.main() == ("", "")
     assert main.adopt("A", "Blue iPod touch") is True
@@ -62,11 +61,14 @@ def test_the_main_ipods_new_name_is_kept_and_a_blank_name_reads_ipod():
     assert main.main() == ("A", "Renamed on the iPod")
 
 
-def test_forget_lets_the_next_ipod_become_the_main_one():
+def test_forget_and_make_main():
     main.adopt("A", "G7")
     main.forget()
     assert main.main() == ("", "")
     assert main.adopt("B", "G6") is True and main.main() == ("B", "G6")
+    registry.seen("A", "G7")
+    main.make_main("A")
+    assert main.main() == ("A", "G7")
 
 
 @pytest.mark.parametrize("bad", ["../x", "<b>", "A B", "x" * 65, 7])
@@ -81,124 +83,95 @@ def test_settings_refuse_a_name_with_control_characters_or_too_long(bad):
         config.save_settings({"main_device_name": bad})
 
 
-# ---- the session opens only the main iPod -----------------------------------------------------------------------
-async def _open(bdir):
-    async with Ipod(bdir, lambda *_: None) as ipod:
+# ---- the session opens the iPod it was asked for ------------------------------------------------------------------
+async def _open(bdir, want=""):
+    async with Ipod(bdir, lambda *_: None, want=want) as ipod:
         return dict(ipod.device)
 
 
-def test_the_first_session_adopts_the_ipod_it_opens(sim_ipod, tmp_path):
+def test_the_first_session_adopts_the_ipod_and_records_it(sim_ipod, tmp_path):
     assert asyncio.run(_open(tmp_path / "b"))["DeviceName"] == sim_ipod.name
     assert main.main() == (sim_ipod.serial, sim_ipod.name) and sim_ipod.opened == [sim_ipod.serial]
+    rec = registry.get(sim_ipod.serial)
+    assert rec["name"] == sim_ipod.name and rec["via"] == "USB" and rec["ios"] == sim_ipod.product_version
 
 
-def test_a_session_opens_the_main_ipod_and_never_the_other_one(sim_ipod, tmp_path):
-    main.adopt(sim_ipod.serial, sim_ipod.name)
+def test_a_session_for_an_ipod_that_isnt_connected_waits(sim_ipod, tmp_path):
+    registry.seen(OTHER, "Blue iPod touch")
+    with pytest.raises(DeviceGone, match="Blue iPod touch isn't connected"):
+        asyncio.run(_open(tmp_path / "b", want=OTHER))
+    assert sim_ipod.opened == []
+
+
+def test_with_no_main_ipod_and_two_connected_a_session_opens_neither(sim_ipod, tmp_path):
     sim_ipod.others = [OTHER]
-    asyncio.run(_open(tmp_path / "b"))
-    assert sim_ipod.opened == [sim_ipod.serial]
-
-
-def test_a_session_waits_for_the_main_ipod_while_only_another_is_plugged_in(sim_ipod, tmp_path):
-    main.adopt(OTHER, "Blue iPod touch")
-    with pytest.raises(DeviceGone, match="Another iPod is plugged in"):
-        asyncio.run(_open(tmp_path / "b"))
-    assert sim_ipod.opened == [] and main.main() == (OTHER, "Blue iPod touch")
-
-
-def test_with_no_main_ipod_and_two_plugged_in_a_session_opens_neither(sim_ipod, tmp_path):
-    sim_ipod.others = [OTHER]
-    with pytest.raises(SyncError, match="More than one iPod"):
+    with pytest.raises(SyncError, match="more than one iPod is connected"):
         asyncio.run(_open(tmp_path / "b"))
     assert sim_ipod.opened == [] and main.main() == ("", "")
 
 
-def test_a_session_goes_on_when_settings_cant_keep_the_main_ipod(sim_ipod, tmp_path, monkeypatch):
+def test_a_session_goes_on_when_the_ipod_cant_be_recorded(sim_ipod, tmp_path, monkeypatch):
     def refuse(*a, **k):
         raise OSError("disk full")
 
     monkeypatch.setattr(config, "save_settings", refuse)
+    monkeypatch.setattr(registry.fsutil, "atomic_write_json", refuse)
     assert asyncio.run(_open(tmp_path / "b"))["DeviceName"] == sim_ipod.name
 
 
-# ---- the window, the light check, covers and jobs ---------------------------------------------------------------
-def test_the_window_shows_the_main_ipod_connected_and_counts_the_other(sim_ipod):
-    main.adopt(sim_ipod.serial, "Blue iPod touch")
-    sim_ipod.others = [OTHER]
-    d = jobs.Manager().poll_device()
-    assert d["connected"] is True and d["others"] == 1 and d["error"] is None and d["name"] == "Blue iPod touch"
-
-
-def test_the_window_says_why_when_only_another_ipod_is_plugged_in(sim_ipod):
-    main.adopt(OTHER, "Blue iPod touch")
-    d = jobs.Manager().poll_device()
-    assert d["connected"] is False and d["others"] == 1
-    assert d["error"] == "Another iPod is plugged in. Pomona works only with Blue iPod touch for now."
-    assert sim_ipod.opened == []
-
-
-def test_the_light_check_leaves_another_ipod_alone(sim_ipod):
-    main.adopt(OTHER, "G7")
-    m = jobs.Manager()
-    assert m.light_check() is False and sim_ipod.opened == [] and sim_ipod.afc_opened == 0
-
-
-def test_covers_come_only_from_the_main_ipod(sim_ipod):
-    main.adopt(OTHER, "G7")
-    fetcher = library.ArtFetcher()
-    try:
-        with pytest.raises(RuntimeError, match="Another iPod is plugged in"):
-            asyncio.run_coroutine_threadsafe(fetcher._connect(), fetcher.loop).result(5)
-    finally:
-        fetcher.loop.call_soon_threadsafe(fetcher.loop.stop)
-    assert sim_ipod.opened == []
-
-
-def test_a_job_waits_for_the_main_ipod_naming_it(sim_ipod, monkeypatch):
-    main.adopt(OTHER, "Blue iPod touch")
+# ---- jobs name their iPod -----------------------------------------------------------------------------------------
+def test_a_job_waits_for_its_ipod_naming_it(sim_ipod, monkeypatch):
+    registry.seen(OTHER, "Blue iPod touch")
     m = jobs.Manager()
     m.wait_for_device = True  # as in the app
-    job = jobs.Job("refresh", "Read", {})
+    job = jobs.Job("refresh", "Read", {}, udid=OTHER)
     m._register(job)
     calls = []
 
-    def sleep(s):  # the main iPod comes back after one wait
+    def sleep(s):  # the job is pointed at the connected iPod after one wait
         calls.append(s)
-        main.forget()
+        job.udid = sim_ipod.serial
 
     monkeypatch.setattr(manager_mod.time, "sleep", sleep)
     assert m._await_device(job) is True
-    assert any("waiting: Blue iPod touch isn't plugged in" in line for line in job.log) and calls == [2]
+    assert any("waiting: Blue iPod touch isn't connected" in line for line in job.log) and calls == [2]
 
 
 def test_with_no_waiting_a_job_fails_saying_which_ipod(sim_ipod):
-    main.adopt(OTHER, "Blue iPod touch")
+    registry.seen(OTHER, "Blue iPod touch")
     m = jobs.Manager()
-    m.wait_for_device = False
-    job = jobs.Job("refresh", "Read", {})
+    job = jobs.Job("refresh", "Read", {}, udid=OTHER)
     m._register(job)
-    with pytest.raises(SyncError, match=r"^Blue iPod touch isn't plugged in\.$"):
+    with pytest.raises(SyncError, match=r"^Blue iPod touch isn't connected\.$"):
         m._await_device(job)
 
 
-def test_two_ipods_and_no_main_one_hold_a_job_saying_so(sim_ipod):
-    sim_ipod.others = [OTHER]
-    m = jobs.Manager()
-    assert m._device_ready() == (False, "more than one iPod is plugged in")
-    m.wait_for_device = False
-    job = jobs.Job("refresh", "Read", {})
-    m._register(job)
-    with pytest.raises(SyncError, match=r"^More than one iPod is plugged in\.$"):
-        m._await_device(job)
-
-
-def test_a_refresh_reads_the_main_ipod_with_another_plugged_in(sim_ipod):
-    sim_ipod.add_album(tracks=["First Song"])
-    main.adopt(sim_ipod.serial, sim_ipod.name)
-    sim_ipod.others = [OTHER]
+def test_a_job_naming_no_ipod_takes_the_only_one_connected(sim_ipod):
     j = jobs.Manager().run_now(jobs.Job("refresh", "Read", {}))
-    assert j.state == "done", j.error
-    assert set(sim_ipod.opened) == {sim_ipod.serial}
+    assert j.state == "done" and j.udid == sim_ipod.serial and main.main()[0] == sim_ipod.serial
+    assert j.view()["ipod"] == sim_ipod.serial and j.view()["ipod_name"] == sim_ipod.name
+
+
+def test_two_ipods_and_no_main_one_hold_a_job_naming_none(sim_ipod):
+    sim_ipod.others = [OTHER]
+    m = jobs.Manager()
+    job = jobs.Job("refresh", "Read", {})
+    m._register(job)
+    assert m._device_ready(job) == (False, "more than one iPod is connected: choose one in the window")
+    with pytest.raises(SyncError, match=r"^More than one iPod is connected: choose one in the window\.$"):
+        m._await_device(job)
+
+
+def test_the_light_check_and_covers_reach_only_the_ipod_asked_for(sim_ipod):
+    registry.seen(OTHER, "Blue iPod touch")
+    m = jobs.Manager()
+    assert m.light_check(OTHER) is False and sim_ipod.opened == []
+    fetcher = library.ArtFetcher()
+    try:
+        assert fetcher.get("1", "F01/x.jpg", OTHER, timeout=5) is None
+    finally:
+        fetcher.loop.call_soon_threadsafe(fetcher.loop.stop)
+    assert sim_ipod.opened == []
 
 
 def test_settings_show_the_main_ipod_and_forget_it(api):

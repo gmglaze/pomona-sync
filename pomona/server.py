@@ -21,6 +21,8 @@ from urllib.parse import parse_qs, urlparse
 
 from . import cleanup, config, imports, jobs, library, workersetup
 from .core.models import JobView, JSONObject
+from .devices import main as main_device
+from .devices import store
 from .explicit import service as explicit
 
 if TYPE_CHECKING:
@@ -146,6 +148,8 @@ class App:
         return {
             "version": current_version(),
             "device": self.jobs.device,
+            "devices": self.jobs.known_devices(),
+            "shown": self.jobs.shown,
             "itunes_running": jobs.itunes_running(),
             "rules_problem": config.rules_problem(),
             "snapshot": {k: s.get(k) for k in ("taken", "stats", "device", "space", "anchor")} if s else None,
@@ -163,17 +167,21 @@ class App:
     def art_file(self, token, size=0):
         """Cover for an artwork token (360 px, cached); size 40..120 gives a small square thumbnail for list rows."""
         safe = re.sub(r"[^0-9A-Za-z_-]", "", token)
+        udid = self.jobs.shown
+        if not udid:
+            return None
+        art = store.dirs(udid).art  # the shown iPod's covers
         if size:
             size = max(40, min(120, int(size)))
-            small = config.ART / f"{safe}_s{size}.jpg"
+            small = art / f"{safe}_s{size}.jpg"
             if small.exists():
                 return small
-        cached = config.ART / f"{safe}.jpg"
+        cached = art / f"{safe}.jpg"
         if not cached.exists():
-            if not self.fetcher or not self.jobs.device.get("connected"):
+            if not self.fetcher or udid not in self.jobs.devices:
                 return None
             rel = ((self.jobs.snapshot or {}).get("art_paths") or {}).get(token)
-            got = self.fetcher.get(token, rel)
+            got = self.fetcher.get(token, rel, udid)
             if not got:
                 return None
             cached = got
@@ -226,9 +234,21 @@ class App:
             )
         else:
             raise ValueError(kind)
+        if j.device or j.kind == "preview":  # its iPod (body "device": a UDID): named, else the one shown in the
+            # window, or for scripts (automation) the main iPod
+            wanted = body.get("device") or (main_device.main()[0] if source == "automation" else "")
+            j.udid = self.jobs.target(wanted)
+            if not source:  # the owner is using the shown iPod: a new iPod doesn't take the window over now
+                self.jobs.shown_at = time.time()
         if source:
             j.title = f"{j.title} ({source})"
         return self.jobs.submit(j).view()
+
+    def show(self, body: JSONObject) -> dict[str, object]:
+        """POST /api/show: the window shows this iPod (body "device": its UDID)."""
+        udid = self.jobs.target(body.get("device"))
+        self.jobs.show(udid)
+        return {"shown": udid, "devices": self.jobs.known_devices()}
 
     # ---- Set up audio scan and Remove (pomona/workersetup) -----------------------------------------------------
     def _worker_jobs(self) -> list[jobs.Job]:
@@ -487,6 +507,7 @@ POST_ROUTES = {
     "settings": _post_settings,
     **{kind: functools.partial(_post_job, kind=kind) for kind in API_JOB_KINDS},
     "cancel": lambda app, body: Reply(200, {"ok": app.jobs.cancel(int(body["id"]))}),
+    "show": lambda app, body: Reply(200, app.show(body)),
     "update": _post_update,
     "resolve": lambda app, body: Reply(200, app.resolve(body.get("names", []))),
     "pick": lambda app, body: Reply(200, {"path": app.pick(body.get("kind", "folder"))}),

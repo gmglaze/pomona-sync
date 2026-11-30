@@ -60,7 +60,7 @@ async function loadLibrary() {
   if (typeof cleanupRefresh === "function") cleanupRefresh();  // Cleanup's badges count covers, duplicates and flags
   render();
 }
-const artUrl = tok => tok ? `/api/art/${encodeURIComponent(tok)}?t=${encodeURIComponent(T)}` : "";
+const artUrl = tok => tok ? `/api/art/${encodeURIComponent(tok)}?t=${encodeURIComponent(T)}&d=${encodeURIComponent(S.shown || "")}` : "";  // d: each iPod's covers apart
 const badge = s => s.explicit ? '<span class="e" title="Explicit">E</span>' : s.clean ? '<span class="cl" title="Clean version">C</span>' : "";
 function coverHtml(tok, label, extra = "") {
   const ph = `<div class="ph">${esc((label || "?").trim().charAt(0).toUpperCase())}</div>`;
@@ -71,6 +71,7 @@ function coverHtml(tok, label, extra = "") {
 async function poll() {
   try {
     const st = await api("status"); S.status = st; renderDevice(); renderActBadge(st.active || []); renderUpdate(st.update);
+    if (typeof renderDevices === "function") renderDevices();
     impStatus(st);
     const ver = $("#ver"); if (ver && st.version && ver.textContent !== "v" + st.version) ver.textContent = "v" + st.version;
     if (st.pending_paths && st.pending_paths.length) handlePaths(st.pending_paths);
@@ -79,7 +80,8 @@ async function poll() {
       for (const j of S.jobs) if (["done", "failed", "cancelled"].includes(j.state) && S.watching.has(j.id)) { S.watching.delete(j.id); finished(j); }
       if (S.view === "activity") renderActivity();
     }
-    if (st.snapshot && st.snapshot.taken && st.snapshot.taken !== S.libTaken) await loadLibrary();
+    if (st.shown !== S.shown) { S.shown = st.shown; await loadLibrary(); }  // another iPod shown: its own library
+    else if (st.snapshot && st.snapshot.taken && st.snapshot.taken !== S.libTaken) await loadLibrary();
   } catch (e) { console.warn(e); }
 }
 /* Activity in the sidebar: a spinner while anything runs, and the number of songs the running and queued jobs cover */
@@ -101,7 +103,6 @@ function renderDevice() {
   let warn = "";
   if (st.itunes_running) warn = `<div class="warnline"><i data-i="alert"></i>iTunes is open: quit it before sending.</div>`;
   else if (d.error) warn = `<div class="warnline"><i data-i="alert"></i>${esc(d.error)}</div>`;
-  else if (d.connected && d.others) warn = `<div class="meta">${d.others > 1 ? `${d.others} other iPods are` : "Another iPod is"} plugged in too: Pomona leaves ${d.others > 1 ? "them" : "it"} alone.</div>`;
   if (st.rules_problem) warn += `<div class="warnline"><i data-i="alert"></i>Your tag rules aren't being used: ${esc(st.rules_problem)}. Fix the file, or delete it to go back to the defaults.</div>`;
   const used = sp.total ? Math.round(100 * (sp.total - sp.free) / sp.total) : null;
   $("#device").innerHTML = `
@@ -520,7 +521,8 @@ function impRow(e) {
   const todo = ["review", "waiting", "running"].includes(e.outcome);
   const counts = e.outcome === "failed" ? "" : IMP_COUNTS.filter(([k]) => e.counts[k]).map(([k, w, c]) => todo
     ? `<span class="chip">${e.counts[k]} ${IMP_TODO[k]}</span>` : `<span class="chip ${c}">${e.counts[k]} ${w}</span>`).join("");
-  const sub = [e.album_artist, e.files ? `${plural(e.files.length, "song")} from ${(e.folder || "").split(/[\\/]/).pop()}` : (e.album ? "" : e.folder)].filter(Boolean).map(esc).join(" · ");
+  const many = ((S.status || {}).devices || []).length > 1;  // with several iPods, which one it went to
+  const sub = [e.album_artist, e.files ? `${plural(e.files.length, "song")} from ${(e.folder || "").split(/[\\/]/).pop()}` : (e.album ? "" : e.folder), many && e.ipod_name ? `to ${e.ipod_name}` : ""].filter(Boolean).map(esc).join(" · ");
   const open = IMP.open.has(e.uid);
   return `<div class="imp-row${e.attention ? " att" : ""}${open ? " open" : ""}" data-uid="${esc(e.uid)}">
     <div class="hd">${impCover(e)}<div class="what"><b>${esc(impWhat(e))}</b><small>${sub}</small></div>
@@ -604,10 +606,10 @@ function updLine() {
   const st = u.state === "error" ? `Last check failed: ${esc(u.error)}` : u.latest ? `${esc(u.latest)} found` : "You have the latest";
   return `Pomona ${esc(u.current)}. ${st} (checked ${when}). Automatic: every ${u.channel === "staging" ? "5 minutes" : "4 hours"}.`;
 }
-function mainLine(st) {      // Settings: the one iPod Pomona reads and writes (pomona/devices/main.py)
+function mainLine(st) {      // Settings: the default iPod (pomona/devices/main.py)
   return st.main_device
-    ? `${esc(st.main_device_name || "iPod")}. Pomona reads and writes only this iPod and leaves any other alone. Forget it to use another: the next iPod plugged in on its own becomes the main one.`
-    : "None yet: the first iPod Pomona reads becomes its main iPod. Until Pomona keeps each iPod apart, it works with one.";
+    ? `${esc(st.main_device_name || "iPod")}. Scripts and the command line use it when they name no iPod, and its sends file albums into the done folder. Each iPod keeps its own library; Forget it and the next iPod Pomona reads becomes the main one.`
+    : "None yet: the first iPod Pomona reads becomes its main iPod.";
 }
 async function openSettings() {
   const cur = await api("settings");
@@ -618,8 +620,8 @@ async function openSettings() {
     <p>Theme</p><div class="themes">${sw}</div>
     <div class="set-row"><span>Check the iPod for changes<small>Re-reads the library only when the iPod's database changed (songs deleted or played on the iPod).</small></span>
       <select id="s-ar">${[[0, "Off"], [1, "Every minute"], [5, "Every 5 minutes"], [15, "Every 15 minutes"]].map(([v, l]) => `<option value="${v}" ${+st.auto_refresh_minutes === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
-    <div class="set-row"><span>Main iPod<small id="s-main-line">${mainLine(st)}</small></span><button id="s-forget" ${st.main_device ? "" : "disabled"}>Forget</button></div>
-    <label class="set-row"><span>Use Wi-Fi when the iPod isn't plugged in<small>Only the main iPod, when it allows Wi-Fi sync (iTunes' "Sync with this iPod over Wi-Fi") and is on the same network as this PC. About six times slower than the cable, which is used whenever it's in.</small></span><input type="checkbox" id="s-wifi" ${st.wifi_sync ? "checked" : ""}></label>
+    <div class="set-row"><span>Main iPod<small id="s-main-line">${mainLine(st)}</small></span>${S.shown && S.shown !== st.main_device && S.shown !== "TEST-IPOD" ? '<button id="s-make-main">Make the shown iPod main</button>' : ""}<button id="s-forget" ${st.main_device ? "" : "disabled"}>Forget</button></div>
+    <label class="set-row"><span>Use Wi-Fi when an iPod isn't plugged in<small>An iPod Pomona has read before, when it allows Wi-Fi sync (iTunes' "Sync with this iPod over Wi-Fi") and is on the same network as this PC. About six times slower than the cable, which is used whenever it's in.</small></span><input type="checkbox" id="s-wifi" ${st.wifi_sync ? "checked" : ""}></label>
     <label class="set-row"><span>Import without review<small>Drops and Import go straight onto the iPod, unless something needs a look. Off: every import opens the review first.</small></span><input type="checkbox" id="s-imp" ${st.import_without_review !== false ? "checked" : ""}></label>
     <label class="set-row"><span>Show play counts<small>A Plays column in albums and songs, and "Most played" sorting.</small></span><input type="checkbox" id="s-plays" ${st.show_plays ? "checked" : ""}></label>
     ${tog("write_back", "Write cleaned tags back to my files", "After a verified send; the old tags are kept for an exact restore.")}
@@ -645,6 +647,12 @@ async function openSettings() {
       document.documentElement.dataset.theme = x.dataset.k; await api("settings", {settings: {theme: x.dataset.k}}); });
     $("#s-ar", m).onchange = e => api("settings", {settings: {auto_refresh_minutes: +e.target.value}});
     $("#s-wifi", m).onchange = e => api("settings", {settings: {wifi_sync: e.target.checked}});
+    const mk = $("#s-make-main", m);
+    if (mk) mk.onclick = async () => {     // the iPod shown in the window becomes the default one
+      const d = ((S.status || {}).devices || []).find(x => x.udid === S.shown) || {};
+      const r = await api("settings", {settings: {main_device: S.shown, main_device_name: d.name || "iPod"}});
+      $("#s-main-line", m).textContent = mainLine(r && r.settings ? r.settings : {}); mk.remove(); poll();
+    };
     $("#s-forget", m).onclick = async e => {     // two clicks: the first asks, the second forgets
       const b = e.currentTarget;
       if (!b.classList.contains("armed")) { b.classList.add("armed", "danger"); b.textContent = "Forget it?"; return; }

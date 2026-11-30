@@ -14,6 +14,7 @@ from ...core import albumcheck, plan, tagclean
 from ...core.atcsync import SyncError
 from ...core.models import CleanReport, FolderTrack, IpodRow, JSONObject
 from ...core.trackfiles import TrackFiles
+from ...devices import store
 from ...devices.session import Ipod
 from ..album import write_back
 from ..pipeline import Check, DeviceJob, Ops
@@ -55,7 +56,7 @@ class Replace(DeviceJob):
             f"({jobs._mmss(r['total_time_ms'])}, {r['bit_rate']} kbps)"
         )
         carry = {} if self.job.params.get("new_date") else {r["path"]: jobs._carry(old)}
-        alloc = plan.art_id_allocator(ip.db, ip.artdb_next, state_file=config.state_file())
+        alloc = plan.art_id_allocator(ip.db, ip.artdb_next, state_file=store.dirs(ip.serial).state)
         ins, assets, _ = plan.plan_inserts(
             ip.db,
             rows,

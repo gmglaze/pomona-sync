@@ -73,7 +73,7 @@ def test_with_the_cable_out_a_refresh_reads_the_ipod_over_wifi(on_wifi):
     j = m.run_now(jobs.Job("refresh", "Read", {}))
     assert j.state == "done" and j.verdict == "PASS", j.error
     assert set(on_wifi.via) == {"Network"} and any("over Wi-Fi: anchor" in line for line in j.log)
-    assert m.db_stamp_of == on_wifi.serial
+    assert m.stamps[on_wifi.serial]
 
 
 def test_a_send_over_wifi_lands_like_one_over_usb(on_wifi, tmp_path):
@@ -110,7 +110,7 @@ def test_another_ipod_plugged_in_while_the_main_one_is_on_wifi_is_left_alone(on_
     on_wifi.others = [OTHER]
     m = jobs.Manager()
     d = m.poll_device()
-    assert (d["connected"], d["via"], d["others"]) == (True, "Wi-Fi", 1)
+    assert (d["connected"], d["via"], d["count"]) == (True, "Wi-Fi", 2)
     assert m.run_now(jobs.Job("refresh", "Read", {})).state == "done"
     assert OTHER not in on_wifi.opened
 
@@ -149,7 +149,7 @@ def test_the_light_check_over_wifi_uses_the_network(on_wifi):
 
 # ---- the watcher ------------------------------------------------------------------------------------------------
 def _watch(m, state=None):
-    state = state or {"was": False, "last_check": 0.0}
+    state = state or {"was": set(), "last_check": {}}
     m.watch_step(state)
     return state
 
@@ -159,7 +159,7 @@ def test_the_first_connection_reads_the_library(on_wifi, monkeypatch):
     queued = []
     monkeypatch.setattr(m, "submit", lambda j: queued.append(j.kind))
     st = _watch(m)
-    assert queued == ["refresh"] and st["was"] is True
+    assert queued == ["refresh"] and st["was"] == {on_wifi.serial}
 
 
 def test_coming_back_unchanged_reads_nothing_and_changed_reads_again(on_wifi, monkeypatch):
@@ -169,44 +169,44 @@ def test_coming_back_unchanged_reads_nothing_and_changed_reads_again(on_wifi, mo
     queued = []
     monkeypatch.setattr(m, "submit", lambda j: queued.append(j.title))
     on_wifi.plugged, on_wifi.on_wifi = False, False  # gone: asleep, off the network
-    st = _watch(m, {"was": True, "last_check": 0.0})
-    assert st["was"] is False
+    st = _watch(m, {"was": {on_wifi.serial}, "last_check": {}})
+    assert st["was"] == set()
     on_wifi.on_wifi = True  # back over Wi-Fi, nothing changed
     _watch(m, st)
-    assert queued == [] and st["was"] is True
+    assert queued == [] and st["was"] == {on_wifi.serial}
     on_wifi.on_wifi = False
     _watch(m, st)
     on_wifi.play(on_wifi.tracks()[0]["sync_id"])  # played on the iPod while away
     on_wifi.on_wifi = True
     _watch(m, st)
-    assert queued == ["Read the iPod's library (it changed)"]
+    assert queued == [f"Read {on_wifi.name}'s library (it changed)"]
 
 
 def test_a_new_main_ipod_is_read_even_if_its_stamp_matched(on_wifi, monkeypatch):
     m = jobs.Manager()
     m.run_now(jobs.Job("refresh", "Read", {}))
-    m.db_stamp_of = "SOME-OTHER-IPOD"  # the stamp is of another iPod (Forget, then a new main one)
+    m.stamps = {"SOME-OTHER-IPOD": m.stamps.pop(on_wifi.serial)}  # only another iPod's stamp is known
     queued = []
-    monkeypatch.setattr(m, "submit", lambda j: queued.append(j.kind))
-    assert m.light_check() is True and queued == ["refresh"]
+    monkeypatch.setattr(m, "submit", lambda j: queued.append((j.kind, j.udid)))
+    assert m.light_check() is True and queued == [("refresh", on_wifi.serial)]
 
 
 def test_the_watcher_waits_while_a_job_holds_the_ipod(on_wifi, monkeypatch):
     m = jobs.Manager()
     polled = []
-    monkeypatch.setattr(m, "poll_device", lambda: polled.append(1))
+    monkeypatch.setattr(m, "poll_devices", lambda: polled.append(1))
     with m.busy:
         st = _watch(m)
-    assert polled == [] and st["was"] is False
+    assert polled == [] and st["was"] == set()
 
 
 def test_the_light_check_runs_every_few_minutes_while_connected(on_wifi, monkeypatch):
     m = jobs.Manager()
     checks = []
-    monkeypatch.setattr(m, "light_check", lambda: checks.append(1))
+    monkeypatch.setattr(m, "light_check", lambda udid=None: checks.append(1))
     config.save_settings({"auto_refresh_minutes": 1})
-    st = _watch(m, {"was": True, "last_check": 0.0})
-    assert checks == [1] and st["last_check"] > 0
+    st = _watch(m, {"was": {on_wifi.serial}, "last_check": {}})
+    assert checks == [1] and st["last_check"][on_wifi.serial] > 0
     _watch(m, st)
     assert checks == [1]  # not again within the minute
 

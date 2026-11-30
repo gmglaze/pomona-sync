@@ -26,6 +26,7 @@ class Wifi(DeviceJob):
     async def plan(self, ip: Ipod) -> dict[str, object]:
         sim = getattr(ip, "sim", None)  # the demo mode's simulated iPod
         points = wifi.Points(sim.list_devices, sim.create_using_usbmux, sim.afc_service) if sim else wifi.real_points()
+        udid = sim.serial if sim else ip.serial  # the demo mode's iPod is listed as the simulator's
         found: dict[str, Any] = {"via": ip.via, "before": await wifi.setting(ip.ld)}
         found["now"] = found["before"]
         if self.turn and (self.turn == "on") != found["before"]:
@@ -38,10 +39,10 @@ class Wifi(DeviceJob):
             found["waited"] = 0.0
         elif found["now"]:
             self.say(f"looking for the iPod over Wi-Fi (up to {self.wait} s)")
-            found["waited"] = await wifi.wait_listed(ip.serial, self.wait, points)
+            found["waited"] = await wifi.wait_listed(udid, self.wait, points)
             if found["waited"] is not None:
                 try:
-                    found["wifi"] = await wifi.over_wifi(ip.serial, points)
+                    found["wifi"] = await wifi.over_wifi(udid, points)
                 except Exception as e:  # noqa: BLE001 - what failed is the finding: a network connection fails many ways
                     found["error"] = f"{type(e).__name__}: {e}"
             else:

@@ -485,6 +485,8 @@ class JobView(TypedDict):
     finished: float | None
     tracks: int
     log: list[str]
+    ipod: NotRequired[str]  # a device job's iPod (its UDID; "" until the job knows which)
+    ipod_name: NotRequired[str]
     result: NotRequired[dict[str, object] | None]  # the kind's own result ({"trace": ...} for a crash)
     params: NotRequired[JSONObject]  # as the window, the command line or the inbox sent them
 

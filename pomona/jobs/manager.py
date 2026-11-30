@@ -5,7 +5,6 @@ watcher that notices the iPod being plugged in."""
 import asyncio
 import json
 import logging
-import queue
 import shutil
 import threading
 import time
@@ -18,6 +17,7 @@ from ..core import fsutil
 from ..core.atcsync import DeviceGone, SyncError
 from ..core.models import LibrarySnapshot
 from ..devices import main as main_device
+from ..devices import registry, store
 from . import kinds, pipeline
 from .model import Job
 
@@ -26,11 +26,11 @@ log = logging.getLogger(__name__)
 
 class Manager:
     _jobs: dict[int, Job]  # the registry (contract C5): id -> job, behind _jobs_lock
-    q: queue.Queue[Job]  # the device queue
-    snapshot: LibrarySnapshot | None  # the iPod's library as last read
-    device: dict[str, object]  # connected, name, checked, error (and count): what the window shows
-    db_stamp: list[tuple[object, str] | None]  # the database files' size and time at the last refresh
-    db_stamp_of: str  # the UDID of the iPod that refresh read
+    shown: str  # the UDID of the iPod the window shows ("" before any is known)
+    libraries: dict[str, LibrarySnapshot | None]  # each iPod's library as last read, by UDID
+    devices: dict[str, dict[str, object]]  # the iPods connected at the last poll, by UDID
+    device: dict[str, object]  # the shown iPod: connected, name, via, checked, error, count (iPods connected)
+    stamps: dict[str, list[tuple[object, str] | None]]  # each iPod's database size and time at its last refresh
 
     def __init__(
         self,
@@ -41,18 +41,63 @@ class Manager:
     ) -> None:
         """wait_for_device: a job whose turn comes while the iPod is unplugged (or iTunes is open) waits for it instead
         of failing. keep_queue: jobs not yet started are saved, and come back the next time the app starts."""
-        self._jobs, self.q, self.art, self.fake = {}, queue.Queue(), art, fake_device
+        self._jobs, self.art, self.fake = {}, art, fake_device
+        self._pending: list[Job] = []  # device jobs not started yet, oldest first (_next_job)
+        self._cv = threading.Condition()
         self._jobs_lock = threading.RLock()  # the registry is read by the API and the updater while jobs are added
         self.wait_for_device, self.keep_queue = wait_for_device, keep_queue
         self._qlock = threading.Lock()
         self.previews = ThreadPoolExecutor(2, thread_name_prefix="preview")
         self.slow = ThreadPoolExecutor(1, thread_name_prefix="explicit")  # jobs.SLOW_LOCAL_KINDS, one at a time
-        self.snapshot = library.load_snapshot()
-        self.device = {"connected": False, "name": None, "checked": None, "error": None, "others": 0}
+        udid = store.FAKE if fake_device else main_device.main()[0]
+        if udid and not fake_device:
+            store.migrate(udid)  # the folders before 1.5.0 held the main iPod's library: they move into its own
+        self.shown, self.shown_at = udid, 0.0  # shown_at: when the owner last chose or used the shown iPod
+        self.libraries, self.devices, self.stamps = {}, {}, {}
+        self._found: list[Any] = []  # the reachable entries at the last poll (main.default_target)
+        self.device = {"connected": False, "name": None, "via": None, "checked": None, "error": None, "count": 0}
         self.busy = threading.Lock()
         threading.Thread(target=self._worker, daemon=True, name="jobs").start()
         if keep_queue:
             self._restore_queue()
+
+    # ---- each iPod's library ------------------------------------------------------------------------------
+    def library_of(self, udid: str) -> LibrarySnapshot | None:
+        """An iPod's library as last read (from its folder the first time)."""
+        if not udid:
+            return None
+        if udid not in self.libraries:
+            self.libraries[udid] = library.load_snapshot(store.dirs(udid))
+        return self.libraries[udid]
+
+    def set_library(self, udid: str, snap: LibrarySnapshot | None) -> None:
+        self.libraries[udid] = snap
+
+    @property
+    def snapshot(self) -> LibrarySnapshot | None:
+        """The shown iPod's library: what the window, the command line and Cleanup see."""
+        return self.library_of(self.shown)
+
+    @snapshot.setter
+    def snapshot(self, snap: LibrarySnapshot | None) -> None:
+        self.libraries[self.shown] = snap
+
+    def show(self, udid: str, by_owner: bool = True) -> None:
+        """The window shows this iPod. by_owner: the owner chose it (it isn't switched away from while in use)."""
+        self.shown = store.check(udid)
+        if by_owner:
+            self.shown_at = time.time()
+        self._shown_view()
+
+    def target(self, wanted: object = "") -> str:
+        """The iPod a new device job is for: the one named (any iPod Pomona knows or that is connected), else the
+        shown iPod, else the main one ("" when none is known yet: the job takes the default when it starts)."""
+        if wanted:
+            udid = store.check(wanted)
+            if udid not in registry.all_devices() and udid not in self.devices and udid != main_device.main()[0]:
+                raise ValueError(f"Pomona doesn't know an iPod {udid}")
+            return udid
+        return self.shown or main_device.main()[0]
 
     # ---- the job registry (contract C5): only ever read through a copy -----------------------------------
     @property
@@ -83,7 +128,7 @@ class Manager:
             return
         with self._qlock:
             todo = [
-                {"kind": j.kind, "title": j.title, "params": j.params, "created": j.created}
+                {"kind": j.kind, "title": j.title, "params": j.params, "created": j.created, "ipod": j.udid}
                 for j in self.list_jobs()
                 if j.device and j.kind in jobs.CARRY_KINDS and j.state in jobs.PENDING and not j.cancelled
             ]
@@ -104,7 +149,8 @@ class Manager:
                 if t.get("kind") not in jobs.DEVICE_KINDS:
                     log.warning("skipping a saved job of unknown kind %r", t.get("kind"))
                     continue
-                j = jobs.Job(t["kind"], t.get("title") or t["kind"], t.get("params") or {})
+                udid = t.get("ipod") if isinstance(t.get("ipod"), str) and store.UDID.fullmatch(t["ipod"]) else ""
+                j = jobs.Job(t["kind"], t.get("title") or t["kind"], t.get("params") or {}, udid=udid)
                 j.say("carried over from the last time the app was open; it runs when the iPod is ready (or cancel it)")
                 self.submit(j)
             except Exception as e:  # noqa: BLE001 - one bad entry must not stop the others
@@ -119,33 +165,44 @@ class Manager:
         if not j or j.state not in jobs.PENDING:
             return False
         j.cancelled = True
-        if j.state == "queued":
+        with self._cv:
+            held = j in self._pending  # not started: queued, or waiting for its iPod
+            if held:
+                self._pending.remove(j)
+            self._cv.notify()
+        if j.state == "queued" or held:
             j.state = "cancelled"
             j.say("cancelled")
             j.finished = time.time()
         self._save_queue()
         return True
 
-    def _device_ready(self) -> tuple[bool, str | None]:
+    def _device_ready(self, job: Job, poll: bool = True) -> tuple[bool, str | None]:
+        """Whether this job's iPod is connected (and iTunes closed), and why not. A job that names no iPod takes the
+        default now (main.default_target). poll: look again (not while another job holds the iPods)."""
         if self.fake:
+            job.udid = job.udid or store.FAKE
             return True, None
         if jobs.itunes_running():
             return False, "iTunes is open"
-        d = self.poll_device() if not self.busy.locked() else self.device
-        if d.get("connected"):
+        if poll and not self.busy.locked():
+            self.poll_devices()
+        if not job.udid:
+            udid, why = main_device.default_target(self._found)
+            if not udid:
+                return False, why
+            job.udid = udid
+        if job.udid in self.devices:
             return True, None
-        if d.get("others"):  # only iPods other than the main one are plugged in (devices/main.py)
-            udid, name = main_device.main()
-            return False, f"{name or 'the main iPod'} isn't plugged in" if udid else "more than one iPod is plugged in"
-        return False, "the iPod isn't plugged in"
+        return False, f"{main_device.label(job.udid)} isn't connected"
 
     def _await_device(self, job: Job) -> bool:
-        """Hold a job until the iPod is plugged in and iTunes is closed. False if it was cancelled meanwhile."""
+        """Hold a job until its iPod is connected and iTunes is closed. False if it was cancelled meanwhile."""
         said: str | None = None
         while True:
             if job.cancelled:
                 return False
-            ok, why = self._device_ready()
+            ok, why = self._device_ready(job)
             if ok:
                 if said:
                     job.say("the iPod is ready; starting")
@@ -159,11 +216,16 @@ class Manager:
                     else "The iPod isn't plugged in."
                 )
             if why != said:
-                job.state = "waiting"
-                job.say(f"waiting: {why}; this runs as soon as the iPod is ready (nothing is lost)")
+                self._say_waiting(job, why)
                 said = why
-                config.share_state()
             time.sleep(2)
+
+    @staticmethod
+    def _say_waiting(job: Job, why: str | None) -> None:
+        job.state = "waiting"
+        job.say(f"waiting: {why}; this runs as soon as the iPod is ready (nothing is lost)")
+        job.waiting_for = why
+        config.share_state()
 
     # ---- queue -------------------------------------------------------------------------------------------
     def submit(self, job: Job) -> Job:
@@ -171,7 +233,9 @@ class Manager:
             raise ValueError(f"unknown {'device' if job.device else 'local'} job kind: {job.kind!r}")
         self._register(job)
         if job.device:
-            self.q.put(job)
+            with self._cv:
+                self._pending.append(job)
+                self._cv.notify()
             self._save_queue()
         else:
             (self.slow if job.kind in jobs.SLOW_LOCAL_KINDS else self.previews).submit(self._run, job)
@@ -189,12 +253,50 @@ class Manager:
         """The device queue: one job at a time, for as long as the app runs. Nothing a job does can end it."""
         while True:
             try:
-                job = self.q.get()
-                if job.cancelled:
-                    continue
-                self._run(job)
+                job = self._next_job()
+                self._run(job)  # looked up now, once the job is chosen
             except Exception:  # broad on purpose: the device queue must never stop
                 log.exception("job worker: unexpected error (the queue carries on)")
+
+    def _next_job(self, wait: float = 2.0) -> Job:
+        """The next device job to run: the oldest whose iPod is connected, so a job waiting for one iPod never holds
+        up another iPod's (each iPod's own jobs still run in the order they came). Without wait_for_device, simply
+        the oldest: its run fails at once if its iPod isn't there."""
+        while True:
+            with self._cv:
+                gone = [j for j in self._pending if j.cancelled]
+                self._pending = [j for j in self._pending if not j.cancelled]
+                todo = list(self._pending)
+            for j in gone:  # cancelled while it waited for its iPod
+                if j.state in jobs.PENDING:
+                    j.state, j.finished = "cancelled", time.time()
+                    j.say("cancelled")
+            if gone:
+                self._save_queue()
+            if not todo:
+                with self._cv:
+                    if not self._pending:
+                        self._cv.wait(wait)
+                continue
+            pick = todo[0] if not self.wait_for_device else None
+            if pick is None:
+                polled = False
+                for j in todo:
+                    ok, why = self._device_ready(j, poll=not polled)
+                    polled = True
+                    if ok:
+                        pick = j
+                        break
+                    if getattr(j, "waiting_for", None) != why:
+                        self._say_waiting(j, why)
+            if pick is not None:
+                with self._cv:
+                    if pick in self._pending:
+                        self._pending.remove(pick)
+                        return pick
+                continue
+            with self._cv:
+                self._cv.wait(wait)
 
     def _run(self, job: Job) -> None:
         try:
@@ -274,17 +376,19 @@ class Manager:
 
     # ---- device -----------------------------------------------------------------------------------------
     def _ipod(self, job: Job, backup: bool = True):  # an Ipod, or the FakeIpod that stands in for one
-        d = config.BACKUPS / f"ipod_backup_{job.uid}" if backup else config.SNAP / "db"  # a plain read is not a backup
+        dd = store.dirs(job.udid or (store.FAKE if self.fake else main_device.main()[0] or store.FAKE))
+        d = dd.backups / f"ipod_backup_{job.uid}" if backup else dd.snapshot / "db"  # a plain read is not a backup
         if self.fake:
             from ..fakeipod import FakeIpod
 
             return FakeIpod(d, job.say)
-        return jobs.Ipod(d, job.say)
+        return jobs.Ipod(d, job.say, want=job.udid)
 
-    def light_check(self) -> bool:
-        """Every few minutes when idle: re-read the library only if the iPod's database changed (e.g. songs
-        deleted or played on the iPod itself)."""
-        if self.fake or self.busy.locked():
+    def light_check(self, udid: str | None = None) -> bool:
+        """Every few minutes while an iPod is connected, and when one comes back: re-read its library only if its
+        database changed (songs played or deleted on the iPod itself). True when a read was queued."""
+        udid = udid or self.shown
+        if self.fake or self.busy.locked() or not udid:
             return False
 
         async def probe():
@@ -292,34 +396,34 @@ class Manager:
             from pymobiledevice3.lockdown import create_using_usbmux
             from pymobiledevice3.services.afc import AfcService
 
-            pick = main_device.choose_now(main_device.reachable(await usbmux.list_devices()))
-            if pick.device is None:
+            dev = main_device.pick(main_device.reachable(await usbmux.list_devices()), udid)
+            if dev is None:
                 return None
-            serial, kind = pick.device.serial, str(pick.device.connection_type)
-            ld = await create_using_usbmux(serial=serial, autopair=False, connection_type=kind)
+            ld = await create_using_usbmux(serial=udid, autopair=False, connection_type=str(dev.connection_type))
             async with AfcService(ld) as afc:
-                return serial, await pipeline.db_stamp(afc)
+                return await pipeline.db_stamp(afc)
 
         try:
             now = asyncio.run(probe())
         except Exception as e:  # noqa: BLE001 - the device service fails in many ways (unplugged, locked, busy); this check is skipped
             log.debug("light check skipped: %s: %s", type(e).__name__, e)
             return False
-        if now and now != (getattr(self, "db_stamp_of", ""), getattr(self, "db_stamp", None)):
-            self.submit(jobs.Job("refresh", "Read the iPod's library (it changed)", {"auto": True}))
+        if now and now != self.stamps.get(udid):
+            title = f"Read {main_device.label(udid)}'s library (it changed)"
+            self.submit(jobs.Job("refresh", title, {"auto": True}, udid=udid))
             return True
         return False
 
     # ---- device presence ------------------------------------------------------------------------------------
-    def poll_device(self) -> dict[str, object]:
+    def poll_devices(self) -> dict[str, dict[str, object]]:
+        """The iPods connected now, by UDID (each with udid, name, via, main), and the shown one's view in device."""
         if self.fake:
-            self.device.update(
-                connected=True,
-                name=(self.snapshot or {}).get("device", {}).get("DeviceName") or "Test iPod",
-                checked=time.time(),
-                error=None,
-            )
-            return self.device
+            name = (self.library_of(store.FAKE) or {}).get("device", {}).get("DeviceName") or "Test iPod"
+            self.devices = {store.FAKE: {"udid": store.FAKE, "name": name, "via": "USB", "main": True}}
+            self._found = []
+            self.shown = self.shown or store.FAKE
+            self.device.update(connected=True, name=name, via="USB", checked=time.time(), error=None, count=1)
+            return self.devices
 
         async def probe():
             from pymobiledevice3 import usbmux
@@ -328,50 +432,113 @@ class Manager:
 
         try:
             found = asyncio.run(probe())
-            pick = main_device.choose_now(found)  # only the main iPod counts: any other is left alone (devices/main.py)
-            self.device.update(
-                connected=pick.device is not None,
-                via=main_device.via(pick.device) if pick.device is not None else None,
-                count=len(found),
-                others=pick.others,
-                error=pick.why or None,
-            )
-            if pick.device is not None:  # the main iPod's name; before there is one, the name last read
-                self.device["name"] = main_device.main()[1] or (self.snapshot or {}).get("device", {}).get("DeviceName")
+            main_udid = main_device.main()[0]
+            self._found = found
+            known = set(registry.all_devices()) | {main_udid}
+            self.devices = {
+                str(d.serial): {
+                    "udid": str(d.serial),
+                    "name": main_device.label(str(d.serial)) if str(d.serial) in known else "New iPod",
+                    "via": main_device.via(d),
+                    "main": str(d.serial) == main_udid,
+                }
+                for d in found
+            }
+            self.device["error"] = None
         except Exception as e:  # noqa: BLE001 - the device service fails in many ways; the window shows it as not reachable
-            self.device.update(
-                connected=False, others=0, error=f"Apple's device service isn't reachable ({type(e).__name__})"
-            )
+            self.devices, self._found = {}, []
+            self.device["error"] = f"Apple's device service isn't reachable ({type(e).__name__})"
             log.debug("device poll: %s: %s", type(e).__name__, e)
-        self.device["checked"] = time.time()
+        if not self.shown and self.devices:
+            self.shown = next(iter(self.devices))
+        self._shown_view()
+        return self.devices
+
+    def poll_device(self) -> dict[str, object]:
+        """poll_devices(), answering with the shown iPod's view (connected, name, via, checked, error, count)."""
+        self.poll_devices()
         return self.device
+
+    def _shown_view(self) -> None:
+        d = self.devices.get(self.shown)
+        name: str | None = main_device.label(self.shown) if self.shown else None
+        lib = self.library_of(self.shown) or {}
+        if self.shown and name == "iPod":  # never recorded: the name its library gave when last read, if any
+            name = str(lib.get("device", {}).get("DeviceName") or name)
+        if d is not None and d.get("name") != "New iPod":
+            name = str(d.get("name"))
+        self.device.update(
+            connected=d is not None, name=name, via=(d or {}).get("via"), checked=time.time(), count=len(self.devices)
+        )
+
+    def known_devices(self) -> list[dict[str, object]]:
+        """Every iPod for the switcher: those Pomona has opened and those connected now, the main one first."""
+        main_udid = main_device.main()[0]
+        out: dict[str, dict[str, object]] = {}
+        for udid, rec in registry.all_devices().items():
+            stats: dict[str, Any] = dict((self.library_of(udid) or {}).get("stats") or {})
+            out[udid] = {
+                "udid": udid,
+                "name": rec.get("name") or "iPod",
+                "product_type": rec.get("product_type") or "",
+                "ios": rec.get("ios") or "",
+                "last_seen": rec.get("last_seen"),
+                "songs": stats.get("songs"),
+            }
+        for udid, c in self.devices.items():
+            out.setdefault(udid, {"udid": udid, "name": c.get("name") or "New iPod", "songs": None})
+        if self.fake:
+            out.setdefault(store.FAKE, {"udid": store.FAKE, "name": self.device.get("name") or "Test iPod"})
+        for udid, d in out.items():
+            on = self.devices.get(udid)
+            is_main = udid == main_udid or (self.fake and udid == store.FAKE)
+            d.update(connected=on is not None, via=(on or {}).get("via"), main=is_main, shown=udid == self.shown)
+        return sorted(out.values(), key=lambda d: (not d["main"], str(d["name"]).lower()))
 
     def watch(self, every: float = 3.0, auto_refresh: bool = True) -> None:
         def loop() -> None:
-            state: dict[str, Any] = {"was": False, "last_check": time.time()}
+            state: dict[str, Any] = {"was": set(), "last_check": {}}
             while True:
                 self.watch_step(state, auto_refresh)
                 time.sleep(every)
 
         threading.Thread(target=loop, daemon=True, name="watch").start()
 
+    BUSY_FOR = 300.0  # seconds after the owner last chose or used the shown iPod that a new iPod doesn't take over
+
+    def _idle(self, udid: str) -> bool:
+        """No job for this iPod is queued, waiting or running."""
+        return not any(j.state in jobs.ACTIVE and j.device and j.udid == udid for j in self.list_jobs())
+
+    def _in_use(self, udid: str) -> bool:
+        """An iPod the owner is working with: a job for it waiting or running, or chosen or used in the last minutes."""
+        if not self._idle(udid):
+            return True
+        return udid == self.shown and time.time() - self.shown_at < self.BUSY_FOR
+
     def watch_step(self, state: dict[str, Any], auto_refresh: bool = True) -> None:
-        """One look by the watcher. state: was (connected at the last look) and last_check (time). When the iPod
-        connects, its library is read; when it comes back after this run has read it (the cable plugged in again, or
-        the iPod back on Wi-Fi after sleeping), only if it changed. Every auto_refresh_minutes while connected, the
+        """One look by the watcher. state: was (the UDIDs connected at the last look) and last_check (UDID -> time).
+        An iPod that connects has its library read, or, when this run has read it before (the cable plugged in
+        again, the iPod back on Wi-Fi after sleeping), only if it changed; and the window shows it, unless the shown
+        iPod is still connected and in use (decided 30 Nov 2026). Every auto_refresh_minutes while connected, the
         light check."""
         if self.busy.locked():
             return
-        d = self.poll_device()
-        idle = not any(j.state in jobs.ACTIVE and j.device for j in self.list_jobs())
-        if d["connected"] and not state["was"] and auto_refresh and idle:
-            if getattr(self, "db_stamp", None) is not None:
-                self.light_check()
+        now_on = set(self.poll_devices())
+        came = [u for u in self.devices if u not in state["was"]]
+        for udid in came:
+            if not auto_refresh or not self._idle(udid):
+                continue
+            if udid in self.stamps:
+                self.light_check(udid)
             else:
-                self.submit(jobs.Job("refresh", "Read the iPod's library", {}))
-            state["last_check"] = time.time()
+                self.submit(jobs.Job("refresh", f"Read {main_device.label(udid)}'s library", {}, udid=udid))
+            state["last_check"][udid] = time.time()
+        if came and came[-1] != self.shown and not (self.shown in now_on and self._in_use(self.shown)):
+            self.show(came[-1], by_owner=False)
         mins = float(config.settings().get("auto_refresh_minutes", 5) or 0)
-        if d["connected"] and state["was"] and idle and mins > 0 and time.time() - state["last_check"] > mins * 60:
-            state["last_check"] = time.time()
-            self.light_check()
-        state["was"] = d["connected"]
+        for udid in now_on & state["was"]:
+            if self._idle(udid) and mins > 0 and time.time() - state["last_check"].get(udid, 0.0) > mins * 60:
+                state["last_check"][udid] = time.time()
+                self.light_check(udid)
+        state["was"] = now_on

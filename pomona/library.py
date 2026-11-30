@@ -14,10 +14,10 @@ import shutil
 import threading
 from pathlib import Path
 
-from . import config
 from .core import plan
 from .core.models import LibrarySnapshot
 from .devices import main as main_device
+from .devices import store
 
 log = logging.getLogger(__name__)
 
@@ -166,67 +166,76 @@ def _dupes(ts):
     return out
 
 
-def save_snapshot(snap: LibrarySnapshot) -> None:
-    f = config.SNAP / "library.json"
+def save_snapshot(snap: LibrarySnapshot, d: store.Dirs) -> None:
+    """An iPod's library as last read, in its own folder (devices/store.py)."""
+    f = d.snapshot / "library.json"
     tmp = f.with_suffix(".tmp")
     tmp.write_text(json.dumps(snap), encoding="utf-8")
     tmp.replace(f)
 
 
-def load_snapshot() -> LibrarySnapshot | None:
-    f = config.SNAP / "library.json"
-    snap: LibrarySnapshot | None = json.loads(f.read_text(encoding="utf-8")) if f.exists() else None  # saved above
+def load_snapshot(d: store.Dirs) -> LibrarySnapshot | None:
+    f = d.snapshot / "library.json"
+    try:
+        snap: LibrarySnapshot | None = json.loads(f.read_text(encoding="utf-8")) if f.exists() else None  # as saved
+    except (OSError, ValueError) as e:  # cut short or unreadable: shown as not read yet, and read again
+        log.warning("%s can't be read (%s): the iPod's library is read again", f, e)
+        return None
     return snap
 
 
 class ArtFetcher:
-    """Reads covers off the iPod into config.ART/<token>.jpg, one persistent connection on its own thread.
-    Paused while a device job runs."""
+    """Reads covers off an iPod into its own art folder (devices/<udid>/art/<token>.jpg), one persistent connection
+    on its own thread, to the iPod last asked about. Paused while a device job runs."""
 
     def __init__(self) -> None:
         self.loop = asyncio.new_event_loop()
         threading.Thread(target=self.loop.run_forever, daemon=True, name="art").start()
         self.afc = None
+        self.udid = ""  # the iPod the connection is to
         self.base = None
-        self.missing: set[str] = set()  # tokens the iPod has no file for
+        self.missing: set[tuple[str, str]] = set()  # (udid, token): covers the iPod has no file for
         self.paused = threading.Event()
         self.lock = asyncio.Lock()
 
-    def cached(self, token: str) -> Path | None:
-        f = config.ART / f"{re.sub(r'[^0-9A-Za-z_-]', '', token)}.jpg"
+    @staticmethod
+    def cached(token: str, udid: str) -> Path | None:
+        f = store.dirs(udid).art / f"{re.sub(r'[^0-9A-Za-z_-]', '', token)}.jpg"
         return f if f.exists() else None
 
-    def get(self, token: str, rel_path: str, timeout: float = 12) -> Path | None:
-        f = self.cached(token)
-        if f or not rel_path or token in self.missing or self.paused.is_set():
+    def get(self, token: str, rel_path: str, udid: str, timeout: float = 12) -> Path | None:
+        f = self.cached(token, udid)
+        if f or not rel_path or (udid, token) in self.missing or self.paused.is_set():
             return f
         try:
-            return asyncio.run_coroutine_threadsafe(self._fetch(token, rel_path), self.loop).result(timeout)
+            return asyncio.run_coroutine_threadsafe(self._fetch(token, rel_path, udid), self.loop).result(timeout)
         except (TimeoutError, concurrent.futures.CancelledError, RuntimeError) as e:  # slow, cancelled, loop closed
             log.debug("a cover was not read from the iPod: %s: %s", type(e).__name__, e)
             return None
 
-    async def _connect(self):
+    async def _connect(self, udid: str):
         from pymobiledevice3 import usbmux
         from pymobiledevice3.lockdown import create_using_usbmux
         from pymobiledevice3.services.afc import AfcService
 
-        pick = main_device.choose_now(main_device.reachable(await usbmux.list_devices()))  # only the main iPod's
-        if pick.device is None:  # library is the one shown
-            raise RuntimeError(pick.why or "the iPod isn't plugged in")
-        kind = str(pick.device.connection_type)
-        ld = await create_using_usbmux(serial=pick.device.serial, autopair=False, connection_type=kind)
+        dev = main_device.pick(main_device.reachable(await usbmux.list_devices()), udid)
+        if dev is None:
+            raise RuntimeError(f"{main_device.label(udid)} isn't connected")
+        ld = await create_using_usbmux(serial=udid, autopair=False, connection_type=str(dev.connection_type))
         afc = AfcService(ld)
         await afc.__aenter__()
-        self.afc = afc
+        self.afc, self.udid, self.base = afc, udid, None
 
-    async def _fetch(self, token, rel):
+    async def _fetch(self, token, rel, udid):
         async with self.lock:
-            out = config.ART / f"{re.sub(r'[^0-9A-Za-z_-]', '', token)}.jpg"
+            out = store.dirs(udid).art / f"{re.sub(r'[^0-9A-Za-z_-]', '', token)}.jpg"
+            if self.afc is not None and self.udid != udid:  # covers of another iPod now
+                old, self.afc = self.afc, None
+                await self._close(old)
             for attempt in (1, 2):
                 try:
                     if self.afc is None:
-                        await self._connect()
+                        await self._connect(udid)
                     for base in ([self.base] if self.base else []) + [b for b in ART_BASES if b != self.base]:
                         p = f"{base}/{rel}"
                         if await self.afc.exists(p):
@@ -234,7 +243,7 @@ class ArtFetcher:
                             self.base = base
                             out.write_bytes(_thumb(data))
                             return out
-                    self.missing.add(token)
+                    self.missing.add((udid, token))
                     return None
                 except Exception as e:  # noqa: BLE001 - the device service fails in many ways; the connection is made again once
                     log.debug("reading a cover from the iPod (try %d of 2): %s: %s", attempt, type(e).__name__, e)

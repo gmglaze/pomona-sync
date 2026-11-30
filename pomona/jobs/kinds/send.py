@@ -32,6 +32,7 @@ from ...core.models import (
     WriteBackResult,
 )
 from ...core.trackfiles import TrackFiles
+from ...devices import main, store
 from ...devices.session import Ipod
 from .. import album, concerns
 from ..pipeline import Check, DeviceJob, Ops, snapshot
@@ -94,7 +95,7 @@ class Send(DeviceJob):
         self.rebuild = not pl.get("partial") and (
             bool(job.params.get("rebuild")) or (pl["mode"] == "update" and not pl["album_id"])
         )
-        self.alloc = plan.art_id_allocator(ip.db, ip.artdb_next, state_file=config.state_file())
+        self.alloc = plan.art_id_allocator(ip.db, ip.artdb_next, state_file=store.dirs(ip.serial).state)
         self.by_path = {r["path"]: r for r in self.prep.rows}
         self.expect_gone = set()
         ops: list[Operation] = [plan.db_info_op(ip.db)]
@@ -295,6 +296,8 @@ class Send(DeviceJob):
     def after(self) -> dict[str, object]:
         """A finished album's folder is filed into the done folder, when Settings say so (pomona/filing.py)."""
         if self.job.verdict not in ("PASS", "CHECK"):  # stopped for review: the owner has it in hand
+            return {}
+        if self.job.udid != main.main()[0] and not self.manager.fake:  # filed once it is on the main iPod
             return {}
         out = filing.file_album(self.manager, self.job, self.folder, getattr(self, "wb", None))
         return {"filed": out.view()} if out.moved_to or out.why else {}

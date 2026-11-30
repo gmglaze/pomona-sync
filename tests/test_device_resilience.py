@@ -18,7 +18,9 @@ from sim import album_folder
 def test_a_job_tries_once_more_when_the_ipod_drops_off_as_it_starts(sim_ipod, monkeypatch):
     sim_ipod.add_album(tracks=["First Song"])
     m = jobs.Manager()
-    monkeypatch.setattr(m, "_device_ready", lambda: (True, None))  # it was there when the job's turn came...
+    monkeypatch.setattr(
+        m, "_device_ready", lambda job, poll=True: (True, None)
+    )  # it was there when the job's turn came...
     sim_ipod.unplug()  # ...and gone again as the session opened
     pauses = []
     monkeypatch.setattr(manager_mod.time, "sleep", lambda s: (pauses.append(s), sim_ipod.plug()))
@@ -29,7 +31,7 @@ def test_a_job_tries_once_more_when_the_ipod_drops_off_as_it_starts(sim_ipod, mo
 
 def test_a_second_drop_fails_the_job_saying_why(sim_ipod, monkeypatch):
     m = jobs.Manager()
-    monkeypatch.setattr(m, "_device_ready", lambda: (True, None))
+    monkeypatch.setattr(m, "_device_ready", lambda *a, **k: (True, None))
     monkeypatch.setattr(manager_mod.time, "sleep", lambda s: None)
     sim_ipod.unplug()
     j = m.run_now(jobs.Job("refresh", "Read", {}))
@@ -48,8 +50,9 @@ def test_a_pull_cut_short_leaves_no_copy_that_looks_whole_and_closes_the_connect
     monkeypatch.setattr(sim_ipod.tree, "read", read)
     j = jobs.Manager().run_now(jobs.Job("send", "Send", {"folder": str(album_folder(tmp_path / "A", ["Other"]))}))
     assert j.state == "failed"
-    backup = config.BACKUPS / f"ipod_backup_{j.uid}"
-    assert not backup.exists() and jobs.latest_backup() is None and jobs.latest_db() is None
+    backup = sim_ipod.dirs.backups / f"ipod_backup_{j.uid}"
+    assert not backup.exists() and jobs.latest_backup(sim_ipod.serial) is None
+    assert jobs.latest_db(sim_ipod.serial) is None
     assert sim_ipod.afc_closed == sim_ipod.afc_opened
 
 
@@ -107,13 +110,17 @@ def test_a_pull_into_a_folder_holding_an_earlier_read_replaces_it_whole(tmp_path
 
 
 def test_unfinished_copies_are_never_taken_for_the_newest_database():
+    from pomona.devices import store
+
+    backups = store.dirs("A1").backups
     for name in ("ipod_backup_2.part", "ipod_backup_3.old"):
-        (config.BACKUPS / name).mkdir()
-        (config.BACKUPS / name / "MediaLibrary.sqlitedb").write_bytes(b"half")
-    assert jobs.latest_backup() is None and jobs.latest_db() is None
-    (config.BACKUPS / "ipod_backup_1").mkdir()
-    (config.BACKUPS / "ipod_backup_1" / "MediaLibrary.sqlitedb").write_bytes(b"whole")
-    assert jobs.latest_backup().name == jobs.latest_db().name == "ipod_backup_1"
+        (backups / name).mkdir()
+        (backups / name / "MediaLibrary.sqlitedb").write_bytes(b"half")
+    assert jobs.latest_backup("A1") is None and jobs.latest_db("A1") is None
+    (backups / "ipod_backup_1").mkdir()
+    (backups / "ipod_backup_1" / "MediaLibrary.sqlitedb").write_bytes(b"whole")
+    assert jobs.latest_backup("A1").name == jobs.latest_db("A1").name == "ipod_backup_1"
+    assert jobs.latest_db("B2") is None and jobs.latest_db("") is None  # each iPod's own; none named, none
 
 
 def test_a_message_claiming_an_impossible_length_is_refused_unread():

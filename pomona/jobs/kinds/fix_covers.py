@@ -14,6 +14,7 @@ from ... import config
 from ...core import catalog, cover, plan
 from ...core.atcsync import SyncError
 from ...core.models import Asset, CatalogQuery, IpodRow, Operation
+from ...devices import store
 from ...devices.session import Ipod
 from ..pipeline import Check, DeviceJob, Ops, query
 
@@ -159,7 +160,7 @@ class FixCovers(DeviceJob):
                 log.warning("could not fetch Apple's cover for %r: %s: %s", t["title"], type(e).__name__, e)
 
     def _ops(self, ip: Ipod) -> Ops:
-        alloc = plan.art_id_allocator(ip.db, ip.artdb_next, state_file=config.state_file())
+        alloc = plan.art_id_allocator(ip.db, ip.artdb_next, state_file=store.dirs(ip.serial).state)
         ops: list[Operation] = [plan.db_info_op(ip.db)]
         assets: dict[str, Asset] = {}
         for sid, data in self.found.items():

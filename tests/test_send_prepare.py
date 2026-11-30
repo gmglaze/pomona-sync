@@ -27,7 +27,11 @@ def watched(monkeypatch, sim_ipod):
     def watch(name, real):
         def run(*a, **k):
             seen.append(
-                (name, sim_ipod.afc_opened - sim_ipod.afc_closed, sorted(p.name for p in config.BACKUPS.iterdir()))
+                (
+                    name,
+                    sim_ipod.afc_opened - sim_ipod.afc_closed,
+                    sorted(p.name for p in sim_ipod.dirs.backups.iterdir()),
+                )
             )
             return real(*a, **k)
 
@@ -60,7 +64,7 @@ def test_a_selection_naming_a_missing_file_stops_before_the_session_opens(watche
     src = album_folder(tmp_path / "Album One", ["First Song"])
     j = send({"folder": str(src), "files": ["02 Not There.mp3"]})
     assert j.state == "failed" and j.error == "SyncError: not found in Album One: 02 Not There.mp3"
-    assert sim_ipod.afc_opened == 0 and sim_ipod.sessions == [] and list(config.BACKUPS.iterdir()) == []
+    assert sim_ipod.afc_opened == 0 and sim_ipod.sessions == [] and list(sim_ipod.dirs.backups.iterdir()) == []
 
 
 def test_the_usual_genre_from_a_backup_that_still_holds_is_used_without_asking_again(watched, sim_ipod, tmp_path):

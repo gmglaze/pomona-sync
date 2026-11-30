@@ -12,7 +12,7 @@
   verify      the job's own check, then the anchor: PASS or CHECK                         DeviceJob.verify
   finish      still in the session, after the verdict (write the cleaned tags back)       DeviceJob.finish
   after       once the session has closed, sent or not (filing the album folder)          DeviceJob.after
-  prune       old backups go once a job has sent something                                config.prune_backups
+  prune       the iPod's old backups go once a job has sent something                     store.prune_backups
 
 Each kind of device job is a DeviceJob in jobs/kinds/ that only plans and verifies."""
 
@@ -23,9 +23,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .. import config, library
+from .. import library
 from ..core import plan
 from ..core.models import Afc, Asset, LibraryStats, Operation, SyncSummary
+from ..devices import store
 from ..devices.session import Ipod
 from .model import Job
 
@@ -110,7 +111,7 @@ async def run(manager: Manager, job: Job, kind: type[DeviceJob]) -> dict[str, ob
     extra = await asyncio.to_thread(k.after)  # the session is closed
     if not isinstance(todo, Ops):
         return {**todo, **extra}  # nothing sent, so (as always) no backups are pruned
-    config.prune_backups()
+    store.prune_backups(store.dirs(ip.serial))
     return {**k.result(), **extra}
 
 
@@ -121,23 +122,24 @@ async def _read_back(manager: Manager, ip: Ipod, k: DeviceJob) -> tuple[object, 
         back = k.read_back(d)
         anchor = plan.read_db(d)["anchor"]
         await snapshot(manager, d, ip)
-        kept = keep_read(d, k.job.uid)
+        kept = keep_read(d, k.job.uid, store.dirs(ip.serial))
     finally:
         if not kept:
             shutil.rmtree(d, ignore_errors=True)
     return back, anchor
 
 
-def keep_read(d: Path, uid: str) -> bool:
-    """Keep the read taken after a session as snapshot/db_<uid>, the newest copy of the database (jobs.latest_db),
-    and let older ones go. A new folder each time, never one a preview may be reading. False: not kept."""
-    dest = config.SNAP / f"db_{uid}"
+def keep_read(d: Path, uid: str, dd: store.Dirs) -> bool:
+    """Keep the read taken after a session as the iPod's snapshot/db_<uid>, the newest copy of its database
+    (jobs.latest_db), and let older ones go. A new folder each time, never one a preview may be reading. False: not
+    kept."""
+    dest = dd.snapshot / f"db_{uid}"
     try:
         shutil.move(str(d), str(dest))
     except OSError as e:
         log.warning("could not keep the database read after the session: %s", e)
         return False
-    for old in config.SNAP.glob("db_*"):
+    for old in dd.snapshot.glob("db_*"):
         if old != dest:
             shutil.rmtree(old, ignore_errors=True)  # one a preview is reading goes next time
     return True
@@ -175,10 +177,10 @@ async def space(ip: Ipod) -> dict[str, int]:
 
 
 async def snapshot(manager: Manager, dbdir: Path, ip: Ipod) -> LibraryStats:
-    """Build and save the library snapshot from a copy of the iPod's database; returns its stats."""
+    """Build and save this iPod's library snapshot from a copy of its database; returns its stats."""
     snap = library.build_snapshot(dbdir, device=ip.device, space=await space(ip))
-    library.save_snapshot(snap)
-    manager.snapshot = snap
+    library.save_snapshot(snap, store.dirs(ip.serial))
+    manager.set_library(ip.serial, snap)
     return snap["stats"]
 
 

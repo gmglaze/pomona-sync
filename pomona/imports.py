@@ -57,6 +57,8 @@ class Entry(TypedDict):
     reasons: list[str]  # why it needs the owner (or needed them)
     dismissed: float | None
     filed: dict[str, str | None] | None  # filing (pomona/filing.py): moved_to, or why it stayed
+    ipod: str  # the iPod it was for (its UDID; "" for one from before 1.5.0)
+    ipod_name: str
     attention: NotRequired[bool]  # set by entries(): it needs the owner now
 
 
@@ -112,6 +114,8 @@ def summary(uid: str, view: Mapping[str, Any], job_id: int | None = None) -> Ent
         "reasons": [c["reason"] for c in concerns.of_job(view)] if out in NEEDS_OWNER else [],
         "dismissed": view.get("dismissed"),
         "filed": result.get("filed") if isinstance(result.get("filed"), dict) else None,
+        "ipod": str(view.get("ipod") or ""),
+        "ipod_name": str(view.get("ipod_name") or ""),
     }
 
 

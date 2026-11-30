@@ -87,8 +87,9 @@ class Job:
     finished: float | None
     temp_paths: list[Path]
 
-    def __init__(self, kind: str, title: str, params: JSONObject, device: bool = True) -> None:
+    def __init__(self, kind: str, title: str, params: JSONObject, device: bool = True, udid: str = "") -> None:
         self.id, self.kind, self.title, self.params, self.device = next(jobs._ids), kind, title, params, device
+        self.udid = udid  # a device job's iPod: set when it is made, or when it starts (the default iPod then)
         self.state, self.verdict, self.error, self.result = "queued", None, None, None
         self.log, self.created, self.started, self.finished = [], time.time(), None, None
         self.uid = jobs.new_uid()
@@ -105,6 +106,7 @@ class Job:
             self.listener(self, line)
 
     listener: Callable[[Job, str], object] | None = None  # told every line (the inbox's reports)
+    waiting_for: str | None = None  # why a device job is waiting, as last said
 
     def view(self, full: bool = False) -> JobView:
         v: JobView = {
@@ -120,6 +122,10 @@ class Job:
             "tracks": self.tracks,
             "log": self.log if full else self.log[-6:],
         }
+        if self.device:
+            from ..devices import main
+
+            v["ipod"], v["ipod_name"] = self.udid, main.label(self.udid) if self.udid else ""
         if full:
             v["result"] = self.result
             v["params"] = self.params

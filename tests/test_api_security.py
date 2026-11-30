@@ -204,7 +204,7 @@ def places(tmp_path, monkeypatch):
     (lib / "Album One").mkdir(parents=True)
     outside.mkdir(parents=True)
     config.RULES.write_text(json.dumps({"library_roots": [str(lib)]}), encoding="utf-8")
-    monkeypatch.setattr(jobs.Manager, "_device_ready", lambda self: (False, "the iPod isn't plugged in"))
+    monkeypatch.setattr(jobs.Manager, "_device_ready", lambda *a, **k: (False, "the iPod isn't plugged in"))
     return lib, outside
 
 
@@ -419,7 +419,7 @@ def _chrome():
     return None
 
 
-def test_the_window_works_under_the_csp_in_a_real_browser(api):
+def test_the_window_works_under_the_csp_in_a_real_browser(api, ipod_dirs):
     """Open the page the way the desktop window does (#t=<token>) in headless Chrome: no CSP violation, the token
     leaves the address at once, the status, library and settings calls work, a cover that can't load is removed
     (that was an inline onerror before), and a page opened without the fragment gets nothing."""
@@ -460,9 +460,10 @@ def test_the_window_works_under_the_csp_in_a_real_browser(api):
                     "year": 2026,
                 }
             ],
-        }
+        },
+        ipod_dirs,
     )
-    app.jobs.snapshot = library.load_snapshot()
+    app.jobs.snapshot = library.load_snapshot(ipod_dirs)
     base = f"http://127.0.0.1:{port}/"
     watch_csp = (
         "window.__csp = []; "

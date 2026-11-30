@@ -320,7 +320,7 @@ def test_an_unreachable_device_service_is_shown_and_logged(monkeypatch, caplog):
     m = jobs.Manager()
     with caplog.at_level(logging.DEBUG, logger="pomona"):
         d = m.poll_device()
-        assert m.light_check() is False
+        assert m.light_check("00008030-000000000000TEST") is False
     assert d["connected"] is False and d["error"] == "Apple's device service isn't reachable (ConnectionRefusedError)"
     assert "device poll: ConnectionRefusedError: no device service" in caplog.text
     assert "light check skipped: ConnectionRefusedError" in caplog.text

@@ -10,6 +10,7 @@ import pytest
 
 import sim
 from pomona import config, fakeipod, jobs
+from pomona.devices import main, store
 
 
 @pytest.fixture(autouse=True)
@@ -30,7 +31,7 @@ def test_without_a_backup_the_fake_mode_uses_the_simulated_ipod():
     assert j.result["stats"]["songs"] == demo_songs() and j.result["stats"]["flag_needed"] == 1
     flag = m.run_now(jobs.Job("flag_explicit", "Flag", {}))
     assert flag.verdict == "PASS" and flag.result == {"flagged": 1, "of": 1}
-    backup = config.BACKUPS / f"ipod_backup_{flag.uid}"
+    backup = store.dirs(store.FAKE).backups / f"ipod_backup_{flag.uid}"
     assert (backup / fakeipod.SIM_MARK).exists()  # never mistaken for a real iPod's backup
     gone = next(s for s in m.snapshot["songs"] if s["title"] == "Opening Number")
     rm = m.run_now(
@@ -45,7 +46,8 @@ def test_without_a_backup_the_fake_mode_uses_the_simulated_ipod():
 def test_with_a_real_backup_the_fake_mode_imitates_it_and_changes_nothing(tmp_path, monkeypatch):
     monkeypatch.setattr(fakeipod, "RUN_DELAY", 0)
     dev = sim.build_device(tmp_path, albums=[{"tracks": ["First Song", "Second Song"]}])
-    real = config.BACKUPS / "ipod_backup_20261101_120000_abcdef"
+    main.adopt("00008030-REALMAINIPOD", "Real iPod")  # the real main iPod's newest backup is imitated
+    real = store.dirs("00008030-REALMAINIPOD").backups / "ipod_backup_20261101_120000_abcdef"
     real.mkdir(parents=True)
     for n, b in dev.database_files().items():
         (real / f"MediaLibrary.sqlitedb{n}").write_bytes(b)

@@ -266,3 +266,8 @@ label.opt{display:flex;gap:9px;align-items:flex-start;padding:9px 0;color:var(--
 .xs-own a,#xs-more a{color:var(--accent)}
 .xp-path input{width:100%;background:var(--input);border:1px solid var(--line2);border-radius:8px;padding:6px 9px;margin-top:4px;font:12.5px Consolas,"Cascadia Mono",monospace}
 .xp-path .fl-pick{flex-direction:row;align-items:center;gap:6px} .fl-pick input{flex:1} .fl-pick button{margin-top:4px}
+.devices{display:flex;flex-direction:column;gap:3px;margin-top:6px} .devices:empty{display:none}
+.dev-row{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:2px 7px;text-align:left;background:transparent;border:1px solid transparent;border-radius:8px;padding:6px 9px;color:inherit;font:inherit;cursor:pointer}
+.dev-row:hover{background:var(--hover,rgba(127,127,127,.08))} .dev-row.on{border-color:var(--line2);background:var(--dev1)}
+.dev-row .nm{font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .dev-row small{grid-column:2 / 4;color:var(--muted);font-size:11px}
+.dev-row .chip.sm{font-size:10px;padding:0 6px}

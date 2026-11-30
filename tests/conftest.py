@@ -158,3 +158,16 @@ def sim_ipod(monkeypatch, tmp_path):
 
     monkeypatch.setattr(jobs, "itunes_running", lambda *a, **k: False)
     return sim.plug_in(monkeypatch, sim.build_device(tmp_path))
+
+
+TEST_UDID = "00008030-000000000000TEST"  # a made-up UDID, in the shape newer iPods have
+
+
+@pytest.fixture
+def ipod_dirs():
+    """A main iPod Pomona knows (a made-up UDID) and its own folders (devices/store.py), for tests that put a library
+    snapshot or backups in place before the window or the command line reads them."""
+    from pomona.devices import main, store
+
+    main.adopt(TEST_UDID, "Test iPod")
+    return store.dirs(TEST_UDID)

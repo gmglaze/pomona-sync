@@ -54,14 +54,14 @@ def test_refresh_builds_the_snapshot_from_the_device(sim_ipod):
     passed(j)
     st = j.result["stats"]
     assert (st["songs"], st["albums"], st["missing_art"], st["flag_needed"], st["explicit"]) == (3, 2, 1, 1, 1)
-    snap = json.loads((config.SNAP / "library.json").read_text(encoding="utf-8"))
+    snap = json.loads((sim_ipod.dirs.snapshot / "library.json").read_text(encoding="utf-8"))
     assert snap["device"]["DeviceName"] == sim_ipod.name and snap["anchor"] == sim_ipod.anchor
     assert snap["space"]["total"] == sim_ipod.capacity
     one = next(a for a in snap["albums"] if a["album"] == "Album One")
     assert one["tracks"] == 2 and one["plays"] == 4 and one["art"]
     assert {s["id"] for s in snap["songs"]} == {str(t["sync_id"]) for t in sim_ipod.tracks()}
     assert sim_ipod.tree.host_writes() == [] and sim_ipod.sessions == []  # a read never writes or syncs
-    assert m.db_stamp and all(m.db_stamp)
+    assert m.stamps[sim_ipod.serial] and all(m.stamps[sim_ipod.serial])
 
 
 # ---- send ------------------------------------------------------------------------------------------------------
@@ -269,7 +269,7 @@ def test_an_anchor_mismatch_stops_before_any_write(tmp_path, monkeypatch):
     assert j.state == "failed" and "anchor" in j.error
     _nothing_written(dev, db_before)
     assert dev.sessions == []  # not even a sync session was opened
-    assert (config.BACKUPS / f"ipod_backup_{j.uid}" / "MediaLibrary.sqlitedb").exists()  # the backup came first
+    assert (dev.dirs.backups / f"ipod_backup_{j.uid}" / "MediaLibrary.sqlitedb").exists()  # the backup came first
 
 
 def test_a_non_empty_staging_folder_stops_before_any_write(sim_ipod, tmp_path):
@@ -469,7 +469,7 @@ def test_a_preview_straight_after_a_send_sees_what_the_send_did(sim_ipod, tmp_pa
     album_folder(src, ["Third Song"], first=3)
     second, _ = run("send", {"folder": str(src)})
     passed(second)
-    assert [p.name for p in config.SNAP.glob("db_*")] == [f"db_{second.uid}"]
+    assert [p.name for p in sim_ipod.dirs.snapshot.glob("db_*")] == [f"db_{second.uid}"]
     assert _preview(src).result["plan"]["counts"] == {"same": 3}
 
 

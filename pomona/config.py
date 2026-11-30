@@ -27,14 +27,16 @@ log = logging.getLogger(__name__)
 PKG_DIR = Path(__file__).resolve().parent
 DEFAULT_RULES = PKG_DIR / "default_rules.json"
 DATA = Path(os.environ.get("POMONA_DATA") or Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "Pomona")
-BACKUPS, WORK, CACHE, ART, SNAP = DATA / "backups", DATA / "work", DATA / "cache", DATA / "art", DATA / "snapshot"
+WORK, CACHE = DATA / "work", DATA / "cache"
+# Before 1.5.0, one iPod's library, backups, covers and cover-id mark; each iPod has its own now (devices/store.py),
+# and these are only moved into the main iPod's folder (store.migrate).
+BACKUPS, ART, SNAP = DATA / "backups", DATA / "art", DATA / "snapshot"
 REPORTS = DATA / "reports"
 RULES = DATA / "rules.json"
 STATE = DATA / "state.json"
 SETTINGS = DATA / "settings.json"
-KEEP_BACKUPS = 10
 
-for d in (DATA, BACKUPS, WORK, CACHE, ART, SNAP, REPORTS):
+for d in (DATA, WORK, CACHE, REPORTS):
     d.mkdir(parents=True, exist_ok=True)
 
 
@@ -113,20 +115,9 @@ def _save_user_rules(r: JSONObject) -> None:
     fsutil.atomic_write_json(RULES, r)
 
 
-def state_file() -> Path:
-    """The cover-id high-water mark, kept in the data folder."""
-    return STATE
-
-
 def share_state() -> None:
     """Kept for callers; there is only one state file now."""
     return None
-
-
-def prune_backups() -> None:
-    olds = sorted((p for p in BACKUPS.iterdir() if p.is_dir()), key=lambda p: p.name, reverse=True)[KEEP_BACKUPS:]
-    for p in olds:
-        shutil.rmtree(p, ignore_errors=True)
 
 
 DEFAULTS: JSONObject = {  # settings.json without the user's changes

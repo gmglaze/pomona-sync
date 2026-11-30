@@ -753,21 +753,32 @@ ul.entries>li{margin:7px 0}
 <li><code>tests/test_cleanup.py</code> checks that every registered tool names real job kinds the API and the inbox offer, settings Pomona has, and a UI module the window loads after <code>cleanup.js</code> that registers itself under its name.</li>
 </ol>
 
-<h3 id="main-ipod">The main iPod (<code>pomona/devices/</code>)</h3>
-<p>Pomona keeps one set of everything it reads from an iPod: the library and its snapshot, the backups, the anchor it checks. So it works with one iPod, its <b>main iPod</b>, named by UDID in <code>settings.json</code> (<code>main_device</code>, with <code>main_device_name</code> for the window). Before 1.3.2 it used whichever single iPod was on USB, so a second iPod plugged in for a moment was read over the first one's library, and a queued drop would have gone to it.</p>
+<h3 id="devices">Several iPods (<code>pomona/devices/</code>)</h3>
+<p>Each iPod has its own library in Pomona (decided 30 Nov 2026: a second iPod must not replace the first one's cache or sync status). Every iPod is known by its UDID, its fixed identity; an iPod plugged in for the first time is read and can be used at once.</p>
+<div class="tablewrap"><table class="kv">
+<thead><tr><th>Module</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>store.py</code></td><td>each iPod's folder, <code>devices/&lt;udid&gt;/</code>: <code>snapshot/</code> (its library and database copies), <code>backups/</code> (the newest 10), <code>art/</code> (its covers) and <code>state.json</code> (its cover-id mark). <code>migrate</code> moves the pre-1.5.0 shared folders into the main iPod's, once.</td></tr>
+<tr><td><code>registry.py</code></td><td><code>devices.json</code>: every iPod Pomona has opened, with the name, model and iOS it had when last opened, when it was first and last seen, and how (USB or Wi-Fi).</td></tr>
+<tr><td><code>main.py</code></td><td>which iPod a job uses (<code>default_target</code>, <code>pick</code>), which listed entries may be used (<code>reachable</code>: USB, and an iPod Pomona knows over Wi-Fi when Settings allow it), names (<code>label</code>), and the main iPod (<code>adopt</code>, <code>make_main</code>, <code>forget</code>).</td></tr>
+<tr><td><code>session.py</code></td><td>the app's <code>Ipod</code>: core's session opening the iPod its job names (<code>want</code>), recording it as seen and adopting the first one as main.</td></tr>
+<tr><td><code>wifi.py</code></td><td>the Wi-Fi check (<a href="#wifi">below</a>).</td></tr>
+</tbody></table></div>
 <ul>
-<li>The first iPod a session opens becomes the main iPod (<code>devices.session.Ipod._opened</code> calls <code>main.adopt</code>); later sessions keep its name current, since it can be renamed on the iPod.</li>
-<li><code>main.choose</code> picks from what usbmux lists: the main iPod if it is there; with none chosen yet, the only iPod plugged in; otherwise nothing, with the reason the window shows ("Another iPod is plugged in. Pomona works only with ... for now." or "More than one iPod is plugged in ...").</li>
-<li>An iPod that isn't the main one is never opened, so it never asks "Trust this computer?". The device poll counts it (<code>device.others</code>) but reports the iPod as connected only when the main one is there, so jobs wait for the main iPod, naming it ("waiting: Blue iPod isn't plugged in"), and the watcher's read on plug-in never starts for another iPod.</li>
-<li>Settings, Main iPod, <b>Forget</b> clears both settings; the next iPod plugged in on its own becomes the main one.</li>
-<li><code>pomona/core</code> imports nothing from the app, so core's <code>Ipod</code> has two hooks with the old behaviour (<code>_pick</code>: exactly one USB iPod; <code>_opened</code>: nothing) and the app's <code>Ipod</code> overrides them. The device simulator lists other iPods beside itself (<code>SimDevice.others</code>) and records every serial Pomona opens (<code>SimDevice.opened</code>).</li>
+<li><b>Every device job names its iPod</b> (<code>Job.udid</code>, in its view and report as <code>ipod</code> and <code>ipod_name</code>, and in the saved queue). The window's jobs are for the iPod it shows; scripts and the inbox use the main iPod unless the body names one (<code>"device": udid</code>); the command line uses the main iPod. A job that names none takes the main iPod when it starts, or before there is one the only iPod connected (which becomes the main one). A job never runs on another iPod: it waits for its own, saying "waiting: &lt;name&gt; isn't connected".</li>
+<li><b>One queue, one job at a time, no iPod holds up another</b>: the worker (<code>Manager._next_job</code>) runs the oldest job whose iPod is connected, so a job waiting for an unplugged iPod never stops another iPod's; each iPod's own jobs still run in the order they came.</li>
+<li><b>Each iPod's library</b> is kept in memory by UDID (<code>Manager.libraries</code>, read from its folder the first time); <code>Manager.snapshot</code> is the shown iPod's. Sessions, backups, database copies (<code>jobs.latest_db(udid)</code>), cover ids, covers and the light check's stamps (<code>Manager.stamps</code>) are all per iPod.</li>
+<li><b>The window shows one iPod</b> (<code>Manager.shown</code>; <code>POST /api/show</code>). The status lists every iPod (<code>known_devices</code>: the main one first, each with connected, via and its song count), and the switcher under the device panel (<code>ui/devices.js</code>) shows them when there is more than one. Albums, Songs, Cleanup, covers and drops are the shown iPod's; History says which iPod each import went to.</li>
+<li><b>Plugging an iPod in</b>: the watcher (<code>watch_step</code>) reads its library (or, when this run has read it, runs the light check), and the window shows it, unless the shown iPod is still connected and in use: a job for it queued, waiting or running, or chosen or used in the last five minutes (decided 30 Nov 2026).</li>
+<li><b>The main iPod</b> is the default (Settings, Main iPod: Make the shown iPod main, Forget), and only its sends file albums into the done folder (<a href="#filing">Filing</a>).</li>
+<li><code>pomona/core</code> imports nothing from the app: core's <code>Ipod</code> has three hooks with the plain behaviour (<code>_reachable</code>: USB; <code>_pick</code>: the only one; <code>_opened</code>: nothing), and <code>devices.session.Ipod</code> overrides them. The simulator can connect several iPods at once (<code>sim.plug_in_many</code>, each built with its own serial).</li>
 </ul>
-<p>This is step 0 of the multi-device work: next, a folder and a library per iPod, so several can be used side by side and kept in sync.</p>
+<p>1.3.2 had a stopgap: Pomona worked with the main iPod only and left any other alone. 1.5.0 replaces it with the model above.</p>
 
 <h3 id="wifi">Wi-Fi (<code>pomona/devices/main.py</code>, <code>wifi.py</code>)</h3>
 <p>An iPod that allows Wi-Fi sync (iTunes' "Sync with this iPod over Wi-Fi": <code>EnableWifiConnections</code> in its <code>com.apple.mobile.wireless_lockdown</code> domain) announces itself on the network it is on, and Apple Mobile Device Service lists it a second time, with the connection type <code>Network</code> and the same UDID. Lockdown, the file service and the sync service all open over that connection with this PC's pairing keys.</p>
 <ul>
-<li><b>Which connection</b> (<code>main.reachable</code>): the devices on USB, plus the main iPod over the network when Settings' <code>wifi_sync</code> is on and it isn't plugged in. USB wins whenever the cable is in. Another iPod is never reached over Wi-Fi, and with no main iPod yet Wi-Fi reaches nothing: a new main iPod is always one plugged in on its own.</li>
+<li><b>Which connection</b> (<code>main.reachable</code>): the devices on USB, plus an iPod Pomona has opened before (the registry, or the main iPod) over the network when Settings' <code>wifi_sync</code> is on and it isn't plugged in. USB wins whenever the cable is in. An iPod Pomona hasn't opened is never reached over Wi-Fi: the first time is always on the cable.</li>
 <li>Core's <code>Ipod</code> takes its candidates from <code>_reachable</code> (USB only) and the app's overrides it with <code>main.reachable</code>; the session opens the picked entry's own connection type and records <code>serial</code> and <code>via</code> ("USB" or "Wi-Fi"), and its log says "over Wi-Fi". The device poll (<code>device.via</code>, shown as "Connected over Wi-Fi"), the light check and the cover reader use the same rule, so every job, drop and refresh works the same either way: the same signed session, read-back and anchor check.</li>
 <li><b>Measured</b> (30 Nov 2026, iPod touch 7th generation, home Wi-Fi): lockdown opens in under a second; the 40 MB library database reads at about 3.5 MB/s against about 20 MB/s on USB, so a session takes about 11 s longer to open (its database copy) and a 100 MB album about 30 s to send.</li>
 <li><b>Coming back</b>: an iPod on Wi-Fi drops out of the listing as it sleeps. The watcher (<code>Manager.watch_step</code>) reads the library when the iPod connects; when it comes back after this run has read it, it runs the light check instead, which re-reads only if the database's size and time changed (<code>db_stamp</code>, kept with the UDID of the iPod it came from, <code>db_stamp_of</code>).</li>
@@ -794,7 +805,7 @@ ul.entries>li{margin:7px 0}
 <tr><td><code>pomona/explicit/</code></td><td>the explicit-content pipeline: find the explicit words, listen and decide, make clean copies</td></tr>
 <tr><td><code>pomona/workersetup/</code></td><td>Set up audio scan: the audio worker made in Pomona's own folder, one module per step, with the worker's hash-pinned lock</td></tr>
 <tr><td><code>pomona/cleanup/</code></td><td>the cleanup tools: the plugin contract and registry the Cleanup view reads, and its tools (Explicit content, Covers, Duplicates)</td></tr>
-<tr><td><code>pomona/devices/</code></td><td>which iPod Pomona works with: its main iPod (<code>main.py</code>, <a href="#main-ipod">below</a>), the session the jobs open, core's <code>Ipod</code> opening only that one (<code>session.py</code>), and the Wi-Fi check (<code>wifi.py</code>, <a href="#wifi">below</a>)</td></tr>
+<tr><td><code>pomona/devices/</code></td><td>several iPods: each one's folder (<code>store.py</code>), the iPods Pomona knows (<code>registry.py</code>), which iPod a job uses and the main one (<code>main.py</code>), the session (<code>session.py</code>) and the Wi-Fi check (<code>wifi.py</code>); <a href="#devices">below</a></td></tr>
 <tr><td><code>pomona/filing.py</code></td><td>filing: a finished album's folder moves from the incoming folder to the done folder (<a href="#filing">below</a>)</td></tr>
 <tr><td><code>pomona/server.py</code></td><td>local API on 127.0.0.1 with a token; <code>app.py</code> is the WebView2 window (pywebview)</td></tr>
 <tr><td><code>pomona/ui/</code></td><td>the interface: HTML, CSS, JavaScript, no build step</td></tr>
@@ -1097,7 +1108,7 @@ ul.entries>li{margin:7px 0}
 <li><b>The local API answers only its own name on 127.0.0.1, with this run's token</b>, sends the CSP above, and uses paths only inside the music folders or chosen this run (contract C6).</li>
 <li><b>Every file Pomona rewrites is written atomically</b> (contract C1): the user's MP3s and Pomona's own state.</li>
 <li><b>The job worker never stops</b>, and the iPod gets one job at a time.</li>
-<li><b>Pomona reads and writes only its main iPod</b> until it keeps each iPod apart: any other iPod plugged in is never opened, read or written (<code>devices/main.choose</code>, used by <code>devices.session.Ipod</code>, the device poll, the light check and the cover reader; decided 30 Nov 2026).</li>
+<li><b>A device job runs on its own iPod only</b>: every one names its iPod (<code>Job.udid</code>) and waits for it; each iPod's library, backups, covers and cover ids are kept apart in its own folder (<code>devices/store.py</code>; decided 30 Nov 2026).</li>
 <li><b>No em dashes</b> in UI text or docs; a hyphen at most.</li>
 </ol>
 
@@ -1118,7 +1129,7 @@ ul.entries>li{margin:7px 0}
 <div class="tablewrap"><table>
 <thead><tr><th>Per-job path</th><th>Built from</th><th>How long it stays</th></tr></thead>
 <tbody>
-<tr><td><code>backups/ipod_backup_&lt;uid&gt;/</code></td><td>uid</td><td>the newest 10 kept</td></tr>
+<tr><td><code>devices/&lt;udid&gt;/backups/ipod_backup_&lt;uid&gt;/</code></td><td>uid</td><td>each iPod's newest 10 kept</td></tr>
 <tr><td><code>reports/&lt;kind&gt;_&lt;uid&gt;.json</code></td><td>uid</td><td>90 days (<code>housekeeping.py</code>)</td></tr>
 <tr><td><code>reports/tag_backups/&lt;uid&gt;/</code></td><td>uid</td><td>kept for good</td></tr>
 <tr><td><code>work/send_&lt;uid&gt;/</code>, <code>work/replace_&lt;uid&gt;/</code></td><td>uid</td><td>removed when the job ends, unless a failed write-back needs them</td></tr>
@@ -1323,20 +1334,21 @@ ul.entries>li{margin:7px 0}
 <tr><td><code>rules.json</code></td><td>the user's tag rules: only the keys that differ from <code>pomona/default_rules.json</code>, including <code>library_roots</code></td><td>Settings switches (<code>config.save_rule_switches</code>), or the user</td></tr>
 <tr><td><code>rules.json.bad</code></td><td>a copy of a rules.json that doesn't parse; until it is fixed the defaults apply and Settings won't write</td><td><code>config.user_rules</code></td></tr>
 <tr><td><code>settings.json</code></td><td>window settings: theme, sorting, play counts shown or not, auto-refresh, update channel and interval, the inbox switch, Import without review, the explicit-content scan switch and its worker paths</td><td><code>config.save_settings</code> (each value checked first)</td></tr>
-<tr><td><code>state.json</code></td><td>the cover-id high-water mark, so a cover id is never reused</td><td><code>plan.art_id_allocator</code></td></tr>
+<tr><td><code>devices.json</code></td><td>the iPods Pomona has opened: name, model, iOS, first and last seen, how</td><td><code>devices.registry.seen</code></td></tr>
+<tr><td><code>devices/&lt;udid&gt;/state.json</code></td><td>an iPod's cover-id high-water mark, so a cover id is never reused on it</td><td><code>plan.art_id_allocator</code></td></tr>
 <tr><td><code>queue.json</code></td><td>iPod changes not yet run, carried over to the next start</td><td><code>Manager._save_queue</code></td></tr>
-<tr><td><code>backups/ipod_backup_&lt;uid&gt;/</code></td><td>the database files pulled before each write (the newest 10 are kept)</td><td><code>Ipod.__aenter__</code>, <code>config.prune_backups</code></td></tr>
+<tr><td><code>devices/&lt;udid&gt;/backups/ipod_backup_&lt;uid&gt;/</code></td><td>an iPod's database files pulled before each write (its newest 10 are kept)</td><td><code>Ipod.__aenter__</code>, <code>store.prune_backups</code></td></tr>
 <tr><td><code>reports/&lt;kind&gt;_&lt;uid&gt;.json</code></td><td>one report per job, with <code>app_version</code>; deleted after 90 days</td><td><code>Job.report</code>, <code>housekeeping.prune</code></td></tr>
 <tr><td><code>reports/tag_backups/&lt;uid&gt;/</code></td><td>the old tags of every file a job wrote back, and its manifest (contract C3); kept for good</td><td><code>tagwriteback.write_back</code></td></tr>
 <tr><td><code>window.json</code></td><td>where the window was left (physical pixels; maximized or not), put back and fitted on screen at the next start</td><td><code>winplace.remember</code>, as the window closes or the app quits for an update</td></tr>
 <tr><td><code>explicit/</code></td><td>the explicit-content records (<code>records/&lt;audio sha&gt;.json</code>, masked words only), probe excerpts and the worker's cache per track</td><td><code>explicit.record.Store</code></td></tr>
 <tr><td><code>worker/</code></td><td>the audio worker Set up audio scan made: its mark (<code>pomona-worker.json</code>), Python 3.14 from the install manager (<code>python/</code>), the environment (<code>venv/</code>), the lock it was installed from, the worker script and the models (<code>models/</code>), about 2 GB; kept until the user removes it (Settings, Remove: <a href="#worker-remove">Remove</a>)</td><td><code>pomona/workersetup</code> (the <code>explicit_setup</code> and <code>explicit_remove_worker</code> jobs)</td></tr>
-<tr><td><code>snapshot/library.json</code></td><td>the iPod's library as last read: what the window and <code>pomona list</code> show</td><td><code>pipeline.snapshot</code></td></tr>
-<tr><td><code>snapshot/db/</code></td><td>the database files a plain read (<code>refresh</code>) pulls</td><td><code>Ipod.__aenter__</code> for refresh</td></tr>
-<tr><td><code>snapshot/db_&lt;uid&gt;/</code></td><td>the database as read after the last session that sent something (only the newest is kept)</td><td><code>pipeline.keep_read</code></td></tr>
+<tr><td><code>devices/&lt;udid&gt;/snapshot/library.json</code></td><td>an iPod's library as last read: what the window shows for it, and <code>pomona list</code> for the main iPod</td><td><code>pipeline.snapshot</code></td></tr>
+<tr><td><code>devices/&lt;udid&gt;/snapshot/db/</code></td><td>the database files a plain read (<code>refresh</code>) pulls</td><td><code>Ipod.__aenter__</code> for refresh</td></tr>
+<tr><td><code>devices/&lt;udid&gt;/snapshot/db_&lt;uid&gt;/</code></td><td>the database as read after the last session that sent something (only the newest is kept)</td><td><code>pipeline.keep_read</code></td></tr>
 <tr><td><code>work/</code></td><td>working copies: <code>send_&lt;uid&gt;/</code>, <code>replace_&lt;uid&gt;/</code>, <code>selection/&lt;id&gt;/</code>, <code>preview/&lt;id&gt;/</code>, <code>audit/&lt;id&gt;_&lt;n&gt;/</code>; removed when the job ends unless a failed write-back needs them</td><td><code>jobs/album.py</code>, <code>jobs/kinds/audit.py</code>, <code>Manager._clean_up</code></td></tr>
 <tr><td><code>cache/</code></td><td>the catalogue's and the lyrics screen's answers (30 days, then deleted; lyrics as counts only)</td><td><code>catalog.get_json</code>, <code>lyricscheck.check</code>, <code>housekeeping.prune</code></td></tr>
-<tr><td><code>art/</code></td><td>covers read off the iPod (<code>&lt;token&gt;.jpg</code>, 360 px) and list-row thumbnails (<code>&lt;token&gt;_s&lt;size&gt;.jpg</code>)</td><td><code>library.ArtFetcher</code>, <code>App.art_file</code></td></tr>
+<tr><td><code>devices/&lt;udid&gt;/art/</code></td><td>covers read off the iPod (<code>&lt;token&gt;.jpg</code>, 360 px) and list-row thumbnails (<code>&lt;token&gt;_s&lt;size&gt;.jpg</code>)</td><td><code>library.ArtFetcher</code>, <code>App.art_file</code></td></tr>
 <tr><td><code>updates/</code></td><td><code>releases.json</code> (the release list and its ETag), <code>&lt;tag&gt;/</code> (a downloaded installer, its signature, its install tries), <code>install_&lt;tag&gt;.log</code></td><td><code>updater.Updater</code></td></tr>
 <tr><td><code>automation/inbox/</code>, <code>automation/outbox/</code></td><td>inbox requests and their answers (answers deleted after 90 days)</td><td>the caller, <code>inbox.Inbox</code>, <code>housekeeping.prune</code></td></tr>
 <tr><td><code>app.port</code></td><td>this run's port, token and process id</td><td><code>server.serve</code></td></tr>

@@ -1,60 +1,32 @@
-"""Which plugged-in iPod Pomona works with: its main iPod.
+"""Which iPod a job uses, and Pomona's main iPod.
 
-Pomona keeps one set of everything it reads from an iPod (library, snapshot, backups), so until it keeps one set per
-iPod it must work with one iPod only, or a second iPod read for a moment replaces the first one's set and a drop goes
-to whichever is plugged in. The first iPod Pomona opens a session with becomes the main iPod: its UDID and name go
-into Settings (main_device, main_device_name). Any other iPod is left alone: never opened (opening an iPod this PC
-isn't paired with would make it ask "Trust this computer?"), never read, never written, and the window says so.
-Settings can forget the main iPod, and the next iPod plugged in on its own becomes the main one.
+Each iPod has its own library in Pomona (store.py) and every device job names the iPod it is for (Job.udid), so any
+iPod can be used and one never stands in for another: a job for an iPod that isn't connected waits for it (decided
+30 Nov 2026: an iPod plugged in for the first time is read and can be used at once).
 
-With Settings' wifi_sync on, the main iPod can also be reached over Wi-Fi when it isn't plugged in (reachable): Apple's
-device service lists an iPod that allows Wi-Fi sync a second time, with the connection type "Network". Only the main
-iPod is ever reached that way: another iPod on the network isn't listed for Pomona at all, and a new main iPod is
-always the one plugged in on its own. USB is used whenever the cable is in, being about six times faster.
+The main iPod is the default: what scripts, the automation inbox and the command line use when they name none, and
+the only one whose sends file albums into the done folder. The first iPod Pomona opens becomes it (adopt); its UDID
+and name are in Settings (main_device, main_device_name), and Settings can forget it.
+
+With Settings' wifi_sync on, an iPod Pomona knows can also be reached over Wi-Fi when it isn't plugged in
+(reachable): Apple's device service lists an iPod that allows Wi-Fi sync a second time, with the connection type
+"Network". An iPod Pomona hasn't opened before is never reached that way: the first time is always on the cable.
+USB is used whenever the cable is in, being about six times faster.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
 from typing import Any
 
 from .. import config
-
-
-@dataclass(frozen=True)
-class Choice:
-    """The device to use (None: none of the plugged-in ones), how many others are plugged in, and why when none."""
-
-    device: Any | None
-    others: int
-    why: str
+from . import registry
 
 
 def main() -> tuple[str, str]:
     """The main iPod's UDID and name; ("", "") before one has been chosen."""
     s = config.settings()
     return str(s.get("main_device") or ""), str(s.get("main_device_name") or "")
-
-
-def choose(usb: Sequence[Any], udid: str = "", name: str = "") -> Choice:
-    """Pick from the USB devices usbmux lists (each with .serial, its UDID). With a main iPod, only that one; without,
-    the only one plugged in, which becomes the main iPod when a session opens it (adopt)."""
-    if udid:
-        mine = [d for d in usb if d.serial == udid]
-        if mine:
-            return Choice(mine[0], len(usb) - 1, "")
-        if not usb:
-            return Choice(None, 0, "")
-        what = "Another iPod is" if len(usb) == 1 else f"{len(usb)} other iPods are"
-        return Choice(None, len(usb), f"{what} plugged in. Pomona works only with {name or 'its main iPod'} for now.")
-    if len(usb) == 1:
-        return Choice(usb[0], 0, "")
-    if not usb:
-        return Choice(None, 0, "")
-    return Choice(
-        None, len(usb), "More than one iPod is plugged in. Plug in only the one Pomona should use, the first time."
-    )
 
 
 def is_usb(device: Any) -> bool:
@@ -67,20 +39,44 @@ def via(device: Any) -> str:
 
 
 def reachable(devices: Sequence[Any], wifi: bool | None = None) -> list[Any]:
-    """The listed devices Pomona may use: those on USB, and the main iPod over Wi-Fi when wifi (default: Settings'
-    wifi_sync) allows it and it isn't plugged in."""
+    """The listed devices Pomona may use, one entry per iPod: those on USB, and an iPod Pomona knows over Wi-Fi when
+    wifi (default: Settings' wifi_sync) allows it and it isn't plugged in."""
     usb = [d for d in devices if is_usb(d)]
-    udid = main()[0]
     allowed = bool(config.settings().get("wifi_sync")) if wifi is None else wifi
-    if not allowed or not udid or any(d.serial == udid for d in usb):
+    if not allowed:
         return usb
-    return usb + [d for d in devices if d.serial == udid and not is_usb(d)][:1]
+    on_usb, known = {d.serial for d in usb}, set(registry.all_devices()) | {main()[0]} - {""}
+    seen: set[str] = set()
+    out = list(usb)
+    for d in devices:
+        if not is_usb(d) and d.serial in known and d.serial not in on_usb and d.serial not in seen:
+            seen.add(d.serial)
+            out.append(d)
+    return out
 
 
-def choose_now(usb: Sequence[Any]) -> Choice:
-    """choose() with the main iPod from Settings."""
-    udid, name = main()
-    return choose(usb, udid, name)
+def pick(found: Sequence[Any], udid: str) -> Any | None:
+    """The entry for this iPod among the reachable ones, or None."""
+    return next((d for d in found if d.serial == udid), None)
+
+
+def default_target(found: Sequence[Any]) -> tuple[str, str]:
+    """(UDID, why) for a job that names no iPod: the main iPod (connected or not: the job waits for it); with none
+    yet, the only iPod connected. ("", why) when that doesn't say which."""
+    udid = main()[0]
+    if udid:
+        return udid, ""
+    if len(found) == 1:
+        return str(found[0].serial), ""
+    if not found:
+        return "", "no iPod is connected"
+    return "", "more than one iPod is connected: choose one in the window"
+
+
+def label(udid: str) -> str:
+    """The name to show for an iPod: the name it had when last opened, the main iPod's name, or "iPod"."""
+    m, name = main()
+    return registry.name_of(udid, name if udid == m and name else "iPod")
 
 
 def adopt(udid: str, name: str) -> bool:
@@ -98,6 +94,11 @@ def adopt(udid: str, name: str) -> bool:
     return True
 
 
+def make_main(udid: str) -> None:
+    """This iPod becomes the main one (Settings, Make main)."""
+    config.save_settings({"main_device": udid, "main_device_name": registry.name_of(udid)})
+
+
 def forget() -> None:
-    """No main iPod: the next one plugged in on its own becomes it."""
+    """No main iPod: the next one Pomona opens becomes it."""
     config.save_settings({"main_device": "", "main_device_name": ""})

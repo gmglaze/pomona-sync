@@ -94,7 +94,7 @@ def test_a_job_finds_the_ipod_unplugged(sim_ipod):
     sim_ipod.unplug()
     m = jobs.Manager()
     j = m.run_now(jobs.Job("refresh", "Read", {}))
-    assert j.state == "failed" and "plugged in" in j.error
+    assert j.state == "failed" and j.error == "SyncError: No iPod is connected."
     assert m.poll_device()["connected"] is False
     sim_ipod.plug()
     assert m.poll_device()["connected"] is True and m.device["count"] == 1
@@ -118,9 +118,11 @@ def test_covers_are_read_off_the_ipod_into_the_cover_cache(sim_ipod):
     token = snap["songs"][0]["art"]
     fetcher = library.ArtFetcher()
     try:
-        out = fetcher.get(token, snap["art_paths"][token])
-        assert out and out.read_bytes()[:2] == b"\xff\xd8" and fetcher.cached(token) == out
-        assert fetcher.get("999", "no/such/cover") is None and "999" in fetcher.missing
+        out = fetcher.get(token, snap["art_paths"][token], sim_ipod.serial)
+        assert out and out.read_bytes()[:2] == b"\xff\xd8" and fetcher.cached(token, sim_ipod.serial) == out
+        assert out.parent == sim_ipod.dirs.art
+        assert fetcher.get("999", "no/such/cover", sim_ipod.serial) is None
+        assert (sim_ipod.serial, "999") in fetcher.missing
     finally:
         fetcher.loop.call_soon_threadsafe(fetcher.loop.stop)
     assert sim_ipod.cover(t["sync_id"])
@@ -134,7 +136,7 @@ def test_the_cover_reader_closes_its_connection_when_reset(sim_ipod):
     opened = sim_ipod.afc_opened
     fetcher = library.ArtFetcher()
     try:
-        assert fetcher.get(token, snap["art_paths"][token]) and sim_ipod.afc_opened == opened + 1
+        assert fetcher.get(token, snap["art_paths"][token], sim_ipod.serial) and sim_ipod.afc_opened == opened + 1
         fetcher.reset()  # what every device job does when it ends
         t0 = time.time()
         while sim_ipod.afc_closed < sim_ipod.afc_opened and time.time() - t0 < 0.5:
@@ -164,7 +166,7 @@ def test_the_device_files_are_backed_up_before_a_write(sim_ipod, tmp_path):
     before = sim_ipod.database_files()
     j = send(tmp_path)
     assert j.verdict == "PASS"
-    b = config.BACKUPS / f"ipod_backup_{j.uid}"
+    b = sim_ipod.dirs.backups / f"ipod_backup_{j.uid}"
     assert (b / "MediaLibrary.sqlitedb").read_bytes() == before[""]
     assert (b / "MediaLibrary.sqlitedb-wal").read_bytes() == before["-wal"]
     for name in ("iTunesCDB", "iTunesPrefs", "iTunesPrefs.plist", "ArtworkDB", "MediaLibrary.sqlitedb-shm"):

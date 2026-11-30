@@ -6,6 +6,15 @@ import pytest
 from pomona import cli, jobs, library
 
 
+def _dirs():
+    """The main iPod's folders (a made-up UDID): the command line shows the main iPod's library."""
+    from conftest import TEST_UDID
+    from pomona.devices import main, store
+
+    main.adopt(TEST_UDID, "Test iPod")
+    return store.dirs(TEST_UDID)
+
+
 def _snapshot():
     songs = [
         {
@@ -82,14 +91,16 @@ def _snapshot():
             "songs": songs,
             "albums": albums,
             "stats": {"songs": 2, "albums": 1, "missing_art": 1, "empty_album_records": 0},
-        }
+        },
+        _dirs(),
     )
 
 
 @pytest.fixture(autouse=True)
 def no_device(monkeypatch):
     monkeypatch.setattr(jobs.Manager, "poll_device", lambda self: {"connected": False, "error": None})
-    monkeypatch.setattr(jobs.Manager, "_device_ready", lambda self: (False, "the iPod isn't plugged in"))
+    monkeypatch.setattr(jobs.Manager, "poll_devices", lambda self: {})
+    monkeypatch.setattr(jobs.Manager, "_device_ready", lambda *a, **k: (False, "the iPod isn't plugged in"))
 
 
 def run(capsys, *argv):
@@ -206,10 +217,10 @@ def _snapshot_with(**over):
     _snapshot()
     from pomona import library
 
-    snap = library.load_snapshot()
+    snap = library.load_snapshot(_dirs())
     for k, v in over.items():
         snap["songs"][0][k] = v
-    library.save_snapshot(snap)
+    library.save_snapshot(snap, _dirs())
 
 
 @pytest.mark.parametrize(

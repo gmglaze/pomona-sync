@@ -94,9 +94,10 @@ class SimDevice:
         wal=True,
         compressed_cdb=True,
         artwork_next=20721,
+        serial="SIMULATED-IPOD-0001",
     ):
         self.name, self.product_type, self.product_version = name, "iPod9,1", "15.8.3"
-        self.serial = "SIMULATED-IPOD-0001"
+        self.serial = serial
         self.capacity, self.used_space = 32 * 1024**3, 6 * 1024**3
         self.rng = random.Random(seed)
         self.tree = Tree()
@@ -137,6 +138,13 @@ class SimDevice:
 
     def leave_in_staging(self, name="Sync_00000000.plist", data=b"left over from an interrupted sync"):
         self.tree.write(f"{STAGING}/{name}", data)
+
+    @property
+    def dirs(self):
+        """This iPod's own folders in Pomona's data folder (devices/store.py)."""
+        from pomona.devices import store
+
+        return store.dirs(self.serial)
 
     def unplug(self):
         self.plugged = False
