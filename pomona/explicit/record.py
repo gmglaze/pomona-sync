@@ -255,13 +255,13 @@ class Store:
         self.records = self.root / "records"
 
     def path(self, sha: str) -> Path:
-        return self.records / f"{check_sha(sha)}.json"
+        return fsutil.within(self.records, f"{check_sha(sha)}.json")
 
     def probes_dir(self, sha: str) -> Path:
-        return self.root / "probes" / check_sha(sha)
+        return fsutil.within(self.root, "probes", check_sha(sha))
 
     def work_dir(self, sha: str) -> Path:
-        return self.root / "work" / check_sha(sha)
+        return fsutil.within(self.root, "work", check_sha(sha))
 
     def load(self, sha: str) -> TrackRecord | None:
         """The record, or None for none (or one that can't be read: it is scanned again and written whole)."""
@@ -295,7 +295,7 @@ class Store:
         """A probe excerpt of a track, by its plain file name, or None for no such file."""
         if not isinstance(name, str) or not PROBE_NAME.fullmatch(name):
             return None
-        f = self.probes_dir(sha) / name
+        f = fsutil.within(self.probes_dir(sha), name)
         return f if f.is_file() else None
 
     def clear_working(self, sha: str) -> None:
