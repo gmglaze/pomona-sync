@@ -10,17 +10,25 @@ of its own so Pomona never loads torch, faster-whisper or Demucs.
               checked identical, a limiter only where an edit would pass the source's ceiling, LAME 320k, and the
               decode, lag and length checked
 
-Install it into its own Python (not Pomona's), for example a virtual environment:
+The easy way: Settings, Explicit-content scan, "Set up audio scan". Pomona then makes all of it in
+%LOCALAPPDATA%\\Pomona\\worker (pomona/workersetup): a Python 3.14 environment with the packages of its hash-pinned
+lock, a copy of this file (refreshed when an update of Pomona changes it), and the models checked against their pins,
+and fills in the settings below.
 
-    python -m venv C:\\PomonaWorker
-    C:\\PomonaWorker\\Scripts\\pip install numpy faster-whisper demucs
-    C:\\PomonaWorker\\Scripts\\pip install torch --index-url https://download.pytorch.org/whl/cpu
+To set it up yourself instead, install it into its own 64-bit Python 3.14 (not Pomona's; two of its packages have no
+Windows build for 3.15 yet), for example a virtual environment, from the same lock:
 
-with ffmpeg and ffprobe on PATH (or named in a request as "ffmpeg"). The model folder holds:
+    py -V:3.14 -m venv C:\\PomonaWorker
+    C:\\PomonaWorker\\Scripts\\python -m pip install --require-hashes --only-binary :all: ^
+        --extra-index-url https://download.pytorch.org/whl/cpu -r pomona\\workersetup\\worker-lock.txt
+
+with ffmpeg and ffprobe on PATH (or their folder named in Settings). The model folder holds (models.py in
+pomona/workersetup pins the revision, size and SHA-256 of every file):
 
     faster-whisper-base\\    model.bin, config.json, tokenizer.json, vocabulary.txt (Systran/faster-whisper-base)
     faster-whisper-small\\   the same for the small model (Systran/faster-whisper-small)
-    demucs\\                 an htdemucs model as *.safetensors (955717e8.safetensors is the one tested)
+    demucs\\                 an htdemucs model as *.safetensors (955717e8.safetensors, from adefossez/HTDemucs, is
+                            the one tested)
 
 Then in Pomona's Settings, Explicit-content scan: the Python (C:\\PomonaWorker\\Scripts\\python.exe), this file, and
 the model folder; "Test worker" runs the ping below.

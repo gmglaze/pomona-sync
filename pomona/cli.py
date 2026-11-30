@@ -482,8 +482,8 @@ SELFCHECK_HANG_AFTER = 120.0  # seconds; the build's smoke test waits 300
 
 
 def _selfcheck(out: str | None = None) -> int:
-    """Import every module the app loads when it talks to a device,
-    so a build that left one out fails before release."""
+    """Import every module the app loads when it talks to a device, and find the files Set up audio scan copies
+    from the app, so a build that left one out fails before release."""
     import faulthandler
     import importlib
     import traceback
@@ -500,6 +500,7 @@ def _selfcheck(out: str | None = None) -> int:
         "pomona.library",
         "pomona.syncplan",
         "pomona.updater",
+        "pomona.workersetup",
         *(
             f"pomona.core.{m}"
             for m in (
@@ -534,9 +535,11 @@ def _selfcheck(out: str | None = None) -> int:
             bad.append(f"{n}: {traceback.format_exc(limit=1).strip().splitlines()[-1]}")
             log.debug("selfcheck: %s did not import", n, exc_info=True)
     from .updater import current_version
+    from .workersetup import layout
 
+    missing = layout.shipped_problems()
     text = f"Pomona {current_version()} selfcheck: {len(names) - len(bad)}/{len(names)} modules ok" + "".join(
-        f"\nFAIL {b}" for b in bad
+        [f"\nFAIL {b}" for b in bad] + [f"\nFAIL missing from the build: {m}" for m in missing]
     )
     if stacks:
         faulthandler.cancel_dump_traceback_later()
@@ -546,4 +549,4 @@ def _selfcheck(out: str | None = None) -> int:
         with open(out, "w", encoding="utf-8") as f:
             f.write(text + "\n")
     print(text)
-    return 1 if bad else 0
+    return 1 if bad or missing else 0

@@ -23,8 +23,8 @@ class _Jobs:
             raise OSError("disk full")
 
 
-def _job(device, state):
-    return types.SimpleNamespace(device=device, state=state)
+def _job(device, state, kind="refresh"):
+    return types.SimpleNamespace(device=device, state=state, kind=kind)
 
 
 def _app(*jobs, fail_save=False):
@@ -72,9 +72,9 @@ def test_the_updater_waits_for_device_jobs_and_exits_through_the_queue_save(monk
     monkeypatch.setattr("pomona.updater.Updater", Updater)
     a = _app(_job(True, "done"), _job(False, "running"))
     appmod._attach_updater(a, fake=False)
-    assert a.updater is made[0] and a.updater.started and a.updater.busy() is False
+    assert a.updater is made[0] and a.updater.started and a.updater.busy() == ""
     a.jobs.jobs.append(_job(True, "running"))
-    assert a.updater.busy() is True
+    assert a.updater.busy() == "the current sync"
     exits = []
     monkeypatch.setattr(appmod, "_save_and_exit", lambda app, why: exits.append((app, why)))
     a.updater.exit_app()
@@ -82,6 +82,24 @@ def test_the_updater_waits_for_device_jobs_and_exits_through_the_queue_save(monk
     b = _app()
     appmod._attach_updater(b, fake=True)
     assert b.updater.started is False  # the fake mode never checks for updates
+
+
+@pytest.mark.parametrize(
+    "kind, state, waits",
+    [
+        ("explicit_setup", "queued", "the audio scan setup"),
+        ("explicit_setup", "running", "the audio scan setup"),
+        ("explicit_remove_worker", "running", "the audio worker's removal"),
+        ("explicit_setup", "done", ""),
+        ("explicit_scan", "running", ""),  # a scan doesn't hold an update back
+        ("preview", "running", ""),
+    ],
+)
+def test_an_update_waits_while_the_audio_worker_is_set_up_or_removed(kind, state, waits):
+    a = _app(_job(False, state, kind))
+    assert appmod._update_waits_for(a) == waits
+    a.jobs.jobs.append(_job(True, "running", "send"))
+    assert appmod._update_waits_for(a) == "the current sync"  # a running sync says so first
 
 
 @pytest.mark.parametrize(

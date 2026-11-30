@@ -173,6 +173,7 @@ ul.entries>li{margin:7px 0}
 <h2>On this page</h2>
 <ol>
 <li><a href="#unreleased">Unreleased</a></li>
+<li><a href="#v1.3.0">1.3.0 (30 Nov 2026)</a></li>
 <li><a href="#v1.2.0">1.2.0 (29 Nov 2026)</a></li>
 <li><a href="#v1.1.0">1.1.0 (29 Nov 2026)</a></li>
 <li><a href="#v1.0.0">1.0.0 (27 Nov 2026)</a></li>
@@ -180,6 +181,12 @@ ul.entries>li{margin:7px 0}
 </nav>
 <h2 id="unreleased">Unreleased</h2>
 <ul class="entries" id="unreleased-list">
+</ul>
+<h2 id="v1.3.0">1.3.0 (30 Nov 2026)</h2>
+<p>On staging as release candidates 1.3.0-rc.1 and 1.3.0-rc.2 (30 Nov 2026); Set up audio scan and Remove were run on the maintainer's PC with rc.1. This release is rc.2's code.</p>
+<ul class="entries">
+<li>Sizes under 1 MB show in KB in the audio worker's Remove confirm and its log, so a 20 KB file no longer reads as "1 MB".</li>
+<li><b>Set up audio scan</b>, a button in Settings, Explicit-content scan: it sets up everything the audio scan needs, without a script. In the background (Activity shows each step, and you can cancel), it gets Python 3.14 (with the Python install manager, or one you name), installs the worker's packages, copies the worker, finds ffmpeg and downloads the speech and music models, about 1 GB in all, into <code>%LOCALAPPDATA%\Pomona\worker</code>; then it points the worker settings at it, runs Test worker and switches the audio scan on when the test passes. Running it again skips every part already done, so it also repairs a worker and takes what a newer Pomona changed (the button then reads Set up again). If your settings name your own worker, it asks before switching them, and your own install stays as it is. Without ffmpeg it says how to get it (<code>winget install --id Gyan.FFmpeg -e --source winget</code>) and sets up the rest. The path fields stay for anyone who sets the worker up themselves. <b>Remove</b>, beside Set up again, deletes the worker folder Pomona made (only that folder, after a confirm that names it and its size), then clears the worker settings that pointed into it and switches the audio scan off; it waits for any scan or setup to end. Settings and the setup's confirm say where the speech and separation models come from (their authors' Hugging Face pages) and that their authors' terms cover them; Pomona never bundles or hosts them (<a href="third-party-notices.html#worker">Third-party notices</a>). An update that is ready waits while the worker is being set up or removed, and says so ("waiting for the audio scan setup to finish"). Development: <code>pomona/workersetup</code>, one module per step behind thin seams (programs, https, PATH), the job kinds <code>explicit_setup</code> and <code>explicit_remove_worker</code> on the explicit thread, <code>GET</code> and <code>POST /api/explicit_setup</code> and <code>POST /api/explicit_remove_worker</code> (not inbox kinds: they change Settings). Packages come only from the lock the app now ships (<code>pomona/workersetup/worker-lock.txt</code>, made by <code>tools/lock_worker.py</code> with uv for Windows and Python 3.14, torch from the PyTorch CPU index), installed with <code>pip --require-hashes</code>, wheels only; every model file is pinned to a Hugging Face revision, size and SHA-256, downloaded to a .part file, resumed after a cut and checked before it counts. Pomona's own copy of the worker script is refreshed before each scan when an update changes it. <a href="architecture.html#worker-setup">Architecture</a> has the steps and the rules.</li>
 </ul>
 <h2 id="v1.2.0">1.2.0 (29 Nov 2026)</h2>
 <p>On staging as release candidates 1.2.0-rc.1 to 1.2.0-rc.8 (29 Nov 2026), used with a real iPod along the way; this release is rc.8's code.</p>

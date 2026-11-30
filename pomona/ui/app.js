@@ -112,7 +112,8 @@ function renderDevice() {
   $("#snapinfo").textContent = snap.taken ? `Library read ${new Date(snap.taken).toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"})}` : "Library not read yet";
 }
 function unplugLine(st, d) {
-  const act = st.active || [], running = act.some(j => j.state === "running" && j.kind !== "preview"), held = act.filter(j => j.state === "waiting").length;
+  const local = k => ["preview", "audit"].includes(k) || String(k).startsWith("explicit_");   // jobs that never touch the iPod
+  const act = st.active || [], running = act.some(j => j.state === "running" && !local(j.kind)), held = act.filter(j => j.state === "waiting").length;
   if (running) return `<div class="unplug busy"><span class="spin sm"></span>Syncing: keep the iPod plugged in</div>`;
   if (!d.connected) return held ? `<div class="unplug held"><span class="pausemark"></span>${held} job${held > 1 ? "s" : ""} waiting for the iPod</div>` : "";
   return `<div class="unplug ok"><i data-i="check"></i>Safe to unplug${held ? ` · ${held} waiting` : ""}</div>`;
@@ -338,6 +339,7 @@ async function finished(j) {
     if (full.state === "done") openSheet(full.result); else toast(`Check failed: ${full.error}`, "bad");
     return;
   }
+  if (["explicit_setup", "explicit_remove_worker"].includes(full.kind) && typeof xsFinished === "function") return xsFinished(full);   // explicit.js
   toast(`${full.title}: ${full.state === "failed" ? full.error : full.verdict}`, full.state === "failed" || full.verdict === "CHECK" ? "bad" : "ok");
   await loadLibrary();
 }
@@ -574,13 +576,14 @@ function renderUpdate(u) {
   const show = u && ["ready", "downloading", "available"].includes(u.state) && u.latest;
   b.classList.toggle("hidden", !show); if (!show) return;
   b.classList.toggle("busy", u.state !== "ready" || u.after_sync);
-  b.innerHTML = u.after_sync ? `Updating to ${esc(u.latest)}<small>as soon as the current sync is done</small>`
+  b.innerHTML = u.after_sync ? `Updating to ${esc(u.latest)}<small>${u.waiting ? esc(u.waiting) : "as soon as the current sync is done"}</small>`
     : u.state === "ready" ? `Update ready: ${esc(u.latest)}<small>Click to restart with it</small>`
     : u.state === "downloading" ? `Downloading ${esc(u.latest)}<small>${u.progress || 0}%</small>`
     : `${esc(u.latest)} is available<small>Install it from the Releases page</small>`;
   b.onclick = u.state === "ready" && !u.after_sync ? async () => {
     const r = await api("update", {action: "apply"});
-    if (r.result !== "installing") toast(r.result === "after the current sync" ? "Pomona will update when the current sync is done." : r.result);
+    if (r.result !== "installing") toast(r.result === "after the current sync" ? "Pomona will update when the current sync is done."
+      : r.result.startsWith("waiting for") ? `Update ready: Pomona is ${r.result}, then it installs.` : r.result);
   } : null;
 }
 

@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 from urllib.parse import parse_qs, urlparse
 
-from . import cleanup, config, imports, jobs, library
+from . import cleanup, config, imports, jobs, library, workersetup
 from .core.models import JobView, JSONObject
 from .explicit import service as explicit
 
@@ -126,6 +126,7 @@ class App:
         self.fake = fake
         self._chosen: set[str] = set()  # real paths chosen this run (picked, dropped, handed over): see allowed()
         self._lock = threading.Lock()
+        self._setup_lock = threading.Lock()  # one setup job at a time, even for two requests at once
         if watch:
             self.jobs.watch()
 
@@ -223,6 +224,45 @@ class App:
         if source:
             j.title = f"{j.title} ({source})"
         return self.jobs.submit(j).view()
+
+    # ---- Set up audio scan and Remove (pomona/workersetup) -----------------------------------------------------
+    def _worker_jobs(self) -> list[jobs.Job]:
+        return [j for j in self.jobs.list_jobs() if j.kind in workersetup.WORKER_JOBS]
+
+    def setup_view(self, size: bool = False) -> JSONObject:
+        """GET /api/explicit_setup: what the Settings section shows, and the last setup or removal (Activity has its
+        log). ?size=1 also counts what the worker folder takes, for the Remove confirm."""
+        made = self._worker_jobs()
+        return {**workersetup.view(config.settings(), size=size), "job": dict(made[-1].view()) if made else None}
+
+    def _busy_worker(self) -> str | None:
+        """What stops the worker being made or removed now: a setup or removal waiting or running."""
+        j = next((j for j in self._worker_jobs() if j.state in jobs.ACTIVE), None)
+        if j is None:
+            return None
+        return "set up" if j.kind == "explicit_setup" else "removed"
+
+    def set_up_worker(self, body: JSONObject) -> JobView:
+        """POST /api/explicit_setup: queue the setup job (refused while a setup or removal is waiting or running, and
+        when Settings name the user's own worker and the request doesn't say to replace them)."""
+        params = workersetup.params(body, config.settings())
+        with self._setup_lock:
+            if busy := self._busy_worker():
+                raise ValueError(f"the audio worker is already being {busy}: Activity shows how far it has got")
+            return self.jobs.submit(jobs.Job("explicit_setup", "Set up the audio scan", params, device=False)).view()
+
+    def remove_worker(self, body: JSONObject) -> JobView:
+        """POST /api/explicit_remove_worker: queue the removal of the worker folder setup made (only a folder with
+        Pomona's mark), refused while a scan, a clean, a setup or another removal is waiting or running."""
+        params = workersetup.remove_params(body)
+        with self._setup_lock:
+            if any(j.kind in jobs.SLOW_LOCAL_KINDS and j.state in jobs.ACTIVE for j in self.jobs.list_jobs()):
+                raise ValueError(
+                    "the audio worker can't be removed while a scan, a clean or a setup is waiting or running: "
+                    "wait for it to end, or cancel it in Activity"
+                )
+            job = jobs.Job("explicit_remove_worker", "Remove the audio worker", params, device=False)
+            return self.jobs.submit(job).view()
 
     # ---- paths the API may use (review decision P1) ----------------------------------------------------------
     def allow(self, paths: Iterable[object] | None) -> list[str]:
@@ -351,6 +391,7 @@ GET_ROUTES = {
     # the Cleanup view's tools, their state and badges, read with the library as the window has it
     "/api/cleanup": lambda app, q: Reply(200, cleanup.view(cleanup.Context(library=app.jobs.snapshot))),
     "/api/explicit": lambda app, q: Reply(200, explicit.queue(), gz=True),  # the listening queue
+    "/api/explicit_setup": lambda app, q: Reply(200, app.setup_view(bool(q.get("size")))),  # Set up audio scan
 }
 # An explicit-content probe excerpt: /api/explicit/probe/<track sha>/<file>, from <data>/explicit/probes/<sha>/
 PROBE = re.compile(r"/api/explicit/probe/([0-9a-f]{64})/([A-Za-z0-9][A-Za-z0-9_.-]{0,80}\.mp3)")
@@ -448,6 +489,10 @@ POST_ROUTES = {
     "dismiss": lambda app, body: Reply(200, {"ok": imports.dismiss(app.jobs, body.get("uid"))}),
     "explicit_decide": lambda app, body: Reply(200, explicit.decide(body)),  # a listener's decision on one word
     "explicit_ping": lambda app, body: Reply(200, explicit.ping()),  # Settings' Test worker
+    # Settings' Set up audio scan and Remove: jobs, but not API_JOB_KINDS, since they change Settings, which the
+    # automation inbox never offers
+    "explicit_setup": lambda app, body: Reply(200, app.set_up_worker(body)),
+    "explicit_remove_worker": lambda app, body: Reply(200, app.remove_worker(body)),  # Settings' Remove
 }
 # Routes only another program may call: a second launch of Pomona sends no Origin. Any request carrying one (a web
 # page, even the window itself) is refused.

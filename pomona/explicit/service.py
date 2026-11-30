@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .. import config
 from ..core.models import JSONObject
+from ..workersetup import script as worker_script
 from . import install, pipeline, worker
 from . import policy as policy_mod
 from .record import Candidate, Store, TrackRecord, check_sha, needs_decision, settle
@@ -30,8 +31,14 @@ def worker_setup(pol: policy_mod.Policy | None = None, require_on: bool = True) 
     return worker.setup(config.settings(), timeout=p.worker_timeout_s, require_on=require_on)
 
 
+def fresh_script() -> None:
+    """Before the worker runs: Pomona's own copy of the worker script takes what an update of the app changed."""
+    worker_script.refresh(config.settings())
+
+
 def context(say: Callable[[str], object], cancelled: Callable[[], bool]) -> pipeline.Context:
     """One job's context: the policy, the worker, and the Settings switches for Apple and the lyrics screen."""
+    fresh_script()
     pol = policy()
     w, why = worker_setup(pol)
     sw = config.rule_switches()
@@ -193,6 +200,7 @@ def decide(body: Mapping[str, object]) -> JSONObject:
 
 def ping() -> JSONObject:
     """POST /api/explicit_ping: run the worker named in Settings (switched on or not) and report what it has."""
+    fresh_script()
     w, why = worker_setup(require_on=False)
     if w is None:
         return {"ok": False, "error": why}

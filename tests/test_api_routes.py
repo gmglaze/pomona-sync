@@ -35,7 +35,7 @@ GET_PATHS = [
 def test_the_tables_hold_the_routes_the_window_uses():
     assert set(server.API_JOB_KINDS) <= set(server.POST_ROUTES)
     assert {"settings", "cancel", "update", "resolve", "pick", "open", "reveal", "dismiss"} <= set(server.POST_ROUTES)
-    assert {"explicit_decide", "explicit_ping"} <= set(server.POST_ROUTES)
+    assert {"explicit_decide", "explicit_ping", "explicit_setup"} <= set(server.POST_ROUTES)
     assert set(server.GET_ROUTES) == {
         "/api/status",
         "/api/library",
@@ -44,6 +44,7 @@ def test_the_tables_hold_the_routes_the_window_uses():
         "/api/imports",
         "/api/cleanup",
         "/api/explicit",
+        "/api/explicit_setup",
     }
     assert set(server.PROGRAMS_ONLY) == {"open"}
 
