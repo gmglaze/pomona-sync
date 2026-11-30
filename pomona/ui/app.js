@@ -509,6 +509,13 @@ function impCover(e) {
   const a = e.album && S.lib.albums.find(x => x.album === e.album && x.album_artist === e.album_artist);
   return `<div class="mini">${a && a.art ? `<img loading="lazy" src="${artUrl(a.art)}&s=64" data-optional alt="">` : ""}</div>`;
 }
+function impFiled(e) {         // filing (pomona/filing.py): the folder moved to done, or why it stayed
+  const f = e.filed;
+  if (!f) return "";
+  const parent = path => (path || "").split(/[\\/]/).filter(Boolean).slice(-2, -1)[0] || "";
+  return f.moved_to ? `<span class="chip green">Moved to ${esc(parent(f.moved_to))}</span>`
+    : `<span class="chip" title="${esc(f.why || "")}">Stayed in ${esc(parent(e.folder))}</span>`;
+}
 function impRow(e) {
   const todo = ["review", "waiting", "running"].includes(e.outcome);
   const counts = e.outcome === "failed" ? "" : IMP_COUNTS.filter(([k]) => e.counts[k]).map(([k, w, c]) => todo
@@ -517,7 +524,7 @@ function impRow(e) {
   const open = IMP.open.has(e.uid);
   return `<div class="imp-row${e.attention ? " att" : ""}${open ? " open" : ""}" data-uid="${esc(e.uid)}">
     <div class="hd">${impCover(e)}<div class="what"><b>${esc(impWhat(e))}</b><small>${sub}</small></div>
-      <span class="chips">${e.outcome === "running" ? '<span class="spin sm"></span>' : ""}<span class="chip ${IMP_CHIP[e.outcome] || ""}">${esc(IMP_LABEL[e.outcome] || e.outcome)}</span>${counts}</span>
+      <span class="chips">${e.outcome === "running" ? '<span class="spin sm"></span>' : ""}<span class="chip ${IMP_CHIP[e.outcome] || ""}">${esc(IMP_LABEL[e.outcome] || e.outcome)}</span>${counts}${impFiled(e)}</span>
       <span class="dim small when">${esc(impWhen(e.created))}</span></div>
     ${e.reasons.length && (e.attention || open) ? `<div class="reasons">${e.reasons.map(x => `<div>${esc(x)}</div>`).join("")}</div>` : ""}
     ${e.attention ? `<div class="btns">${e.outcome === "review" ? '<button class="primary rv">Review</button>' : ""}<button class="dm">Dismiss</button></div>` : ""}
@@ -621,6 +628,7 @@ async function openSettings() {
     ${tog("lyrics", "Screen published lyrics for explicit words", "Counts only; lyrics are never stored or shown.")}
     <label class="set-row"><span>Accept automation requests<small>Lets scripts and Claude on this PC send jobs as files in Pomona's automation folder. Each is checked like the window's own (this run's token, your music folders only) and shows in Activity.</small></span><input type="checkbox" id="s-auto" ${st.automation_inbox ? "checked" : ""}></label>
     ${typeof explicitSettings === "object" ? explicitSettings.html(st) : ""}
+    ${typeof filingSettings === "object" ? filingSettings.html(st) : ""}
     <p>Updates</p>
     <div class="set-row"><span>Release channel<small>Production gets full releases. Staging also gets test builds before they are released.</small></span>
       <select id="s-ch">${[["production", "Production"], ["staging", "Staging (test builds)"]].map(([v, l]) => `<option value="${v}" ${(st.update_channel || "production") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
@@ -649,6 +657,7 @@ async function openSettings() {
     $("#s-auto", m).onchange = e => api("settings", {settings: {automation_inbox: e.target.checked}});
     $$("input[data-r]", m).forEach(x => x.onchange = () => api("settings", {rules: {[x.dataset.r]: x.checked}}));
     if (typeof explicitSettings === "object") explicitSettings.bind(m);
+    if (typeof filingSettings === "object") filingSettings.bind(m);
     $("#s-done", m).onclick = () => { m.classList.remove("wide"); closeModal(); };
   });
 }

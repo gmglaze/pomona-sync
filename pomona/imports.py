@@ -56,6 +56,7 @@ class Entry(TypedDict):
     counts: dict[str, int]
     reasons: list[str]  # why it needs the owner (or needed them)
     dismissed: float | None
+    filed: dict[str, str | None] | None  # filing (pomona/filing.py): moved_to, or why it stayed
     attention: NotRequired[bool]  # set by entries(): it needs the owner now
 
 
@@ -110,6 +111,7 @@ def summary(uid: str, view: Mapping[str, Any], job_id: int | None = None) -> Ent
         "counts": {k: int(counts[k]) for k in COUNTED if counts.get(k)},
         "reasons": [c["reason"] for c in concerns.of_job(view)] if out in NEEDS_OWNER else [],
         "dismissed": view.get("dismissed"),
+        "filed": result.get("filed") if isinstance(result.get("filed"), dict) else None,
     }
 
 

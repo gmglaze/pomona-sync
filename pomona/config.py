@@ -148,6 +148,9 @@ DEFAULTS: JSONObject = {  # settings.json without the user's changes
     "main_device": "",  # the main iPod's UDID: the only iPod Pomona reads or writes (devices/main.py)
     "main_device_name": "",  # its name, for the window
     "wifi_sync": False,  # reach the main iPod over Wi-Fi when it isn't plugged in (devices/main.reachable)
+    "file_done": False,  # move a finished album's folder from file_from to file_to (pomona/filing.py)
+    "file_from": "",  # the incoming folder: albums in it are filed once finished
+    "file_to": "",  # the done folder
 }
 
 
@@ -188,13 +191,26 @@ _TEXT = {  # the settings that are one string of a given shape
 }
 
 
+def _check_music_folder(v: object) -> str:
+    """A filing folder: empty, or the full path of a folder inside the music folders Pomona may use."""
+    if v == "":
+        return ""
+    if not isinstance(v, str) or "\x00" in v or len(v) > 1024 or not os.path.isabs(v) or not os.path.isdir(v):
+        raise ValueError("must be the full path of a folder")
+    key = os.path.normcase(os.path.normpath(v))
+    roots = [os.path.normcase(os.path.normpath(r)) for r in library_roots()]
+    if not any(key == r or key.startswith(r.rstrip(os.sep) + os.sep) for r in roots):
+        raise ValueError("must be inside one of the music folders (library_roots in rules.json)")
+    return v
+
+
 def _check_setting(k: str, v: object) -> object:
     """The one value a setting may take (anything else is refused, never stored: settings are written into pages)."""
     if k == "theme":
         if v not in THEMES:
             raise ValueError(f"must be one of {', '.join(THEMES)}")
         return v
-    if k in ("show_plays", "automation_inbox", "import_without_review", "explicit_scan", "wifi_sync"):
+    if k in ("show_plays", "automation_inbox", "import_without_review", "explicit_scan", "wifi_sync", "file_done"):
         if not isinstance(v, bool):
             raise ValueError("must be true or false")
         return v
@@ -217,6 +233,8 @@ def _check_setting(k: str, v: object) -> object:
         ):
             raise ValueError('must be {"k": key, "dir": 1 or -1}')
         return {"k": v["k"], "dir": v["dir"]}
+    if k in ("file_from", "file_to"):
+        return _check_music_folder(v)
     if k in ("explicit_python", "explicit_worker", "explicit_models", "explicit_ffmpeg"):
         from .explicit import worker
 

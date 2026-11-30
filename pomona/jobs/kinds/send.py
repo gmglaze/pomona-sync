@@ -17,7 +17,7 @@ from functools import partial
 from pathlib import Path
 from typing import cast
 
-from ... import config, jobs, syncplan
+from ... import config, filing, jobs, syncplan
 from ...core import cover, plan
 from ...core.atcsync import SyncError
 from ...core.models import (
@@ -107,8 +107,15 @@ class Send(DeviceJob):
             self.say("nothing to change: the iPod already matches the folder")
             job.verdict = "PASS"
             await snapshot(self.manager, ip.bdir, ip)
+            await self.finish(ip)  # the iPod has the cleaned tags: the folder gets them too
             rep = self._prepared().rep
-            return {"plan": pl, "ops": 0, "album": rep["album"], "album_artist": rep["album_artist"]}
+            return {
+                "plan": pl,
+                "ops": 0,
+                "album": rep["album"],
+                "album_artist": rep["album_artist"],
+                "write_back": self.wb,
+            }
         for a in assets.values():
             if (audio := a.get("audio")) and await ip.afc.exists(audio[1]):
                 raise SyncError(f"permanent path already exists: {audio[1]}")
@@ -284,6 +291,13 @@ class Send(DeviceJob):
             self.wb = await asyncio.to_thread(  # the whole album's files: off the event loop
                 album.write_back, self.job, self.work, self.folder, prep.names, "the files and send", self.files
             )
+
+    def after(self) -> dict[str, object]:
+        """A finished album's folder is filed into the done folder, when Settings say so (pomona/filing.py)."""
+        if self.job.verdict not in ("PASS", "CHECK"):  # stopped for review: the owner has it in hand
+            return {}
+        out = filing.file_album(self.manager, self.job, self.folder, getattr(self, "wb", None))
+        return {"filed": out.view()} if out.moved_to or out.why else {}
 
     def result(self) -> dict[str, object]:
         return {
