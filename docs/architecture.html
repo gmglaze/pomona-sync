@@ -380,6 +380,7 @@ ul.entries>li{margin:7px 0}
 <tr><td class="n">8</td><td></td><td>the route, by the path after <code>/api/</code>; unknown is 404, an error in it 400</td></tr>
 </tbody>
 </table></div>
+<p>A POST refused at steps 1 to 3 is answered and its connection closed, but first a declared body of up to 64 KB (<code>DRAIN_MAX</code>) is read and dropped, for at most a second (<code>DRAIN_TIMEOUT</code>): closing a socket with unread data makes Windows reset the connection, and the reset can reach the caller before the answer. Both bounds keep a caller Pomona doesn't trust from holding a thread.</p>
 <h4 id="routes">The route tables</h4>
 <div class="tablewrap"><table>
 <thead><tr><th>Table</th><th>Routes</th></tr></thead>

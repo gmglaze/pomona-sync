@@ -30,6 +30,8 @@ log = logging.getLogger(__name__)
 
 UI = Path(__file__).resolve().parent / "ui"
 MAX_BODY = 1 << 20  # 1 MB: the largest request the window ever sends is a list of paths
+DRAIN_MAX = 64 << 10  # a refused POST's body is read and dropped first when it is this small
+DRAIN_TIMEOUT = 1.0  # seconds that read may take: a refused caller can't hold a thread longer
 # Sent with every response (contract C6). Scripts only from the app's own files: no inline script, no on...=
 # handlers, no eval, so markup that slips into a page (a tag value, a file name) can't run. Images from the app or
 # data: URLs (the review sheet's cover). Inline style attributes stay allowed: the UI sets row positions, bar widths
@@ -527,6 +529,7 @@ class Handler(BaseHTTPRequestHandler):
     POST  1. Host as above, else 421
           2. no Origin (a program) or this server's own, else 403
           3. the token in X-Token (never the query string), else 403
+             (a POST refused at 1 to 3 has a body of up to DRAIN_MAX read and dropped first, then is closed)
           4. Content-Length a number from 0 to MAX_BODY, else 400 or 413 (and the connection is closed)
           5. the body a JSON object, else 400
           6. every path it names usable (App.check_paths), else 400 or 403
@@ -556,6 +559,21 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
+
+    def _refuse(self, code, msg):
+        """Answer a POST refused before its body was read (wrong host, origin or token), and close the connection.
+        A small declared body is read and dropped first: closing a socket with unread data makes Windows reset the
+        connection, and the reset can reach the caller before the answer does. Bounded in size and time, because the
+        caller is one Pomona doesn't trust."""
+        n = _content_length(self.headers.get("Content-Length"))
+        if 0 < n <= DRAIN_MAX:
+            try:
+                self.connection.settimeout(DRAIN_TIMEOUT)
+                self.rfile.read(n)
+            except OSError:
+                pass  # slow or gone: answered and closed all the same
+        self.close_connection = True
+        return self._send(code, {"error": msg})
 
     def _origins(self):
         port = self.server.server_address[1]
@@ -614,11 +632,11 @@ class Handler(BaseHTTPRequestHandler):
     def _post(self):
         u = urlparse(self.path)
         if not self._host_ok():
-            return self._send(421, {"error": "wrong host"})
+            return self._refuse(421, "wrong host")
         if not self._origin_ok():
-            return self._send(403, {"error": "forbidden origin"})
+            return self._refuse(403, "forbidden origin")
         if not self._authed({}):
-            return self._send(403, {"error": "forbidden"})
+            return self._refuse(403, "forbidden")
         n = _content_length(self.headers.get("Content-Length"))
         if not 0 <= n <= MAX_BODY:
             self.close_connection = True
