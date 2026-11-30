@@ -386,7 +386,7 @@ ul.entries>li{margin:7px 0}
 <thead><tr><th>Table</th><th>Routes</th></tr></thead>
 <tbody>
 <tr><td><code>GET_ROUTES</code></td><td><code>/api/status</code>, <code>/api/library</code>, <code>/api/settings</code>, <code>/api/jobs</code> (the newest 50), <code>/api/imports</code> (the History view: every import), <code>/api/cleanup</code> (the Cleanup view's tools, their state and badges, <a href="#cleanup-tools">below</a>), <code>/api/explicit</code> (the listening queue), plus <code>/api/art/&lt;token&gt;?s=&lt;size&gt;</code> (a cover), <code>/api/jobs/&lt;id&gt;</code> (one job in full) and <code>/api/imports/&lt;uid&gt;</code> (one import, song by song) in <code>_api_get</code></td></tr>
-<tr><td><code>POST_ROUTES</code></td><td><code>settings</code>, the ten kinds in <code>API_JOB_KINDS</code> (preview, send, import, replace, remove, refresh, flag_explicit, fix_covers, explicit_scan, explicit_clean), <code>cancel</code>, <code>dismiss</code> (an import that needed the owner), <code>explicit_decide</code>, <code>explicit_ping</code>, <code>update</code>, <code>resolve</code>, <code>pick</code> (a native file dialog), <code>open</code> (paths from a second launch) and <code>reveal</code> (show a file in Explorer)</td></tr>
+<tr><td><code>POST_ROUTES</code></td><td><code>settings</code>, the eleven kinds in <code>API_JOB_KINDS</code> (preview, send, import, replace, remove, refresh, flag_explicit, fix_covers, explicit_scan, explicit_clean, wifi), <code>cancel</code>, <code>dismiss</code> (an import that needed the owner), <code>explicit_decide</code>, <code>explicit_ping</code>, <code>update</code>, <code>resolve</code>, <code>pick</code> (a native file dialog), <code>open</code> (paths from a second launch) and <code>reveal</code> (show a file in Explorer)</td></tr>
 </tbody>
 </table></div>
 <p>A new route goes into a table and gets every check for free; <code>tests/test_api_routes.py</code> runs the guards over every route in the tables.</p>
@@ -436,7 +436,7 @@ ul.entries>li{margin:7px 0}
 <li>the <b>watcher</b>: polls USB every 3 seconds, reads the library when the iPod is plugged in, and when idle re-reads it every few minutes if the database files changed (<code>light_check</code>);</li>
 <li><code>run_now</code> runs a job in the calling thread (the command line uses it).</li>
 </ul></td></tr>
-<tr><td><code>pipeline.py</code></td><td>the one device pipeline every iPod job runs through (below), the <code>DeviceJob</code> a kind fills in, and the snapshot helpers</td></tr>
+<tr><td><code>pipeline.py</code></td><td>the one device pipeline every iPod job runs through (below), the <code>DeviceJob</code> a kind fills in (prepare, plan, read back, verify, finish, and <code>after</code> once the session has closed), and the snapshot helpers</td></tr>
 <tr><td><code>kinds/</code></td><td>one module per kind. A device kind is a <code>DeviceJob</code> subclass that only plans and verifies; a local kind is a function <code>(manager, job) -&gt; result</code>. <code>kinds/__init__.py</code> registers them in <code>DEVICE</code> and <code>LOCAL</code>.</td></tr>
 <tr><td><code>album.py</code></td><td>album work shared by send, replace and preview: the staging copy of a selection, the checks and the tag cleaner's copies (<code>prepare</code>, <code>check</code>), the plan against the iPod (<code>plan_against</code>), the artist's usual genre (<code>LibraryGenre</code>), what a replaced track passes on (<code>carry</code>), and the write-back (<code>write_back</code>)</td></tr>
 <tr><td><code>host.py</code></td><td>the computer's side: <code>itunes_running()</code> (cached for 5 seconds, since every status poll asks), <code>latest_backup()</code>, <code>library_genre()</code></td></tr>
@@ -446,6 +446,7 @@ ul.entries>li{margin:7px 0}
 <thead><tr><th>Kind</th><th>Where it runs</th><th>What it does</th></tr></thead>
 <tbody>
 <tr><td><code>refresh</code></td><td>device</td><td>read the library; no backup, nothing sent</td></tr>
+<tr><td><code>wifi</code></td><td>device</td><td>the Wi-Fi check (<a href="#wifi">below</a>): read iTunes' "Sync with this iPod over Wi-Fi" and switch it if asked, then reach the iPod over the network and time one read against USB; no backup, nothing sent</td></tr>
 <tr><td><code>send</code>, <code>replace</code>, <code>remove</code>, <code>renumber</code>, <code>fix_covers</code>, <code>flag_explicit</code></td><td>device</td><td>change the iPod, each in one signed session</td></tr>
 <tr><td><code>preview</code></td><td>local</td><td>what a send would do, against the newest copy of the database</td></tr>
 <tr><td><code>audit</code></td><td>local</td><td>check or fix album folders against the tag policy (the <code>pomona audit</code> and <code>fix-tags</code> commands)</td></tr>
@@ -763,6 +764,26 @@ ul.entries>li{margin:7px 0}
 </ul>
 <p>This is step 0 of the multi-device work: next, a folder and a library per iPod, so several can be used side by side and kept in sync.</p>
 
+<h3 id="wifi">Wi-Fi (<code>pomona/devices/main.py</code>, <code>wifi.py</code>)</h3>
+<p>An iPod that allows Wi-Fi sync (iTunes' "Sync with this iPod over Wi-Fi": <code>EnableWifiConnections</code> in its <code>com.apple.mobile.wireless_lockdown</code> domain) announces itself on the network it is on, and Apple Mobile Device Service lists it a second time, with the connection type <code>Network</code> and the same UDID. Lockdown, the file service and the sync service all open over that connection with this PC's pairing keys.</p>
+<ul>
+<li><b>Which connection</b> (<code>main.reachable</code>): the devices on USB, plus the main iPod over the network when Settings' <code>wifi_sync</code> is on and it isn't plugged in. USB wins whenever the cable is in. Another iPod is never reached over Wi-Fi, and with no main iPod yet Wi-Fi reaches nothing: a new main iPod is always one plugged in on its own.</li>
+<li>Core's <code>Ipod</code> takes its candidates from <code>_reachable</code> (USB only) and the app's overrides it with <code>main.reachable</code>; the session opens the picked entry's own connection type and records <code>serial</code> and <code>via</code> ("USB" or "Wi-Fi"), and its log says "over Wi-Fi". The device poll (<code>device.via</code>, shown as "Connected over Wi-Fi"), the light check and the cover reader use the same rule, so every job, drop and refresh works the same either way: the same signed session, read-back and anchor check.</li>
+<li><b>Measured</b> (30 Nov 2026, iPod touch 7th generation, home Wi-Fi): lockdown opens in under a second; the 40 MB library database reads at about 3.5 MB/s against about 20 MB/s on USB, so a session takes about 11 s longer to open (its database copy) and a 100 MB album about 30 s to send.</li>
+<li><b>Coming back</b>: an iPod on Wi-Fi drops out of the listing as it sleeps. The watcher (<code>Manager.watch_step</code>) reads the library when the iPod connects; when it comes back after this run has read it, it runs the light check instead, which re-reads only if the database's size and time changed (<code>db_stamp</code>, kept with the UDID of the iPod it came from, <code>db_stamp_of</code>).</li>
+<li><b>The check</b>: the <code>wifi</code> job (scripts and the inbox) reads the setting and switches it when asked (<code>turn</code>), times one read of the library database over the session's connection, and, when that is USB and the setting is on, waits up to <code>wait</code> seconds for the iPod over the network, opens it there and times the same read. Over a Wi-Fi session it won't turn the setting off (that would cut the session). PASS: off, or on and reached; CHECK: on but not reached, or refused (the error is in the result).</li>
+</ul>
+
+<h3 id="filing">Filing (<code>pomona/filing.py</code>)</h3>
+<p>The owner's routine (decided 30 Nov 2026): once a new album is fully updated with tags, deployed to the main iPod and checked, its folder moves from the incoming folder to the done folder. Settings, Filing: <code>file_done</code> (off by default), <code>file_from</code> and <code>file_to</code>, both inside the music folders (<code>library_roots</code>).</p>
+<ul>
+<li><b>When</b>: a send's <code>DeviceJob.after</code>, once its session has closed, for a send of a whole folder that sits directly in <code>file_from</code>. A send with nothing to change counts too (the album was on the iPod already), and it writes the cleaned tags back now as well, so the folder always leaves with them.</li>
+<li><b>Only when finished</b> (<code>filing.blocker</code>): the send ended PASS; no write-back failed; no other job waits for or works on the folder; no song in it waits for an explicit-content decision; nothing of that name is in <code>file_to</code>. Otherwise the folder stays and Activity says "stays in new: ..." with the reason. An import stopped for review isn't filed at all.</li>
+<li><b>The move</b>: <code>shutil.move</code> under the same name (a rename on one drive; a copy and then the old folder removed across drives). Nothing is ever copied over anything. The explicit-content records of the moved songs are repointed to the new place.</li>
+<li>The job's result keeps <code>filed</code> (<code>moved_to</code>, or <code>why</code> it stayed), and History shows "Moved to done" or "Stayed in new" on the import's line.</li>
+</ul>
+<p>Later: loose songs at the top of the incoming folder, and filing onwards to the NAS by rules (phase 3 of the original plan).</p>
+
 <h3 id="source-tree">Where the code is</h3>
 <div class="tablewrap"><table class="kv">
 <thead><tr><th>Path</th><th>What is there</th></tr></thead>
@@ -773,7 +794,8 @@ ul.entries>li{margin:7px 0}
 <tr><td><code>pomona/explicit/</code></td><td>the explicit-content pipeline: find the explicit words, listen and decide, make clean copies</td></tr>
 <tr><td><code>pomona/workersetup/</code></td><td>Set up audio scan: the audio worker made in Pomona's own folder, one module per step, with the worker's hash-pinned lock</td></tr>
 <tr><td><code>pomona/cleanup/</code></td><td>the cleanup tools: the plugin contract and registry the Cleanup view reads, and its tools (Explicit content, Covers, Duplicates)</td></tr>
-<tr><td><code>pomona/devices/</code></td><td>which iPod Pomona works with: its main iPod (<code>main.py</code>, <a href="#main-ipod">below</a>), and the session the jobs open, core's <code>Ipod</code> opening only that one (<code>session.py</code>)</td></tr>
+<tr><td><code>pomona/devices/</code></td><td>which iPod Pomona works with: its main iPod (<code>main.py</code>, <a href="#main-ipod">below</a>), the session the jobs open, core's <code>Ipod</code> opening only that one (<code>session.py</code>), and the Wi-Fi check (<code>wifi.py</code>, <a href="#wifi">below</a>)</td></tr>
+<tr><td><code>pomona/filing.py</code></td><td>filing: a finished album's folder moves from the incoming folder to the done folder (<a href="#filing">below</a>)</td></tr>
 <tr><td><code>pomona/server.py</code></td><td>local API on 127.0.0.1 with a token; <code>app.py</code> is the WebView2 window (pywebview)</td></tr>
 <tr><td><code>pomona/ui/</code></td><td>the interface: HTML, CSS, JavaScript, no build step</td></tr>
 <tr><td><code>site/</code></td><td>the download page (Cloudflare Pages)</td></tr>
@@ -1118,7 +1140,7 @@ ul.entries>li{margin:7px 0}
 <div class="tablewrap"><table class="kv">
 <thead><tr><th>Name</th><th>What it holds</th></tr></thead>
 <tbody>
-<tr><td><code>jobs.DEVICE_KINDS</code></td><td>refresh, send, replace, remove, renumber, fix_covers, flag_explicit (a frozenset)</td></tr>
+<tr><td><code>jobs.DEVICE_KINDS</code></td><td>refresh, send, replace, remove, renumber, fix_covers, flag_explicit, wifi (a frozenset)</td></tr>
 <tr><td><code>jobs.LOCAL_KINDS</code></td><td>preview, audit, explicit_scan, explicit_clean, explicit_setup, explicit_remove_worker (a frozenset); <code>jobs.SLOW_LOCAL_KINDS</code>, the four explicit-content kinds, run one at a time on their own thread</td></tr>
 <tr><td><code>kinds.DEVICE</code>, <code>kinds.LOCAL</code></td><td>map each kind to its code; a test checks they match the two sets</td></tr>
 <tr><td><code>CARRY_KINDS</code></td><td>every device kind but refresh: the ones saved to <code>queue.json</code></td></tr>

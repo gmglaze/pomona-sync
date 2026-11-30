@@ -18,7 +18,7 @@ log = logging.getLogger(__name__)
 
 # Every kind of job there is (contract C4): the device queue takes DEVICE_KINDS, previews take LOCAL_KINDS,
 # and anything else is refused on submit and skipped when an old queue.json is read back.
-DEVICE_KINDS = frozenset({"refresh", "send", "replace", "remove", "renumber", "fix_covers", "flag_explicit"})
+DEVICE_KINDS = frozenset({"refresh", "send", "replace", "remove", "renumber", "fix_covers", "flag_explicit", "wifi"})
 LOCAL_KINDS = frozenset(
     {"preview", "audit", "explicit_scan", "explicit_clean", "explicit_setup", "explicit_remove_worker"}
 )

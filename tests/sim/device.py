@@ -36,6 +36,9 @@ class MuxDevice:
         self.serial, self.connection_type, self.devid = serial, connection_type, 1
 
 
+WIFI_DOMAIN = "com.apple.mobile.wireless_lockdown"
+
+
 class FakeLockdown:
     """The lockdown client: the device's values, and the services Pomona starts (only com.apple.atc)."""
 
@@ -48,16 +51,29 @@ class FakeLockdown:
             "DeviceClass": "iPod",
         }
         self.udid = self.identifier = device.serial
+        self.closed = False
+
+    async def get_value(self, domain=None, key=None):
+        if (domain, key) == (WIFI_DOMAIN, "EnableWifiConnections"):
+            return self.dev.wifi_sync
+        return self.all_values.get(key) if key else dict(self.all_values)
+
+    async def set_value(self, value, domain=None, key=None):
+        if (domain, key) != (WIFI_DOMAIN, "EnableWifiConnections"):
+            raise ConnectionError(f"the simulated iPod keeps no value {domain}/{key}")
+        self.dev.wifi_sync = bool(value)
+        self.dev.wifi_listed_after = self.dev.wifi_delay  # it announces itself after a while
+        return {}
 
     async def start_lockdown_service(self, name: str, *a, **k):
-        if not self.dev.plugged:
+        if not self.dev.connected():
             raise ConnectionError("the simulated iPod was unplugged")
         if name != "com.apple.atc":
             raise ConnectionError(f"the simulated iPod has no service {name}")
         return FakeAtc(self.dev)
 
     async def close(self):
-        pass
+        self.closed = True
 
 
 class SimDevice:
@@ -89,6 +105,12 @@ class SimDevice:
         self.plugged, self.afc_opened, self.afc_closed = True, 0, 0
         self.others: list = []  # serials of other iPods plugged in beside this one: listed, never openable
         self.opened: list = []  # every serial Pomona asked lockdown to open, in order
+        self.via: list = []  # and the connection type asked for each ("USB", "Network" or None)
+        self.wifi_sync = False  # EnableWifiConnections, iTunes' "Sync with this iPod over Wi-Fi"
+        self.on_wifi = True  # on the same network as the PC
+        self.wifi_delay = 0  # listings after the setting is turned on before the iPod shows up over Wi-Fi
+        self.wifi_listed_after = 0
+        self.wifi_fails = None  # an exception opening it over Wi-Fi raises, if any
         self.sessions, self.problems, self.ignored = [], [], []
         self.fail_at = self.anchor_on_ready = None
         self.fill_staging_on_request = self.genius_bit = False
@@ -381,12 +403,32 @@ class SimDevice:
         return {n: self.tree.files.get(DB + n, b"") for n in ("", "-wal", "-shm")}
 
     # ---- the connection points Pomona uses ------------------------------------------------------------------------
-    async def list_devices(self, *a, **k) -> list:
-        return ([MuxDevice(self.serial)] if self.plugged else []) + [MuxDevice(s) for s in self.others]
+    def _listed_on_wifi(self) -> bool:
+        return self.wifi_sync and self.on_wifi and self.wifi_listed_after <= 0
 
-    async def create_using_usbmux(self, serial=None, *a, **k) -> FakeLockdown:
+    def connected(self) -> bool:
+        """Reachable at all: by the cable, or over Wi-Fi (a session's services fail once neither holds)."""
+        return self.plugged or self._listed_on_wifi()
+
+    async def list_devices(self, *a, **k) -> list:
+        found = ([MuxDevice(self.serial)] if self.plugged else []) + [MuxDevice(s) for s in self.others]
+        if self._listed_on_wifi():
+            found.append(MuxDevice(self.serial, "Network"))
+        elif self.wifi_sync:
+            self.wifi_listed_after -= 1
+        return found
+
+    async def create_using_usbmux(self, serial=None, *a, connection_type=None, **k) -> FakeLockdown:
         self.opened.append(serial)
-        if not self.plugged or (serial and serial != self.serial):
+        self.via.append(connection_type)
+        if serial and serial != self.serial:
+            raise ConnectionError(f"no device {serial}")
+        if connection_type == "Network":
+            if not self._listed_on_wifi():
+                raise ConnectionError(f"no device {serial} on the network")
+            if self.wifi_fails:
+                raise self.wifi_fails
+        elif not self.plugged:
             raise ConnectionError(f"no device {serial} on USB")
         return FakeLockdown(self)
 

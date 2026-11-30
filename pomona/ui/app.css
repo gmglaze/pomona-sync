@@ -265,3 +265,4 @@ label.opt{display:flex;gap:9px;align-items:flex-start;padding:9px 0;color:var(--
 .xs-acts{display:flex;gap:8px;margin-top:8px} .xs-own{color:var(--dim);font-size:12.5px;margin:10px 0 0}
 .xs-own a,#xs-more a{color:var(--accent)}
 .xp-path input{width:100%;background:var(--input);border:1px solid var(--line2);border-radius:8px;padding:6px 9px;margin-top:4px;font:12.5px Consolas,"Cascadia Mono",monospace}
+.xp-path .fl-pick{flex-direction:row;align-items:center;gap:6px} .fl-pick input{flex:1} .fl-pick button{margin-top:4px}

@@ -106,7 +106,7 @@ function renderDevice() {
   const used = sp.total ? Math.round(100 * (sp.total - sp.free) / sp.total) : null;
   $("#device").innerHTML = `
     <div class="row"><span class="dot ${d.connected ? (st.itunes_running ? "warn" : "on") : ""}"></span><b>${esc(name)}</b></div>
-    <div class="meta">${d.connected ? "Connected by USB" : "Not connected"}${dev.ProductVersion ? " · iOS " + esc(dev.ProductVersion) : ""}${st.fake ? " · test mode" : ""}</div>
+    <div class="meta">${d.connected ? (d.via === "Wi-Fi" ? "Connected over Wi-Fi" : "Connected by USB") : "Not connected"}${dev.ProductVersion ? " · iOS " + esc(dev.ProductVersion) : ""}${st.fake ? " · test mode" : ""}</div>
     ${used !== null ? `<div class="bar"><span style="width:${used}%"></span></div><div class="meta">${gb(sp.free)} free of ${gb(sp.total)}</div>` : ""}
     ${warn}${unplugLine(st, d)}`;
   icons($("#device"));
@@ -509,6 +509,13 @@ function impCover(e) {
   const a = e.album && S.lib.albums.find(x => x.album === e.album && x.album_artist === e.album_artist);
   return `<div class="mini">${a && a.art ? `<img loading="lazy" src="${artUrl(a.art)}&s=64" data-optional alt="">` : ""}</div>`;
 }
+function impFiled(e) {         // filing (pomona/filing.py): the folder moved to done, or why it stayed
+  const f = e.filed;
+  if (!f) return "";
+  const parent = path => (path || "").split(/[\\/]/).filter(Boolean).slice(-2, -1)[0] || "";
+  return f.moved_to ? `<span class="chip green">Moved to ${esc(parent(f.moved_to))}</span>`
+    : `<span class="chip" title="${esc(f.why || "")}">Stayed in ${esc(parent(e.folder))}</span>`;
+}
 function impRow(e) {
   const todo = ["review", "waiting", "running"].includes(e.outcome);
   const counts = e.outcome === "failed" ? "" : IMP_COUNTS.filter(([k]) => e.counts[k]).map(([k, w, c]) => todo
@@ -517,7 +524,7 @@ function impRow(e) {
   const open = IMP.open.has(e.uid);
   return `<div class="imp-row${e.attention ? " att" : ""}${open ? " open" : ""}" data-uid="${esc(e.uid)}">
     <div class="hd">${impCover(e)}<div class="what"><b>${esc(impWhat(e))}</b><small>${sub}</small></div>
-      <span class="chips">${e.outcome === "running" ? '<span class="spin sm"></span>' : ""}<span class="chip ${IMP_CHIP[e.outcome] || ""}">${esc(IMP_LABEL[e.outcome] || e.outcome)}</span>${counts}</span>
+      <span class="chips">${e.outcome === "running" ? '<span class="spin sm"></span>' : ""}<span class="chip ${IMP_CHIP[e.outcome] || ""}">${esc(IMP_LABEL[e.outcome] || e.outcome)}</span>${counts}${impFiled(e)}</span>
       <span class="dim small when">${esc(impWhen(e.created))}</span></div>
     ${e.reasons.length && (e.attention || open) ? `<div class="reasons">${e.reasons.map(x => `<div>${esc(x)}</div>`).join("")}</div>` : ""}
     ${e.attention ? `<div class="btns">${e.outcome === "review" ? '<button class="primary rv">Review</button>' : ""}<button class="dm">Dismiss</button></div>` : ""}
@@ -612,6 +619,7 @@ async function openSettings() {
     <div class="set-row"><span>Check the iPod for changes<small>Re-reads the library only when the iPod's database changed (songs deleted or played on the iPod).</small></span>
       <select id="s-ar">${[[0, "Off"], [1, "Every minute"], [5, "Every 5 minutes"], [15, "Every 15 minutes"]].map(([v, l]) => `<option value="${v}" ${+st.auto_refresh_minutes === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
     <div class="set-row"><span>Main iPod<small id="s-main-line">${mainLine(st)}</small></span><button id="s-forget" ${st.main_device ? "" : "disabled"}>Forget</button></div>
+    <label class="set-row"><span>Use Wi-Fi when the iPod isn't plugged in<small>Only the main iPod, when it allows Wi-Fi sync (iTunes' "Sync with this iPod over Wi-Fi") and is on the same network as this PC. About six times slower than the cable, which is used whenever it's in.</small></span><input type="checkbox" id="s-wifi" ${st.wifi_sync ? "checked" : ""}></label>
     <label class="set-row"><span>Import without review<small>Drops and Import go straight onto the iPod, unless something needs a look. Off: every import opens the review first.</small></span><input type="checkbox" id="s-imp" ${st.import_without_review !== false ? "checked" : ""}></label>
     <label class="set-row"><span>Show play counts<small>A Plays column in albums and songs, and "Most played" sorting.</small></span><input type="checkbox" id="s-plays" ${st.show_plays ? "checked" : ""}></label>
     ${tog("write_back", "Write cleaned tags back to my files", "After a verified send; the old tags are kept for an exact restore.")}
@@ -620,6 +628,7 @@ async function openSettings() {
     ${tog("lyrics", "Screen published lyrics for explicit words", "Counts only; lyrics are never stored or shown.")}
     <label class="set-row"><span>Accept automation requests<small>Lets scripts and Claude on this PC send jobs as files in Pomona's automation folder. Each is checked like the window's own (this run's token, your music folders only) and shows in Activity.</small></span><input type="checkbox" id="s-auto" ${st.automation_inbox ? "checked" : ""}></label>
     ${typeof explicitSettings === "object" ? explicitSettings.html(st) : ""}
+    ${typeof filingSettings === "object" ? filingSettings.html(st) : ""}
     <p>Updates</p>
     <div class="set-row"><span>Release channel<small>Production gets full releases. Staging also gets test builds before they are released.</small></span>
       <select id="s-ch">${[["production", "Production"], ["staging", "Staging (test builds)"]].map(([v, l]) => `<option value="${v}" ${(st.update_channel || "production") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
@@ -635,6 +644,7 @@ async function openSettings() {
     $$(".sw", m).forEach(x => x.onclick = async () => { $$(".sw", m).forEach(y => y.classList.remove("on")); x.classList.add("on");
       document.documentElement.dataset.theme = x.dataset.k; await api("settings", {settings: {theme: x.dataset.k}}); });
     $("#s-ar", m).onchange = e => api("settings", {settings: {auto_refresh_minutes: +e.target.value}});
+    $("#s-wifi", m).onchange = e => api("settings", {settings: {wifi_sync: e.target.checked}});
     $("#s-forget", m).onclick = async e => {     // two clicks: the first asks, the second forgets
       const b = e.currentTarget;
       if (!b.classList.contains("armed")) { b.classList.add("armed", "danger"); b.textContent = "Forget it?"; return; }
@@ -647,6 +657,7 @@ async function openSettings() {
     $("#s-auto", m).onchange = e => api("settings", {settings: {automation_inbox: e.target.checked}});
     $$("input[data-r]", m).forEach(x => x.onchange = () => api("settings", {rules: {[x.dataset.r]: x.checked}}));
     if (typeof explicitSettings === "object") explicitSettings.bind(m);
+    if (typeof filingSettings === "object") filingSettings.bind(m);
     $("#s-done", m).onclick = () => { m.classList.remove("wide"); closeModal(); };
   });
 }

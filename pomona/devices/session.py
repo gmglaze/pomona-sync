@@ -1,4 +1,5 @@
-"""The device session the app uses: core's Ipod, opening only the main iPod (main.py) and adopting the first one."""
+"""The device session the app uses: core's Ipod, opening only the main iPod (main.py) and adopting the first one, on
+USB or, when Settings allow it and the cable isn't plugged in, over Wi-Fi."""
 
 from __future__ import annotations
 
@@ -13,8 +14,11 @@ log = logging.getLogger(__name__)
 
 
 class Ipod(CoreIpod):
-    def _pick(self, usb: list[Any]) -> Any:
-        pick = main.choose_now(usb)
+    def _reachable(self, devs: list[Any]) -> list[Any]:
+        return main.reachable(devs)
+
+    def _pick(self, found: list[Any]) -> Any:
+        pick = main.choose_now(found)
         if pick.device is not None:
             return pick.device
         if main.main()[0]:  # the main iPod isn't plugged in: the job waits for it, as for an unplugged iPod

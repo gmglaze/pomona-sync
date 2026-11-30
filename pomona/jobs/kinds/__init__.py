@@ -17,6 +17,7 @@ from . import (
     renumber,
     replace,
     send,
+    wifi,
 )
 
 if TYPE_CHECKING:
@@ -31,6 +32,7 @@ DEVICE: dict[str, type[DeviceJob]] = {  # kind -> DeviceJob subclass
     "renumber": renumber.Renumber,
     "replace": replace.Replace,
     "send": send.Send,
+    "wifi": wifi.Wifi,
 }
 LOCAL: dict[str, Callable[[Manager, Job], dict[str, object]]] = {  # kind -> function(manager, job) -> result
     "audit": audit.run,

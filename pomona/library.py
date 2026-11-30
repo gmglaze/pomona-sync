@@ -211,11 +211,11 @@ class ArtFetcher:
         from pymobiledevice3.lockdown import create_using_usbmux
         from pymobiledevice3.services.afc import AfcService
 
-        usb = [x for x in await usbmux.list_devices() if str(x.connection_type).upper().startswith("USB")]
-        pick = main_device.choose_now(usb)  # covers come only from the main iPod, whose library is the one shown
-        if pick.device is None:
+        pick = main_device.choose_now(main_device.reachable(await usbmux.list_devices()))  # only the main iPod's
+        if pick.device is None:  # library is the one shown
             raise RuntimeError(pick.why or "the iPod isn't plugged in")
-        ld = await create_using_usbmux(serial=pick.device.serial, autopair=False)
+        kind = str(pick.device.connection_type)
+        ld = await create_using_usbmux(serial=pick.device.serial, autopair=False, connection_type=kind)
         afc = AfcService(ld)
         await afc.__aenter__()
         self.afc = afc

@@ -173,6 +173,7 @@ ul.entries>li{margin:7px 0}
 <h2>On this page</h2>
 <ol>
 <li><a href="#unreleased">Unreleased</a></li>
+<li><a href="#v1.4.0">1.4.0 (30 Nov 2026)</a></li>
 <li><a href="#v1.3.2">1.3.2 (30 Nov 2026)</a></li>
 <li><a href="#v1.3.1">1.3.1 (30 Nov 2026)</a></li>
 <li><a href="#v1.3.0">1.3.0 (30 Nov 2026)</a></li>
@@ -183,6 +184,16 @@ ul.entries>li{margin:7px 0}
 </nav>
 <h2 id="unreleased">Unreleased</h2>
 <ul class="entries" id="unreleased-list">
+</ul>
+<h2 id="v1.4.0">1.4.0 (30 Nov 2026)</h2>
+<p>On staging as 1.4.0-rc.1 (30 Nov 2026); this release is its code. 1.3.3-rc.1 (the Wi-Fi check alone) went before it and was never released by itself.</p>
+<ul class="entries">
+<li><b>Sync over Wi-Fi.</b> With Settings, "Use Wi-Fi when the iPod isn't plugged in" on, Pomona reaches its main iPod over the home network when the cable is out: the window says "Connected over Wi-Fi", the library is read, and drops and other jobs run as they do over USB, through the same checked session. The iPod must allow Wi-Fi sync (iTunes' "Sync with this iPod over Wi-Fi") and be on the same network. The cable is used whenever it is in, being about six times faster (about 3.5 MB/s over Wi-Fi against 20 MB/s on USB, measured on an iPod touch 7th generation). Only the main iPod is ever reached over Wi-Fi; another iPod on the network is left alone, and a new main iPod is always one plugged in. <a href="architecture.html#wifi">Architecture</a> has the rules.</li>
+<li>When the iPod comes back (the cable plugged in again, or the iPod back on Wi-Fi after sleeping), its library is read again only if it changed since this run read it, instead of every time.</li>
+<li><b>Filing.</b> With Settings, Filing on, an album folder from the incoming folder moves to the done folder once it is finished: on the iPod, checked, and its cleaned tags written back. It stays when only some songs were sent, a song waits for an explicit-content decision, another job is using it, or the done folder has that name already, and History says why ("Moved to done" or "Stayed in new" on the import's line). Dropping an album that is already on the iPod files it too. <a href="architecture.html#filing">Architecture</a> has the rules.</li>
+<li>A send with nothing to change now writes the cleaned tags back to the folder too, as a send that changed something always did.</li>
+<li>A Wi-Fi check, the first step towards syncing without the cable. The new <code>wifi</code> job reads iTunes' "Sync with this iPod over Wi-Fi" setting on the main iPod, can turn it on or off, and with it on finds the iPod over the network, opens it there and times one read of its library database against the same read over USB. It is offered to scripts (the API and the automation inbox), not in the window yet. <a href="architecture.html#wifi">Architecture</a> has the details.</li>
+<li>Pomona's sessions, its idle check and its cover reader now ask for the USB connection by name, so with Wi-Fi sync on they keep to the cable, even when it is pulled just as a session opens.</li>
 </ul>
 <h2 id="v1.3.2">1.3.2 (30 Nov 2026)</h2>
 <p>On staging as 1.3.2-rc.1 (30 Nov 2026); this release is its code.</p>

@@ -211,6 +211,9 @@ class App:
             j = J("flag_explicit", "Flag explicit and clean songs on the iPod", body)
         elif kind == "fix_covers":
             j = J("fix_covers", _fix_covers_title(body), body)
+        elif kind == "wifi":
+            turn = body.get("turn")
+            j = J("wifi", f"Turn Wi-Fi sync {turn} and try it" if turn in ("on", "off") else "Check Wi-Fi sync", body)
         elif kind == "explicit_scan":
             j = J("explicit_scan", f"Scan {what} for explicit words", body, device=False)
         elif kind == "explicit_clean":
@@ -435,6 +438,7 @@ API_JOB_KINDS = (
     "fix_covers",
     "explicit_scan",
     "explicit_clean",
+    "wifi",
 )
 
 

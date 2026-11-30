@@ -79,13 +79,20 @@ class Ipod:
 
     def __init__(self, backup_dir: Path, log: Log = print) -> None:
         self.bdir, self.log = Path(backup_dir), log
+        self.serial = ""  # the UDID of the iPod the session opened
+        self.via = "USB"  # how: "USB" or "Wi-Fi"
 
-    def _pick(self, usb: list[Any]) -> Any:
-        """The USB device to open: here, the only one plugged in. The app's Ipod (pomona/devices/session.py) picks
-        its main iPod instead, so a second iPod is never opened."""
-        if len(usb) != 1:
-            raise SyncError(f"expected one USB device, found {len(usb)}")
-        return usb[0]
+    def _reachable(self, devs: list[Any]) -> list[Any]:
+        """The listed devices a session may open: here, those on USB. The app's Ipod adds the main iPod over Wi-Fi
+        when Settings allow it and it isn't plugged in."""
+        return [x for x in devs if str(x.connection_type).upper().startswith("USB")]
+
+    def _pick(self, found: list[Any]) -> Any:
+        """The device to open: here, the only one there is. The app's Ipod (pomona/devices/session.py) picks its main
+        iPod instead, so another iPod is never opened."""
+        if len(found) != 1:
+            raise SyncError(f"expected one USB device, found {len(found)}")
+        return found[0]
 
     def _opened(self, serial: str) -> None:
         """Called once the device is open (self.device is set); the app's Ipod remembers its main iPod here."""
@@ -101,12 +108,15 @@ class Ipod:
                 "can't reach Apple's device service (Apple Mobile Device Service, installed with iTunes). "
                 f"Restart Windows or start the service, then try again. ({type(e).__name__}: {e})"
             ) from e
-        usb = [x for x in devs if str(x.connection_type).upper().startswith("USB")]
-        if not usb:
-            raise DeviceGone("expected one USB device, found 0")
-        serial = self._pick(usb).serial
+        found = self._reachable(devs)
+        if not found:
+            raise DeviceGone("no iPod is connected")
+        dev = self._pick(found)
+        serial = self.serial = dev.serial
+        kind = str(dev.connection_type)  # "USB", or "Network" over Wi-Fi: the same serial can be listed both ways
+        self.via = "USB" if kind.upper().startswith("USB") else "Wi-Fi"
         try:
-            self.ld = await create_using_usbmux(serial=serial, autopair=False)
+            self.ld = await create_using_usbmux(serial=serial, autopair=False, connection_type=kind)
         except (ConnectionError, OSError) as e:  # gone again between the listing and the connection
             raise DeviceGone(f"the iPod went away as the session opened ({type(e).__name__}: {e})") from e
         self.device = {k: self.ld.all_values.get(k) for k in ("DeviceName", "ProductType", "ProductVersion")}
@@ -131,7 +141,8 @@ class Ipod:
         self.libid = library_id_from_prefs((self.bdir / "iTunesPrefs").read_bytes())
         self.artdb_next = struct.unpack_from("<I", (self.bdir / "ArtworkDB").read_bytes(), 0x1C)[0]
         self.log(
-            f"iPod {self.device['DeviceName']}: anchor {self.db['anchor']} / iTunes copy {cdb['anchors']['Media']}"
+            f"iPod {self.device['DeviceName']}{' over Wi-Fi' if self.via == 'Wi-Fi' else ''}: "
+            f"anchor {self.db['anchor']} / iTunes copy {cdb['anchors']['Media']}"
         )
         if str(cdb["anchors"]["Media"]) != self.db["anchor"]:
             raise SyncError("iPod and iTunes' copy disagree on the anchor; stopping before any write")

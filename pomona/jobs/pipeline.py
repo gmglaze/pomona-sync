@@ -11,10 +11,12 @@
               library snapshot the window shows
   verify      the job's own check, then the anchor: PASS or CHECK                         DeviceJob.verify
   finish      still in the session, after the verdict (write the cleaned tags back)       DeviceJob.finish
+  after       once the session has closed, sent or not (filing the album folder)          DeviceJob.after
   prune       old backups go once a job has sent something                                config.prune_backups
 
 Each kind of device job is a DeviceJob in jobs/kinds/ that only plans and verifies."""
 
+import asyncio
 import logging
 import shutil
 from dataclasses import dataclass, field
@@ -84,6 +86,11 @@ class DeviceJob:
     async def finish(self, ip: Ipod) -> None:
         """After the verdict, still in the session."""
 
+    def after(self) -> dict[str, object]:
+        """Once the session has closed, whether or not anything was sent: what this kind does then, and what it
+        adds to the job's result."""
+        return {}
+
     def result(self) -> dict[str, object]:
         """The job's result once it has sent something."""
         return {}
@@ -95,14 +102,16 @@ async def run(manager: Manager, job: Job, kind: type[DeviceJob]) -> dict[str, ob
     k.prepare()
     async with manager._ipod(job, backup=k.backup) as ip:
         todo = await k.plan(ip)
-        if not isinstance(todo, Ops):
-            return todo  # nothing sent, so (as always) no backups are pruned
-        k.session = await ip.run(todo.ops, todo.assets)
-        back, anchor = await _read_back(manager, ip, k)
-        _verdict(job, ip, anchor, await k.verify(ip, back))
-        await k.finish(ip)
+        if isinstance(todo, Ops):
+            k.session = await ip.run(todo.ops, todo.assets)
+            back, anchor = await _read_back(manager, ip, k)
+            _verdict(job, ip, anchor, await k.verify(ip, back))
+            await k.finish(ip)
+    extra = await asyncio.to_thread(k.after)  # the session is closed
+    if not isinstance(todo, Ops):
+        return {**todo, **extra}  # nothing sent, so (as always) no backups are pruned
     config.prune_backups()
-    return k.result()
+    return {**k.result(), **extra}
 
 
 async def _read_back(manager: Manager, ip: Ipod, k: DeviceJob) -> tuple[object, str]:
