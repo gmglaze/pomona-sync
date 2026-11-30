@@ -730,3 +730,18 @@ def test_a_network_error_mid_download_is_tried_again(monkeypatch, updates_dir):
     assert u.state == "error" and "connection reset" in u.error
     u.check()
     assert u.state == "ready"
+
+
+def test_only_the_newest_installer_logs_are_kept_after_an_update(monkeypatch, updates_dir):
+    import os
+
+    u = staged(monkeypatch)
+    monkeypatch.setattr(updater, "current_version", lambda: "1.0.0-rc.4")
+    for i in range(8):
+        f = updates_dir / f"install_v1.0.{i}.log"
+        f.write_text("log")
+        os.utime(f, (1_000_000 + i, 1_000_000 + i))
+    (updates_dir / "releases.json").write_text("{}")
+    u.cleanup()
+    left = sorted(f.name for f in updates_dir.glob("install_*.log"))
+    assert left == [f"install_v1.0.{i}.log" for i in range(3, 8)] and (updates_dir / "releases.json").exists()

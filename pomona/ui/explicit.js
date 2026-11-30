@@ -188,12 +188,13 @@ const explicitSettings = {
       ${path("xp-py", "Worker's Python", "The python.exe of the worker's own install.", st.explicit_python, "C:\\PomonaWorker\\Scripts\\python.exe")}
       ${path("xp-script", "Worker script", "explicit_worker.py, wherever you keep it.", st.explicit_worker, "C:\\PomonaWorker\\explicit_worker.py")}
       ${path("xp-models", "Model folder", "Holds faster-whisper-base, faster-whisper-small and demucs.", st.explicit_models, "C:\\PomonaWorker\\models")}
+      ${path("xp-ffmpeg", "ffmpeg folder", "Holds ffmpeg.exe and ffprobe.exe. Leave it empty to use the ffmpeg on PATH.", st.explicit_ffmpeg, "C:\\ffmpeg\\bin")}
       <div class="set-row"><span>Test the worker<small id="xp-test-line">Runs it once and lists what it found.</small></span><button id="xp-test">Test worker</button></div></details>`;
   },
   bind(m) {
     const save = async changes => { try { await api("settings", {settings: changes}); XP.data = null; } catch (e) { toast(e.message, "bad"); } };
     $("#xp-on", m).onchange = e => save({explicit_scan: e.target.checked});
-    [["xp-py", "explicit_python"], ["xp-script", "explicit_worker"], ["xp-models", "explicit_models"]].forEach(([id, key]) => {
+    [["xp-py", "explicit_python"], ["xp-script", "explicit_worker"], ["xp-models", "explicit_models"], ["xp-ffmpeg", "explicit_ffmpeg"]].forEach(([id, key]) => {
       $(`#${id}`, m).onchange = e => save({[key]: e.target.value.trim()});
     });
     $("#xp-test", m).onclick = async () => {

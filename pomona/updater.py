@@ -45,6 +45,7 @@ from .core.models import JSONObject
 log = logging.getLogger(__name__)
 DEFAULT_REPO = "gmglaze/pomona-sync"
 ASSET = "Pomona-Setup.exe"
+KEEP_LOGS = 5  # installer logs kept after an update (the newest)
 SIG = ASSET + ".minisig"
 DIR = config.DATA / "updates"
 DEFAULT_MINUTES = {"staging": 5, "production": 240}
@@ -459,11 +460,18 @@ class Updater:
                 self._discard(p)
 
     def cleanup(self):
-        """After an update: remove downloads for this version or older."""
+        """After an update: remove downloads for this version or older, and all but the newest KEEP_LOGS installer
+        logs (one is written per update, half a megabyte or more each)."""
         cur = parse(current_version()) or (0,)
         for d in DIR.iterdir() if DIR.exists() else []:
             if d.is_dir() and parse(d.name) and parse(d.name) <= cur:
                 self._discard(d)
+        logs = sorted(DIR.glob("install_*.log") if DIR.exists() else [], key=lambda f: f.stat().st_mtime, reverse=True)
+        for f in logs[KEEP_LOGS:]:
+            try:
+                f.unlink()
+            except OSError as e:
+                log.warning("update: couldn't remove %s: %s", f, e)
 
     # ---- installing ----
     def ready_installer(self):

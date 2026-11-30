@@ -179,6 +179,8 @@ ul.entries>li{margin:7px 0}
 </nav>
 <h2 id="unreleased">Unreleased</h2>
 <ul class="entries" id="unreleased-list">
+<li>Settings, Explicit-content scan: an <b>ffmpeg folder</b>. The worker uses the ffmpeg and ffprobe in it, by full path; left empty, it uses the ones on PATH as before. Test worker reports a folder that doesn't hold both.</li>
+<li>After an update, Pomona keeps its five newest installer logs and removes older ones; one is written per update.</li>
 <li>Dropping an album already on the iPod now says what happens: "Importing &lt;album&gt;: comparing it with the iPod", then either "all 14 songs checked against the iPod and already match the folder. Nothing to change." or what changed, such as "updated on the iPod: 1 replaced; 12 unchanged". It used to say only that the album was already on the iPod, which read as if it had been skipped.</li>
 <li>History's badge in the sidebar shows only the number of imports that need you. It no longer spins while an import runs: Activity's badge and the line under the menu already show that, and History is the record of what happened.</li>
 <li>The explicit-content worker now starts from the installed app. The app runs with <code>PYTHONPATH</code> set to its own folder, and the worker inherited it, so a worker on another Python (3.14 beside the app's 3.15) loaded the app's modules and stopped at once ("Module use of python315.dll conflicts with this version of Python"). The worker now starts without the app's <code>PYTHON</code> variables and PyInstaller's own.</li>

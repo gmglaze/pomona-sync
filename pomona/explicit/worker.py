@@ -50,6 +50,7 @@ class Worker:
     script: str
     models: str
     timeout: float = 3600.0
+    ffmpeg: str = ""  # a folder with ffmpeg and ffprobe; empty: the ones on PATH
 
 
 def check_python(v: object) -> str:
@@ -63,6 +64,22 @@ def check_script(v: object) -> str:
 
 def check_models(v: object) -> str:
     return _path(v, "the model folder", lambda p: True, "a folder")
+
+
+def check_ffmpeg(v: object) -> str:
+    """A Settings value for the folder holding ffmpeg and ffprobe: empty (the ones on PATH), or its full path."""
+    return _path(v, "the ffmpeg folder", lambda p: True, "a folder")
+
+
+def ffmpeg_tools(folder: str) -> dict[str, str]:
+    """{"ffmpeg": path, "ffprobe": path} when the folder holds both (ffmpeg.exe or ffmpeg), else {}."""
+    found = {}
+    for t in ("ffmpeg", "ffprobe"):
+        f = next((Path(folder) / n for n in (f"{t}.exe", t) if (Path(folder) / n).is_file()), None)
+        if f is None:
+            return {}
+        found[t] = str(f)
+    return found
 
 
 def _path(v: object, what: str, ok: Callable[[str], bool], kind: str) -> str:
@@ -84,9 +101,11 @@ def setup(
         return None, NOT_SET_UP
     missing = [what for what, p in (("Python", py), ("worker script", script)) if not Path(p).is_file()]
     missing += ["model folder"] if not Path(models).is_dir() else []
+    ff = str(settings.get("explicit_ffmpeg") or "")
+    missing += ["ffmpeg and ffprobe in the ffmpeg folder"] if ff and not ffmpeg_tools(ff) else []
     if missing:
         return None, f"audio scan not set up: the {', '.join(missing)} can't be found"
-    return Worker(py, script, models, timeout), ""
+    return Worker(py, script, models, timeout, ff), ""
 
 
 # ---- one request ---------------------------------------------------------------------------------------------------
@@ -139,6 +158,18 @@ def _feed(stream: object, data: bytes) -> None:
         log.debug("the worker did not take its request: %s", e)
 
 
+def request(w: Worker, op: str, payload: Mapping[str, object]) -> dict[str, object]:
+    """What the worker is sent: the payload, the protocol and op, the model folder, and ffmpeg and ffprobe by full
+    path when Settings names their folder (the worker otherwise finds them on PATH)."""
+    return {
+        **payload,
+        "protocol": PROTOCOL,
+        "op": op,
+        "models": w.models,
+        **(ffmpeg_tools(w.ffmpeg) if w.ffmpeg else {}),
+    }
+
+
 def call(
     w: Worker,
     op: Op,
@@ -151,7 +182,7 @@ def call(
     """Run one request and return the worker's answer (checked to be protocol 1, for this op, and ok)."""
     if op not in OPS:
         raise ValueError(f"unknown worker request {op!r}")
-    req = {**payload, "protocol": PROTOCOL, "op": op, "models": w.models}
+    req = request(w, op, payload)
     if cache is not None:
         cache.mkdir(parents=True, exist_ok=True)
         req["cache"] = str(cache)
