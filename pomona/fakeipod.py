@@ -82,7 +82,8 @@ class SimulatedIpod(Ipod):
         self.sim = device
 
     async def __aenter__(self) -> Self:
-        self.ld = await self.sim.create_using_usbmux(serial=self.sim.serial, autopair=False)
+        self.serial = self.sim.serial
+        self.ld = await self.sim.create_using_usbmux(serial=self.sim.serial, autopair=False, connection_type="USB")
         self.device = {k: self.ld.all_values.get(k) for k in ("DeviceName", "ProductType", "ProductVersion")}
         self._stack = contextlib.AsyncExitStack()
         self.afc = await self._stack.enter_async_context(self.sim.afc_service(self.ld))

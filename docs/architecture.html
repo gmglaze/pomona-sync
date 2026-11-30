@@ -386,7 +386,7 @@ ul.entries>li{margin:7px 0}
 <thead><tr><th>Table</th><th>Routes</th></tr></thead>
 <tbody>
 <tr><td><code>GET_ROUTES</code></td><td><code>/api/status</code>, <code>/api/library</code>, <code>/api/settings</code>, <code>/api/jobs</code> (the newest 50), <code>/api/imports</code> (the History view: every import), <code>/api/cleanup</code> (the Cleanup view's tools, their state and badges, <a href="#cleanup-tools">below</a>), <code>/api/explicit</code> (the listening queue), plus <code>/api/art/&lt;token&gt;?s=&lt;size&gt;</code> (a cover), <code>/api/jobs/&lt;id&gt;</code> (one job in full) and <code>/api/imports/&lt;uid&gt;</code> (one import, song by song) in <code>_api_get</code></td></tr>
-<tr><td><code>POST_ROUTES</code></td><td><code>settings</code>, the ten kinds in <code>API_JOB_KINDS</code> (preview, send, import, replace, remove, refresh, flag_explicit, fix_covers, explicit_scan, explicit_clean), <code>cancel</code>, <code>dismiss</code> (an import that needed the owner), <code>explicit_decide</code>, <code>explicit_ping</code>, <code>update</code>, <code>resolve</code>, <code>pick</code> (a native file dialog), <code>open</code> (paths from a second launch) and <code>reveal</code> (show a file in Explorer)</td></tr>
+<tr><td><code>POST_ROUTES</code></td><td><code>settings</code>, the eleven kinds in <code>API_JOB_KINDS</code> (preview, send, import, replace, remove, refresh, flag_explicit, fix_covers, explicit_scan, explicit_clean, wifi), <code>cancel</code>, <code>dismiss</code> (an import that needed the owner), <code>explicit_decide</code>, <code>explicit_ping</code>, <code>update</code>, <code>resolve</code>, <code>pick</code> (a native file dialog), <code>open</code> (paths from a second launch) and <code>reveal</code> (show a file in Explorer)</td></tr>
 </tbody>
 </table></div>
 <p>A new route goes into a table and gets every check for free; <code>tests/test_api_routes.py</code> runs the guards over every route in the tables.</p>
@@ -446,6 +446,7 @@ ul.entries>li{margin:7px 0}
 <thead><tr><th>Kind</th><th>Where it runs</th><th>What it does</th></tr></thead>
 <tbody>
 <tr><td><code>refresh</code></td><td>device</td><td>read the library; no backup, nothing sent</td></tr>
+<tr><td><code>wifi</code></td><td>device</td><td>the Wi-Fi check (<a href="#wifi">below</a>): read iTunes' "Sync with this iPod over Wi-Fi" and switch it if asked, then reach the iPod over the network and time one read against USB; no backup, nothing sent</td></tr>
 <tr><td><code>send</code>, <code>replace</code>, <code>remove</code>, <code>renumber</code>, <code>fix_covers</code>, <code>flag_explicit</code></td><td>device</td><td>change the iPod, each in one signed session</td></tr>
 <tr><td><code>preview</code></td><td>local</td><td>what a send would do, against the newest copy of the database</td></tr>
 <tr><td><code>audit</code></td><td>local</td><td>check or fix album folders against the tag policy (the <code>pomona audit</code> and <code>fix-tags</code> commands)</td></tr>
@@ -763,6 +764,16 @@ ul.entries>li{margin:7px 0}
 </ul>
 <p>This is step 0 of the multi-device work: next, a folder and a library per iPod, so several can be used side by side and kept in sync.</p>
 
+<h3 id="wifi">Wi-Fi: the check (<code>pomona/devices/wifi.py</code>)</h3>
+<p>Before Wi-Fi becomes a second way to reach a known iPod, the <code>wifi</code> job finds out whether it works here and how fast. The setting is iTunes' "Sync with this iPod over Wi-Fi", <code>EnableWifiConnections</code> in the iPod's <code>com.apple.mobile.wireless_lockdown</code> domain. With it on, the iPod announces itself on the network it is on, Apple Mobile Device Service lists it a second time with the connection type <code>Network</code> (the same UDID), and lockdown opens over the network with this PC's pairing keys.</p>
+<ul>
+<li>The job opens the usual USB session on the main iPod (no backup), reads the setting and switches it when asked (<code>turn</code>: <code>on</code> or <code>off</code>), and times one read of the library database over USB.</li>
+<li>With the setting on, it waits up to <code>wait</code> seconds (at most 120) for the iPod to be listed over the network, opens lockdown and the file service there, and times the same read. Activity gets one line: reached or not, and both speeds.</li>
+<li>PASS: the setting is off, or on and the iPod was reached over Wi-Fi. CHECK: on, but not listed, or listed and refused (the error is in the result).</li>
+<li>Offered to the API and the automation inbox only, not in the window yet. Turning the setting on was decided for the home network only (30 Nov 2026), since the iPod then announces itself on whatever network it joins.</li>
+<li>Pomona's own sessions, the light check and the cover reader ask for <code>connection_type="USB"</code>, so with the setting on they still use the cable; an iPod reached only over Wi-Fi isn't "connected" yet.</li>
+</ul>
+
 <h3 id="source-tree">Where the code is</h3>
 <div class="tablewrap"><table class="kv">
 <thead><tr><th>Path</th><th>What is there</th></tr></thead>
@@ -773,7 +784,7 @@ ul.entries>li{margin:7px 0}
 <tr><td><code>pomona/explicit/</code></td><td>the explicit-content pipeline: find the explicit words, listen and decide, make clean copies</td></tr>
 <tr><td><code>pomona/workersetup/</code></td><td>Set up audio scan: the audio worker made in Pomona's own folder, one module per step, with the worker's hash-pinned lock</td></tr>
 <tr><td><code>pomona/cleanup/</code></td><td>the cleanup tools: the plugin contract and registry the Cleanup view reads, and its tools (Explicit content, Covers, Duplicates)</td></tr>
-<tr><td><code>pomona/devices/</code></td><td>which iPod Pomona works with: its main iPod (<code>main.py</code>, <a href="#main-ipod">below</a>), and the session the jobs open, core's <code>Ipod</code> opening only that one (<code>session.py</code>)</td></tr>
+<tr><td><code>pomona/devices/</code></td><td>which iPod Pomona works with: its main iPod (<code>main.py</code>, <a href="#main-ipod">below</a>), the session the jobs open, core's <code>Ipod</code> opening only that one (<code>session.py</code>), and the Wi-Fi check (<code>wifi.py</code>, <a href="#wifi">below</a>)</td></tr>
 <tr><td><code>pomona/server.py</code></td><td>local API on 127.0.0.1 with a token; <code>app.py</code> is the WebView2 window (pywebview)</td></tr>
 <tr><td><code>pomona/ui/</code></td><td>the interface: HTML, CSS, JavaScript, no build step</td></tr>
 <tr><td><code>site/</code></td><td>the download page (Cloudflare Pages)</td></tr>
@@ -1118,7 +1129,7 @@ ul.entries>li{margin:7px 0}
 <div class="tablewrap"><table class="kv">
 <thead><tr><th>Name</th><th>What it holds</th></tr></thead>
 <tbody>
-<tr><td><code>jobs.DEVICE_KINDS</code></td><td>refresh, send, replace, remove, renumber, fix_covers, flag_explicit (a frozenset)</td></tr>
+<tr><td><code>jobs.DEVICE_KINDS</code></td><td>refresh, send, replace, remove, renumber, fix_covers, flag_explicit, wifi (a frozenset)</td></tr>
 <tr><td><code>jobs.LOCAL_KINDS</code></td><td>preview, audit, explicit_scan, explicit_clean, explicit_setup, explicit_remove_worker (a frozenset); <code>jobs.SLOW_LOCAL_KINDS</code>, the four explicit-content kinds, run one at a time on their own thread</td></tr>
 <tr><td><code>kinds.DEVICE</code>, <code>kinds.LOCAL</code></td><td>map each kind to its code; a test checks they match the two sets</td></tr>
 <tr><td><code>CARRY_KINDS</code></td><td>every device kind but refresh: the ones saved to <code>queue.json</code></td></tr>

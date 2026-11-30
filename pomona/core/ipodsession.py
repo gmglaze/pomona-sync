@@ -79,6 +79,7 @@ class Ipod:
 
     def __init__(self, backup_dir: Path, log: Log = print) -> None:
         self.bdir, self.log = Path(backup_dir), log
+        self.serial = ""  # the UDID of the iPod the session opened
 
     def _pick(self, usb: list[Any]) -> Any:
         """The USB device to open: here, the only one plugged in. The app's Ipod (pomona/devices/session.py) picks
@@ -104,9 +105,9 @@ class Ipod:
         usb = [x for x in devs if str(x.connection_type).upper().startswith("USB")]
         if not usb:
             raise DeviceGone("expected one USB device, found 0")
-        serial = self._pick(usb).serial
-        try:
-            self.ld = await create_using_usbmux(serial=serial, autopair=False)
+        serial = self.serial = self._pick(usb).serial
+        try:  # on USB, even when the iPod can also be reached over Wi-Fi (the same serial is listed twice then)
+            self.ld = await create_using_usbmux(serial=serial, autopair=False, connection_type="USB")
         except (ConnectionError, OSError) as e:  # gone again between the listing and the connection
             raise DeviceGone(f"the iPod went away as the session opened ({type(e).__name__}: {e})") from e
         self.device = {k: self.ld.all_values.get(k) for k in ("DeviceName", "ProductType", "ProductVersion")}

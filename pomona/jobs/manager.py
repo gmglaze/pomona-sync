@@ -294,7 +294,7 @@ class Manager:
             pick = main_device.choose_now(usb)
             if pick.device is None:
                 return None
-            ld = await create_using_usbmux(serial=pick.device.serial, autopair=False)
+            ld = await create_using_usbmux(serial=pick.device.serial, autopair=False, connection_type="USB")
             async with AfcService(ld) as afc:
                 return await pipeline.db_stamp(afc)
 

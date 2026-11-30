@@ -215,7 +215,7 @@ class ArtFetcher:
         pick = main_device.choose_now(usb)  # covers come only from the main iPod, whose library is the one shown
         if pick.device is None:
             raise RuntimeError(pick.why or "the iPod isn't plugged in")
-        ld = await create_using_usbmux(serial=pick.device.serial, autopair=False)
+        ld = await create_using_usbmux(serial=pick.device.serial, autopair=False, connection_type="USB")
         afc = AfcService(ld)
         await afc.__aenter__()
         self.afc = afc
