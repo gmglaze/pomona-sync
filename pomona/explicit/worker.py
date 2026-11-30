@@ -1,6 +1,7 @@
 """The boundary to the audio worker: S3 (ASR), S6 (stems, vocal share, onset refinement), S7 (probe excerpts) and S8
-(the final render and its checks) run in a separate Python the user installs and names in Settings, with the worker
-script (tools/explicit_worker.py). protocol.py describes the protocol.
+(the final render and its checks) run in a separate Python named in Settings, with the worker script
+(tools/explicit_worker.py): the one Set up audio scan makes (pomona/workersetup), or one the user installs.
+protocol.py describes the protocol.
 
 Pomona never imports torch, faster-whisper or Demucs, and works exactly as before when no worker is set up: the scan
 then stops after S2 with "audio scan not set up". One request runs one worker process, with a time limit, and is
@@ -33,7 +34,7 @@ PING_TIMEOUT = 180.0
 _KEY = re.compile(r"#[a-z0-9][a-z0-9-]{0,23}|[0-9a-f]{12}")
 _MASK = re.compile(r"\w\**")
 _PY = re.compile(r"python[w3]?(\d+(\.\d+)?)?(\.exe)?", re.I)
-NOT_SET_UP = "audio scan not set up: name the worker's Python, script and model folder in Settings"
+NOT_SET_UP = "audio scan not set up: press Set up audio scan in Settings, or name your own worker's parts there"
 
 
 class WorkerError(Exception):

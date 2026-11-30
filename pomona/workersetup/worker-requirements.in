@@ -1,0 +1,8 @@
+# The audio worker's packages (tools/explicit_worker.py): the input for worker-lock.txt, the hash-pinned list that
+# Set up audio scan installs with pip --require-hashes. Edit this file, then refresh the lock with
+# `python tools/lock_worker.py` (docs/architecture.html#worker-setup says how). Resolved for 64-bit Windows and
+# Python 3.14, wheels only; torch comes from the PyTorch CPU index, everything else from PyPI.
+numpy
+faster-whisper
+demucs
+torch

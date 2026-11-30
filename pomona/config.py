@@ -7,6 +7,7 @@ Everything belongs to the user's data folder, %LOCALAPPDATA%\\Pomona (or POMONA_
   backups\\        iPod database backups taken before every write (about 40 MB each, newest kept)
   reports\\        one JSON report per job, and the old tags of every file written back
   work\\, cache\\, art\\, snapshot\\   working copies, catalogue cache, cover cache, the latest library snapshot
+  worker\\        the explicit-content audio worker, when Set up audio scan made it (pomona/workersetup)
 """
 
 import copy

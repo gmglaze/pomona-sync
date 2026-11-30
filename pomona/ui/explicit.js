@@ -179,12 +179,99 @@ setInterval(async () => {
 if (T) xpLoad().catch(() => {});
 cleanupUI("explicit", {icon: "ear", render: renderExplicit});
 
+/* ---------- Settings: Set up audio scan (the explicit_setup job, pomona/workersetup) ---------- */
+/* GET /api/explicit_setup says where setup puts the worker, whose worker Settings name ("empty", "ours" or "theirs"),
+   whether ffmpeg and the Python install manager are there, and the last setup job. Settings that name the user's own
+   worker are only switched to Pomona's after the user says so here (the server refuses it otherwise). */
+const XS = {s: null, timer: null, confirm: false};
+const xsBusy = s => !!(s && s.job && ["queued", "waiting", "running"].includes(s.job.state));
+const xsPlain = e => String(e || "").replace(/^[A-Za-z]+Error: /, "");
+const xsLast = j => { const l = (j && j.log) || []; return l.length ? l[l.length - 1].replace(/^\d\d:\d\d:\d\d /, "") : ""; };
+function xsLine(s) {
+  const j = s.job, where = `<code>${esc(s.folder)}</code>`;
+  if (xsBusy(s)) return `Setting up in the background (Activity shows each step). ${esc(xpSentence(xsLast(j)))}`;
+  const stopped = j && j.state === "failed" ? `The last setup stopped: ${esc(xpSentence(xsPlain(j.error)))} ` : "";
+  if (s.settings === "ours") {
+    const behind = s.packages_current === false || s.script_current === false;
+    return stopped + `Set up in ${where}. ${behind ? "This version of Pomona has changes for it: set up again to get them." : "Set up again checks every part and fixes what's missing."}`;
+  }
+  if (s.settings === "theirs") return stopped + `The fields below name your own worker${s.theirs_ok ? "" : ", but some of its files can't be found"}. Setting up makes Pomona's own in ${where}, and asks before switching to it.`;
+  return stopped || `Downloads what the audio scan needs (about ${(s.download_mb / 1000).toFixed(1)} GB) and sets it up in ${where}. It runs in the background.`;
+}
+function xsMore(s) {
+  const out = [];
+  if (XS.confirm && !xsBusy(s)) out.push(`<div class="note amber">Switch Settings to Pomona's own worker once it is ready? Your own install stays as it is.
+    <div class="xs-acts"><button class="primary" id="xs-yes">Set up and switch</button><button id="xs-no">Keep mine</button></div></div>`);
+  if (!s.ffmpeg) out.push(`<div class="note amber">The worker also needs ffmpeg, which isn't installed. In a terminal, run <code id="xs-cmd">${esc(s.ffmpeg_command)}</code>
+    <button class="ghost" id="xs-copy">Copy</button> then press Test worker; or name its folder under ffmpeg folder below.</div>`);
+  if (!s.python_manager && s.settings !== "ours") out.push(`<div class="note">Setup needs Python 3.14. With the Python install manager (from <code>${esc(s.python_url)}</code>) it gets one by itself; or give the python.exe of a Python 3.14 you have:
+    <input type="text" id="xs-py" placeholder="C:\\Python314\\python.exe" spellcheck="false"></div>`);
+  return out.join("");
+}
+function xsRender(m) {
+  const s = XS.s, line = $("#xs-line", m), go = $("#xs-go", m), more = $("#xs-more", m); if (!s || !line) return;
+  line.innerHTML = xsLine(s);
+  go.disabled = xsBusy(s);
+  go.textContent = xsBusy(s) ? "Setting up…" : s.settings === "ours" ? "Set up again" : "Set up audio scan";
+  const keep = $("#xs-py", m), typed = keep ? keep.value : "";
+  more.innerHTML = xsMore(s);
+  const py = $("#xs-py", m); if (py) py.value = typed;
+  const yes = $("#xs-yes", m), no = $("#xs-no", m), copy = $("#xs-copy", m);
+  if (yes) yes.onclick = () => xsStart(m, true);
+  if (no) no.onclick = () => { XS.confirm = false; xsRender(m); };
+  if (copy) copy.onclick = () => navigator.clipboard.writeText(s.ffmpeg_command).then(() => toast("Copied."), () => toast("Select the command and copy it.", "bad"));
+}
+async function xsLoad(m) {
+  const was = xsBusy(XS.s);
+  try { XS.s = await api("explicit_setup"); } catch (e) { const l = $("#xs-line", m); if (l) l.textContent = e.message; return; }
+  if (was && !xsBusy(XS.s)) await xsRefreshFields(m);
+  xsRender(m);
+}
+/* A setup that ends has changed Settings: the fields and the switch show the new values */
+async function xsRefreshFields(m) {
+  try {
+    const st = (await api("settings")).settings; XP.data = null;
+    [["xp-py", "explicit_python"], ["xp-script", "explicit_worker"], ["xp-models", "explicit_models"], ["xp-ffmpeg", "explicit_ffmpeg"]].forEach(([id, key]) => { const f = $(`#${id}`, m); if (f) f.value = st[key] || ""; });
+    const on = $("#xp-on", m); if (on) on.checked = !!st.explicit_scan;
+  } catch (e) { console.warn(e); }
+}
+async function xsStart(m, replace) {
+  const body = {}, py = $("#xs-py", m);
+  if (py && py.value.trim()) body.python = py.value.trim();
+  if (replace) body.replace = true;
+  try {
+    const j = await api("explicit_setup", body);
+    XS.confirm = false; S.watching.add(j.id); toast("Setting up the audio scan… Activity shows each step."); poll();
+    await xsLoad(m);
+  } catch (e) { toast(e.message, "bad"); }
+}
+function xsBind(m) {
+  $("#xs-go", m).onclick = () => { if (XS.s && XS.s.settings === "theirs") { XS.confirm = true; xsRender(m); } else xsStart(m, false); };
+  clearInterval(XS.timer);
+  XS.timer = setInterval(() => {   // while Settings is open, a running setup's line follows it
+    const line = $("#xs-line", m);
+    if (!line || !document.body.contains(line)) return clearInterval(XS.timer);
+    if (xsBusy(XS.s)) xsLoad(m);
+  }, 2000);
+  xsLoad(m);
+}
+/* app.js's finished() hands a watched setup job here when it ends */
+function xsFinished(j) {
+  XP.data = null;
+  if (j.state === "failed") return toast(`Setup stopped: ${xsPlain(j.error)}`, "bad");
+  if (j.state === "cancelled") return toast("Setup cancelled. What was done is kept; set up again to carry on.");
+  toast(j.verdict === "PASS" ? "The audio scan is set up and ready." : "Setup is done, with something left to do: Activity says what.", j.verdict === "PASS" ? "ok" : "warn");
+}
+
 /* ---------- Settings: the Explicit-content scan section ---------- */
 const explicitSettings = {
   html(st) {
     const path = (id, label, help, value, ph) => `<div class="set-row xp-path"><span>${label}<small>${help}</small><input type="text" id="${id}" value="${esc(value || "")}" placeholder="${esc(ph)}" spellcheck="false"></span></div>`;
     return `<details class="xp-set" ${st.explicit_scan ? "open" : ""}><summary>Explicit-content scan<small>${st.explicit_scan ? "on" : "off"}</small></summary>
-      <label class="set-row"><span>Scan the audio for explicit words<small>Off by default. Needs the audio worker: a Python of its own with faster-whisper and Demucs (tools/explicit_worker.py says how to install it). Without it a scan checks Apple's flag and the lyrics only.</small></span><input type="checkbox" id="xp-on" ${st.explicit_scan ? "checked" : ""}></label>
+      <label class="set-row"><span>Scan the audio for explicit words<small>Off by default. Needs the audio worker: Set up audio scan gets it for you. Without it a scan checks Apple's flag and the lyrics only.</small></span><input type="checkbox" id="xp-on" ${st.explicit_scan ? "checked" : ""}></label>
+      <div class="set-row xs-row"><span>Set up audio scan<small id="xs-line">Checking what's there…</small></span><button class="primary" id="xs-go">Set up audio scan</button></div>
+      <div id="xs-more"></div>
+      <p class="xs-own">Or set the worker up yourself (tools/explicit_worker.py says how) and name its parts here:</p>
       ${path("xp-py", "Worker's Python", "The python.exe of the worker's own install.", st.explicit_python, "C:\\PomonaWorker\\Scripts\\python.exe")}
       ${path("xp-script", "Worker script", "explicit_worker.py, wherever you keep it.", st.explicit_worker, "C:\\PomonaWorker\\explicit_worker.py")}
       ${path("xp-models", "Model folder", "Holds faster-whisper-base, faster-whisper-small and demucs.", st.explicit_models, "C:\\PomonaWorker\\models")}
@@ -192,7 +279,7 @@ const explicitSettings = {
       <div class="set-row"><span>Test the worker<small id="xp-test-line">Runs it once and lists what it found.</small></span><button id="xp-test">Test worker</button></div></details>`;
   },
   bind(m) {
-    const save = async changes => { try { await api("settings", {settings: changes}); XP.data = null; } catch (e) { toast(e.message, "bad"); } };
+    const save = async changes => { try { await api("settings", {settings: changes}); XP.data = null; xsLoad(m); } catch (e) { toast(e.message, "bad"); } };
     $("#xp-on", m).onchange = e => save({explicit_scan: e.target.checked});
     [["xp-py", "explicit_python"], ["xp-script", "explicit_worker"], ["xp-models", "explicit_models"], ["xp-ffmpeg", "explicit_ffmpeg"]].forEach(([id, key]) => {
       $(`#${id}`, m).onchange = e => save({[key]: e.target.value.trim()});
@@ -209,5 +296,6 @@ const explicitSettings = {
         }
       } catch (e) { line.textContent = e.message; } finally { b.disabled = false; }
     };
+    xsBind(m);
   },
 };

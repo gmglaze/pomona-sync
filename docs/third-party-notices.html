@@ -173,6 +173,7 @@ ul.entries>li{margin:7px 0}
 <ol>
 <li><a href="#rustunes">rustunes (MIT)</a></li>
 <li><a href="#libraries">Libraries Pomona depends on</a></li>
+<li><a href="#worker">Downloaded by Set up audio scan</a></li>
 <li><a href="#services">Online services</a></li>
 <li><a href="#credits">Credits and license</a></li>
 </ol>
@@ -217,10 +218,25 @@ SOFTWARE.</code></pre>
 <p>Because Pomona is distributed together with pymobiledevice3, Pomona as a whole is licensed under the GPL-3.0.</p>
 </div>
 
+<h2 id="worker">Downloaded by Set up audio scan</h2>
+<p>The explicit-content audio worker is not part of Pomona: Set up audio scan downloads it on your PC when you press it (<a href="architecture.html#worker-setup">Architecture</a>), and Pomona only runs it as a separate program. Its main parts and their licenses:</p>
+<div class="tablewrap"><table>
+<thead><tr><th>Part</th><th>License</th><th>Used for</th></tr></thead>
+<tbody>
+<tr><td><a href="https://github.com/SYSTRAN/faster-whisper">faster-whisper</a> and <a href="https://github.com/OpenNMT/CTranslate2">CTranslate2</a></td><td>MIT</td><td>speech recognition (the audio scan's reads)</td></tr>
+<tr><td>Whisper base and small, converted by Systran (<a href="https://huggingface.co/Systran/faster-whisper-base">faster-whisper-base</a>, <a href="https://huggingface.co/Systran/faster-whisper-small">faster-whisper-small</a>)</td><td>MIT</td><td>the speech models</td></tr>
+<tr><td><a href="https://github.com/adefossez/demucs">Demucs</a>, with its htdemucs weights (<a href="https://huggingface.co/adefossez/HTDemucs">adefossez/HTDemucs</a>)</td><td>MIT (Demucs); the weights are published with it, and their Hugging Face page names no license of its own</td><td>separating the vocals from the music</td></tr>
+<tr><td><a href="https://pytorch.org">PyTorch</a> (the CPU build)</td><td>BSD-3-Clause</td><td>what Demucs runs on</td></tr>
+<tr><td><a href="https://numpy.org">NumPy</a></td><td>BSD-3-Clause</td><td>the audio as numbers</td></tr>
+</tbody>
+</table></div>
+<p>The full list, at exact versions, is <code>pomona/workersetup/worker-lock.txt</code>; each package carries its own license in the worker's environment.</p>
+
 <h2 id="services">Online services</h2>
 <ul>
 <li>Apple's public iTunes Search API: catalogue titles, explicit flags and covers (can be switched off).</li>
 <li><a href="https://lrclib.net">lrclib.net</a>: published lyrics, used only to count strong words; the lyrics are never stored, shown or logged (can be switched off).</li>
+<li>PyPI, the PyTorch package index, Hugging Face and python.org (through the Python install manager): the audio scan's worker, only when you press Set up audio scan.</li>
 </ul>
 <p>What each one is sent is on <a href="privacy.html">Privacy</a>.</p>
 

@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 from urllib.parse import parse_qs, urlparse
 
-from . import cleanup, config, imports, jobs, library
+from . import cleanup, config, imports, jobs, library, workersetup
 from .core.models import JobView, JSONObject
 from .explicit import service as explicit
 
@@ -126,6 +126,7 @@ class App:
         self.fake = fake
         self._chosen: set[str] = set()  # real paths chosen this run (picked, dropped, handed over): see allowed()
         self._lock = threading.Lock()
+        self._setup_lock = threading.Lock()  # one setup job at a time, even for two requests at once
         if watch:
             self.jobs.watch()
 
@@ -223,6 +224,24 @@ class App:
         if source:
             j.title = f"{j.title} ({source})"
         return self.jobs.submit(j).view()
+
+    # ---- Set up audio scan (pomona/workersetup) -----------------------------------------------------------------
+    def _setup_jobs(self) -> list[jobs.Job]:
+        return [j for j in self.jobs.list_jobs() if j.kind == "explicit_setup"]
+
+    def setup_view(self) -> JSONObject:
+        """GET /api/explicit_setup: what the Settings section shows, and the last setup job (Activity has its log)."""
+        made = self._setup_jobs()
+        return {**workersetup.view(config.settings()), "job": dict(made[-1].view()) if made else None}
+
+    def set_up_worker(self, body: JSONObject) -> JobView:
+        """POST /api/explicit_setup: queue the setup job (refused while one is waiting or running, and when Settings
+        name the user's own worker and the request doesn't say to replace them)."""
+        params = workersetup.params(body, config.settings())
+        with self._setup_lock:
+            if any(j.state in jobs.ACTIVE for j in self._setup_jobs()):
+                raise ValueError("the audio scan is already being set up: Activity shows how far it has got")
+            return self.jobs.submit(jobs.Job("explicit_setup", "Set up the audio scan", params, device=False)).view()
 
     # ---- paths the API may use (review decision P1) ----------------------------------------------------------
     def allow(self, paths: Iterable[object] | None) -> list[str]:
@@ -351,6 +370,7 @@ GET_ROUTES = {
     # the Cleanup view's tools, their state and badges, read with the library as the window has it
     "/api/cleanup": lambda app, q: Reply(200, cleanup.view(cleanup.Context(library=app.jobs.snapshot))),
     "/api/explicit": lambda app, q: Reply(200, explicit.queue(), gz=True),  # the listening queue
+    "/api/explicit_setup": lambda app, q: Reply(200, app.setup_view()),  # Settings' Set up audio scan
 }
 # An explicit-content probe excerpt: /api/explicit/probe/<track sha>/<file>, from <data>/explicit/probes/<sha>/
 PROBE = re.compile(r"/api/explicit/probe/([0-9a-f]{64})/([A-Za-z0-9][A-Za-z0-9_.-]{0,80}\.mp3)")
@@ -448,6 +468,9 @@ POST_ROUTES = {
     "dismiss": lambda app, body: Reply(200, {"ok": imports.dismiss(app.jobs, body.get("uid"))}),
     "explicit_decide": lambda app, body: Reply(200, explicit.decide(body)),  # a listener's decision on one word
     "explicit_ping": lambda app, body: Reply(200, explicit.ping()),  # Settings' Test worker
+    # Settings' Set up audio scan: a job, but not one of API_JOB_KINDS, since it changes Settings, which the
+    # automation inbox never offers
+    "explicit_setup": lambda app, body: Reply(200, app.set_up_worker(body)),
 }
 # Routes only another program may call: a second launch of Pomona sends no Origin. Any request carrying one (a web
 # page, even the window itself) is refused.
