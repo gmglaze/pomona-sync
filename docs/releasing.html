@@ -333,9 +333,12 @@ ul.entries>li{margin:7px 0}
 <pre><code>pip install uv
 uv pip compile requirements-build.txt --python-platform windows --python-version 3.15 --generate-hashes -o requirements-lock.txt --upgrade</code></pre>
 <p>Without <code>--upgrade</code>, uv keeps every pin that still fits and changes only what it must. Commit the result on a session branch; CI's build job proves on Windows that it installs and builds. When refreshing, also move <code>pip-version</code> in both workflows to the current pip.</p>
+<p><b>The audio worker's lock.</b> A second lock ships inside the app: <code>pomona/workersetup/worker-lock.txt</code>, what Set up audio scan installs into the worker's own environment with <code>pip --require-hashes</code>, wheels only (<a href="architecture.html#worker-setup">Architecture</a>). It is resolved for 64-bit Windows and Python 3.14, torch from the PyTorch CPU index and the rest from PyPI, from <code>worker-requirements.in</code> beside it. Refresh it the same way, and before a release:</p>
+<pre><code>python tools/lock_worker.py --upgrade</code></pre>
+<p>CI's audit job runs pip-audit on it too, without <code>--strict</code>: torch's CPU build is on PyTorch's index, not PyPI, so pip-audit skips it and says so. Copies already set up pick a new lock up when the user presses Set up again; Settings says when this version has changes for the worker.</p>
 <div class="callout decision">
 <span class="label">Dependabot leaves the lock alone</span>
-<p>It would bump pins one at a time without resolving them together. It covers the GitHub Actions, the dev tools in <code>requirements-dev.txt</code> and the ranges in <code>requirements.txt</code>.</p>
+<p>It would bump pins one at a time without resolving them together. It covers the GitHub Actions, the dev tools in <code>requirements-dev.txt</code> and the ranges in <code>requirements.txt</code>; the worker's lock is in <code>pomona/workersetup</code>, outside the folder it watches.</p>
 </div>
 <h3 id="inno">Inno Setup</h3>
 <div class="callout decision">

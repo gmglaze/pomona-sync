@@ -19,10 +19,13 @@ log = logging.getLogger(__name__)
 # Every kind of job there is (contract C4): the device queue takes DEVICE_KINDS, previews take LOCAL_KINDS,
 # and anything else is refused on submit and skipped when an old queue.json is read back.
 DEVICE_KINDS = frozenset({"refresh", "send", "replace", "remove", "renumber", "fix_covers", "flag_explicit"})
-LOCAL_KINDS = frozenset({"preview", "audit", "explicit_scan", "explicit_clean"})
-# Local kinds that can run for minutes (the explicit-content pipeline's audio work): one at a time on a thread of their
-# own, so previews never wait behind them, and cancellable while they run.
-SLOW_LOCAL_KINDS = frozenset({"explicit_scan", "explicit_clean"})
+LOCAL_KINDS = frozenset(
+    {"preview", "audit", "explicit_scan", "explicit_clean", "explicit_setup", "explicit_remove_worker"}
+)
+# Local kinds that can run for minutes (the explicit-content pipeline's audio work, and setting its worker up or
+# removing it): one at a time on a thread of their own, so previews never wait behind them and a scan never runs on a
+# worker half made, and cancellable while they run.
+SLOW_LOCAL_KINDS = frozenset({"explicit_scan", "explicit_clean", "explicit_setup", "explicit_remove_worker"})
 KEEP_FINISHED = 200  # finished jobs kept in memory (their reports stay on disk)
 
 PENDING = ("queued", "waiting")

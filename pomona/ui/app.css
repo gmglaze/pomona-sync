@@ -260,4 +260,8 @@ label.opt{display:flex;gap:9px;align-items:flex-start;padding:9px 0;color:var(--
 .xp-acts select{padding:4px 8px;font-size:12.5px} .xp-acts button{padding:4px 11px;font-size:12.5px}
 .xp-set summary{color:var(--text);padding:10px 0 4px} .xp-set summary small{color:var(--dim);margin-left:6px}
 .xp-path span{display:flex;flex-direction:column;gap:3px}
+.xs-row button{flex:0 0 auto} #xs-more .note{margin:2px 0 8px;font-size:12.5px} #xs-more code,.xs-row code{font:12px Consolas,"Cascadia Mono",monospace;word-break:break-all}
+#xs-more input{display:block;width:100%;margin-top:6px;background:var(--input);border:1px solid var(--line2);border-radius:8px;padding:6px 9px;font:12.5px Consolas,"Cascadia Mono",monospace}
+.xs-acts{display:flex;gap:8px;margin-top:8px} .xs-own{color:var(--dim);font-size:12.5px;margin:10px 0 0}
+.xs-own a,#xs-more a{color:var(--accent)}
 .xp-path input{width:100%;background:var(--input);border:1px solid var(--line2);border-radius:8px;padding:6px 9px;margin-top:4px;font:12.5px Consolas,"Cascadia Mono",monospace}

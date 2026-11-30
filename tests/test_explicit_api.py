@@ -178,7 +178,7 @@ def test_test_worker_without_a_worker_says_what_to_set(api):
     code, got = _post(req, app, "/api/explicit_ping", {})
     assert code == 200 and got == {
         "ok": False,
-        "error": "audio scan not set up: name the worker's Python, script and model folder in Settings",
+        "error": "audio scan not set up: press Set up audio scan in Settings, or name your own worker's parts there",
     }
 
 
