@@ -185,6 +185,7 @@ ul.entries>li{margin:7px 0}
 <ul class="entries" id="unreleased-list">
 </ul>
 <h2 id="v1.3.2">1.3.2 (30 Nov 2026)</h2>
+<p>On staging as 1.3.2-rc.1 (30 Nov 2026); this release is its code.</p>
 <ul class="entries">
 <li>Pomona now works with one iPod, its <b>main iPod</b>, and leaves any other alone. With a second iPod plugged in, Pomona used to read it as if it were the first, replacing what it knew of the first iPod's library, and a queued drop would have gone to whichever iPod was plugged in. Now the first iPod Pomona reads becomes its main iPod, and another iPod is never opened (so it never asks "Trust this computer?"), read or written: the window says "Another iPod is plugged in. Pomona works only with ... for now.", jobs wait for the main iPod and name it, and with the main iPod plugged in a note says any other is left alone. Settings shows the main iPod, with <b>Forget</b> to use another one: the next iPod plugged in on its own takes its place. Keeping several iPods side by side, each with its own library, comes next. <a href="architecture.html#main-ipod">Architecture</a> has the rules.</li>
 </ul>
