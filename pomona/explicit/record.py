@@ -107,6 +107,16 @@ class Evidence(TypedDict):
     apple: str | None
 
 
+class Donor(TypedDict):
+    """S6: the donor for a splice, found by the worker: where the music around the word recurs."""
+
+    lag: float  # seconds from the word's window to the donor's (negative: earlier)
+    t0: float  # the donor's window (the located window moved by lag)
+    t1: float
+    score: float  # how closely the music recurs there, 0 to 1
+    seg: list[float]  # the stretch around it the worker separates into stems
+
+
 class Locate(TypedDict):
     """S6: what the worker found around the word, and the repeat distances worked out from the word onsets."""
 
@@ -120,15 +130,17 @@ class Locate(TypedDict):
     d_prev: float | None
     d_next: float | None
     local_peak: float | None
+    donor: NotRequired[Donor | None]
 
 
 class Probe(TypedDict):
-    name: str  # what the listener hears: original, winchk, mute, repeat_prev, repeat_next
+    name: str  # what the listener hears: original, winchk, donor_source, or a technique
     file: str  # a plain file name in the track's probes folder
     tech: str
     offset_ms: int
     over: bool  # the excerpt's peak is over the source's ceiling
     peak: float | None
+    donor_db: NotRequired[float]  # a replacement's source against the word's vocal
 
 
 class Auto(TypedDict):

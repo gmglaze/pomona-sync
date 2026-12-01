@@ -16,17 +16,33 @@ Every response: {"protocol": 1, "op": <the same>, "ok": true, ...} or {"protocol
             "salt", "words": [WorkerWord],
             "passes": [{"name", "model", "win", "step", "start"} | {"name", "model", "windows": [[a, b], ...]}]}
   locate   {"file", "items": [{"id", "t0", "t1", -> {"ceiling", "items": [{"id", "vocal_share", "shares",
-            "seg", "prev_end", "next_onset"}],      "onset_found", "t0", "t1", "onset_shift_ms", "local_peak"}]}
-            "onset": {"search_ms", "margin_ms"}, "tail_ms"}
-  probes   {"file", "out_dir", "items": [{"id",  -> {"items": [{"id", "probes": [{"name", "file", "peak",
-            "seg", "ctx", "t0", "t1", "renders":     "over"}]}]}
-            [{"name", "tech", "offset_ms", "D"?}]}]}
-  render   {"file", "out", "edits": [{"t0",     -> {"out", "verify": {"identity", "edited_fraction",
-            "t1", "tech", "D"?, "seg"}]}            "decode_ok", "lag", "duration_in", "duration_out", "limiter"}}
+            "seg", "prev_end", "next_onset"}],      "onset_found", "t0", "t1", "onset_shift_ms", "local_peak",
+            "onset": {"search_ms", "margin_ms"},     "donors"?: [{"lag", "score"}]}]}
+            "tail_ms", "donor"?: DonorSearch}
+  probes   {"file", "out_dir", "technique",     -> {"items": [{"id", "probes": [{"name", "file", "peak",
+            "items": [{"id", "seg", "ctx", "t0",     "over", "donor_db"?, "gain_db"?}]}]}
+            "t1", "renders": [Render]}]}
+  render   {"file", "out", "technique",         -> {"out", "verify": {"identity", "edited_fraction",
+            "edits": [Edit]}                        "decode_ok", "lag", "duration_in", "duration_out", "limiter",
+                                                    "techniques"}}
 
 A Read is one window of one pass: {"pass", "model", "win": [a, b], "words": [Word, ...]}. A Word is
 {"t0", "t1", "p", "k", "label", "m"}: its times and probability, its key (policy.token_key: "#<label>" for a listed
-word, a salted hash for any other), and for a listed word its label and masked form. Never the word itself."""
+word, a salted hash for any other), and for a listed word its label and masked form. Never the word itself.
+
+The techniques (policy.py says what each does) and what a render or an edit carries for them: repeat_prev and
+repeat_next their distance D (seconds, onset to onset), donor its lag (seconds from the word's window to the donor's,
+negative for earlier) and dseg (the stretch around the donor to separate into stems). "technique" holds the settings
+(policy.Policy.technique_settings): muffle_hz, duck_db and max_gain_db. A replacement's probe says how loud its
+source was against the word's vocal (donor_db) and the gain that matched it (gain_db, at most max_gain_db); Pomona
+drops a technique whose source is quieter than -max_gain_db: there is nothing sung there. Two more probe renders
+show where an edit sits and what a donor is: winchk (the whole mix silenced over the window) and donor_source (the
+original around the donor, its excerpt given as ctx).
+
+A worker script older than these techniques answers a probes request for one with "unknown render", but would render
+one as a repeat at no distance (the word left in place): so a render's verify lists the techniques it made
+("techniques"), and worker.rendered refuses a render that used one the worker did not list. Pomona's own copy of the
+script is refreshed before each run (pomona/workersetup/script.py)."""
 
 from typing import Literal, NotRequired, TypedDict
 
@@ -71,6 +87,23 @@ class LocateItem(TypedDict):
     next_onset: float | None
 
 
+class DonorSearch(TypedDict):
+    """What locate is asked for a donor splice (policy's donor settings), and where no donor may be: every listed
+    word heard and every candidate's window, track-wide."""
+
+    avoid: list[list[float]]
+    min_lag_s: float
+    context_s: float
+    min_score: float
+    margin_s: float
+    count: int
+
+
+class DonorHit(TypedDict):
+    lag: float  # seconds from the word's window to the donor's (negative: earlier)
+    score: float  # how closely the music around the window recurs there, 0 to 1
+
+
 class Located(TypedDict):
     id: str
     vocal_share: float | None
@@ -80,13 +113,20 @@ class Located(TypedDict):
     t1: float
     onset_shift_ms: int
     local_peak: float | None
+    donors: list[DonorHit]
+
+
+Tech = Literal["mute", "repeat_prev", "repeat_next", "donor", "vocal_reverse", "muffle", "duck", "fullmix_reverse"]
 
 
 class Render(TypedDict):
     name: str
-    tech: Literal["original", "winchk", "mute", "repeat_prev", "repeat_next"]
+    tech: Tech | Literal["original", "winchk", "donor_source"]
     offset_ms: int
     D: NotRequired[float]
+    lag: NotRequired[float]
+    dseg: NotRequired[list[float]]
+    ctx: NotRequired[list[float]]
 
 
 class ProbeItem(TypedDict):
@@ -103,11 +143,15 @@ class ProbeOut(TypedDict):
     file: str
     peak: float | None
     over: bool
+    donor_db: NotRequired[float]
+    gain_db: NotRequired[float]
 
 
 class Edit(TypedDict):
     t0: float
     t1: float
-    tech: Literal["mute", "repeat_prev", "repeat_next"]
+    tech: Tech
     seg: list[float]
     D: NotRequired[float]
+    lag: NotRequired[float]
+    dseg: NotRequired[list[float]]

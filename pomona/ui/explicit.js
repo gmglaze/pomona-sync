@@ -13,7 +13,12 @@ const XP = {data: null, sig: "", audio: new Audio(), playing: null, busy: false}
 const XP_STATE = {review: ["Listen", "amber"], approved: ["Approved", "green"], failed: ["Stopped", "red"],
   needs_worker: ["Apple and lyrics only", ""], referenced: ["Scanning", "teal"], clean: ["Nothing to clean", ""], installed: ["Clean copy made", "green"]};
 const XP_STATUS = {confirmed: ["confirmed", "red"], suspect: ["suspect", "amber"], "expected-unlocated": ["expected", "amber"], dropped: ["dropped", ""]};
-const XP_TECH = {mute: "Mute", repeat_prev: "Repeat previous", repeat_next: "Repeat next"};
+const XP_TECH = {repeat_prev: "Repeat previous", donor: "Donor splice", repeat_next: "Repeat next", mute: "Mute",
+  vocal_reverse: "Reverse vocal", muffle: "Muffle", duck: "Duck", fullmix_reverse: "Reverse mix"};
+const XP_TECH_TITLE = {mute: "The vocal muted over the window", repeat_prev: "The vocal replaced by the one just before it",
+  repeat_next: "The vocal replaced by the one just after it", donor: "The vocal replaced by the one where the music recurs",
+  vocal_reverse: "The vocal reversed over the window", muffle: "The vocal muffled over the window", duck: "The vocal turned down over the window",
+  fullmix_reverse: "The whole mix reversed over the window, for when the vocal can't be split off"};
 const xpTime = t => { t = +t || 0; const m = Math.floor(t / 60); return `${m}:${(t - 60 * m).toFixed(2).padStart(5, "0")}`; };
 const xpSentence = s => { s = String(s || "").trim(); return s ? s.charAt(0).toUpperCase() + s.slice(1) + (/[.!?]$/.test(s) ? "" : ".") : ""; };
 const xpOffset = ms => ms ? `${ms > 0 ? "+" : ""}${ms} ms` : "as found";
@@ -85,9 +90,9 @@ function xpWord(t, c, quiet) {
   const ev = [c.status === "expected-unlocated" ? "not heard" : `${c.reads} reads`, c.p_max !== null && c.p_max !== undefined ? `p ${c.p_max}` : "",
     c.lyric === "no lyrics" ? "no lyrics" : `lyrics: ${c.lyric}`, c.vocal_share !== null && c.vocal_share !== undefined ? `vocals ${Math.round(c.vocal_share * 100)}%` : "",
     c.onset_shift_ms ? `start ${c.onset_shift_ms} ms` : ""].filter(Boolean).join(" · ");
-  const probes = c.probes.map(p => `<button class="xp-play" data-act="play" data-file="${esc(p.file)}" title="${esc(xpProbeTitle(p))}"><i data-i="play"></i>${esc(xpProbeLabel(p))}${p.over ? ' <span class="chip red">loud</span>' : ""}</button>`).join("");
+  const probes = c.probes.map(p => `<button class="xp-play" data-act="play" data-file="${esc(p.file)}" title="${esc(xpProbeTitle(p, c))}"><i data-i="play"></i>${esc(xpProbeLabel(p, c))}${p.over ? ' <span class="chip red">loud</span>' : ""}</button>`).join("");
   const pick = c.action === "clean" && !done && c.techniques.length ? `
-      <select data-pick="tech" title="Technique">${c.techniques.map(x => `<option value="${esc(x)}" ${x === tech ? "selected" : ""}>${esc(XP_TECH[x] || x)}</option>`).join("")}</select>
+      <select data-pick="tech" title="Technique">${c.techniques.map(x => `<option value="${esc(x)}" ${x === tech ? "selected" : ""}>${esc(xpTechName(x, c))}</option>`).join("")}</select>
       <select data-pick="offset" title="Start">${offsets.map(o => `<option value="${o}" ${d && d.offset_ms === o ? "selected" : ""}>${esc(xpOffset(o))}</option>`).join("")}</select>
       <button data-act="approve" ${d && d.action === "approve" ? "class=on" : ""}>Approve</button>` : "";
   const decision = d ? `<span class="chip ${d.action === "approve" ? "green" : ""}">${d.action === "approve" ? `${d.by === "auto" ? "auto-approved" : "approved"}: ${esc(XP_TECH[d.technique] || d.technique)}, ${esc(xpOffset(d.offset_ms))}${d.spot_check ? ", spot-check" : ""}` : "not explicit"}</span>` : "";
@@ -98,15 +103,23 @@ function xpWord(t, c, quiet) {
     ${done ? "" : `<div class="xp-acts">${pick}${c.action === "clean" || d ? `<button data-act="not_explicit" ${d && d.action === "not_explicit" ? "class=on" : ""}>Not explicit</button>` : ""}${d ? '<button class="ghost" data-act="undo">Undo</button>' : ""}</div>`}
   </div>`;
 }
-function xpProbeLabel(p) {
+/* A technique's name in the picker: the donor's place for a splice, and which one the policy suggests */
+function xpTechName(x, c) {
+  const name = x === "donor" && c.donor ? `Donor splice from ${xpTime(c.donor.t0)}` : (XP_TECH[x] || x);
+  return x === c.technique ? `${name} (suggested)` : name;
+}
+function xpProbeLabel(p, c) {
   if (p.tech === "original") return "Original";
-  const name = {winchk: "Window", mute: "Mute", repeat_prev: "Repeat previous", repeat_next: "Repeat next"}[p.tech] || p.tech;
+  if (p.tech === "donor_source") return c && c.donor ? `Donor at ${xpTime(c.donor.t0)}` : "Donor";
+  const name = p.tech === "winchk" ? "Window" : (XP_TECH[p.tech] || p.tech);
   return p.offset_ms ? `${name} ${p.offset_ms > 0 ? "+" : ""}${p.offset_ms}` : name;
 }
-function xpProbeTitle(p) {
-  return {original: "The excerpt as it is", winchk: "The whole mix silenced over the edit window: where the edit starts and ends",
-    mute: "The vocal muted over the window", repeat_prev: "The vocal replaced by the one just before it",
-    repeat_next: "The vocal replaced by the one just after it"}[p.tech] || "";
+function xpProbeTitle(p, c) {
+  const donor = c && c.donor ? ` at ${xpTime(c.donor.t0)} (${Math.round(c.donor.score * 100)}% match)` : "";
+  if (p.tech === "donor") return XP_TECH_TITLE.donor + (donor || " elsewhere in the song");
+  if (p.tech === "donor_source") return "The donor as it is" + donor;
+  return {original: "The excerpt as it is", winchk: "The whole mix silenced over the edit window: where the edit starts and ends"}[p.tech]
+    || XP_TECH_TITLE[p.tech] || "";
 }
 function xpMarkPlaying(root) {
   $$(".xp-play", root).forEach(b => { const on = XP.playing && b.dataset.file === XP.playing.file && b.closest(".xp-track").dataset.sha === XP.playing.sha;

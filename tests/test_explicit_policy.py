@@ -15,8 +15,26 @@ from pomona.explicit import align, policy, record, reference
 def test_the_defaults_are_the_design_policy():
     p = policy.load({})
     assert p.problems == ()
-    assert p.technique_order == ("mute", "repeat_next", "repeat_prev")
+    assert p.technique_order == (
+        "repeat_prev",
+        "donor",
+        "repeat_next",
+        "mute",
+        "vocal_reverse",
+        "muffle",
+        "duck",
+        "fullmix_reverse",
+    )
+    assert "pitch" not in " ".join(policy.TECHNIQUES)  # pitch shift does not mask a word: never offered
     assert (p.mute_safe_vocal_share, p.substitute_default_above) == (0.20, 0.50)
+    assert p.technique_settings() == {"muffle_hz": 340, "duck_db": -24, "max_gain_db": 18}
+    assert (p.donor_min_lag_s, p.donor_context_s, p.donor_min_score, p.donor_margin_s, p.donor_segment_s) == (
+        2.0,
+        1.0,
+        0.6,
+        0.3,
+        3.0,
+    )
     assert (p.base_win, p.base_step, p.offset_pass, p.gate, p.subgate) == (20, 16, 8, 0.35, 0.15)
     assert (p.head_ms, p.tail_ms, p.onset_search_ms, p.onset_margin_ms) == (-45, 70, 300, 20)
     assert (p.brackets_ms, p.excerpt_s) == ((0, -20), 12)

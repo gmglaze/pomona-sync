@@ -1,6 +1,7 @@
 """S5 Reconcile and score: what the ASR heard, against what the lyrics and Apple say, settled by a fixed rule table.
 Also the pure steps the pipeline takes between worker calls: which windows the small model re-reads (S3), the edit
-window and the repeat distances from the word onsets (S6), and the default technique and the auto-approve bar (S7).
+window, the repeat distances from the word onsets and the donor for a splice (S6), and the techniques offered, their
+probes, the default pick and the auto-approve bar (S7).
 
 Hits are listed words heard at or above the sub-gate (asr.subgate_keep). Hits of one class closer than
 filters.cluster_s are one candidate. Its evidence: how many reads (windows) heard it out of the reads that covered
@@ -38,11 +39,12 @@ BB2, a language model that would settle some of them first, is not part of phase
 
 from collections import Counter
 from dataclasses import dataclass
+from typing import cast
 
 from .align import Alignment
-from .policy import Cls, Policy
-from .protocol import Read, Render, Word
-from .record import Auto, Candidate, Evidence, Flags, Hit, LyricEntry, Lyrics, Status
+from .policy import SUBSTITUTES, Cls, Policy
+from .protocol import DonorHit, DonorSearch, Read, Render, Tech, Word
+from .record import Auto, Candidate, Donor, Evidence, Flags, Hit, LyricEntry, Lyrics, Probe, Status
 
 XF_S = 0.010  # the renderer's crossfade either side of an edit
 MAX_D_S = 4.0  # a repeat donor further away than this sounds wrong
@@ -379,9 +381,60 @@ def neighbours(reads: list[Read], t0: float, t1: float) -> tuple[float | None, f
     return (round(max(ends), 3) if ends else None), (round(min(starts), 3) if starts else None)
 
 
-def segment(t0: float, t1: float, pol: Policy, duration: float) -> list[float]:
-    """The stretch of the track the worker separates into stems for one word: segment_s either side."""
-    return [round(max(0.0, t0 - pol.segment_s), 3), round(min(duration or t1 + pol.segment_s, t1 + pol.segment_s), 3)]
+def segment(t0: float, t1: float, pol: Policy, duration: float, around: float | None = None) -> list[float]:
+    """The stretch of the track the worker separates into stems for one word: segment_s either side (or around)."""
+    s = pol.segment_s if around is None else around
+    return [round(max(0.0, t0 - s), 3), round(min(duration or t1 + s, t1 + s), 3)]
+
+
+def avoid_windows(cands: list[Candidate], but: Candidate | None = None) -> list[list[float]]:
+    """Where a repeat's or a splice's source may not be: the window of every candidate the rules didn't drop (one to
+    clean or one the policy keeps: a listed word either way), but the one given."""
+    return [list(c["window"]) for c in cands if c["status"] != "dropped" and c is not but]
+
+
+def donor_search(reads: list[Read], cands: list[Candidate], pol: Policy) -> DonorSearch:
+    """What S6 asks the worker for a donor splice: the policy's donor settings, and where no donor may be: every
+    listed word any read heard (dropped or not: a distant donor is chosen without a listen) and every candidate's
+    window."""
+    heard = [[round(h.word["t0"], 3), round(h.word["t1"], 3)] for h in hits(reads, pol)]
+    avoid: list[list[float]] = []
+    for a, b in sorted(heard + [list(c["window"]) for c in cands]):  # one interval for every overlapping run
+        if avoid and a <= avoid[-1][1]:
+            avoid[-1][1] = max(avoid[-1][1], b)
+        else:
+            avoid.append([a, b])
+    return {
+        "avoid": avoid,
+        "min_lag_s": pol.donor_min_lag_s,
+        "context_s": pol.donor_context_s,
+        "min_score": pol.donor_min_score,
+        "margin_s": pol.donor_margin_s,
+        "count": 3,
+    }
+
+
+def pick_donor(
+    t0: float, t1: float, found: list[DonorHit], search: DonorSearch, pol: Policy, duration: float
+) -> Donor | None:
+    """The donor for a splice: the worker's best that holds (checked again here: far enough, inside the track, clear
+    of every listed word and window by the margin, and scored at least min_score), with the stretch around it the
+    worker separates into stems."""
+    m = search["margin_s"]
+    for d in found:
+        a, b = t0 + d["lag"], t1 + d["lag"]
+        if abs(d["lag"]) < search["min_lag_s"] or d["score"] < search["min_score"] or a - XF_S < 0:
+            continue
+        if (duration and b + XF_S > duration) or any(a - m < y and b + m > x for x, y in search["avoid"]):
+            continue
+        return {
+            "lag": d["lag"],
+            "t0": round(a, 3),
+            "t1": round(b, 3),
+            "score": d["score"],
+            "seg": segment(a, b, pol, duration, pol.donor_segment_s),
+        }
+    return None
 
 
 def repeat_distances(
@@ -409,49 +462,94 @@ def probe_name(tech: str, offset_ms: int) -> str:
     return f"{tech}_{'m' if offset_ms < 0 else 'p' if offset_ms > 0 else ''}{abs(offset_ms)}"
 
 
-def renders(c: Candidate, pol: Policy) -> list[Render]:
-    """What the listener can hear for one candidate: the original, the full mix silenced (WINCHK) and the vocal muted
-    at each start bracket, and the repeat techniques that have a donor."""
+def renders(c: Candidate, pol: Policy, duration: float = 0.0) -> list[Render]:
+    """What the listener can hear for one candidate, all made in the one probes run: the original, the full mix
+    silenced (WINCHK) and the vocal muted at each start bracket, every other technique offered (at the start as
+    found), and for a donor splice the donor as it is (donor_source, an excerpt around the donor)."""
     out: list[Render] = [{"name": "original", "tech": "original", "offset_ms": 0}]
     for tech in ("winchk", "mute"):
         for b in pol.brackets_ms:
             out.append({"name": probe_name(tech, b), "tech": "winchk" if tech == "winchk" else "mute", "offset_ms": b})
     loc = c.get("locate")
-    if loc and loc["d_prev"]:
-        out.append({"name": "repeat_prev_0", "tech": "repeat_prev", "offset_ms": 0, "D": loc["d_prev"]})
-    if loc and loc["d_next"]:
-        out.append({"name": "repeat_next_0", "tech": "repeat_next", "offset_ms": 0, "D": loc["d_next"]})
+    if not loc:
+        return out
+    donor = loc.get("donor")
+    for t in c.get("techniques") or techniques(c, pol):
+        r: Render = {"name": probe_name(t, 0), "tech": cast(Tech, t), "offset_ms": 0}
+        if t in ("repeat_prev", "repeat_next"):
+            dist = loc["d_prev"] if t == "repeat_prev" else loc["d_next"]
+            if not dist:
+                continue
+            r["D"] = dist
+        elif t == "donor":
+            if not donor:
+                continue
+            r["lag"], r["dseg"] = donor["lag"], donor["seg"]
+        if t != "mute":  # mute has its probes at every bracket already
+            out.append(r)
+    if donor and any(r["tech"] == "donor" for r in out):
+        src = excerpt_at(donor["t0"], donor["t1"], pol.excerpt_s, duration)
+        out.append({"name": probe_name("donor_source", 0), "tech": "donor_source", "offset_ms": 0, "ctx": src})
     return out
+
+
+def excerpt_at(t0: float, t1: float, length: float, duration: float) -> list[float]:
+    """length seconds around [t0, t1], inside the track."""
+    mid = (t0 + t1) / 2
+    a = max(0.0, mid - length / 2)
+    b = min(duration or a + length, a + length)
+    return [round(max(0.0, b - length), 3), round(b, 3)]
 
 
 def excerpt(c: Candidate, pol: Policy, duration: float) -> list[float]:
     """The probes' excerpt: excerpt_s around the word, inside the track."""
-    mid = (c["t0"] + c["t1"]) / 2
-    a = max(0.0, mid - pol.excerpt_s / 2)
-    b = min(duration or a + pol.excerpt_s, a + pol.excerpt_s)
-    return [round(max(0.0, b - pol.excerpt_s), 3), round(b, 3)]
+    return excerpt_at(c["t0"], c["t1"], pol.excerpt_s, duration)
 
 
-def techniques(c: Candidate) -> list[str]:
+def techniques(c: Candidate, pol: Policy) -> list[str]:
+    """The techniques offered for a candidate, in the policy's order: those that can be rendered for it (a repeat
+    needs its distance, a splice its donor; every other one only the stems around the word)."""
     loc = c.get("locate")
-    out = ["mute"]
-    if loc and loc["d_prev"]:
-        out.append("repeat_prev")
-    if loc and loc["d_next"]:
-        out.append("repeat_next")
-    return out
+    if not loc:
+        return ["mute"]
+    have = {"repeat_prev": bool(loc["d_prev"]), "repeat_next": bool(loc["d_next"]), "donor": bool(loc.get("donor"))}
+    return [t for t in pol.technique_order if have.get(t, True)] or ["mute"]
 
 
 def default_technique(c: Candidate, pol: Policy) -> str:
-    """Mute first; when the vocal share is at or over substitute_default_above, still offer mute but pick the first
-    repeat technique (in the policy's order) that has a donor."""
-    can = techniques(c)
-    order = [t for t in pol.technique_order if t in can] or ["mute"]
+    """The owner's table, by the vocal's share of the energy inside the window: under mute_safe_vocal_share mute is
+    safe (the instrumental covers the gap); otherwise the first replacement offered (repeat previous, the strong
+    default; then a donor splice, for when the bar before is silent or carries a listed word itself; then repeat
+    next); with none, mute while the share is under substitute_default_above, and over it never mute: the first other
+    technique in the policy's order (vocal reverse, which keeps the energy). An unknown share is not low."""
+    can = c.get("techniques") or techniques(c, pol)
     loc = c.get("locate")
     share = loc["vocal_share"] if loc else None
-    if share is not None and share >= pol.substitute_default_above:
-        return next((t for t in order if t != "mute"), "mute")
-    return order[0]
+    low = share is not None and share < pol.mute_safe_vocal_share
+    if low and "mute" in can:
+        return "mute"
+    sub = next((t for t in can if t in SUBSTITUTES), None)
+    if sub:
+        return sub
+    if "mute" in can and (share is None or share < pol.substitute_default_above):
+        return "mute"
+    return next((t for t in can if t != "mute"), can[0])
+
+
+def heard_probes(c: Candidate, probes: list[Probe], pol: Policy) -> None:
+    """S7, once the probes are made: a replacement whose source turned out silent (quieter than the word's vocal by
+    more than max_gain_db: nothing is sung there, so level-matching would only raise the bleed) is no longer offered,
+    nor its probes; then the default pick again, from what is left. An approval carried over from an earlier scan
+    whose technique is no longer offered is cleared, so the word is listened to again."""
+    silent = {p["tech"] for p in probes if p.get("donor_db", 0.0) < -pol.max_gain_db}
+    if "donor" in silent:
+        silent.add("donor_source")
+    c["techniques"] = [t for t in c.get("techniques", []) if t not in silent] or ["mute"]
+    c["probes"] = [p for p in probes if p["tech"] not in silent]
+    c["technique"] = default_technique(c, pol)
+    d = c.get("decision")
+    if d and d["action"] == "approve" and d["technique"] not in c["techniques"]:
+        c["decision"] = None
 
 
 def auto_approve(c: Candidate, pol: Policy) -> Auto:
