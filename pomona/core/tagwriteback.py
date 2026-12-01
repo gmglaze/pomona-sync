@@ -19,13 +19,17 @@ undoes them.
 
 import datetime
 import hashlib
+import io
 import json
 import logging
 import re
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import NotRequired, TypedDict, cast
+
+from mutagen import MutagenError
+from mutagen.id3 import ID3
 
 from . import fsutil, trackfiles
 from .models import Log, ManifestEntry, RestoreResult, TagBackupEntry, WriteBackResult
@@ -359,7 +363,15 @@ def sizes_before(backups_root: Path) -> dict[str, set[int]]:
     backups under backups_root (reports/tag_backups). A song iTunes synced is on the iPod as the file was then: the
     same bytes, though the file's size has changed since, and the iPod's database records only the size."""
     out: dict[str, set[int]] = {}
-    for p in Path(backups_root).rglob("*.tagbak"):
+    for _p, sha, size in _backups(Path(backups_root)):
+        out.setdefault(sha, set()).add(size)
+    return out
+
+
+def _backups(backups_root: Path) -> list[tuple[Path, str, int]]:
+    """Every tag backup under backups_root: (its file, the audio's SHA-256, the file's size before), headers cached."""
+    out: list[tuple[Path, str, int]] = []
+    for p in backups_root.rglob("*.tagbak"):
         try:
             st = p.stat()
         except OSError:
@@ -369,8 +381,40 @@ def sizes_before(backups_root: Path) -> dict[str, set[int]]:
             m = read_meta(p)
             seen = _metas[p] = (st.st_mtime_ns, st.st_size, m["audio_sha256"], m["size"]) if m else None
         if seen:
-            out.setdefault(seen[2], set()).add(seen[3])
+            out.append((p, seen[2], seen[3]))
     return out
+
+
+_names: dict[Path, tuple[int, tuple[str, str | None] | None]] = {}  # backup -> (mtime_ns, (album, album artist))
+
+
+def albums_before(backups_root: Path, shas: Iterable[str]) -> set[tuple[str, str | None]]:
+    """(album, album artist) each of these songs (by audio SHA-256) had in its tags before a write-back, from the old
+    tags its backups under backups_root keep: the names an album had before it was renamed."""
+    want, out = set(shas), set()
+    for p, sha, _size in _backups(Path(backups_root)) if want else []:
+        if sha not in want:
+            continue
+        try:
+            mtime = p.stat().st_mtime_ns
+            seen = _names.get(p)
+            if seen is None or seen[0] != mtime:
+                head = read_backup(p.read_bytes())[1]
+                t = ID3(io.BytesIO(head)) if head else None
+                album = _text(t, "TALB")
+                seen = _names[p] = (mtime, (album, _text(t, "TPE2")) if album else None)
+        except (OSError, ValueError, MutagenError) as e:
+            log.debug("tag backup %s: old tags not read: %s: %s", p, type(e).__name__, e)
+            continue
+        if seen[1]:
+            out.add(seen[1])
+    return out
+
+
+def _text(t: ID3 | None, frame: str) -> str | None:
+    f = t.get(frame) if t is not None else None
+    v = str(f.text[0]).strip() if f is not None and f.text else ""
+    return v or None
 
 
 # ---- restore ---------------------------------------------------------------------------------------------------

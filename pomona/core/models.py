@@ -264,6 +264,13 @@ class PlanAction(TypedDict):
     reasons: list[str]
 
 
+class RenamedFrom(TypedDict):
+    """syncplan.renamed_album: the name an album folder's album has on the iPod, from before it was renamed."""
+
+    album: str
+    album_artist: str | None
+
+
 class AlbumPlan(TypedDict):
     """syncplan.plan_album: the plan for one album folder against the iPod's copy of the album."""
 
@@ -274,6 +281,7 @@ class AlbumPlan(TypedDict):
     counts: dict[str, int]  # action -> how many
     ipod_tracks: NotRequired[int]
     partial: NotRequired[int]  # a selection: how many songs it has (jobs.album.plan_against)
+    renamed_from: NotRequired[RenamedFrom]  # the album is on the iPod under this older name (syncplan.renamed_album)
 
 
 class Concern(TypedDict):

@@ -400,12 +400,13 @@ function openSheet(r) {
   const changes = r.tracks.filter(t => t.changes.length);
   $("#sheet").innerHTML = `
     <div class="sh-top">${r.cover ? `<div class="cover"><img src="${r.cover}"></div>` : coverHtml(null, r.album)}
-      <div style="min-width:0"><div class="kick" style="color:var(--amber);font-size:11.5px;letter-spacing:.12em;font-weight:700">${isNew ? "NEW ON THE IPOD" : "ALREADY ON THE IPOD"}</div>
+      <div style="min-width:0"><div class="kick" style="color:var(--amber);font-size:11.5px;letter-spacing:.12em;font-weight:700">${isNew ? "NEW ON THE IPOD" : p.renamed_from ? "ON THE IPOD UNDER AN OLD NAME" : "ALREADY ON THE IPOD"}</div>
         <h2>${esc(r.album)}</h2><div class="by">${esc(r.album_artist)} · ${esc(r.genre || "")} ${r.year && r.year !== "mixed" ? "· " + esc(r.year) : ""}</div>
         <div class="sum">${chips}</div><div class="dim small" style="margin-top:6px;word-break:break-all">${part ? `${r.files.length} selected song${r.files.length > 1 ? "s" : ""} from ` : ""}${esc(r.folder)}</div></div></div>
     <div class="sh-body">
       ${(r.concerns || []).length ? `<div class="note amber"><b>Worth a look before sending:</b><ul class="why-list">${r.concerns.map(c => `<li>${esc(c.reason)}</li>`).join("")}</ul></div>` : ""}
       ${typeof fxBlock === "function" ? fxBlock(r) : ""}
+      ${p.renamed_from ? `<div class="note">On the iPod as ${esc(p.renamed_from.album)}. Sending renames it there, keeping dates and plays.</div>` : ""}
       ${!isNew && p.split_on_ipod ? `<div class="note amber">This album is split into several albums on the iPod (an old iTunes first pass). Sending rebuilds it as one album in one go, keeping dates and plays.</div>` : ""}
       ${(checks.flags || []).map(f => `<div class="note amber">${esc(f)}</div>`).join("")}
       ${(checks.notes || []).map(f => `<div class="note">${esc(f)}</div>`).join("")}
@@ -481,9 +482,9 @@ function confirmReplace(id, file) {
    with what it changed. */
 ICONS.inbox = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 13h4l1.5 3h5L16 13h4"/><path d="M5 5h14l1 8v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-5l1-8z"/><path d="M12 6v6m-2.5-2.5L12 12l2.5-2.5"/></svg>';
 const IMP = {list: [], open: new Set(), detail: new Map(), fetched: 0, attention: null, busy: false};
-const IMP_LABEL = {waiting: "Waiting for the iPod", running: "Importing", added: "Added", updated: "Updated", same: "No changes",
+const IMP_LABEL = {waiting: "Waiting for the iPod", running: "Importing", added: "Added", updated: "Updated", renamed: "Renamed", same: "No changes",
                    review: "Needs you", failed: "Failed", check: "Check", cancelled: "Cancelled"};
-const IMP_CHIP = {added: "green", updated: "teal", running: "teal", waiting: "amber", review: "amber", check: "amber", failed: "red"};
+const IMP_CHIP = {added: "green", updated: "teal", renamed: "teal", running: "teal", waiting: "amber", review: "amber", check: "amber", failed: "red"};
 const IMP_COUNTS = [["add", "added", "green"], ["update", "updated", "teal"], ["replace", "replaced", "amber"], ["remove", "removed", "red"], ["same", "same", ""]];
 const IMP_TODO = {add: "to add", update: "to fix", replace: "to replace", remove: "to remove", same: "same"};  // not sent (yet)
 const IMP_ACT = {add: "Add", replace: "Replace", update: "Fix tags", remove: "Remove", keep: "Not in folder", same: "Unchanged"};
@@ -543,6 +544,7 @@ function importOutcome(what, r) {
   const did = IMP_COUNTS.filter(([k]) => k !== "same" && c[k]).map(([k, w]) => `${c[k]} ${w}`).join(", ");
   if (!r.ops) return same ? `${what}: all ${plural(same, "song")} checked against the iPod and already match the folder. Nothing to change.`
                           : `${what}: checked against the iPod, which already matches the folder. Nothing to change.`;
+  if (r.plan && r.plan.renamed_from) return `${what} is renamed on the iPod, from ${r.plan.renamed_from.album}${c.add ? ` (${plural(c.add, "song")} added)` : ""}.`;
   if (r.plan && r.plan.mode === "new") return `${what} is on the iPod${c.add ? ` (${plural(c.add, "song")})` : ""}.`;
   return `${what} is updated on the iPod${did ? `: ${did}` : ""}${did && same ? `; ${same} unchanged` : ""}.`;
 }
@@ -562,7 +564,7 @@ function impRow(e) {
   const counts = e.outcome === "failed" ? "" : IMP_COUNTS.filter(([k]) => e.counts[k]).map(([k, w, c]) => todo
     ? `<span class="chip">${e.counts[k]} ${IMP_TODO[k]}</span>` : `<span class="chip ${c}">${e.counts[k]} ${w}</span>`).join("");
   const many = ((S.status || {}).devices || []).length > 1;  // with several iPods, which one it went to
-  const sub = [e.album_artist, e.files ? `${plural(e.files.length, "song")} from ${(e.folder || "").split(/[\\/]/).pop()}` : (e.album ? "" : e.folder), many && e.ipod_name ? `to ${e.ipod_name}` : ""].filter(Boolean).map(esc).join(" · ");
+  const sub = [e.album_artist, e.renamed_from ? `renamed from ${e.renamed_from}` : "", e.files ? `${plural(e.files.length, "song")} from ${(e.folder || "").split(/[\\/]/).pop()}` : (e.album ? "" : e.folder), many && e.ipod_name ? `to ${e.ipod_name}` : ""].filter(Boolean).map(esc).join(" · ");
   const open = IMP.open.has(e.uid);
   return `<div class="imp-row${e.attention ? " att" : ""}${open ? " open" : ""}" data-uid="${esc(e.uid)}">
     <div class="hd">${impCover(e)}<div class="what"><b>${esc(impWhat(e))}</b><small>${sub}</small></div>

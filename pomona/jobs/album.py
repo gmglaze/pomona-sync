@@ -8,7 +8,7 @@ import functools
 import logging
 import shutil
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
 
@@ -51,6 +51,7 @@ class Prepared:
     names: dict[str, str]  # cleaned file name -> source file name
     sizes: dict[str, set[int]]  # cleaned copy path -> its size and the source file's
     files: TrackFiles  # the album's MP3s, each read once (the cleaned copies are in memory for the plan and upload)
+    names_before: set[tuple[str, str | None]] = field(default_factory=set)  # (album, album artist) before write-backs
 
 
 def selection(job: Job, src: Path, store: TrackFiles | None = None) -> Path:
@@ -111,15 +112,22 @@ def check(
     found = plan.read_album_folder(work, files)
     names = {t["out_file"]: t["file"] for t in rep["tracks"]}
     sizes: dict[str, set[int]] = {}
-    before = tagwriteback.sizes_before(config.REPORTS / "tag_backups")  # sizes from before earlier write-backs
+    backups = config.REPORTS / "tag_backups"
+    before = tagwriteback.sizes_before(backups)  # sizes from before earlier write-backs
     rows: list[SendTrack] = []
+    shas: list[str] = []
     for r in found:
         p = Path(r["path"])
         sizes[r["path"]] = {files.size(p), (src / names.get(p.name, p.name)).stat().st_size}
         if before:
-            sizes[r["path"]] |= before.get(tagwriteback.audio_sha(files.data(p)), set())
+            shas.append(sha := tagwriteback.audio_sha(files.data(p)))
+            sizes[r["path"]] |= before.get(sha, set())
         rows.append({**r, "has_cover": bool(files.cover(p))})
-    return Prepared(src, work, bool(job.params.get("files")), rules, opts, checks, rep, rows, names, sizes, files)
+    partial = bool(job.params.get("files"))
+    out = Prepared(src, work, partial, rules, opts, checks, rep, rows, names, sizes, files)
+    if shas and not partial:  # the album names these songs had before: where to look first for a renamed album
+        out.names_before = tagwriteback.albums_before(backups, shas)
+    return out
 
 
 def policy_lookup(folder: Path) -> albumcheck.PolicyLookup:
@@ -134,12 +142,22 @@ def plan_against(
     job: Job, prep: Prepared, dbdir: Path | None, remove_missing: bool = False
 ) -> tuple[list[IpodRow], AlbumPlan]:
     """The album against the iPod's copy of it in dbdir (None: no copy, so a new album): its tracks there and the
-    plan. A selection never removes the songs it leaves out, and can't rebuild an album split on the iPod."""
+    plan. A selection never removes the songs it leaves out, and can't rebuild an album split on the iPod. A whole
+    folder whose album the iPod doesn't have by name may be on it under an older name (syncplan.renamed_album):
+    the plan is then that album's, with renamed_from."""
     if prep.partial:
         remove_missing = False
     rep, rows = prep.rep, prep.rows
     ip_rows: list[IpodRow] = syncplan.ipod_album(dbdir, rep["album"], rep["album_artist"]) if dbdir else []
-    pl = syncplan.plan_album(rows, prep.sizes, ip_rows, remove_missing=remove_missing)
+    renamed = None
+    if (
+        dbdir
+        and not ip_rows
+        and not prep.partial
+        and (found := syncplan.renamed_album(dbdir, rows, prep.sizes, prep.names_before))
+    ):
+        ip_rows, renamed = found
+    pl = syncplan.plan_album(rows, prep.sizes, ip_rows, remove_missing=remove_missing, renamed_from=renamed)
     job.tracks = len(rows) + sum(1 for a in pl["actions"] if a["action"] == "remove")
     if prep.partial:
         if pl["mode"] == "update" and not pl["album_id"]:

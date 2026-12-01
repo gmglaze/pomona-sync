@@ -16,13 +16,13 @@ and for each iPod track whose number is not in the folder:
 
 import json
 import shutil
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import TypedDict, cast
 
 from .core import plan
 from .core.catalog import title_key
-from .core.models import AlbumPlan, FolderTrack, IpodRow, PlanAction, SendTrack
+from .core.models import AlbumPlan, FolderTrack, IpodRow, PlanAction, RenamedFrom, SendTrack
 from .core.tagclean import title_marker
 
 META = (
@@ -39,12 +39,21 @@ def ipod_album(dbdir: Path, album: str, album_artist: str | None) -> list[IpodRo
     """Tracks of the album on the iPod (exact name, then case-insensitive), with their audio format."""
     rows = plan.find_items(dbdir, album=album, album_artist=album_artist)
     if not rows:
-        rows = [
-            t
-            for t in plan.find_items(dbdir, album=None)
-            if (t["album"] or "").casefold() == album.casefold()
-            and (t["album_artist"] or "").casefold() == (album_artist or "").casefold()
-        ]
+        rows = [t for t in plan.find_items(dbdir, album=None) if _album_key(t) == _key(album, album_artist)]
+    return _with_format(dbdir, rows)
+
+
+def _key(album: str | None, album_artist: str | None) -> tuple[str, str]:
+    return (album or "").casefold(), (album_artist or "").casefold()
+
+
+def _album_key(t: IpodRow) -> tuple[str, str]:
+    return _key(t["album"], t["album_artist"])
+
+
+def _with_format(dbdir: Path, rows: list[IpodRow]) -> list[IpodRow]:
+    """rows with their audio format (bit rate, sample rate) and the tags the plan compares (genre, year, bpm,
+    content rating), from the iPod's database in dbdir."""
     if rows:
         pids = json.dumps([int(r["item_pid"]) for r in rows])  # one bound parameter, read back with json_each
         c, tmp = plan.open_copy(dbdir)
@@ -73,6 +82,61 @@ def ipod_album(dbdir: Path, album: str, album_artist: str | None) -> list[IpodRo
             r["bit_rate"], r["sample_rate"] = fmt.get(r["item_pid"], (None, None))
             r["genre"], r["year"], r["bpm"], r["content_rating"] = extra.get(r["item_pid"], (None, None, None, 0))
     return rows
+
+
+def renamed_album(
+    dbdir: Path,
+    cleaned: Sequence[SendTrack],
+    sizes: Mapping[str, set[int]],
+    names_before: Iterable[tuple[str, str | None]] = (),
+) -> tuple[list[IpodRow], RenamedFrom] | None:
+    """The album a folder is on the iPod as under an older name, for a folder whose name the iPod doesn't have: its
+    tracks there and the old name, or None. An album on the iPod is this one renamed when EVERY song of the folder
+    pairs with one of its tracks by the song itself (the same title and audio, or the same title and bytes:
+    RENAMED_RULES), those pairs are at least half of its tracks, and they are two or more (or the
+    album there is one song). The names the songs had before earlier write-backs (tagwriteback.albums_before) win
+    over any other album that fits; two that fit as well as each other: neither (the folder is a new album). A
+    wrong match would move songs out of another album, so a file size alone is never enough."""
+    if not cleaned:
+        return None
+    here = _key(cleaned[0]["album"], cleaned[0]["album_artist"])
+    everything = plan.find_items(dbdir, album=None)
+    groups: dict[tuple[str, str], list[IpodRow]] = {}
+    for t in everything:
+        groups.setdefault(_album_key(t), []).append(t)
+    groups.pop(here, None)
+    before = {_key(a, aa) for a, aa in names_before} - {here}
+    # a quick look without the bit rates first: each folder song has a track with its title and length, or its bytes
+    maybe = [
+        k
+        for k, rows in groups.items()
+        if all(any(_close(t, x) or _pairable("named_bytes", t, x, sizes) for x in rows) for t in cleaned)
+    ]
+    _with_format(dbdir, [x for k in maybe for x in groups[k]])  # the bit rates, in one read
+    best: list[tuple[int, int, tuple[str, str]]] = []
+    for k in maybe:
+        pairs = _pairs(cleaned, sizes, groups[k], RENAMED_RULES[:2])
+        n = len(groups[k])
+        if len(pairs) == len(cleaned) and 2 * len(pairs) >= n and (len(pairs) >= 2 or n == 1):
+            best.append((int(k in before), len(pairs) - n, k))  # an old name first, then fewest left over
+    if not best:
+        return None
+    best.sort(reverse=True)
+    if len(best) > 1 and best[0][:2] == best[1][:2]:
+        return None
+    rows = groups[best[0][2]]
+    return rows, {"album": rows[0]["album"] or "", "album_artist": rows[0]["album_artist"]}
+
+
+# Pairing an album found under another name: the audio first, as a title, length and bit rate that agree across two
+# albums say more than a file size that does (silent test songs of one length differ only in their tags' sizes); a
+# file size then counts only under the same title.
+RENAMED_RULES = ("audio", "named_bytes", "slot")
+
+
+def _close(t: SendTrack, x: IpodRow) -> bool:
+    """The same title and length (within 60 ms): the audio rule without the bit rate."""
+    return title_key(x["title"]) == title_key(t["title"]) and abs((x["total_time_ms"] or 0) - t["total_time_ms"]) <= 60
 
 
 def _norm(v: object) -> str | None:
@@ -114,12 +178,17 @@ def _is_clean(title: str | None, rating: int | None = 0) -> bool:
 
 
 def plan_album(
-    cleaned: Sequence[SendTrack], sizes: Mapping[str, set[int]], ipod: Sequence[IpodRow], remove_missing: bool = False
+    cleaned: Sequence[SendTrack],
+    sizes: Mapping[str, set[int]],
+    ipod: Sequence[IpodRow],
+    remove_missing: bool = False,
+    renamed_from: RenamedFrom | None = None,
 ) -> AlbumPlan:
     """cleaned: plan.read_album_folder() rows of the cleaned copies (+ "has_cover");
     sizes: cleaned path -> set of byte sizes that count as identical (cleaned copy, source file, and the source's
     sizes before earlier write-backs, from the tag backups: tagwriteback.sizes_before);
-    ipod: ipod_album() rows."""
+    ipod: ipod_album() rows, or renamed_album()'s with renamed_from, the album's old name there: every song paired
+    with a track of it is then an update (its album name), whatever else changed."""
     if not ipod:
         return {
             "mode": "new",
@@ -131,11 +200,14 @@ def plan_album(
             "counts": {"add": len(cleaned)},
         }
     album_ids = {t["album_pid"] for t in ipod}
-    pairs = _pairs(cleaned, sizes, ipod)
+    # a renamed album pairs as renamed_album found it: the audio first
+    pairs = _pairs(cleaned, sizes, ipod, RENAMED_RULES if renamed_from else ("bytes", "audio", "slot"))
     actions = [_track_action(t, pairs.get(t["path"]), sizes) for t in sorted(cleaned, key=_slot)]
+    if renamed_from:
+        _renamed(actions, renamed_from, cleaned)
     actions += _leftover_actions(ipod, pairs, cleaned, remove_missing)
     split = len(album_ids) > 1
-    return {
+    out: AlbumPlan = {
         "mode": "update",
         "album_id": None if split else next(iter(album_ids)),
         "split_on_ipod": split,
@@ -143,6 +215,22 @@ def plan_album(
         "counts": _counts(actions),
         "ipod_tracks": len(ipod),
     }
+    if renamed_from:
+        out["renamed_from"] = renamed_from
+    return out
+
+
+def _renamed(actions: list[PlanAction], old: RenamedFrom, cleaned: Sequence[SendTrack]) -> None:
+    """The actions on the songs of an album renamed since the iPod got it: each paired song takes the new name."""
+    new = cleaned[0]["album"] if cleaned else None
+    why = f"album renamed from {old['album']!r}"
+    for a in actions:
+        if "ipod_id" not in a:
+            continue
+        if a["action"] in ("same", "update"):
+            a["action"] = "update"
+            a["fields"] = {**(a.get("fields") or {}), "album": new}
+        a["reasons"] = [why, *a["reasons"]]
 
 
 def _slot(t: FolderTrack) -> int:
@@ -169,18 +257,25 @@ def _same_audio(t: FolderTrack, x: IpodRow) -> bool:
 def _pairable(rule: str, t: SendTrack, x: IpodRow, sizes: Mapping[str, set[int]]) -> bool:
     if rule == "bytes":  # one of the sizes that count as these bytes
         return x["file_size"] in sizes.get(t["path"], set())
+    if rule == "named_bytes":  # those bytes under the same title (an iTunes copy's length can be seconds off)
+        return _pairable("bytes", t, x, sizes) and title_key(x["title"]) == title_key(t["title"])
     if rule == "audio":  # the same title and the same audio
         return title_key(x["title"]) == title_key(t["title"]) and _same_audio(t, x)
     return x["track"] == t["track"]  # "slot": the same track number
 
 
-def _pairs(cleaned: Sequence[SendTrack], sizes: Mapping[str, set[int]], ipod: Sequence[IpodRow]) -> dict[str, IpodRow]:
+def _pairs(
+    cleaned: Sequence[SendTrack],
+    sizes: Mapping[str, set[int]],
+    ipod: Sequence[IpodRow],
+    rules: Sequence[str] = ("bytes", "audio", "slot"),
+) -> dict[str, IpodRow]:
     """local path -> the iPod row it replaces or updates. Each rule pairs what the one before left, in track order:
     1. the exact bytes, wherever they are numbered; 2. the same audio by title and length; 3. the same slot.
     Among several candidates, one in the same slot wins, then the closest length."""
     free = {t["sync_id"]: t for t in ipod}
     pairs: dict[str, IpodRow] = {}
-    for rule in ("bytes", "audio", "slot"):
+    for rule in rules:
         for t in sorted(cleaned, key=_slot):
             if t["path"] in pairs:
                 continue

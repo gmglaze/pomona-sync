@@ -30,6 +30,8 @@ def run(manager: Manager, job: Job) -> dict[str, object]:
     result = album.review(job, prep, pl, src, dbdir.name if dbdir else None, found)
     shutil.rmtree(work, ignore_errors=True)
     verb = {"new": "new album", "update": "already on the iPod"}[pl["mode"]]
+    if old := pl.get("renamed_from"):
+        verb = f"renamed from '{old['album']}' on the iPod"
     rep = prep.rep
     job.say(f"'{rep['album']}' by {rep['album_artist']}: {len(prep.rows)} tracks, {verb}; plan {pl['counts']}")
     job.verdict = "READY"

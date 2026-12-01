@@ -52,7 +52,8 @@ class Entry(TypedDict):
     auto: bool  # an import nobody reviewed first
     state: str
     verdict: str | None
-    outcome: str  # waiting, running, added, updated, same, review, failed, check, cancelled
+    outcome: str  # waiting, running, added, updated, renamed, same, review, failed, check, cancelled
+    renamed_from: str | None  # the album's old name on the iPod, for an album renamed since it was sent
     counts: dict[str, int]
     reasons: list[str]  # why it needs the owner (or needed them)
     dismissed: float | None
@@ -88,7 +89,10 @@ def outcome(view: Mapping[str, Any]) -> str:
         return "check"
     if not result.get("ops"):
         return "same"
-    return "added" if _plan(result).get("mode") == "new" else "updated"
+    pl = _plan(result)
+    if pl.get("renamed_from"):
+        return "renamed"
+    return "added" if pl.get("mode") == "new" else "updated"
 
 
 def summary(uid: str, view: Mapping[str, Any], job_id: int | None = None) -> Entry:
@@ -111,6 +115,7 @@ def summary(uid: str, view: Mapping[str, Any], job_id: int | None = None) -> Ent
         "verdict": view.get("verdict"),
         "outcome": out,
         "counts": {k: int(counts[k]) for k in COUNTED if counts.get(k)},
+        "renamed_from": (_plan(result).get("renamed_from") or {}).get("album"),
         "reasons": [c["reason"] for c in concerns.of_job(view)] if out in NEEDS_OWNER else [],
         "dismissed": view.get("dismissed"),
         "filed": result.get("filed") if isinstance(result.get("filed"), dict) else None,

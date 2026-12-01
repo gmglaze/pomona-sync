@@ -23,11 +23,13 @@ from ...core.atcsync import SyncError
 from ...core.models import (
     AlbumPlan,
     Asset,
+    Carry,
     Concern,
     IpodDb,
     IpodRow,
     Operation,
     PlanAction,
+    RenamedFrom,
     SendTrack,
     WriteBackResult,
 )
@@ -93,7 +95,7 @@ class Send(DeviceJob):
         if job.params.get("auto") is True and (found := concerns.concerns(pl, self.prep.checks, self.prep.partial)):
             return self._stop_for_review(ip, found)
         self.rebuild = not pl.get("partial") and (
-            bool(job.params.get("rebuild")) or (pl["mode"] == "update" and not pl["album_id"])
+            bool(job.params.get("rebuild")) or (pl["mode"] == "update" and not pl["album_id"]) or "renamed_from" in pl
         )
         self.alloc = plan.art_id_allocator(ip.db, ip.artdb_next, state_file=store.dirs(ip.serial).state)
         self.by_path = {r["path"]: r for r in self.prep.rows}
@@ -146,8 +148,11 @@ class Send(DeviceJob):
 
     def _plan_album(self, db: IpodDb, ops: list[Operation], assets: dict[str, Asset]) -> None:
         """The whole album, as a new one: either it isn't on the iPod yet, or it is rebuilt there as one album."""
-        rep, ip_rows, carry = self._prepared().rep, self.ip_rows, {}
-        if self.rebuild:
+        rep, ip_rows = self._prepared().rep, self.ip_rows
+        carry: dict[str, Carry] = {}
+        if self.rebuild and (old := self.pl.get("renamed_from")):
+            self._plan_rename(db, old, ops, carry)
+        elif self.rebuild:
             self.say(
                 f"rebuilding '{rep['album']}' as ONE album ({len(ip_rows)} tracks on the iPod"
                 + (", currently split" if not self.pl["album_id"] else "")
@@ -169,6 +174,22 @@ class Send(DeviceJob):
         )
         ops += ins[1:]
         assets.update(a2)
+
+    def _plan_rename(self, db: IpodDb, old: RenamedFrom, ops: list[Operation], carry: dict[str, Carry]) -> None:
+        """An album renamed since the iPod got it: its songs there go, and come back under the new name, each keeping
+        the date it was added and its plays (the iPod takes no new album name in place). Only the songs the folder
+        has go, and those the plan removes; any other song of the old album stays as it is."""
+        acts, by_id = self.pl["actions"], {t["sync_id"]: t for t in self.ip_rows}
+        paired = [a for a in acts if "ipod_id" in a and "path" in a]
+        gone = [by_id[a["ipod_id"]] for a in acts if "ipod_id" in a and a["action"] != "keep"]
+        self.say(
+            f"renaming '{old['album']}' to '{self._prepared().rep['album']}' on the iPod ({len(paired)} songs); "
+            "dates added and plays are kept"
+        )
+        for a in paired:
+            carry[a["path"]] = jobs._carry(by_id[a["ipod_id"]])
+        ops += plan.plan_deletes(db, gone)[1:]
+        self.expect_gone = {t["sync_id"] for t in gone}
 
     def _plan_changes(self, db: IpodDb, ops: list[Operation], assets: dict[str, Asset]) -> None:
         """The changes to the album already on the iPod: deletes, new and replaced songs, then in-place updates."""
