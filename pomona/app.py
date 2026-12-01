@@ -171,6 +171,7 @@ def run(paths=None, fake=False, port=0):
     window.events.closing += _close_guard(app, window)
     window.events.shown += _icon_setter(app)
     window.events.shown += _place_keeper(app, where)
+    window.events.shown += _display_watcher(app)
     webview.start(
         _drop_binder(app, DOMEventHandler), window, private_mode=False, storage_path=str(config.DATA / "webview")
     )
@@ -292,6 +293,21 @@ def _place_keeper(app, where: _Where):
             log.warning("window position not checked: %s", e)
 
     return keep
+
+
+def _display_watcher(app):
+    """The window's shown handler: from now on, whenever the monitors change (a laptop taken off its dock), the
+    window is brought back onto one that is there (winplace.DisplayWatch, winplace.keep_on_screen). Started once
+    shown, as only then is the process DPI-aware, so the monitors are read in the same pixels as the window."""
+
+    def keep() -> bool:  # by the handle found once shown, or found now if that failed
+        return winplace.keep_on_screen(getattr(app, "hwnd", None) or _own_window("Pomona"))
+
+    def watch():
+        if getattr(app, "display_watch", None) is None:
+            app.display_watch = winplace.DisplayWatch(winplace.layout, keep).start()
+
+    return watch
 
 
 def _drop_binder(app, DOMEventHandler):

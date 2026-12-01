@@ -84,7 +84,10 @@ def desktop(monkeypatch):
     exits = []
     monkeypatch.setattr(appmod.os, "_exit", exits.append)
     started["exits"] = exits
-    return started
+    yield started
+    watch = getattr(started.get("app"), "display_watch", None)
+    if watch is not None:  # the run's monitor watch (a daemon thread) stops with the test
+        watch.stop.set()
 
 
 def test_window_starts_and_closes(desktop):
@@ -193,3 +196,33 @@ def test_a_failure_to_place_the_window_never_stops_it_opening(desktop, monkeypat
     assert desktop["closing_ok"] and desktop["exits"] == [0]
     assert any("not placed" in r.message for r in caplog.records)
     assert any("not checked" in r.message for r in caplog.records)
+
+
+def test_once_shown_a_change_of_monitors_brings_the_window_back_on_screen(desktop, monkeypatch):
+    """1 Dec 2026: a laptop taken off its dock left the window on a monitor that was gone.
+    Once the window is shown one monitor watch starts, and a change brings the window back by its handle."""
+    from pomona import winplace
+
+    started, kept = [], []
+
+    class Watch:
+        def __init__(self, layout, on_change, every=2.0):
+            self.layout, self.on_change, self.stop = layout, on_change, types.SimpleNamespace(set=lambda: None)
+
+        def start(self):
+            started.append(self)
+            return self
+
+    monkeypatch.setattr(winplace, "DisplayWatch", Watch)
+    monkeypatch.setattr(winplace, "keep_on_screen", lambda hwnd: kept.append(hwnd) or True)
+    monkeypatch.setattr(appmod, "_own_window", lambda title: 4242)
+    appmod.run([], fake=True, port=0)
+    [watch] = started
+    app = desktop["app"]
+    assert watch.layout is winplace.layout and app.display_watch is watch
+    appmod._display_watcher(app)()  # shown again: still the one watch
+    assert started == [watch]
+    watch.on_change()  # no handle was found as it was shown (off Windows here): looked for now
+    app.hwnd = 77
+    watch.on_change()  # the handle found once shown
+    assert kept == [4242, 77]
