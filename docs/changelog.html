@@ -173,6 +173,7 @@ ul.entries>li{margin:7px 0}
 <h2>On this page</h2>
 <ol>
 <li><a href="#unreleased">Unreleased</a></li>
+<li><a href="#v1.8.0">1.8.0 (1 Dec 2026)</a></li>
 <li><a href="#v1.7.0">1.7.0 (1 Dec 2026)</a></li>
 <li><a href="#v1.6.0">1.6.0 (30 Nov 2026)</a></li>
 <li><a href="#v1.5.0">1.5.0 (30 Nov 2026)</a></li>
@@ -188,8 +189,19 @@ ul.entries>li{margin:7px 0}
 <h2 id="unreleased">Unreleased</h2>
 <ul class="entries" id="unreleased-list">
 </ul>
+<h2 id="v1.8.0">1.8.0 (1 Dec 2026)</h2>
+<p>On staging as 1.8.0-rc.1 (1 Dec 2026). 1.5.0 to 1.7.0 were not released by themselves; this release carries them.</p>
+<ul class="entries">
+<li><b>Settings in groups.</b> Settings has a list on the left (General, Appearance, iPods, Import and filing, Explicit content, Updates, Automation, Plugins, About) and shows one group at a time; other views can open a group directly.</li>
+<li><b>Plugins.</b> Features only some people want come as plugins, each off until switched on in Settings, Plugins. A plugin can watch a folder, claim what is dropped, run its own jobs (with Activity and History like any other), and treat its own albums its own way. What a plugin finds becomes a plan, listing every copy, rename, tag change and send, that waits for <b>Go</b> unless its hands-off switch is on; some plans (bulk clean-ups, archive catch-ups) only ever start on your Go.</li>
+<li><b>Plugins from a folder.</b> Settings, Plugins, Add a plugin folder loads a plugin kept outside Pomona, after you <b>Trust</b> exactly the files it is made of. If any of them changes, it is not loaded until you trust it again. A plugin that fails is switched off for that run and Pomona carries on.</li>
+<li><b>Zips.</b> Drop one or several .zip files and they are unpacked into the incoming folder and imported like folders; the zips are kept. A zip with no album in it is skipped with a note.</li>
+<li><b>Drops of many things.</b> Folders, songs and zips can be dropped together; a folder of album folders imports each album; a folder whose name has a dot is no longer taken for a file; the window says what it skipped.</li>
+<li><b>Renamed albums.</b> An album whose name changed in its tags (a symbol dropped, a spelling fixed) is renamed on the iPod when it is sent again, keeping its plays and dates, instead of appearing twice. The review and History say "renamed from".</li>
+<li><b>Tempo.</b> A missing BPM can be filled from the music itself (for the kinds of album that use it); the value shows in the review before anything is written, and a BPM already set is never changed.</li>
+</ul>
 <h2 id="v1.7.0">1.7.0 (1 Dec 2026)</h2>
-<p>On staging as 1.7.0-rc.1 (1 Dec 2026). 1.6.0 was not released by itself; this release carries it (and 1.5.0).</p>
+<p>On staging as 1.7.0-rc.1 (1 Dec 2026). 1.6.0 was not released by itself; this release carries it (and 1.5.0). Not released by itself either: its code is in 1.8.0.</p>
 <ul class="entries">
 <li><b>Songs that may be explicit, from the review.</b> When an import stops because songs may be explicit, the review (and the import in History) lists those songs with where each stands: not scanned, scanning, waiting for a listen, nothing to clean, not explicit, clean version made or kept explicit. <b>Scan</b> checks just those songs; Open the listening queue goes to Cleanup, Explicit content. With the audio scan off or not set up, it says so and links to Settings.</li>
 <li><b>Filing waits for them.</b> While the audio scan is on, an album stays in the incoming folder until every song its send flagged is settled, and History says which are still open.</li>
