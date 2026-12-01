@@ -7,6 +7,8 @@ nothing is sent and nothing sleeps."""
 
 import os
 import urllib.error
+import urllib.parse
+from urllib.parse import urlparse
 
 import pytest
 
@@ -401,3 +403,253 @@ def test_not_found_is_raised_at_once(tmp_path, itunes, clock):
     with pytest.raises(urllib.error.HTTPError):
         catalog.get_json(catalog.API + "/lookup?id=1", tmp_path)
     assert len(http.calls) == 1
+
+
+# ---- finding an album Apple's album search misses ----------------------------------------------------------------
+
+
+def test_an_album_the_album_search_finds_asks_nothing_more(tmp_path, itunes):
+    """The fallbacks cost nothing for an album found as before: the search, the artist's albums, the songs."""
+    http = itunes("album_explicit_only.json")
+    r = catalog.lookup_album("Example Artist", "Album One", [L(1, "First Song", 200)], tmp_path)
+    assert r["ok"] and r["found_by"] == "album search"
+    assert [(urlparse(u).path, x.get("entity")) for u, x in zip(http.calls, http.queries(), strict=True)] == [
+        ("/search", "album"),
+        ("/lookup", "album"),
+        ("/lookup", "song"),
+    ]
+
+
+def test_an_album_only_a_song_search_finds(tmp_path, itunes):
+    http = itunes("album_song_search_only.json")
+    local = [L(1, "First Light", 200.3, "Some Artist"), L(2, "We'll Go", 180.2), L(3, "Light Caf (Some Remix)", 240.1)]
+    r = catalog.lookup_album("Some Artist", "Some Album (Deluxe Version)", local, tmp_path)
+    assert r["ok"] and r["found_by"] == "song search" and r["collection"]["id"] == 7001
+    # the album's own record, not the year and genre of the song that found it (2013, Pop)
+    assert (r["collection"]["year"], r["collection"]["genre"]) == ("2014", "Dance")
+    assert r["collection"]["artist"] == "Some Artist" and r["editions"] == {"explicit": True, "clean": False}
+    assert {n: t["title"] for n, t in r["tracks"].items()} == {
+        1: "First Light (feat. Guest Star)",
+        2: "We'll Go (feat. Guest Star)",
+        3: "Light Café (Some Remix)",
+    }
+    assert [x.get("term") or x.get("id") for x in http.queries()] == [
+        "Some Artist some album",  # the album search: nothing
+        "Some Album (Deluxe Version)",  # by name alone: someone else's album
+        "Some Artist some album",  # the song search
+        "701",  # the artist's albums (the single, and another artist's album, were not candidates)
+        "7001",  # the album's songs
+    ]
+    assert [x["entity"] for x in http.queries()] == ["album", "album", "song", "album", "song"]
+
+
+def test_an_album_only_the_artist_found_by_name_lists(tmp_path, itunes):
+    http = itunes("album_artist_search_only.json")
+    r = catalog.lookup_album(
+        "Some Artist", "Hidden Album", [L(1, "Some Song", 150), L(2, "Another Song", 160)], tmp_path
+    )
+    assert r["ok"] and r["found_by"] == "artist search" and r["collection"]["id"] == 8001
+    assert [(x.get("term") or x.get("id"), x["entity"]) for x in http.queries()] == [
+        ("Some Artist hidden album", "album"),
+        ("Hidden Album", "album"),
+        ("Some Artist hidden album", "song"),
+        ("Some Artist", "musicArtist"),
+        ("801", "album"),  # only the artist named exactly so, not "DJ Some Artist"
+        ("8001", "song"),
+    ]
+
+
+def test_an_album_no_route_finds_costs_four_requests(tmp_path, itunes):
+    http = itunes("album_artist_search_only.json")
+    r = catalog.lookup_album("Nobody Here", "Album Four", [L(1, "Mine", 100)], tmp_path)
+    assert r == {"ok": False, "reason": "album not found in Apple's catalogue"}
+    assert [x["entity"] for x in http.queries()] == ["album", "album", "song", "musicArtist"]
+
+
+def test_songs_name_their_album_and_its_artist():
+    s = {
+        "wrapperType": "track",
+        "collectionId": 5,
+        "collectionName": "Some Album",
+        "artistName": "Guest Act & Some Artist",
+        "artistId": 2,
+        "collectionArtistName": "Some Artist",
+        "collectionArtistId": 1,
+        "trackCount": 9,
+        "trackName": "Not Copied",
+    }
+    c = catalog._collection_of(s)
+    assert c["wrapperType"] == "collection" and (c["artistName"], c["artistId"]) == ("Some Artist", 1)
+    assert c["collectionId"] == 5 and c["trackCount"] == 9 and "trackName" not in c
+    plain = catalog._collection_of({"collectionId": 6, "artistName": "Some Artist", "artistId": 3})
+    assert (plain["artistName"], plain["artistId"]) == ("Some Artist", 3)
+
+
+def test_an_artists_album_list_is_asked_once(monkeypatch):
+    asked = []
+
+    def get_json(url, cache_dir):
+        asked.append(dict(urllib.parse.parse_qsl(urlparse(url).query))["id"])
+        return {"results": []}
+
+    monkeypatch.setattr(catalog, "get_json", get_json)
+    looked = set()
+    cands = {1: {"artistId": 7}, 2: {"artistId": 7}, 3: {}}
+    catalog._add_artist_albums(cands, "Some Artist", "cache", "us", looked, ids=[8])
+    catalog._add_artist_albums(cands, "Some Artist", "cache", "us", looked, ids=[8, 9])
+    assert sorted(asked) == ["7", "8", "9"] and looked == {7, 8, 9}  # each artist once, in no set order
+
+
+# ---- an album's tracks one by one (lookup_album_tracks) --------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "local, apple, same",
+    [
+        ("First Light", "First Light", True),
+        ("first light", "FIRST LIGHT", True),  # case
+        ("We_ll Go", "We’ll Go", True),  # noqa: RUF001 - an underscore for Apple's curly apostrophe
+        ("We'll Go", "We'll Go [feat. Guest Star]", True),  # Apple adds the credit
+        ("Light Caf (Some Remix)", "Light Café (Some Remix)", True),  # the é lost
+        ("Light Cafe (Some Remix)", "Light Café (Some Remix)", True),  # spelled plainly
+        ("Light Caf_ (Some Remix)", "Light Café (Some Remix)", True),  # a placeholder for it
+        ("Light Caf? (Some Remix)", "Light Café (Some Remix)", True),
+        ("M_tley Song", "Mötley Song", True),  # a gap where it was
+        ("Song EXPLICIT", "Song", True),  # the marker
+        ("Song (feat. Guest Star)", "Song [feat. Guest Star & Other Act]", True),  # a credited guest is there
+        ("Song (feat. Guest Star)", "Song [feat. Somebody Else]", False),  # another guest
+        ("Song (feat. Guest Star)", "Song", False),  # Apple credits nobody: taking it would drop the credit
+        ("Light Caf (Some Remix)", "Light Café", False),  # not the remix
+        ("Near Miss", "Near Misses", False),  # close is not the same
+        ("Caf", "Café Society", False),
+        ("", "Song", False),
+        ("Song", None, False),
+    ],
+)
+def test_same_title(local, apple, same):
+    assert catalog.same_title(local, apple) is same
+
+
+def test_fold_spells_lost_letters_three_ways():
+    assert catalog._fold("Light Café (Some Remix) EXPLICIT") == "light cafe some remix"
+    assert catalog._fold("Light Café", "drop") == "light caf"
+    assert catalog._fold("Mötley", "gap") == "m tley" and catalog._fold("Mötley", "drop") == "mtley"
+    assert catalog._fold("Song (feat. Guest Star)") == "song" and catalog._fold(None) == ""
+
+
+@pytest.mark.parametrize(
+    "name, apple, named",
+    [
+        ("Some Artist", "Some Artist", True),
+        ("Some Artist", "SOME ARTIST", True),
+        ("Some Artist", "Guest Act & Some Artist", True),
+        ("Some Artist", "Some Artist, Other Act & Third Act", True),
+        ("Some Artist", "Some Artist vs. Other Act", True),
+        ("Some Artist", "Some Artist x Other Act", True),
+        ("Some Artist", "Some Artist feat. Other Act", True),
+        ("Duo One & Duo Two", "Duo One & Duo Two", True),  # a name with an & in it, whole
+        ("Some Artist", "DJ Some Artist", False),
+        ("Some Artist", "Some Artistry", False),
+        ("", "Some Artist", False),
+        ("Some Artist", None, False),
+    ],
+)
+def test_artist_named(name, apple, named):
+    assert catalog._artist_named(name, apple) is named
+
+
+@pytest.mark.parametrize(
+    "title, terms",
+    [
+        ("First Light", ["first light"]),
+        ("We_ll Go", ["we ll go"]),
+        ("Light Caf (Some Remix)", ["light caf some remix", "light caf"]),
+        ("Song (feat. Guest Star) EXPLICIT", ["song"]),
+        ("Song feat. Guest Star", ["song"]),
+        ("(Intro)", ["intro"]),
+    ],
+)
+def test_search_terms(title, terms):
+    assert catalog._search_terms(title) == terms
+
+
+def S(name, album="Some Album", explicit="notExplicit", ms=200000):
+    return {"trackName": name, "collectionName": album, "trackExplicitness": explicit, "trackTimeMillis": ms}
+
+
+def test_a_sure_track_prefers_the_album_and_needs_one_name():
+    on_album = [S("Song [feat. Guest Star]"), S("Song", album="Song - Single")]
+    assert catalog._sure_track(on_album, "Some Album (Deluxe Edition)")["title"] == "Song (feat. Guest Star)"
+    elsewhere = [S("Song [feat. Guest Star]", album="Other Record"), S("Song", album="Song - Single")]
+    assert catalog._sure_track(elsewhere, "Some Album") is None  # named two ways, neither on this album
+    same = [S("Song", album="Other Record"), S("Song EXPLICIT", album="Song - Single", explicit="explicit")]
+    t = catalog._sure_track(same, "Some Album")
+    assert t["explicit"] == "explicit" and t["explicit_original"] and t["both_editions"]  # explicit and not
+    assert catalog._sure_track([], "Some Album") is None
+
+
+def test_an_albums_tracks_one_by_one(tmp_path, itunes):
+    http = itunes("tracks_one_by_one.json")
+    local = [
+        L(1, "First Light", 200.5, "Some Artist"),
+        L(2, "We_ll Go", 180.4, "Some Artist"),
+        L(3, "Light Caf (Some Remix)", 240.2, "Some Artist"),
+        L(4, "Long One", 250, "Some Artist"),  # Apple's is 50 seconds longer
+        L(5, "Two Ways", 210, "Some Artist"),  # Apple names it two ways, on two other records
+        L(6, "Near Miss", 200, "Some Artist"),  # Apple has "Near Misses"
+        L(7, "Guest Song (feat. Guest Star)", 200, "Some Artist"),  # Apple credits someone else
+        L(8, "Not By Me", 200, "Some Artist"),  # only "DJ Some Artist" has it
+    ]
+    r = catalog.lookup_album_tracks("Some Artist", "Some Album", local, tmp_path)
+    assert r["ok"] and r["mode"] == "album_tracks" and r["reason"] is None and r["unmatched"] == [4, 5, 6, 7, 8]
+    assert {n: t["title"] for n, t in r["tracks"].items()} == {
+        1: "First Light (feat. Guest Star)",
+        2: "We'll Go",
+        3: "Light Café (Some Remix)",
+    }
+    one = r["tracks"][1]  # on the album and its clean edition, and a single: the album's explicit one
+    assert one["explicit"] == "explicit" and one["explicit_original"] and one["both_editions"]
+    assert one["album"] == "Some Album" and one["duration"] == 200.0
+    assert not r["tracks"][2]["explicit_original"] and not r["tracks"][2]["both_editions"]
+    terms = [q["term"] for q in http.queries()]
+    assert terms[:4] == [
+        "Some Artist first light",
+        "Some Artist we ll go",
+        "Some Artist light caf some remix",  # nothing: the last word is a word's start only at the end
+        "Some Artist light caf",
+    ]
+    assert len(terms) == 9 and all(q["entity"] == "song" and q["limit"] == "25" for q in http.queries())
+
+
+def test_a_track_without_a_length_is_matched_by_its_title(tmp_path, itunes):
+    itunes("tracks_one_by_one.json")
+    r = catalog.lookup_album_tracks("Some Artist", "Some Album", [L(4, "Long One", None, "Some Artist")], tmp_path)
+    assert r["ok"] and r["tracks"][4]["title"] == "Long One"
+
+
+def test_the_album_artist_or_the_tracks_own_lead_artist_will_do(tmp_path, itunes):
+    """A track by a guest act of the album: searched by its lead artist, taken when Apple names that artist."""
+    http = itunes("tracks_one_by_one.json")
+    r = catalog.lookup_album_tracks("Another Act", "Some Album", [L(2, "We_ll Go", 180, "Some Artist; X")], tmp_path)
+    assert r["ok"] and r["tracks"][2]["title"] == "We'll Go"
+    assert http.queries()[0]["term"] == "Some Artist we ll go"
+
+
+def test_an_albums_tracks_with_nothing_found(tmp_path, itunes):
+    itunes("tracks_one_by_one.json")
+    r = catalog.lookup_album_tracks(
+        "Some Artist", "Some Album", [L(1, "Unknown Thing", 100), L(2, "Zzz", 90)], tmp_path
+    )
+    assert r == {
+        "ok": False,
+        "reason": "none of its tracks found in Apple's catalogue either",
+        "mode": "album_tracks",
+        "tracks": {},
+        "unmatched": [1, 2],
+    }
+
+
+def test_an_albums_tracks_offline(tmp_path, itunes):
+    itunes(answer=lambda url: urllib.error.URLError("offline"))
+    r = catalog.lookup_album_tracks("Some Artist", "Some Album", [L(1, "First Light", 200)], tmp_path)
+    assert r["ok"] is False and r["reason"].startswith("catalogue lookup unavailable (URLError")

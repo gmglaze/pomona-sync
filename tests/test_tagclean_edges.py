@@ -292,6 +292,30 @@ def test_guest_credit_moves_from_artist_to_title(tmp_path):
     assert str(t["TIT2"]) == "Song 1" and str(t["TPE1"]) == "Example Artist; Guest Star"
 
 
+def test_an_underscore_for_an_apostrophe_is_fixed_in_titles_only(tmp_path):
+    """The contraction rule on a real album: the title gets its apostrophe and the change shows in the report like
+    any other fix; other underscores, the album name and an official title are left as they are."""
+    src = tmp_path / "a"
+    make_track(
+        src, "01-some_artist_-_we_ll_go.mp3", [*song(1, album="Don_t Ask")[1:], TIT2(encoding=3, text="We_ll Go")]
+    )
+    make_track(src, "02.mp3", [*song(2, album="Don_t Ask")[1:], TIT2(encoding=3, text="Some_Name Of_It")])
+    make_track(src, "03.mp3", [*song(3, album="Don_t Ask")[1:], TIT2(encoding=3, text="I_m Here EXPLICIT")])
+    make_track(src, "04.mp3", [*song(4, album="Don_t Ask")[1:], TIT2(encoding=3, text="Can_t Stop")])
+    rep = tagclean.clean_album(src, tmp_path / "out", {"titles": {4: "Can't Stop (feat. Guest Star)"}})
+    titles = {t["file"]: str(ID3(str(tmp_path / "out" / t["out_file"]))["TIT2"]) for t in rep["tracks"]}
+    assert titles == {
+        "01-some_artist_-_we_ll_go.mp3": "We'll Go",
+        "02.mp3": "Some_Name Of_It",
+        "03.mp3": "I'm Here EXPLICIT",
+        "04.mp3": "Can't Stop (feat. Guest Star)",
+    }
+    changes = {t["file"]: t["changes"] for t in rep["tracks"]}
+    assert "title: 'We_ll Go' -> \"We'll Go\"" in changes["01-some_artist_-_we_ll_go.mp3"]
+    assert not any(c.startswith("title:") for c in changes["02.mp3"])
+    assert rep["album"] == "Don_t Ask" and rep["tracks"][0]["out_file"] == "01-some_artist_-_we_ll_go.mp3"
+
+
 def test_a_single_track_can_be_renumbered(tmp_path):
     make_track(
         tmp_path / "a",

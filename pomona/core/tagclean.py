@@ -18,6 +18,8 @@ Rules (preferences, 26 Nov 2026):
   album artist ("Nova; Guest Star" on an album by "Nova"), the title gets " (feat. Guest Star)" unless
   it already credits them; a per-track override map (Apple's official titles) can set any title outright
 - a guest credited in the title comes out of the artist field
+- an underscore standing for an apostrophe in a title's English contraction or possessive becomes one
+  ("We_ll Be Ok" -> "We'll Be Ok", "Don_t", "Mama_s"; 1 Dec 2026); every other underscore stays
 - EXPLICIT / CLEAN stays at the end of the title; tracks listed in defaults["explicit"] get EXPLICIT at the
   end of the title AND the filename
 - a missing cover can be supplied (defaults["cover_jpeg"], Apple's 600x600 cover)
@@ -47,6 +49,9 @@ CORE_FRAMES = {"TIT2", "TPE1", "TPE2", "TALB", "TRCK", "TYER", "TDRC", "TCON", "
 OPTIONAL_FRAMES = {"lyrics": {"USLT"}, "composer": {"TCOM"}, "sort": {"TSOP", "TSOA", "TSO2", "TSOT", "TSOC"}}
 DEFAULT_OPTIONAL = ("lyrics", "composer", "sort")
 KEEP_TXXX = {"ITUNESADVISORY"}
+# An underscore where a file-name-safe spelling dropped an apostrophe: a word of letters (not glued to the word before
+# by another underscore), then one of the English endings, ending the word ("We_ll", "Don_t", "Mama_s", "I_m").
+CONTRACTION = re.compile(r"(?<![\w'])([^\W\d_]+)_(ll|s|t|re|ve|d|m)(?![\w'])", re.I)
 
 
 class _FromName(TypedDict, total=False):
@@ -69,6 +74,23 @@ def frame_allowed(key: str, keep: set[str]) -> bool:
     if fid == "TXXX":
         return key.split(":", 1)[1].upper() in KEEP_TXXX if ":" in key else False
     return fid in keep
+
+
+def fix_contractions(text: str | None) -> str | None:
+    """'We_ll Be Ok' -> "We'll Be Ok": an underscore for an apostrophe in an English contraction or possessive ('ll,
+    's, 're, 've, 'd; 't only after an n, as in "Don_t"; 'm only after I). The ending is in the word's case
+    ("WE_LL", "We_ll"; "I_m" too), so "Mix_D" stays, as does a name whose underscores are its spaces
+    ("we_ll_be_ok") and every other underscore."""
+    if not text or "_" not in text:
+        return text
+
+    def apostrophe(m: re.Match[str]) -> str:
+        word, end = m.group(1), m.group(2)
+        same_case = end.islower() or (end.isupper() and word.isupper())
+        fits = {"t": word[-1:].lower() == "n", "m": word.lower() == "i"}.get(end.lower(), True)
+        return f"{word}'{end}" if same_case and fits else m.group(0)
+
+    return CONTRACTION.sub(apostrophe, text)
 
 
 def from_filename(stem: str) -> _FromName:
@@ -467,7 +489,7 @@ def _new_title(
     mk = re.search(r"\s+(EXPLICIT|CLEAN)\s*$", old_title or "")
     base_title = (old_title or "")[: mk.start()] if mk else old_title  # a match means a title
     titles = opts.get("titles", {})
-    base_title = titles.get(n) or titles.get(str(n)) or base_title
+    base_title = titles.get(n) or titles.get(str(n)) or fix_contractions(base_title)
     new_title = (
         feat_title(base_title, _txt(t, "TPE1"), album_artist, tuple(opts.get("feat_separators", [";"])))
         if opts.get("feat_in_title", True)

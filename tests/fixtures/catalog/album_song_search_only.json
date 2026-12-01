@@ -1,0 +1,232 @@
+{
+ "search": {
+  "Some Album (Deluxe Version)|album": {
+   "resultCount": 1,
+   "results": [
+    {
+     "wrapperType": "collection",
+     "collectionType": "Album",
+     "collectionId": 9901,
+     "collectionName": "Some Album (Deluxe Version)",
+     "artistName": "Nobody Related",
+     "artistId": 990,
+     "collectionExplicitness": "explicit",
+     "trackCount": 12,
+     "releaseDate": "2010-01-01T08:00:00Z",
+     "primaryGenreName": "Rock",
+     "artworkUrl100": "https://example.com/art/9901/100x100bb.jpg",
+     "collectionViewUrl": "https://example.com/album/9901"
+    }
+   ]
+  },
+  "Some Artist some album|song": {
+   "resultCount": 4,
+   "results": [
+    {
+     "wrapperType": "track",
+     "kind": "song",
+     "trackId": 700101,
+     "collectionId": 7001,
+     "collectionName": "Some Album (Deluxe Version)",
+     "trackName": "First Light [feat. Guest Star]",
+     "artistName": "Some Artist",
+     "artistId": 701,
+     "trackNumber": 1,
+     "discNumber": 1,
+     "trackTimeMillis": 200000,
+     "trackExplicitness": "explicit",
+     "collectionExplicitness": "explicit",
+     "trackCount": 3,
+     "releaseDate": "2013-05-01T07:00:00Z",
+     "primaryGenreName": "Pop",
+     "artworkUrl100": "https://example.com/art/7001/100x100bb.jpg",
+     "collectionViewUrl": "https://example.com/album/7001"
+    },
+    {
+     "wrapperType": "track",
+     "kind": "song",
+     "trackId": 700103,
+     "collectionId": 7001,
+     "collectionName": "Some Album (Deluxe Version)",
+     "trackName": "Light Café (Some Remix)",
+     "artistName": "Guest Act & Some Artist",
+     "artistId": 702,
+     "trackNumber": 3,
+     "discNumber": 1,
+     "trackTimeMillis": 240000,
+     "trackExplicitness": "notExplicit",
+     "collectionExplicitness": "explicit",
+     "trackCount": 3,
+     "releaseDate": "2014-05-01T07:00:00Z",
+     "primaryGenreName": "Pop",
+     "artworkUrl100": "https://example.com/art/7001/100x100bb.jpg",
+     "collectionViewUrl": "https://example.com/album/7001",
+     "collectionArtistName": "Some Artist",
+     "collectionArtistId": 701
+    },
+    {
+     "wrapperType": "track",
+     "kind": "song",
+     "trackId": 700301,
+     "collectionId": 7003,
+     "collectionName": "Other Song - Single",
+     "trackName": "Other Song",
+     "artistName": "Some Artist",
+     "artistId": 701,
+     "trackNumber": 1,
+     "discNumber": 1,
+     "trackTimeMillis": 190000,
+     "trackExplicitness": "notExplicit",
+     "collectionExplicitness": "notExplicit",
+     "trackCount": 1,
+     "releaseDate": "2014-05-01T07:00:00Z",
+     "primaryGenreName": "Pop",
+     "artworkUrl100": "https://example.com/art/7003/100x100bb.jpg",
+     "collectionViewUrl": "https://example.com/album/7003"
+    },
+    {
+     "wrapperType": "track",
+     "kind": "song",
+     "trackId": 700401,
+     "collectionId": 7004,
+     "collectionName": "Some Album",
+     "trackName": "Some Song",
+     "artistName": "Someone Else",
+     "artistId": 799,
+     "trackNumber": 1,
+     "discNumber": 1,
+     "trackTimeMillis": 190000,
+     "trackExplicitness": "notExplicit",
+     "collectionExplicitness": "explicit",
+     "trackCount": 3,
+     "releaseDate": "2014-05-01T07:00:00Z",
+     "primaryGenreName": "Pop",
+     "artworkUrl100": "https://example.com/art/7004/100x100bb.jpg",
+     "collectionViewUrl": "https://example.com/album/7004"
+    }
+   ]
+  }
+ },
+ "lookup": {
+  "701|album": {
+   "resultCount": 3,
+   "results": [
+    {
+     "wrapperType": "artist",
+     "artistType": "Artist",
+     "artistName": "Some Artist",
+     "artistId": 701
+    },
+    {
+     "wrapperType": "collection",
+     "collectionType": "Album",
+     "collectionId": 7001,
+     "collectionName": "Some Album (Deluxe Version)",
+     "artistName": "Some Artist",
+     "artistId": 701,
+     "collectionExplicitness": "explicit",
+     "trackCount": 3,
+     "releaseDate": "2014-01-01T08:00:00Z",
+     "primaryGenreName": "Dance",
+     "artworkUrl100": "https://example.com/art/7001/100x100bb.jpg",
+     "collectionViewUrl": "https://example.com/album/7001"
+    },
+    {
+     "wrapperType": "collection",
+     "collectionType": "Album",
+     "collectionId": 7002,
+     "collectionName": "Some Album",
+     "artistName": "Some Artist",
+     "artistId": 701,
+     "collectionExplicitness": "explicit",
+     "trackCount": 2,
+     "releaseDate": "2014-01-01T08:00:00Z",
+     "primaryGenreName": "Dance",
+     "artworkUrl100": "https://example.com/art/7002/100x100bb.jpg",
+     "collectionViewUrl": "https://example.com/album/7002"
+    }
+   ]
+  },
+  "7001|song": {
+   "resultCount": 4,
+   "results": [
+    {
+     "wrapperType": "collection",
+     "collectionType": "Album",
+     "collectionId": 7001,
+     "collectionName": "Some Album (Deluxe Version)",
+     "artistName": "Some Artist",
+     "artistId": 701,
+     "collectionExplicitness": "explicit",
+     "trackCount": 3,
+     "releaseDate": "2014-01-01T08:00:00Z",
+     "primaryGenreName": "Dance",
+     "artworkUrl100": "https://example.com/art/7001/100x100bb.jpg",
+     "collectionViewUrl": "https://example.com/album/7001"
+    },
+    {
+     "wrapperType": "track",
+     "kind": "song",
+     "trackId": 700101,
+     "collectionId": 7001,
+     "collectionName": "Some Album (Deluxe Version)",
+     "trackName": "First Light [feat. Guest Star]",
+     "artistName": "Some Artist",
+     "artistId": 701,
+     "trackNumber": 1,
+     "discNumber": 1,
+     "trackTimeMillis": 200000,
+     "trackExplicitness": "explicit",
+     "collectionExplicitness": "explicit",
+     "trackCount": 3,
+     "releaseDate": "2014-05-01T07:00:00Z",
+     "primaryGenreName": "Pop",
+     "artworkUrl100": "https://example.com/art/7001/100x100bb.jpg",
+     "collectionViewUrl": "https://example.com/album/7001"
+    },
+    {
+     "wrapperType": "track",
+     "kind": "song",
+     "trackId": 700102,
+     "collectionId": 7001,
+     "collectionName": "Some Album (Deluxe Version)",
+     "trackName": "We’ll Go [feat. Guest Star]",
+     "artistName": "Some Artist",
+     "artistId": 701,
+     "trackNumber": 2,
+     "discNumber": 1,
+     "trackTimeMillis": 180000,
+     "trackExplicitness": "notExplicit",
+     "collectionExplicitness": "explicit",
+     "trackCount": 3,
+     "releaseDate": "2014-05-01T07:00:00Z",
+     "primaryGenreName": "Pop",
+     "artworkUrl100": "https://example.com/art/7001/100x100bb.jpg",
+     "collectionViewUrl": "https://example.com/album/7001"
+    },
+    {
+     "wrapperType": "track",
+     "kind": "song",
+     "trackId": 700103,
+     "collectionId": 7001,
+     "collectionName": "Some Album (Deluxe Version)",
+     "trackName": "Light Café (Some Remix)",
+     "artistName": "Guest Act & Some Artist",
+     "artistId": 702,
+     "trackNumber": 3,
+     "discNumber": 1,
+     "trackTimeMillis": 240000,
+     "trackExplicitness": "notExplicit",
+     "collectionExplicitness": "explicit",
+     "trackCount": 3,
+     "releaseDate": "2014-05-01T07:00:00Z",
+     "primaryGenreName": "Pop",
+     "artworkUrl100": "https://example.com/art/7001/100x100bb.jpg",
+     "collectionViewUrl": "https://example.com/album/7001",
+     "collectionArtistName": "Some Artist",
+     "collectionArtistId": 701
+    }
+   ]
+  }
+ }
+}

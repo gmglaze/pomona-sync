@@ -138,12 +138,19 @@ def strong(n=2, labels=("s-word",)):
     return {"found": True, "instrumental": False, "strong": n, "mild": 0, "labels": list(labels), "match": {"id": 1}}
 
 
+def songs_not_found(numbers):
+    """A lookup_album_tracks() result that found none of the tracks."""
+    reason = "none of its tracks found in Apple's catalogue either"
+    return {"ok": False, "reason": reason, "mode": "album_tracks", "tracks": {}, "unmatched": list(numbers)}
+
+
 @pytest.fixture
 def stubs(monkeypatch):
-    """stubs(album=..., tracks=..., lyrics=...): set what the catalogue and lyrics lookups answer."""
-    calls = {"album": [], "tracks": []}
+    """stubs(album=..., tracks=..., lyrics=..., album_tracks=...): set what the catalogue and lyrics lookups answer.
+    An album not found is looked up track by track: that finds nothing unless album_tracks says otherwise."""
+    calls = {"album": [], "tracks": [], "album_tracks": []}
 
-    def use(album_result=None, tracks_result=None, lyrics=None):
+    def use(album_result=None, tracks_result=None, lyrics=None, album_tracks=None):
         def la(aa, name, local, cache_dir, country="us"):
             calls["album"].append((aa, name, [t["n"] for t in local], country))
             return album_result
@@ -152,8 +159,13 @@ def stubs(monkeypatch):
             calls["tracks"].append(([t["n"] for t in local], country))
             return tracks_result
 
+        def lat(aa, name, local, cache_dir, country="us"):
+            calls["album_tracks"].append((aa, name, [t["n"] for t in local], country))
+            return copy.deepcopy(album_tracks) if album_tracks else songs_not_found(t["n"] for t in local)
+
         monkeypatch.setattr(albumcheck.catalog, "lookup_album", la)
         monkeypatch.setattr(albumcheck.catalog, "lookup_tracks", lt)
+        monkeypatch.setattr(albumcheck.catalog, "lookup_album_tracks", lat)
         monkeypatch.setattr(albumcheck.lyricscheck, "check", lyrics or lyrics_by_title())
         return calls
 
@@ -261,16 +273,130 @@ def test_strong_lyrics_on_a_clean_copy_are_only_a_note(tmp_path, stubs):
 
 
 def test_an_unknown_album_carries_on_with_local_rules(tmp_path, stubs):
+    """Neither the album nor any of its tracks: the local rules, and the log and the review say so."""
     src = album(tmp_path / "a", [(1, "First Song", None, None)])
-    stubs({"ok": False, "reason": "album not found in Apple's catalogue"})
+    calls = stubs({"ok": False, "reason": "album not found in Apple's catalogue"})
     opts, s, log = run(src)
     assert opts["explicit"] == [] and opts["titles"] == {} and s["flags"] == []
-    assert (
-        s["catalog"]["ok"] is False
-        and "Apple catalogue: album not found in Apple's catalogue; carrying on with the local rules" in log
-    )
+    assert calls["album_tracks"] == [("Example Artist", "Album One", [1], "us")]
+    assert s["catalog"]["ok"] is False and s["catalog"]["mode"] == "album_tracks"
+    assert s["catalog"]["album_reason"] == "album not found in Apple's catalogue"
+    assert log.splitlines()[:2] == [
+        "Apple catalogue: album not found in Apple's catalogue; looking up its tracks one by one",
+        "Apple catalogue: none of its tracks found in Apple's catalogue either; carrying on with the local rules",
+    ]
+    assert s["notes"] == [
+        "Apple's catalogue: neither the album nor its songs were found; titles and explicit flags follow the local "
+        "rules"
+    ]
     assert "genre" not in opts  # the files' own genre stays
     assert "cover_jpeg" not in opts and opts["share_cover"] is True
+
+
+# ---- an album Apple's search can't find: its tracks one by one --------------------------------------------------
+
+
+def apple_album_tracks(tracks, unmatched=()):
+    """A lookup_album_tracks() result. tracks: {n: (official title, trackExplicitness, both_editions)}."""
+    return {
+        "ok": True,
+        "reason": None,
+        "mode": "album_tracks",
+        "unmatched": list(unmatched),
+        "tracks": {
+            n: {
+                "apple_title": t,
+                "title": t,
+                "explicit": e,
+                "explicit_original": e in ("explicit", "cleaned"),
+                "both_editions": both,
+                "album": "Album One",
+                "duration": 1.6,
+            }
+            for n, (t, e, both) in tracks.items()
+        },
+    }
+
+
+def test_an_album_not_found_takes_titles_and_flags_from_its_tracks_one_by_one(tmp_path, stubs):
+    src = album(
+        tmp_path / "a",
+        [(1, "We_ll Go", None, None), (2, "Light Caf (Some Remix)", None, None), (3, "Third Song", None, None)],
+    )
+    one_by_one = apple_album_tracks(
+        {1: ("We'll Go (feat. Guest Star)", "explicit", False), 2: ("Light Café (Some Remix)", "explicit", True)},
+        unmatched=[3],
+    )
+    calls = stubs({"ok": False, "reason": "album not found in Apple's catalogue"}, album_tracks=one_by_one)
+    opts, s, log = run(src)
+    assert calls["album_tracks"] == [("Example Artist", "Album One", [1, 2, 3], "us")]
+    assert opts["titles"] == {1: "We'll Go (feat. Guest Star)", 2: "Light Café (Some Remix)"}
+    assert opts["explicit"] == []  # no album, so no editions: the detector decides, as for a download batch
+    assert s["flags"] == [
+        "01 We'll Go (feat. Guest Star): explicit in Apple's original; matched track by track, so run the explicit "
+        "detector to tell which this copy is",
+        "02 Light Café (Some Remix): explicit in Apple's original; Apple also sells a clean version, so run the "
+        "explicit detector to tell which this copy is",
+    ]
+    assert s["notes"] == [
+        "Apple's catalogue: album not found; 2 of 3 songs found one by one (their official titles and explicit flags "
+        "are used)"
+    ]
+    assert s["catalog"]["album_reason"] == "album not found in Apple's catalogue"
+    assert log.splitlines()[:2] == [
+        "Apple catalogue: album not found in Apple's catalogue; looking up its tracks one by one",
+        "Apple catalogue (track by track): matched 2 of 3 looked up; not found: 03",
+    ]
+
+
+def test_the_track_by_track_flag_reads_as_an_explicit_concern():
+    """jobs.concerns reads albumcheck's flags by their wording: the new one is an explicit concern too."""
+    from pomona.jobs import concerns
+
+    flag = (
+        "01 We'll Go: explicit in Apple's original; matched track by track, so run the explicit detector to tell "
+        "which this copy is"
+    )
+    assert concerns.flag_concern(flag) == {
+        "code": "explicit",
+        "reason": "01 We'll Go: may be explicit: Apple's original is",
+        "song": 1,
+    }
+
+
+def test_tracks_matched_one_by_one_give_no_cover_album_name_or_genre(tmp_path, stubs, monkeypatch):
+    """Without an album match there is no album cover to fetch, no album name for the lyrics and no album genre."""
+    src = album(tmp_path / "a", [(1, "First Song", None, None)], genre=None)
+    check = lyrics_by_title()
+    stubs(
+        {"ok": False, "reason": "album not found in Apple's catalogue"},
+        lyrics=check,
+        album_tracks=apple_album_tracks({1: ("First Song", "notExplicit", False)}),
+    )
+    monkeypatch.setattr(albumcheck.urllib.request, "urlopen", lambda *a, **k: pytest.fail("fetched a cover"))
+    opts, _s, log = run(src)
+    assert "cover_jpeg" not in opts and check.calls == [("Example Artist", "First Song", "")]
+    assert "genre" not in opts and "Apple: None" in log
+
+
+def test_an_album_found_another_way_says_how(tmp_path, stubs):
+    src = album(tmp_path / "a", [(1, "First Song", None, None)])
+    stubs({**apple_album({1: ("First Song", "notExplicit")}), "found_by": "song search"})
+    _, s, log = run(src)
+    assert "(Pop, 2024, explicit); found through a song search (Apple's album search missed it)" in log
+    assert s["notes"] == []  # an album match shows as the album itself in the review
+    stubs({**apple_album({1: ("First Song", "notExplicit")}), "found_by": "album search"})
+    _, _, log = run(src)
+    assert "explicit); found" not in log
+
+
+def test_with_the_fallback_off_an_album_not_found_says_so(tmp_path, stubs):
+    src = album(tmp_path / "a", [(1, "First Song", None, None)])
+    calls = stubs({"ok": False, "reason": "no catalogue album close enough to the album name"})
+    _, s, log = run(src, rules(catalog__track_fallback=False))
+    assert calls["album_tracks"] == [] and s["catalog"]["ok"] is False
+    assert s["notes"] == ["Apple's catalogue: album not found; titles and explicit flags follow the local rules"]
+    assert "no catalogue album close enough to the album name; carrying on with the local rules" in log
 
 
 # ---- network down: the real lookups, offline --------------------------------------------------------------------
@@ -294,6 +420,8 @@ def test_network_down_leaves_every_decision_to_the_local_rules(tmp_path, offline
     assert "lyrics screen unavailable (no connection to lrclib.net); carrying on" in log
     assert opts["explicit"] == [] and s["flags"] == [] and opts["titles"] == {}
     assert not list((tmp_path / "cache").glob("lyr_*.json"))  # failures are not cached
+    assert "looking up its tracks one by one" not in log  # no track-by-track lookup when Apple can't be reached
+    assert s["notes"] == ["Apple's catalogue: unavailable; titles and explicit flags follow the local rules"]
 
 
 def test_some_lyrics_lookups_failing_is_counted(tmp_path, stubs):
@@ -376,7 +504,8 @@ def test_when_the_catalogue_is_not_asked(tmp_path, stubs, why):
         r = RULES
     calls = stubs()
     _opts, s, _ = run(src, r)
-    assert calls == {"album": [], "tracks": []} and s["catalog"] is None
+    assert calls == {"album": [], "tracks": [], "album_tracks": []} and s["catalog"] is None
+    assert not any(n.startswith("Apple's catalogue") for n in s["notes"])
 
 
 def test_country_and_switches_come_from_the_rules(tmp_path, stubs):
@@ -563,6 +692,12 @@ def test_local_tracks_reads_numbers_titles_and_lengths(tmp_path):
         ("Loose Song.mp3", None, "Loose Song", "Example Artist", True),
     ]
     assert all(abs(t["duration"] - 1.567) < 0.01 for t in got)
+
+
+def test_local_tracks_read_titles_as_the_cleaner_writes_them(tmp_path):
+    """An underscore for an apostrophe is fixed before the lookups, so Apple and the lyrics are asked "We'll Go"."""
+    src = album(tmp_path / "a", [(1, "We_ll Go", None, None), (2, "Some_Name", None, None)])
+    assert [t["title"] for t in albumcheck.local_tracks(src)] == ["We'll Go", "Some_Name"]
 
 
 @pytest.mark.parametrize(
