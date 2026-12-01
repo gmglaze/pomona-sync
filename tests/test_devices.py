@@ -296,7 +296,7 @@ def test_the_window_opens_on_the_ipod_it_showed_last(two):
     again = jobs.Manager()  # Pomona closed and opened again, both iPods still connected
     assert again.shown == B
     st: dict = {"was": set(), "last_check": {}}
-    again.watch_step(st)  # both are there at the start: neither was plugged in, so neither takes the window
+    again.watch_step(st, auto_refresh=False)  # both are there at the start: neither plugged in, neither takes over
     assert again.shown == B
     config.save_settings({"shown_device": "00008030-0000000000000000"})  # an iPod Pomona no longer knows
     assert jobs.Manager().shown == A
@@ -332,10 +332,10 @@ def test_the_ipod_shown_last_gets_a_minute_to_be_found_at_the_start(two):
     b.unplug()
     m = jobs.Manager()  # opened again with only A connected
     st: dict = {"was": set(), "last_check": {}}
-    m.watch_step(st)
+    m.watch_step(st, auto_refresh=False)  # no library reads: one still running would hold the next look back
     assert m.shown == B  # the window waits for it
     m._hold_until = 0.0  # a minute later, still not found
-    m.watch_step(st)
+    m.watch_step(st, auto_refresh=False)
     assert m.shown == A
 
 

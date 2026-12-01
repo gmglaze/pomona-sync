@@ -173,6 +173,7 @@ ul.entries>li{margin:7px 0}
 <h2>On this page</h2>
 <ol>
 <li><a href="#unreleased">Unreleased</a></li>
+<li><a href="#v1.7.0">1.7.0 (1 Dec 2026)</a></li>
 <li><a href="#v1.6.0">1.6.0 (30 Nov 2026)</a></li>
 <li><a href="#v1.5.0">1.5.0 (30 Nov 2026)</a></li>
 <li><a href="#v1.4.0">1.4.0 (30 Nov 2026)</a></li>
@@ -187,8 +188,18 @@ ul.entries>li{margin:7px 0}
 <h2 id="unreleased">Unreleased</h2>
 <ul class="entries" id="unreleased-list">
 </ul>
+<h2 id="v1.7.0">1.7.0 (1 Dec 2026)</h2>
+<p>On staging as 1.7.0-rc.1 (1 Dec 2026). 1.6.0 was not released by itself; this release carries it (and 1.5.0).</p>
+<ul class="entries">
+<li><b>Songs that may be explicit, from the review.</b> When an import stops because songs may be explicit, the review (and the import in History) lists those songs with where each stands: not scanned, scanning, waiting for a listen, nothing to clean, not explicit, clean version made or kept explicit. <b>Scan</b> checks just those songs; Open the listening queue goes to Cleanup, Explicit content. With the audio scan off or not set up, it says so and links to Settings.</li>
+<li><b>Filing waits for them.</b> While the audio scan is on, an album stays in the incoming folder until every song its send flagged is settled, and History says which are still open.</li>
+<li><b>EXPLICIT on a confirmed song.</b> A new <b>Keep explicit</b> choice in the listening queue keeps a song as it is, with no clean version, and marks it EXPLICIT at the end of its title and in its file name, with the advisory tag set to explicit. When a clean version is made, the original is marked the same way before it moves to _to_delete. Old tags are backed up, so restore-tags puts them back. The next send updates the title and the iPod's E badge.</li>
+<li><b>Five more ways to clean a word.</b> Besides Mute, Repeat previous and Repeat next: vocal reverse, muffle, duck, full-mix reverse and a donor splice (the same phrase from elsewhere in the song, found automatically and named by its time). Each has an excerpt to play before choosing. The suggested one follows how loud the vocal is under the word: mute only when it is quiet, otherwise a repeat or a donor. The audio worker updates itself on its next run; nothing to install.</li>
+<li><b>Albums Apple's album search misses.</b> When the album search finds nothing, Pomona looks for the album through its songs and the artist; failing that, it looks up each song on its own and uses only confident matches. This brings official titles with feat. credits, restores lost letters ("Caf" becomes "Café") and Apple's explicit flags. A first lookup song by song can take a minute or two; answers are kept for 30 days.</li>
+<li><b>Apostrophes.</b> A title like "We_ll Be Ok" becomes "We'll Be Ok" (an underscore in place of an apostrophe in 'll, 's, 're, 've, 'd, n't and I'm). Other underscores are left alone.</li>
+</ul>
 <h2 id="v1.6.0">1.6.0 (30 Nov 2026)</h2>
-<p>On staging as 1.6.0-rc.2 (30 Nov 2026), after rc.1. 1.5.0 was not released by itself; this release carries it.</p>
+<p>On staging as 1.6.0-rc.2 (30 Nov 2026), after rc.1. 1.5.0 was not released by itself; this release carries it. Not released by itself either: its code is in 1.7.0.</p>
 <ul class="entries">
 <li><b>New.</b> A new view lists the album folders waiting in the incoming folder (Settings, Filing's "new" folder), newest first, each with its album, artist, songs and size, and marked "On the iPod" when the main iPod has it already. <b>Send</b> puts one on the main iPod, with or without review as Settings say, and once it is finished filing moves it to done. Nothing is sent on its own. The badge on New counts the albums the iPod doesn't have yet. <a href="architecture.html#incoming">Architecture</a> has the rules.</li>
 <li><b>What each iPod keeps.</b> Settings has a new iPods section: for each iPod, the folders whose albums it should hold (for an iPod touch 6th generation that carries part of the main iPod's music: a gym folder, a few artists). When that iPod connects and its library is read, Pomona sends it each album in those folders it doesn't have yet, one hands-off send per album; <b>Check now</b> does the same at once, and "Send when it connects" can be switched off. Nothing is ever removed from that iPod, and taking a folder off leaves its albums where they are. <a href="architecture.html#keep">Architecture</a> has the rules.</li>
