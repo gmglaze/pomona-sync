@@ -29,6 +29,7 @@ from . import catalog, lyricscheck, tagclean
 from .albumpolicy import GENERAL, AlbumPolicy
 from .models import (
     AlbumChecks,
+    BpmDetect,
     CatalogCollection,
     CatalogQuery,
     CatalogResult,
@@ -460,4 +461,25 @@ def _cleaner_options(
         opts["keep_frames"] = list(pol.keep_frames)
     if pol.marker != "word":
         opts["marker_style"] = pol.marker
+    if detect := bpm_detect(rules, p0["album_artist"], pol):
+        opts["detect_bpm"] = detect
     return opts
+
+
+BPM_RANGE = (60.0, 200.0)  # where the general rules look for a missing BPM
+
+
+def bpm_detect(rules: JSONObject, album_artist: str | None, pol: AlbumPolicy = GENERAL) -> BpmDetect | None:
+    """Whether a missing BPM is detected for this album, and where to look: the album policy's range, else the
+    rules' tag_policy.bpm_detect (album artists, or album artist prefixes, in any case), else None."""
+    if pol.bpm_range:
+        return {"lo": float(pol.bpm_range[0]), "hi": float(pol.bpm_range[1]), "hint": pol.bpm_hint}
+    bd = (rules.get("tag_policy") or {}).get("bpm_detect") or {}
+    aa = (album_artist or "").casefold()
+    if not aa:
+        return None
+    names = {str(x).casefold() for x in bd.get("album_artists") or []}
+    prefixes = [str(x).casefold() for x in bd.get("album_artist_prefixes") or [] if x]
+    if aa in names or any(aa.startswith(x) for x in prefixes):
+        return {"lo": BPM_RANGE[0], "hi": BPM_RANGE[1], "hint": pol.bpm_hint}
+    return None

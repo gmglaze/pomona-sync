@@ -13,11 +13,12 @@ from pathlib import Path
 from typing import cast
 
 from .. import config, jobs, library, syncplan
-from ..core import albumcheck, plan, tagclean, tagwriteback
+from ..core import albumcheck, plan, tagclean, tagwriteback, tempo
 from ..core.atcsync import SyncError
 from ..core.models import (
     AlbumChecks,
     AlbumPlan,
+    BpmDetect,
     Carry,
     CleanOptions,
     CleanReport,
@@ -106,6 +107,8 @@ def check(
         store=files,
         policy=policy_lookup(Path(job.params.get("folder") or src)),
     )
+    if detect := opts.get("detect_bpm"):
+        opts["bpm"] = missing_bpms(src, detect, files, log)
     if work.exists():
         shutil.rmtree(work)
     rep = tagclean.clean_album(src, work, opts, files)
@@ -128,6 +131,52 @@ def check(
     if shas and not partial:  # the album names these songs had before: where to look first for a renamed album
         out.names_before = tagwriteback.albums_before(backups, shas)
     return out
+
+
+_bpm_seen: dict[tuple[str, int, int, float, float, float | None], tuple[float, float]] = {}  # a preview's answers
+
+
+def missing_bpms(src: Path, detect: BpmDetect, files: TrackFiles, log: Log) -> dict[str, int]:
+    """The BPM detected for each song in src that has none (core/tempo.py), for the cleaner to set in its copy:
+    the review shows it with the other tag changes, and it reaches the file only with the write-back after a
+    send that passed. A song with a BPM is never looked at. Without ffmpeg, nothing is detected, and that is said."""
+    songs = [(f, files.id3(f).get("TBPM")) for f in sorted(src.glob("*.mp3"))]
+    todo = [(f, str(b.text[0]).strip() if b is not None and b.text else None) for f, b in songs]
+    if not any(not b or b == "0" for _, b in todo):
+        return {}
+    exe = ffmpeg_path()
+    if exe is None:
+        log("BPM not detected: ffmpeg not found (name its folder in Settings, or put it on PATH)")
+        return {}
+    lo, hi, hint = detect["lo"], detect["hi"], detect["hint"]
+
+    def run(f: Path) -> tuple[float, float]:
+        st = f.stat()
+        key = (str(f), st.st_size, st.st_mtime_ns, lo, hi, hint)
+        if key not in _bpm_seen:
+            _bpm_seen[key] = tempo.detect_bpm(f, lo, hi, hint, exe)
+        return _bpm_seen[key]
+
+    return tempo.fill_missing(
+        [(f, int(b) if b and b.isdigit() else None) for f, b in todo], lo, hi, hint, exe, log, detect=run
+    )
+
+
+def ffmpeg_path() -> str | None:
+    """The ffmpeg Pomona uses: in the folder Settings name, on PATH, or where winget put it (workersetup)."""
+    from ..workersetup import ffmpeg
+    from ..workersetup.seams import Seams
+
+    found = ffmpeg.find(config.settings(), Seams())
+    if found is None:
+        return None
+    return worker_tools(found.folder) if found.folder else shutil.which("ffmpeg")
+
+
+def worker_tools(folder: str) -> str | None:
+    from ..explicit import worker
+
+    return worker.ffmpeg_tools(folder).get("ffmpeg")
 
 
 def policy_lookup(folder: Path) -> albumcheck.PolicyLookup:

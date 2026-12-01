@@ -14,7 +14,11 @@ cleaner options carry the rest to tagclean.clean_album. The engine itself never 
                       comment or a user text frame ("COMM:iTunNORM", "TXXX:Example"), the description in any case
   marker              how EXPLICIT / CLEAN shows at the end of a title: "word" (" EXPLICIT", Pomona's general rule)
                       or "bracket" (" (Explicit)", " (Clean)")
-  rename_marked       the marker goes into the file name too (Pomona's general rule); False leaves names alone"""
+  rename_marked       the marker goes into the file name too (Pomona's general rule); False leaves names alone
+  bpm_range           (lo, hi): a song without a BPM gets one detected in this tempo range (core/tempo.py), shown
+                      in the review with the other tag changes; a BPM already set is never changed. None: the
+                      general rules (tag_policy.bpm_detect in the rules file) decide
+  bpm_hint            the tempo the plugin expects, which settles a half / double question (85 or 170)"""
 
 from dataclasses import dataclass
 from typing import Literal
@@ -33,12 +37,24 @@ class AlbumPolicy:
     keep_frames: tuple[str, ...] = ()
     marker: Marker = "word"
     rename_marked: bool = True
+    bpm_range: tuple[float, float] | None = None
+    bpm_hint: float | None = None
 
     def __post_init__(self) -> None:
         if self.marker not in MARKERS:
             raise ValueError(f"an album policy's marker must be one of {', '.join(MARKERS)}, not {self.marker!r}")
         if not all(isinstance(k, str) and k and len(k) <= 64 for k in self.keep_frames):
             raise ValueError("an album policy's keep_frames must be frame names")
+        r = self.bpm_range
+        if r is not None and not (
+            isinstance(r, tuple)
+            and len(r) == 2
+            and all(isinstance(x, (int, float)) for x in r)
+            and 20 <= r[0] < r[1] <= 400
+        ):
+            raise ValueError("an album policy's bpm_range must be (lo, hi) in BPM, 20 to 400, lo below hi")
+        if self.bpm_hint is not None and not (isinstance(self.bpm_hint, (int, float)) and 10 <= self.bpm_hint <= 1000):
+            raise ValueError("an album policy's bpm_hint must be a tempo in BPM")
 
     @property
     def general(self) -> bool:
@@ -60,6 +76,8 @@ class AlbumPolicy:
             parts.append('explicit songs marked "(Explicit)" in the title')
         if not self.rename_marked:
             parts.append("file names left alone")
+        if self.bpm_range:
+            parts.append(f"a missing BPM detected between {self.bpm_range[0]:g} and {self.bpm_range[1]:g}")
         return f"{self.owner or 'its own'} album policy: " + ("; ".join(parts) or "as the general rules")
 
 

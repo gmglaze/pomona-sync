@@ -171,6 +171,8 @@ skips = [
            # (pomona/explicit/worker.py): the Python and script the user names in Settings, checked to be a python
            # executable and a .py file, with the request on stdin and never a shell. Set up audio scan
            # (pomona/workersetup/seams.py) runs the Python install manager, a Python it checked to be 3.14 (named or
-           # found), and the worker environment's own pip with the app's hash-pinned lock; argument lists only
+           # found), and the worker environment's own pip with the app's hash-pinned lock; argument lists only.
+           # Tempo detection (pomona/core/tempo.py) runs the ffmpeg Settings or setup found, to decode a song to PCM
+           # on stdout, with a time limit
   "B607",  # tasklist and explorer by name: Windows system tools; whoever controls PATH controls the user already
 ]

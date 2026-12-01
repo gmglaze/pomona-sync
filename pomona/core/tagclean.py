@@ -403,6 +403,7 @@ def _clean_track(
     changes += _set_track(t, trk, trk if opts.get("keep_track_numbers") and trk else str(n).zfill(p["width"]))
     changes += _drop_unshared_sort(t, p)
     changes += _set_cover(t, opts, album_cover)
+    changes += _set_bpm(t, (opts.get("bpm") or {}).get(f.name))
     _save_v23(t, copy, allowed)
     changes += _strip_ape_and_v1(copy, src, dst.name)
     out = copy.getvalue()
@@ -423,6 +424,16 @@ def _clean_track(
         "after": after,
         "audio_identical": True,
     }
+
+
+def _set_bpm(t: ID3, detected: int | None) -> list[str]:
+    """A BPM detected for a song (core/tempo.py), only where it has none: a BPM already set is never changed."""
+    from mutagen.id3 import TBPM
+
+    if not detected or _txt(t, "TBPM") not in (None, "0"):
+        return []
+    t.setall("TBPM", [TBPM(encoding=3, text=[str(int(detected))])])
+    return [f"TBPM: None -> '{int(detected)}' (detected)"]
 
 
 def _frames_shown(t: ID3) -> dict[str, str]:

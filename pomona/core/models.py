@@ -96,6 +96,14 @@ class TagPlan(TypedDict):
     width: int  # digits in a track number
 
 
+class BpmDetect(TypedDict):
+    """Where to look for a missing BPM (core/tempo.py): the tempo range, and the tempo expected (or None)."""
+
+    lo: float
+    hi: float
+    hint: float | None
+
+
 class CleanOptions(TypedDict, total=False):
     """The options tagclean.clean_album (and plan_album) take: albumcheck.decide's answer, which the replace job
     adds album, album artist and slot to. Every key is optional: a missing one takes the cleaner's default."""
@@ -118,6 +126,8 @@ class CleanOptions(TypedDict, total=False):
     keep_track_numbers: bool
     keep_frames: list[str]
     marker_style: str  # "word" (" EXPLICIT") or "bracket" (" (Explicit)")
+    detect_bpm: BpmDetect  # a missing BPM is detected (jobs/album.py fills bpm before the cleaner runs)
+    bpm: dict[str, int]  # source file name -> the BPM detected for it, set only where the file has none
 
 
 class CleanedFile(TypedDict):
