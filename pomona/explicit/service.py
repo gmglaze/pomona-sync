@@ -60,6 +60,15 @@ def context(say: Callable[[str], object], cancelled: Callable[[], bool]) -> pipe
 # ---- the listening queue's view ----------------------------------------------------------------------------------
 
 
+def _donor_view(c: Candidate) -> JSONObject | None:
+    """The donor of a splice, when one is offered: where it is and how closely the music matches there."""
+    loc = c.get("locate")
+    donor = loc.get("donor") if loc else None
+    if not donor or "donor" not in c.get("techniques", []):
+        return None
+    return {"t0": donor["t0"], "t1": donor["t1"], "score": donor["score"]}
+
+
 def _candidate_view(c: Candidate) -> JSONObject:
     ev, loc, d = c["evidence"], c.get("locate"), c.get("decision")
     return {
@@ -81,6 +90,7 @@ def _candidate_view(c: Candidate) -> JSONObject:
         "start": loc["t0"] if loc else c["window"][0],
         "technique": c.get("technique"),
         "techniques": c.get("techniques", []),
+        "donor": _donor_view(c),
         "probes": [{k: p[k] for k in ("name", "file", "tech", "offset_ms", "over")} for p in c.get("probes", [])],
         "auto": c.get("auto"),
         "decision": d,

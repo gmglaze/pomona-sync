@@ -1,7 +1,27 @@
 """The explicit-content policy (design section 6): which words are cleaned and which are kept, the techniques in the
-order they are tried, the ASR, window, probe and filter parameters, and when an edit may be approved without a
-listen. These are the defaults; the user's rules.json may override any of them under the key "explicit_pipeline"
-(only the keys given there change; a value of the wrong kind or out of range is ignored and listed in problems).
+order they are offered and tried, their settings, the ASR, window, probe and filter parameters, and when an edit may
+be approved without a listen. These are the defaults; the user's rules.json may override any of them under the key
+"explicit_pipeline" (only the keys given there change; a value of the wrong kind or out of range is ignored and listed
+in problems).
+
+Techniques. Each replaces what is sung over the word's window, at full strength across the window and crossfaded
+only outside it:
+
+  repeat_prev      the vocal replaced by the same length of vocal from the word onset before it (level-matched)
+  donor            the vocal replaced by the vocal at the same place in a recurrence of the music elsewhere in the
+                   song (a donor splice, level-matched; the donor is found automatically and shown)
+  repeat_next      the vocal replaced by the vocal from the word onset after it (level-matched)
+  mute             the vocal stem silenced
+  vocal_reverse    the vocal stem reversed (keeps its energy; can read as a deliberate effect)
+  muffle           the vocal stem low-passed at techniques.muffle_hz
+  duck             the vocal stem turned down by techniques.duck_db
+  fullmix_reverse  the whole mix reversed, for when the stems are no use
+
+technique_order lists the ones offered, in that order. The default pick follows the owner's table (reconcile.
+default_technique): mute when the vocal's share of the window is under mute_safe_vocal_share; otherwise the first
+replacement offered (repeat_prev, donor, repeat_next) that has a usable source; failing that mute while the share is
+under substitute_default_above, and above it the first other technique (vocal_reverse by default). Pitch shift is
+not offered: it does not mask a word.
 
 Words. The wordlist is compact patterns, one per label: letters, and a trailing * for any ending. A label names a word
 without spelling it ("f-word"); records, the window and the logs only ever show a label and a masked form ("f***").
@@ -26,13 +46,24 @@ from dataclasses import dataclass, field
 from typing import Literal, TypedDict, cast
 
 from ..core.models import JSONObject
+from .protocol import Tech
 
 Cls = Literal["strong", "mild_clean", "mild_keep"]
 Action = Literal["clean", "keep"]
-Technique = Literal["mute", "repeat_next", "repeat_prev"]
+Technique = Tech  # the protocol's names
 CLASSES: tuple[Cls, ...] = ("strong", "mild_clean", "mild_keep")
 CLEAN_CLASSES: tuple[Cls, ...] = ("strong", "mild_clean")
-TECHNIQUES: tuple[Technique, ...] = ("mute", "repeat_next", "repeat_prev")
+TECHNIQUES: tuple[Technique, ...] = (
+    "repeat_prev",
+    "donor",
+    "repeat_next",
+    "mute",
+    "vocal_reverse",
+    "muffle",
+    "duck",
+    "fullmix_reverse",
+)
+SUBSTITUTES: tuple[Technique, ...] = ("repeat_prev", "donor", "repeat_next")  # other singing in place of the word
 TO_DELETE = ("beside", "inside")
 
 # Compact patterns (letters, then * for any ending). Labels name the words in everything Pomona shows or keeps.
@@ -58,9 +89,21 @@ DEFAULT_CLASSES: dict[str, list[str]] = {
 DEFAULTS: JSONObject = {
     "words": DEFAULT_WORDS,
     "classes": DEFAULT_CLASSES,
-    "technique_order": ["mute", "repeat_next", "repeat_prev"],  # mute first
-    "mute_safe_vocal_share": 0.20,
-    "substitute_default_above": 0.50,
+    "technique_order": list(TECHNIQUES),  # offered in this order; replacements tried in it
+    "mute_safe_vocal_share": 0.20,  # under this vocal share in the window, mute is the default
+    "substitute_default_above": 0.50,  # at or over it, never mute by default: a replacement, else an effect
+    "techniques": {
+        "muffle_hz": 340,  # muffle: the vocal low-passed here
+        "duck_db": -24,  # duck: the vocal turned down this much
+        "max_gain_db": 18,  # a replacement is raised at most this much to match the word; quieter is silent
+    },
+    "donor": {
+        "min_lag_s": 2.0,  # a donor at least this far from the word
+        "context_s": 1.0,  # the music this far either side of the window must recur too
+        "min_score": 0.6,  # how closely (0 to 1) it must recur
+        "margin_s": 0.3,  # a donor this close to a listed word or another edit is no donor
+        "segment_s": 3.0,  # the stretch either side of the donor separated into stems
+    },
     "asr": {
         "language": "en",
         "beam_size": 5,
@@ -172,6 +215,14 @@ class Policy:
     technique_order: tuple[Technique, ...]
     mute_safe_vocal_share: float
     substitute_default_above: float
+    muffle_hz: float
+    duck_db: float
+    max_gain_db: float
+    donor_min_lag_s: float
+    donor_context_s: float
+    donor_min_score: float
+    donor_margin_s: float
+    donor_segment_s: float
     language: str
     beam_size: int
     base_win: float
@@ -230,6 +281,10 @@ class Policy:
     def worker_words(self) -> list[WorkerWord]:
         """The wordlist as the audio worker applies it, in the order it is tried."""
         return [{"label": r.label, "plain": r.plain.pattern, "masked": r.masked.pattern} for r in self.words]
+
+    def technique_settings(self) -> dict[str, float]:
+        """The techniques' settings as the worker takes them (a probes or render request's "technique")."""
+        return {"muffle_hz": self.muffle_hz, "duck_db": self.duck_db, "max_gain_db": self.max_gain_db}
 
     def stop_keys(self, salt: str) -> set[str]:
         """The keys the stop words have in a scan with this salt (they are never hook words)."""
@@ -318,7 +373,7 @@ def _techniques(r: _Reader) -> tuple[Technique, ...]:
     if isinstance(v, list) and v and all(t in TECHNIQUES for t in v) and len(set(v)) == len(v):
         return tuple(next(x for x in TECHNIQUES if x == t) for t in v)  # the user's order
     r.problems.append(f"explicit_pipeline.technique_order must list some of {', '.join(TECHNIQUES)}; default used")
-    return ("mute", "repeat_next", "repeat_prev")
+    return TECHNIQUES
 
 
 def _brackets(r: _Reader) -> tuple[int, ...]:
@@ -344,6 +399,14 @@ def load(rules: Mapping[str, object] | None = None) -> Policy:
         technique_order=_techniques(r),
         mute_safe_vocal_share=r.num("mute_safe_vocal_share", 0, 1),
         substitute_default_above=r.num("substitute_default_above", 0, 1),
+        muffle_hz=r.num("techniques.muffle_hz", 100, 4000),
+        duck_db=r.num("techniques.duck_db", -60, -3),
+        max_gain_db=r.num("techniques.max_gain_db", 0, 40),
+        donor_min_lag_s=r.num("donor.min_lag_s", 1, 120),
+        donor_context_s=r.num("donor.context_s", 0, 5),
+        donor_min_score=r.num("donor.min_score", 0, 1),
+        donor_margin_s=r.num("donor.margin_s", 0, 2),
+        donor_segment_s=r.num("donor.segment_s", 1, 10),
         language=str(lang),
         beam_size=r.whole("asr.beam_size", 1, 10),
         base_win=r.num("asr.base.win", 5, 30),

@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import IO, TypeGuard, cast
 
 from ..core.models import JSONObject
-from .protocol import OPS, PROTOCOL, Located, Op, ProbeOut, Read, Word
+from .protocol import OPS, PROTOCOL, DonorHit, Located, Op, ProbeOut, Read, Word
 from .record import PROBE_NAME
 
 log = logging.getLogger(__name__)
@@ -35,6 +35,7 @@ _KEY = re.compile(r"#[a-z0-9][a-z0-9-]{0,23}|[0-9a-f]{12}")
 _MASK = re.compile(r"\w\**")
 _PY = re.compile(r"python[w3]?(\d+(\.\d+)?)?(\.exe)?", re.I)
 NOT_SET_UP = "audio scan not set up: press Set up audio scan in Settings, or name your own worker's parts there"
+OLD_SCRIPT = "the worker script is older than Pomona: press Set up audio scan, or copy tools/explicit_worker.py again"
 
 
 class WorkerError(Exception):
@@ -236,7 +237,10 @@ def _answer(op: str, out: bytes, code: int, tail: list[str]) -> JSONObject:
     if ans.get("protocol") != PROTOCOL or ans.get("op") != op:
         raise WorkerError(f"the worker's answer is not protocol {PROTOCOL} for {op}")
     if ans.get("ok") is not True:
-        raise WorkerError(str(ans.get("error") or "the worker failed")[:500])
+        why = str(ans.get("error") or "the worker failed")[:500]
+        if "unknown render" in why or "unknown technique" in why:
+            why += f" ({OLD_SCRIPT})"
+        raise WorkerError(why)
     return ans
 
 
@@ -290,6 +294,16 @@ def reads(ans: JSONObject, labels: Collection[str]) -> list[Read]:
     return out
 
 
+def _donors(raw: object) -> list[DonorHit]:
+    """A located item's donors: each a lag and a score from 0 to 1; anything else is left out."""
+    out: list[DonorHit] = []
+    for d in raw if isinstance(raw, list) else []:
+        lag, score = (d.get("lag"), d.get("score")) if isinstance(d, dict) else (None, None)
+        if _num(lag) and _num(score) and 0 <= score <= 1 and abs(lag) < 3600:
+            out.append({"lag": round(float(lag), 3), "score": round(float(score), 3)})
+    return out[:10]
+
+
 def located(ans: JSONObject, ids: Collection[str]) -> dict[str, Located]:
     items = ans.get("items")
     if not isinstance(items, list):
@@ -310,6 +324,7 @@ def located(ans: JSONObject, ids: Collection[str]) -> dict[str, Located]:
             "t1": float(it["t1"]),
             "onset_shift_ms": int(shift) if _num(shift) else 0,
             "local_peak": float(peak) if _num(peak) else None,
+            "donors": _donors(it.get("donors")),
         }
     return out
 
@@ -330,24 +345,37 @@ def probes(ans: JSONObject, ids: Collection[str], out_dir: Path) -> dict[str, li
             if not (out_dir / file).is_file():
                 raise _bad("probes", f"{file} was not written")
             peak = p.get("peak")
-            got.append(
-                {
-                    "name": name[:40],
-                    "file": file,
-                    "peak": float(peak) if _num(peak) else None,
-                    "over": p.get("over") is True,
-                }
-            )
+            probe: ProbeOut = {
+                "name": name[:40],
+                "file": file,
+                "peak": float(peak) if _num(peak) else None,
+                "over": p.get("over") is True,
+            }
+            donor_db, gain_db = p.get("donor_db"), p.get("gain_db")
+            if _num(donor_db):
+                probe["donor_db"] = round(float(donor_db), 2)
+            if _num(gain_db):
+                probe["gain_db"] = round(float(gain_db), 2)
+            got.append(probe)
         out[str(it["id"])] = got
     return out
 
 
-def rendered(ans: JSONObject, out: Path) -> JSONObject:
-    """The render's checks, when they all hold: the file decodes, nothing outside the edits changed, no lag, and the
-    same length (within 0.1 s)."""
+# What a worker script older than the other techniques renders. It made any other technique silently as a repeat at
+# no distance, which leaves the word in place: so a render that uses one must come from a worker that says it made it.
+FIRST_TECHNIQUES = ("mute", "repeat_prev", "repeat_next")
+
+
+def rendered(ans: JSONObject, out: Path, asked: Collection[str] = ()) -> JSONObject:
+    """The render's checks, when they all hold: the file decodes, nothing outside the edits changed, no lag, the same
+    length (within 0.1 s), and every technique asked (beyond the first three) one the worker says it made."""
     v = ans.get("verify")
     if not isinstance(v, dict) or not out.is_file():
         raise _bad("render", "no checks, or no file")
+    made = v.get("techniques")
+    unknown = sorted(t for t in asked if t not in FIRST_TECHNIQUES and not (isinstance(made, list) and t in made))
+    if unknown:
+        raise WorkerError(f"the worker did not say it made {', '.join(unknown)}; {OLD_SCRIPT}")
     problems = []
     if v.get("identity") is not True:
         problems.append("audio outside the edits changed")
