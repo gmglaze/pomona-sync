@@ -100,6 +100,51 @@ def test_the_new_title_takes_the_official_title_the_guest_and_the_marker():
 
 
 @pytest.mark.parametrize(
+    "raw, fixed",
+    [
+        ("We_ll Be Ok", "We'll Be Ok"),
+        ("Don_t Stop", "Don't Stop"),
+        ("Can_t, Won_t, Ain_t", "Can't, Won't, Ain't"),
+        ("Mama_s Song", "Mama's Song"),
+        ("You_re Here", "You're Here"),
+        ("I_ve Been", "I've Been"),
+        ("They_d Go", "They'd Go"),
+        ("I_m Here", "I'm Here"),
+        ("WE_LL GO", "WE'LL GO"),  # the ending in the word's case
+        ("I_M HERE", "I'M HERE"),
+        ("(Don_t Go)", "(Don't Go)"),  # bracketed
+        ("Song_s End.", "Song's End."),
+        ("Café_s Song", "Café's Song"),  # any letters before it
+        ("we_ll_be_ok", "we_ll_be_ok"),  # underscores for spaces: left alone
+        ("Some_Song", "Some_Song"),  # not an ending
+        ("Mix_D", "Mix_D"),  # an ending in another case than its word
+        ("We_LL Go", "We_LL Go"),
+        ("Song_t", "Song_t"),  # 't only after n
+        ("Am_m", "Am_m"),  # 'm only after I
+        ("Track_01", "Track_01"),
+        ("A_s_d", "A_s_d"),
+        ("Don_ts", "Don_ts"),
+        ("Rock_n_Roll", "Rock_n_Roll"),
+        ("_s Song", "_s Song"),  # nothing before it
+        ("It_s'", "It_s'"),
+        ("", ""),
+        (None, None),
+    ],
+)
+def test_an_underscore_for_an_apostrophe_becomes_one(raw, fixed):
+    assert tagclean.fix_contractions(raw) == fixed
+
+
+def test_the_new_title_fixes_contractions_but_not_an_official_title():
+    t = tag(TIT2(encoding=3, text="We_ll Go EXPLICIT"), TPE1(encoding=3, text="Nova; Guest Star"))
+    assert tagclean._new_title(t, 1, "EXPLICIT", "Nova", {}) == (
+        "We_ll Go EXPLICIT",
+        "We'll Go (feat. Guest Star) EXPLICIT",
+    )
+    assert tagclean._new_title(t, 1, None, "Nova", {"titles": {1: "Official_s"}})[1] == "Official_s (feat. Guest Star)"
+
+
+@pytest.mark.parametrize(
     "marker, have, change, left",
     [
         ("EXPLICIT", None, ["explicit flag: ITUNESADVISORY = 1 (explicit)"], "1"),

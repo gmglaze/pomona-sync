@@ -333,13 +333,13 @@ j = jobs.Manager().run_now(jobs.Job("refresh", "Read", {}))
 
 <h2 id="recorded">Recorded responses for the online checks</h2>
 <ul>
-<li><b><code>tests/fixtures/catalog/*.json</code></b>: answers shaped like the public iTunes Search API's (<code>{"search": ..., "lookup": ...}</code>), with made-up artists, albums and songs: an album sold only explicit, explicit and clean editions where search hides the explicit one, two discs, near misses, a download batch looked up song by song.</li>
+<li><b><code>tests/fixtures/catalog/*.json</code></b>: answers shaped like the public iTunes Search API's (<code>{"search": ..., "lookup": ...}</code>), with made-up artists, albums and songs: an album sold only explicit, explicit and clean editions where search hides the explicit one, two discs, near misses, a download batch looked up song by song, an album only a song search finds (<code>album_song_search_only.json</code>) or only the artist's album list has (<code>album_artist_search_only.json</code>), and an album's tracks looked up one by one with each way a match is refused (<code>tracks_one_by_one.json</code>: a length 50 seconds off, a song Apple names two ways, a close but different title, another guest, another artist).</li>
 <li><b><code>tests/fixtures/lyrics/*.json</code></b>: answers shaped like lrclib's (<code>get</code> and <code>search</code>), with made-up songs and lines.</li>
 <li><code>helpers_logic.FakeHTTP</code> replaces <code>urlopen</code> for a test. Its answer function returns a JSON object, bytes, an exception to raise, or None for a 404; <code>itunes_router</code> answers catalogue URLs from a fixture. It records every URL (<code>calls</code>, and <code>queries()</code> for their parameters). <code>helpers_logic.FakeClock</code> stands in for the module's <code>time</code>, so the requests' spacing and back-off are recorded in <code>sleeps</code> rather than slept. The catalogue and lyrics limiters are <code>pacing.Spacing</code> objects (a lock and a monotonic clock); a test gives the module's <code>_spacing</code> the fake clock, and <code>test_pacing.py</code> proves the spacing holds across two threads with a clock that holds one caller.</li>
 </ul>
 <div class="callout warn">
 <span class="label">Made-up names only</span>
-<p>Names in a fixture come from the test albums only. A new fixture is written by hand in the real API's shape, never saved from a lookup of a real album.</p>
+<p>Names in a fixture come from the test albums only. A new fixture is written by hand in the real API's shape, never saved from a lookup of a real album. A real album that Pomona got wrong is studied with live requests outside the suite, and what it showed is rebuilt with made-up names (as the 1 Dec 2026 fixtures were: a deluxe edition Apple's album search missed, its accented and underscored titles).</p>
 </div>
 
 <h2 id="xfails">Strict xfails: known gaps held by tests</h2>

@@ -1,0 +1,304 @@
+{
+ "search": {
+  "Some Artist first light|song": {
+   "resultCount": 4,
+   "results": [
+    {
+     "wrapperType": "track",
+     "kind": "song",
+     "trackId": 600101,
+     "collectionId": 6001,
+     "collectionName": "Some Album",
+     "trackName": "First Light [feat. Guest Star]",
+     "artistName": "Some Artist",
+     "artistId": 601,
+     "trackNumber": 1,
+     "discNumber": 1,
+     "trackTimeMillis": 200000,
+     "trackExplicitness": "explicit",
+     "collectionExplicitness": "explicit",
+     "trackCount": 3,
+     "releaseDate": "2014-05-01T07:00:00Z",
+     "primaryGenreName": "Pop",
+     "artworkUrl100": "https://example.com/art/6001/100x100bb.jpg",
+     "collectionViewUrl": "https://example.com/album/6001"
+    },
+    {
+     "wrapperType": "track",
+     "kind": "song",
+     "trackId": 600201,
+     "collectionId": 6002,
+     "collectionName": "Some Album (Clean)",
+     "trackName": "First Light [feat. Guest Star]",
+     "artistName": "Some Artist",
+     "artistId": 601,
+     "trackNumber": 1,
+     "discNumber": 1,
+     "trackTimeMillis": 200000,
+     "trackExplicitness": "cleaned",
+     "collectionExplicitness": "cleaned",
+     "trackCount": 3,
+     "releaseDate": "2014-05-01T07:00:00Z",
+     "primaryGenreName": "Pop",
+     "artworkUrl100": "https://example.com/art/6002/100x100bb.jpg",
+     "collectionViewUrl": "https://example.com/album/6002"
+    },
+    {
+     "wrapperType": "track",
+     "kind": "song",
+     "trackId": 600301,
+     "collectionId": 6003,
+     "collectionName": "First Light - Single",
+     "trackName": "First Light [feat. Guest Star]",
+     "artistName": "Some Artist",
+     "artistId": 601,
+     "trackNumber": 1,
+     "discNumber": 1,
+     "trackTimeMillis": 200500,
+     "trackExplicitness": "explicit",
+     "collectionExplicitness": "explicit",
+     "trackCount": 1,
+     "releaseDate": "2014-05-01T07:00:00Z",
+     "primaryGenreName": "Pop",
+     "artworkUrl100": "https://example.com/art/6003/100x100bb.jpg",
+     "collectionViewUrl": "https://example.com/album/6003"
+    },
+    {
+     "wrapperType": "track",
+     "kind": "song",
+     "trackId": 690004,
+     "collectionId": 6900,
+     "collectionName": "Karaoke Hits",
+     "trackName": "First Light (Karaoke Version)",
+     "artistName": "Karaoke Stars",
+     "artistId": 699,
+     "trackNumber": 4,
+     "discNumber": 1,
+     "trackTimeMillis": 200000,
+     "trackExplicitness": "notExplicit",
+     "collectionExplicitness": "explicit",
+     "trackCount": 3,
+     "releaseDate": "2014-05-01T07:00:00Z",
+     "primaryGenreName": "Pop",
+     "artworkUrl100": "https://example.com/art/6900/100x100bb.jpg",
+     "collectionViewUrl": "https://example.com/album/6900"
+    }
+   ]
+  },
+  "Some Artist we ll go|song": {
+   "resultCount": 1,
+   "results": [
+    {
+     "wrapperType": "track",
+     "kind": "song",
+     "trackId": 600102,
+     "collectionId": 6001,
+     "collectionName": "Some Album",
+     "trackName": "We’ll Go",
+     "artistName": "Guest Act & Some Artist",
+     "artistId": 602,
+     "trackNumber": 2,
+     "discNumber": 1,
+     "trackTimeMillis": 180000,
+     "trackExplicitness": "notExplicit",
+     "collectionExplicitness": "explicit",
+     "trackCount": 3,
+     "releaseDate": "2014-05-01T07:00:00Z",
+     "primaryGenreName": "Pop",
+     "artworkUrl100": "https://example.com/art/6001/100x100bb.jpg",
+     "collectionViewUrl": "https://example.com/album/6001"
+    }
+   ]
+  },
+  "Some Artist light caf|song": {
+   "resultCount": 2,
+   "results": [
+    {
+     "wrapperType": "track",
+     "kind": "song",
+     "trackId": 600103,
+     "collectionId": 6001,
+     "collectionName": "Some Album",
+     "trackName": "Light Café (Some Remix)",
+     "artistName": "Some Artist",
+     "artistId": 601,
+     "trackNumber": 3,
+     "discNumber": 1,
+     "trackTimeMillis": 240000,
+     "trackExplicitness": "notExplicit",
+     "collectionExplicitness": "explicit",
+     "trackCount": 3,
+     "releaseDate": "2014-05-01T07:00:00Z",
+     "primaryGenreName": "Pop",
+     "artworkUrl100": "https://example.com/art/6001/100x100bb.jpg",
+     "collectionViewUrl": "https://example.com/album/6001"
+    },
+    {
+     "wrapperType": "track",
+     "kind": "song",
+     "trackId": 610001,
+     "collectionId": 6100,
+     "collectionName": "Original Light",
+     "trackName": "Light Café",
+     "artistName": "Other Act",
+     "artistId": 603,
+     "trackNumber": 1,
+     "discNumber": 1,
+     "trackTimeMillis": 230000,
+     "trackExplicitness": "notExplicit",
+     "collectionExplicitness": "explicit",
+     "trackCount": 3,
+     "releaseDate": "2014-05-01T07:00:00Z",
+     "primaryGenreName": "Pop",
+     "artworkUrl100": "https://example.com/art/6100/100x100bb.jpg",
+     "collectionViewUrl": "https://example.com/album/6100"
+    }
+   ]
+  },
+  "Some Artist long one|song": {
+   "resultCount": 1,
+   "results": [
+    {
+     "wrapperType": "track",
+     "kind": "song",
+     "trackId": 600104,
+     "collectionId": 6001,
+     "collectionName": "Some Album",
+     "trackName": "Long One",
+     "artistName": "Some Artist",
+     "artistId": 601,
+     "trackNumber": 4,
+     "discNumber": 1,
+     "trackTimeMillis": 300000,
+     "trackExplicitness": "notExplicit",
+     "collectionExplicitness": "explicit",
+     "trackCount": 3,
+     "releaseDate": "2014-05-01T07:00:00Z",
+     "primaryGenreName": "Pop",
+     "artworkUrl100": "https://example.com/art/6001/100x100bb.jpg",
+     "collectionViewUrl": "https://example.com/album/6001"
+    }
+   ]
+  },
+  "Some Artist two ways|song": {
+   "resultCount": 2,
+   "results": [
+    {
+     "wrapperType": "track",
+     "kind": "song",
+     "trackId": 620001,
+     "collectionId": 6200,
+     "collectionName": "Two Ways - Single",
+     "trackName": "Two Ways",
+     "artistName": "Some Artist",
+     "artistId": 601,
+     "trackNumber": 1,
+     "discNumber": 1,
+     "trackTimeMillis": 210000,
+     "trackExplicitness": "notExplicit",
+     "collectionExplicitness": "explicit",
+     "trackCount": 1,
+     "releaseDate": "2014-05-01T07:00:00Z",
+     "primaryGenreName": "Pop",
+     "artworkUrl100": "https://example.com/art/6200/100x100bb.jpg",
+     "collectionViewUrl": "https://example.com/album/6200"
+    },
+    {
+     "wrapperType": "track",
+     "kind": "song",
+     "trackId": 620105,
+     "collectionId": 6201,
+     "collectionName": "Other Record",
+     "trackName": "Two Ways [feat. Other Act]",
+     "artistName": "Some Artist",
+     "artistId": 601,
+     "trackNumber": 5,
+     "discNumber": 1,
+     "trackTimeMillis": 210000,
+     "trackExplicitness": "notExplicit",
+     "collectionExplicitness": "explicit",
+     "trackCount": 3,
+     "releaseDate": "2014-05-01T07:00:00Z",
+     "primaryGenreName": "Pop",
+     "artworkUrl100": "https://example.com/art/6201/100x100bb.jpg",
+     "collectionViewUrl": "https://example.com/album/6201"
+    }
+   ]
+  },
+  "Some Artist near miss|song": {
+   "resultCount": 1,
+   "results": [
+    {
+     "wrapperType": "track",
+     "kind": "song",
+     "trackId": 600106,
+     "collectionId": 6001,
+     "collectionName": "Some Album",
+     "trackName": "Near Misses",
+     "artistName": "Some Artist",
+     "artistId": 601,
+     "trackNumber": 6,
+     "discNumber": 1,
+     "trackTimeMillis": 200000,
+     "trackExplicitness": "notExplicit",
+     "collectionExplicitness": "explicit",
+     "trackCount": 3,
+     "releaseDate": "2014-05-01T07:00:00Z",
+     "primaryGenreName": "Pop",
+     "artworkUrl100": "https://example.com/art/6001/100x100bb.jpg",
+     "collectionViewUrl": "https://example.com/album/6001"
+    }
+   ]
+  },
+  "Some Artist guest song|song": {
+   "resultCount": 1,
+   "results": [
+    {
+     "wrapperType": "track",
+     "kind": "song",
+     "trackId": 600107,
+     "collectionId": 6001,
+     "collectionName": "Some Album",
+     "trackName": "Guest Song [feat. Somebody Else]",
+     "artistName": "Some Artist",
+     "artistId": 601,
+     "trackNumber": 7,
+     "discNumber": 1,
+     "trackTimeMillis": 200000,
+     "trackExplicitness": "notExplicit",
+     "collectionExplicitness": "explicit",
+     "trackCount": 3,
+     "releaseDate": "2014-05-01T07:00:00Z",
+     "primaryGenreName": "Pop",
+     "artworkUrl100": "https://example.com/art/6001/100x100bb.jpg",
+     "collectionViewUrl": "https://example.com/album/6001"
+    }
+   ]
+  },
+  "Some Artist not by me|song": {
+   "resultCount": 1,
+   "results": [
+    {
+     "wrapperType": "track",
+     "kind": "song",
+     "trackId": 630001,
+     "collectionId": 6300,
+     "collectionName": "Elsewhere",
+     "trackName": "Not By Me",
+     "artistName": "DJ Some Artist",
+     "artistId": 604,
+     "trackNumber": 1,
+     "discNumber": 1,
+     "trackTimeMillis": 200000,
+     "trackExplicitness": "notExplicit",
+     "collectionExplicitness": "explicit",
+     "trackCount": 3,
+     "releaseDate": "2014-05-01T07:00:00Z",
+     "primaryGenreName": "Pop",
+     "artworkUrl100": "https://example.com/art/6300/100x100bb.jpg",
+     "collectionViewUrl": "https://example.com/album/6300"
+    }
+   ]
+  }
+ }
+}

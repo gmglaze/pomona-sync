@@ -324,7 +324,8 @@ class CatalogEditions(TypedDict):
 
 class CatalogTrack(TypedDict):
     """Apple's song for one local track: its official title in the house style and its explicit flag. An album
-    lookup adds Apple's number and length; a track-by-track lookup adds the song's genre, album and cover."""
+    lookup adds Apple's number and length; a track-by-track lookup adds the song's genre, album and cover; an
+    album's tracks looked up one by one (lookup_album_tracks) add both_editions, the song's album and length."""
 
     apple_title: str | None
     title: str
@@ -339,13 +340,17 @@ class CatalogTrack(TypedDict):
 
 
 class CatalogResult(TypedDict):
-    """catalog.lookup_album and lookup_tracks: ok False with a reason when nothing usable was found (or the network
-    failed); with ok True, the matched tracks by local track number. An album lookup adds collection, editions and
-    missing; a track-by-track one has mode "tracks" (and its tracks and unmatched even when not ok)."""
+    """catalog.lookup_album, lookup_tracks and lookup_album_tracks: ok False with a reason when nothing usable was
+    found (or the network failed); with ok True, the matched tracks by local track number. An album lookup adds
+    collection, editions, missing and found_by; a track-by-track one has mode "tracks" (a download batch) or
+    "album_tracks" (an album the album lookup didn't find), and its tracks and unmatched even when not ok.
+    albumcheck adds album_reason to an "album_tracks" answer: why the album lookup didn't find the album."""
 
     ok: bool
     reason: str | None
-    mode: NotRequired[Literal["tracks"]]
+    mode: NotRequired[Literal["tracks", "album_tracks"]]
+    found_by: NotRequired[str]  # how the album was found: "album search", "song search" or "artist search"
+    album_reason: NotRequired[str | None]
     collection: NotRequired[CatalogCollection]
     editions: NotRequired[CatalogEditions]
     tracks: NotRequired[dict[int, CatalogTrack]]
