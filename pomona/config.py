@@ -138,6 +138,7 @@ DEFAULTS: JSONObject = {  # settings.json without the user's changes
     "explicit_ffmpeg": "",  # the folder with ffmpeg and ffprobe; empty: the ones on PATH
     "main_device": "",  # the main iPod's UDID: the only iPod Pomona reads or writes (devices/main.py)
     "main_device_name": "",  # its name, for the window
+    "shown_device": "",  # the iPod the window showed last: it opens on it again (devices/main.py last_shown)
     "wifi_sync": False,  # reach the main iPod over Wi-Fi when it isn't plugged in (devices/main.reachable)
     "file_done": False,  # move a finished album's folder from file_from to file_to (pomona/filing.py)
     "file_from": "",  # the incoming folder: albums in it are filed once finished
@@ -179,6 +180,7 @@ _TEXT = {  # the settings that are one string of a given shape
     # a UDID: letters, digits and dashes (40 hex digits, or 8 and 16 with a dash since 2018)
     "main_device": (re.compile(r"[0-9A-Za-z-]{0,64}"), "must be an iPod's UDID"),
     "main_device_name": (re.compile(r"[^\x00-\x1f]{0,100}"), "must be a name of up to 100 characters"),
+    "shown_device": (re.compile(r"[0-9A-Za-z-]{0,64}"), "must be an iPod's UDID"),
 }
 
 

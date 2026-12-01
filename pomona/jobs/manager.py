@@ -52,7 +52,11 @@ class Manager:
         udid = store.FAKE if fake_device else main_device.main()[0]
         if udid and not fake_device:
             store.migrate(udid)  # the folders before 1.5.0 held the main iPod's library: they move into its own
-        self.shown, self.shown_at = udid, 0.0  # shown_at: when the owner last chose or used the shown iPod
+        last = "" if fake_device else main_device.last_shown()
+        self.shown, self.shown_at = last or udid, 0.0  # shown_at: when the owner last chose or used the shown iPod
+        # the window opens on the iPod it showed last; for a minute it waits for that one to be found before moving
+        # to one that is connected (watch_step)
+        self._hold_until = time.time() + self.STARTUP_WAIT if last else 0.0
         self.libraries, self.devices, self.stamps = {}, {}, {}
         self._found: list[Any] = []  # the reachable entries at the last poll (main.default_target)
         self.device = {"connected": False, "name": None, "via": None, "checked": None, "error": None, "count": 0}
@@ -87,6 +91,11 @@ class Manager:
         self.shown = store.check(udid)
         if by_owner:
             self.shown_at = time.time()
+        if not self.fake:
+            try:
+                main_device.remember_shown(self.shown)
+            except (OSError, ValueError) as e:  # the window still shows it; only the next start won't know
+                log.warning("couldn't note the iPod shown: %s", e)
         self._shown_view()
 
     def target(self, wanted: object = "") -> str:
@@ -505,6 +514,7 @@ class Manager:
         threading.Thread(target=loop, daemon=True, name="watch").start()
 
     BUSY_FOR = 300.0  # seconds after the owner last chose or used the shown iPod that a new iPod doesn't take over
+    STARTUP_WAIT = 60.0  # seconds a start gives the iPod shown last to be found before showing one that is connected
 
     def _idle(self, udid: str) -> bool:
         """No job for this iPod is queued, waiting or running."""
@@ -517,15 +527,20 @@ class Manager:
         return udid == self.shown and time.time() - self.shown_at < self.BUSY_FOR
 
     def watch_step(self, state: dict[str, Any], auto_refresh: bool = True) -> None:
-        """One look by the watcher. state: was (the UDIDs connected at the last look) and last_check (UDID -> time).
+        """One look by the watcher. state: was (the UDIDs connected at the last look), usb (those on the cable then;
+        absent before the first look) and last_check (UDID -> time).
         An iPod that connects has its library read, or, when this run has read it before (the cable plugged in
-        again, the iPod back on Wi-Fi after sleeping), only if it changed; and the window shows it, unless the shown
-        iPod is still connected and in use (decided 30 Nov 2026). When the shown iPod goes away, the window shows one
-        that is connected (the main one first), unless the owner chose the shown one in the last minutes. Every
-        auto_refresh_minutes while connected, the light check."""
+        again, the iPod back on Wi-Fi after sleeping), only if it changed. An iPod plugged in by cable is shown,
+        unless the shown iPod is still connected and in use (decided 30 Nov 2026); one that turns up on Wi-Fi, or is
+        already there when Pomona starts, isn't (it would take the window over each time it wakes). When the shown
+        iPod goes away, the window shows one that is connected (the main one first), unless the owner chose the shown
+        one in the last minutes, or Pomona has just started on it. Every auto_refresh_minutes while connected, the
+        light check."""
         if self.busy.locked():
             return
         now_on = set(self.poll_devices())
+        first, usb = "usb" not in state, {u for u, d in self.devices.items() if d.get("via") == "USB"}
+        plugged = [] if first else [u for u in self.devices if u in usb and u not in state["usb"]]
         came = [u for u in self.devices if u not in state["was"]]
         for udid in came:
             if not auto_refresh or not self._idle(udid):
@@ -535,9 +550,14 @@ class Manager:
             else:
                 self.submit(jobs.Job("refresh", f"Read {main_device.label(udid)}'s library", {}, udid=udid))
             state["last_check"][udid] = time.time()
-        if came and came[-1] != self.shown and not (self.shown in now_on and self._in_use(self.shown)):
-            self.show(came[-1], by_owner=False)
-        elif self.shown not in now_on and now_on and time.time() - self.shown_at >= self.BUSY_FOR:
+        if plugged and plugged[-1] != self.shown and not (self.shown in now_on and self._in_use(self.shown)):
+            self.show(plugged[-1], by_owner=False)
+        elif (
+            self.shown not in now_on
+            and now_on
+            and time.time() - self.shown_at >= self.BUSY_FOR
+            and time.time() >= self._hold_until
+        ):
             # the shown iPod went away and the owner isn't looking at it on purpose: show one that is connected,
             # the main iPod if it is
             main_udid = main_device.main()[0]
@@ -547,4 +567,4 @@ class Manager:
             if self._idle(udid) and mins > 0 and time.time() - state["last_check"].get(udid, 0.0) > mins * 60:
                 state["last_check"][udid] = time.time()
                 self.light_check(udid)
-        state["was"] = now_on
+        state["was"], state["usb"] = now_on, usb

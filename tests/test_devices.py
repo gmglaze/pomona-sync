@@ -287,6 +287,64 @@ def test_the_shown_ipod_isnt_switched_away_from_while_in_use(two, monkeypatch):
     assert m.shown == B
 
 
+def test_the_window_opens_on_the_ipod_it_showed_last(two):
+    main.adopt(A, "iPod A")
+    m = jobs.Manager()
+    _read(m, A), _read(m, B)
+    m.show(B)
+    assert config.settings()["shown_device"] == B
+    again = jobs.Manager()  # Pomona closed and opened again, both iPods still connected
+    assert again.shown == B
+    st: dict = {"was": set(), "last_check": {}}
+    again.watch_step(st)  # both are there at the start: neither was plugged in, so neither takes the window
+    assert again.shown == B
+    config.save_settings({"shown_device": "00008030-0000000000000000"})  # an iPod Pomona no longer knows
+    assert jobs.Manager().shown == A
+
+
+def test_an_ipod_turning_up_on_wifi_doesnt_take_the_window_but_one_plugged_in_does(two, monkeypatch):
+    _, b = two
+    main.adopt(A, "iPod A")
+    m = jobs.Manager()
+    _read(m, B)
+    m.show(A)
+    m.shown_at = 0.0  # chosen long ago
+    monkeypatch.setattr(m, "submit", lambda j: None)
+    config.save_settings({"wifi_sync": True})
+    b.wifi_sync, b.on_wifi = True, False
+    b.unplug()
+    st: dict = {"was": set(), "last_check": {}}
+    m.watch_step(st)
+    b.on_wifi = True  # B wakes up on the home Wi-Fi
+    m.watch_step(st)
+    assert B in m.devices and m.devices[B]["via"] == "Wi-Fi" and m.shown == A
+    b.plug()  # and now its cable goes in
+    m.watch_step(st)
+    assert m.shown == B
+
+
+def test_the_ipod_shown_last_gets_a_minute_to_be_found_at_the_start(two):
+    _, b = two
+    main.adopt(A, "iPod A")
+    m = jobs.Manager()
+    _read(m, B)
+    m.show(B)
+    b.unplug()
+    m = jobs.Manager()  # opened again with only A connected
+    st: dict = {"was": set(), "last_check": {}}
+    m.watch_step(st)
+    assert m.shown == B  # the window waits for it
+    m._hold_until = 0.0  # a minute later, still not found
+    m.watch_step(st)
+    assert m.shown == A
+
+
+def test_the_test_mode_never_notes_the_ipod_shown():
+    m = jobs.Manager(fake_device=True)
+    m.show(store.FAKE)
+    assert not config.settings().get("shown_device")
+
+
 def test_a_known_ipod_over_wifi_is_reached_but_never_a_new_one():
     main.adopt(A, "iPod A")
     registry.seen(B, "iPod B")
@@ -342,4 +400,6 @@ def test_the_window_has_the_switcher(api):
     req = api[2]
     js = req("/static/devices.js")[2]
     assert "function renderDevices" in js and 'api("show"' in js
+    # a dropdown opened from the device panel, not a list always on screen (30 Nov 2026)
+    assert 'aria-haspopup", "listbox"' in js and "function pickOpen" in js and 'role="option"' in js
     assert '<script src="/static/devices.js"></script>' in req("/")[2]

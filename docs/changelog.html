@@ -188,12 +188,15 @@ ul.entries>li{margin:7px 0}
 <ul class="entries" id="unreleased-list">
 </ul>
 <h2 id="v1.6.0">1.6.0 (30 Nov 2026)</h2>
-<p>On staging as 1.6.0-rc.1 (30 Nov 2026). 1.5.0 was not released by itself; this release carries it.</p>
+<p>On staging as 1.6.0-rc.2 (30 Nov 2026), after rc.1. 1.5.0 was not released by itself; this release carries it.</p>
 <ul class="entries">
 <li><b>New.</b> A new view lists the album folders waiting in the incoming folder (Settings, Filing's "new" folder), newest first, each with its album, artist, songs and size, and marked "On the iPod" when the main iPod has it already. <b>Send</b> puts one on the main iPod, with or without review as Settings say, and once it is finished filing moves it to done. Nothing is sent on its own. The badge on New counts the albums the iPod doesn't have yet. <a href="architecture.html#incoming">Architecture</a> has the rules.</li>
 <li><b>What each iPod keeps.</b> Settings has a new iPods section: for each iPod, the folders whose albums it should hold (for an iPod touch 6th generation that carries part of the main iPod's music: a gym folder, a few artists). When that iPod connects and its library is read, Pomona sends it each album in those folders it doesn't have yet, one hands-off send per album; <b>Check now</b> does the same at once, and "Send when it connects" can be switched off. Nothing is ever removed from that iPod, and taking a folder off leaves its albums where they are. <a href="architecture.html#keep">Architecture</a> has the rules.</li>
 <li>When an iPod on Wi-Fi drops off the network during a sync (an iPod touch 6th generation did, part way through reading its database), the job now waits for it and starts again when it is back, as it does when a cable is pulled, instead of failing. A problem with this PC's own disk still stops the job and says so.</li>
 <li>When the iPod shown in the window is no longer connected and another one is, the window switches to the connected one (after the shown iPod's five minutes of use are up).</li>
+<li>New lists the most recently added folders first: by when each folder was added to the incoming folder, not by when its songs were last tagged (rc.2).</li>
+<li>Pomona opens on the iPod it showed when it was closed (rc.2). It used to open on whichever connected iPod was listed last, which could be the G6 on Wi-Fi with the G7 on the cable. An iPod that turns up on Wi-Fi no longer takes the window either; plugging one in by cable still does.</li>
+<li>The iPods are a dropdown on the device panel (rc.2): the panel shows the iPod shown, and a click on it (or Enter, or the down arrow) lists the others with how each is connected and its songs.</li>
 </ul>
 <h2 id="v1.5.0">1.5.0 (30 Nov 2026)</h2>
 <p>On staging as 1.5.0-rc.2 (30 Nov 2026), after rc.1; not released by itself, its code is in 1.6.0.</p>

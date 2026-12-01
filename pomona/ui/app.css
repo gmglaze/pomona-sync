@@ -266,7 +266,11 @@ label.opt{display:flex;gap:9px;align-items:flex-start;padding:9px 0;color:var(--
 .xs-own a,#xs-more a{color:var(--accent)}
 .xp-path input{width:100%;background:var(--input);border:1px solid var(--line2);border-radius:8px;padding:6px 9px;margin-top:4px;font:12.5px Consolas,"Cascadia Mono",monospace}
 .xp-path .fl-pick{flex-direction:row;align-items:center;gap:6px} .fl-pick input{flex:1} .fl-pick button{margin-top:4px}
-.devices{display:flex;flex-direction:column;gap:3px;margin-top:6px} .devices:empty{display:none}
+.device.pick{cursor:pointer} .device.pick:hover,.device.pick:focus-visible{border-color:var(--accent);outline:none}
+.device .caret{margin-left:auto;display:flex;color:var(--muted)} .device .caret svg{width:16px;height:16px;transition:transform .15s}
+.device.pick[aria-expanded="true"] .caret svg{transform:rotate(180deg)}
+.devices{display:none;position:fixed;z-index:40;flex-direction:column;gap:3px;padding:5px;background:var(--dev2);border:1px solid var(--line2);border-radius:var(--r);box-shadow:0 12px 32px rgba(0,0,0,.35)}
+.devices.open{display:flex} .devices:empty{display:none}
 .dev-row{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:2px 7px;text-align:left;background:transparent;border:1px solid transparent;border-radius:8px;padding:6px 9px;color:inherit;font:inherit;cursor:pointer}
 .dev-row:hover{background:var(--hover,rgba(127,127,127,.08))} .dev-row.on{border-color:var(--line2);background:var(--dev1)}
 .dev-row .nm{font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .dev-row small{grid-column:2 / 4;color:var(--muted);font-size:11px}

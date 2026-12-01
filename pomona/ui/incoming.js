@@ -1,5 +1,5 @@
 /* Pomona: the New view (GET /api/incoming, pomona/incoming.py). The album folders waiting in the incoming folder
-   (Settings, Filing), newest first; each says whether the main iPod has it already, and Send puts it on the main
+   (Settings, Filing), the most recently added first; each says whether the main iPod has it already, and Send puts it on the main
    iPod (filed into done afterwards, when Filing is on). Nothing is sent on its own: decided 30 Nov 2026, "list them,
    I click". Loaded after app.js. */
 "use strict";
@@ -30,11 +30,12 @@ function renderIncoming(el) {
     return icons(el);
   }
   const ago = t => { const m = Math.round((Date.now() / 1000 - t) / 60); return m < 60 ? `${Math.max(m, 0)} min ago` : m < 2880 ? `${Math.round(m / 60)} h ago` : new Date(t * 1000).toLocaleDateString(); };
+  const when = t => new Date(t * 1000).toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"});
   const albums = (d.albums || []).filter(a => matchesText(`${a.name} ${a.album} ${a.album_artist}`));
   const head = `<p class="dim small" style="margin:0 2px 10px">${esc(d.folder)} · ${plural((d.albums || []).length, "album")} waiting${d.loose ? ` · ${plural(d.loose, "loose song")} not in an album folder` : ""} · Send puts an album on ${esc(d.ipod_name || "the main iPod")}</p>`;
   el.innerHTML = head + (albums.length ? `<div class="list new-list">${albums.map(a => `<div class="li" data-path="${esc(a.path)}">
       <div style="min-width:0"><div>${esc(a.album || a.name)}</div><div class="small muted">${esc([a.album_artist, a.album && a.album !== a.name ? a.name : ""].filter(Boolean).join(" · "))}</div></div>
-      <span class="small muted">${plural(a.songs, "song")} · ${ago(a.changed)}</span>
+      <span class="small muted" title="Added ${esc(when(a.added || a.changed))}; songs last changed ${esc(when(a.changed))}">${plural(a.songs, "song")} · added ${ago(a.added || a.changed)}</span>
       ${a.sending ? `<span class="chip teal">${esc(a.sending)}</span>` : a.on_ipod ? '<span class="chip green" title="The main iPod has an album of this name already: Send updates it">On the iPod</span>' : ""}
       <button class="rowbtn send"${a.sending ? " disabled" : ""}>${a.on_ipod ? "Send again" : "Send"}</button></div>`).join("")}</div>`
     : `<div class="empty"><b>Nothing waiting</b><span>New album folders in ${esc(d.folder)} show up here.</span></div>`);

@@ -29,6 +29,19 @@ def main() -> tuple[str, str]:
     return str(s.get("main_device") or ""), str(s.get("main_device_name") or "")
 
 
+def last_shown() -> str:
+    """The iPod the window showed when Pomona last ran, if Pomona still knows it ("" otherwise): the window opens on
+    it again (asked for 30 Nov 2026)."""
+    udid = str(config.settings().get("shown_device") or "")
+    return udid if udid and (udid == main()[0] or udid in registry.all_devices()) else ""
+
+
+def remember_shown(udid: str) -> None:
+    """Note the iPod the window shows, for the next start."""
+    if udid != str(config.settings().get("shown_device") or ""):
+        config.save_settings({"shown_device": udid})
+
+
 def is_usb(device: Any) -> bool:
     return str(device.connection_type).upper().startswith("USB")
 

@@ -3,8 +3,10 @@ file_from: albums wait there until they are sent to the main iPod and filed into
 them, I click") and what an iPod's keep rules look through (devices/rules.py).
 
 An album folder is a folder with mp3 files directly in it. Its summary is read from the tags of its first song (album,
-album artist) and its files' sizes and times, and kept while the folder's own time and the newest file time stay the
-same. Whether an iPod has it is a quick match of album and album artist (catalog.album_key) against that iPod's
+album artist) and its files' sizes and times, and kept while the folder's own times and the newest file time stay the
+same. The New view lists the newest arrivals first (asked for 30 Nov 2026): by when the folder was added, which is its
+creation time where the system keeps one (Windows, macOS), not when its songs were last changed (tagging changes
+those). Whether an iPod has it is a quick match of album and album artist (catalog.album_key) against that iPod's
 library as last read: enough to list and to choose what to send; the send itself decides what changes."""
 
 from __future__ import annotations
@@ -34,12 +36,13 @@ class Album:
     changed: float  # the newest song's time
     album: str  # from the first song's tags, "" if it has none
     album_artist: str
+    added: float = 0.0  # when the folder was added (added_time)
 
     def view(self) -> dict[str, Any]:
         return asdict(self)
 
 
-_cache: dict[str, tuple[tuple[float, float], Album]] = {}
+_cache: dict[str, tuple[tuple[float, float, float], Album]] = {}
 _lock = threading.Lock()
 
 
@@ -67,6 +70,13 @@ def _first_tags(path: str) -> tuple[str, str]:
     return txt("TALB"), txt("TPE2") or txt("TPE1")
 
 
+def added_time(st: os.stat_result) -> float:
+    """When a folder was added where it is: its creation time where the system keeps one (Windows and macOS; a folder
+    copied or extracted there is created then), else its own last change."""
+    born = getattr(st, "st_birthtime", None)
+    return float(born) if born else float(st.st_mtime)
+
+
 def summary(folder: Path) -> Album | None:
     """The folder as an album, or None if it holds no mp3 files."""
     songs = _songs(folder)
@@ -75,16 +85,17 @@ def summary(folder: Path) -> Album | None:
     stats = [e.stat() for e in songs]
     newest = max(s.st_mtime for s in stats)
     try:
-        own = folder.stat().st_mtime
+        st = folder.stat()
     except OSError:
         return None
-    key, sig = str(folder), (own, newest)
+    added = added_time(st)
+    key, sig = str(folder), (st.st_mtime, newest, added)
     with _lock:
         hit = _cache.get(key)
     if hit and hit[0] == sig:
         return hit[1]
     album, artist = _first_tags(songs[0].path)
-    a = Album(str(folder), folder.name, len(songs), sum(s.st_size for s in stats), newest, album, artist)
+    a = Album(str(folder), folder.name, len(songs), sum(s.st_size for s in stats), newest, album, artist, added)
     with _lock:
         _cache[key] = (sig, a)
     return a
@@ -129,11 +140,11 @@ def on_ipod(a: Album, keys: set[tuple[str, str]]) -> bool:
 
 
 def waiting(root: Path, snapshot: Mapping[str, Any] | None) -> dict[str, Any]:
-    """The New view: the album folders directly in root, newest first, each with on_ipod (the main iPod has an album
-    of that name and album artist already), and how many loose songs sit in root itself."""
+    """The New view: the album folders directly in root, the most recently added first, each with on_ipod (the main
+    iPod has an album of that name and album artist already), and how many loose songs sit in root itself."""
     keys = library_keys(snapshot)
     albums = [a for a in (summary(f) for f in album_folders(root)) if a is not None]
-    albums.sort(key=lambda a: a.changed, reverse=True)
+    albums.sort(key=lambda a: (a.added, a.name.lower()), reverse=True)
     return {
         "folder": str(root),
         "albums": [{**a.view(), "on_ipod": on_ipod(a, keys)} for a in albums],

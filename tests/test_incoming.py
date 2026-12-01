@@ -1,6 +1,6 @@
-"""The New view (pomona/incoming.py, GET /api/incoming): the album folders waiting in the incoming folder, newest
-first, each marked when the main iPod has it already; Send puts one on the main iPod (decided 30 Nov 2026: "list them,
-I click"). The same scanner gives an iPod's keep rules the albums it doesn't have yet."""
+"""The New view (pomona/incoming.py, GET /api/incoming): the album folders waiting in the incoming folder, the most
+recently added first, each marked when the main iPod has it already; Send puts one on the main iPod (decided 30 Nov
+2026: "list them, I click"). The same scanner gives an iPod's keep rules the albums it doesn't have yet."""
 
 import json
 import os
@@ -20,7 +20,7 @@ def _touch(folder, when):
 
 @pytest.fixture
 def new(tmp_path):
-    """music/new with three album folders (Old, Middle, Newest by their songs' times), a loose song, a folder of
+    """music/new with three album folders (Old, Middle, Newest by when they were added), a loose song, a folder of
     Pomona's own, a hidden one and an empty one; music is the library root and new the incoming folder."""
     root = tmp_path / "music"
     n = root / "new"
@@ -64,6 +64,22 @@ def test_waiting_lists_newest_first_and_marks_what_the_ipod_has(new):
     ]
     assert w["loose"] == 1 and w["folder"] == str(new)
     assert [a["on_ipod"] for a in incoming.waiting(new, None)["albums"]] == [False, False, False]
+
+
+def test_new_goes_by_when_a_folder_was_added_not_when_its_songs_were_retagged(new):
+    for song in (new / "Old Folder").iterdir():
+        os.utime(song, (time.time(), time.time()))  # tagged again just now: the folder itself is as old as it was
+    names = [a["name"] for a in incoming.waiting(new, None)["albums"]]
+    assert names == ["Newest Folder", "Middle Folder", "Old Folder"]
+    old = incoming.summary(new / "Old Folder")
+    assert old.changed > old.added
+
+
+def test_added_is_the_folders_creation_time_where_the_system_keeps_one():
+    from types import SimpleNamespace
+
+    assert incoming.added_time(SimpleNamespace(st_birthtime=100.0, st_mtime=500.0)) == 100.0  # Windows, macOS
+    assert incoming.added_time(SimpleNamespace(st_mtime=500.0)) == 500.0  # Linux: the folder's own last change
 
 
 def test_an_album_without_tags_is_never_taken_for_one_on_the_ipod(new):
