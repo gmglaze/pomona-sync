@@ -260,7 +260,10 @@ def test_the_window_follows_a_setup_job_and_says_how_it_ended():
     assert 'const what = j.kind === XS_REMOVE ? "Removing" : "Setup";' in xp
     # Activity's Cancel works on it as on the scans, and it never says "keep the iPod plugged in"
     assert '(j.state === "running" && String(j.kind).startsWith("explicit_"))' in app_js
-    assert 'const local = k => ["preview", "audit", "keep", "unzip"].includes(k) || String(k).startsWith("explicit_")' in app_js
+    assert (
+        'const local = k => ["preview", "audit", "keep", "unzip"].includes(k) || String(k).startsWith("explicit_")'
+        in app_js
+    )
     assert "!local(j.kind)" in app_js
 
 

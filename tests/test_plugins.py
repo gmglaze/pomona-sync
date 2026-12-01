@@ -9,8 +9,8 @@ import zipfile
 from pathlib import Path
 
 import pytest
-from helpers_plugins import example, places, wait  # noqa: F401 - fixtures
 
+from helpers_plugins import wait
 from pomona import config, jobs, server
 from pomona.core.albumpolicy import GENERAL, AlbumPolicy
 from pomona.devices import store
@@ -96,7 +96,7 @@ def test_a_folder_setting_is_a_full_path_that_exists_and_a_music_folder_one_is_i
         with pytest.raises(ValueError, match="full path"):
             check_folder(bad)
     s = Setting("m", "M", "", "music_folder", "")
-    assert s.check(str(music / "lm")) == str(music / "lm")
+    assert s.check(str(music / "own")) == str(music / "own")
     with pytest.raises(ValueError, match="inside one of the music folders"):
         s.check(str(downloads))
     assert Setting("c", "C", "", "choice", "a", choices=(("a", "A"),)).view()["choices"] == [["a", "A"]]
@@ -130,7 +130,7 @@ def test_a_change_names_only_what_changes_and_is_laid_over_what_is_stored(exampl
     assert entry["enabled"] is True and entry["hands_off"] is True and entry["settings"]["watch"] == str(downloads)
     config.save_settings({"plugins": {"example": {"settings": {"album_artist": "EX OTHER"}}}})
     c = registry.config_of(example)
-    assert c.settings == {"watch": str(downloads), "music": str(music / "lm"), "album_artist": "EX OTHER"}
+    assert c.settings == {"watch": str(downloads), "music": str(music / "own"), "album_artist": "EX OTHER"}
     assert c.hands_off is True and c.drop_go is False
 
 
@@ -172,7 +172,11 @@ def test_a_stored_value_that_no_longer_checks_reads_as_its_default(example, plac
 def test_merge_keeps_other_plugins_and_other_keys():
     stored = {"a": {"enabled": True, "settings": {"x": 1, "y": 2}}, "b": {"enabled": False}}
     out = registry.merge(stored, {"a": {"settings": {"y": 3}}, "c": {"enabled": True}})
-    assert out == {"a": {"enabled": True, "settings": {"x": 1, "y": 3}}, "b": {"enabled": False}, "c": {"enabled": True}}
+    assert out == {
+        "a": {"enabled": True, "settings": {"x": 1, "y": 3}},
+        "b": {"enabled": False},
+        "c": {"enabled": True},
+    }
     assert registry.merge(None, {"a": {"enabled": True}}) == {"a": {"enabled": True}}
     assert stored["a"]["settings"] == {"x": 1, "y": 2}  # the stored value isn't changed in place
 
@@ -181,10 +185,15 @@ def test_merge_keeps_other_plugins_and_other_keys():
 def test_its_albums_get_its_policy_by_album_artist_or_folder_and_every_other_album_the_general_rules(example, places):
     music, downloads = places
     assert registry.album_policy(downloads / "anything", "EX TEST").owner == "example"
-    assert registry.album_policy(music / "lm" / "Release 2", "Someone").owner == "example"
-    assert registry.album_policy(music / "lm", None).keep_frames == ("TIT3", "COMM:iTunNORM", "COMM:iTunSMPB", "COMM:iTunPGAP")
+    assert registry.album_policy(music / "own" / "Release 2", "Someone").owner == "example"
+    assert registry.album_policy(music / "own", None).keep_frames == (
+        "TIT3",
+        "COMM:iTunNORM",
+        "COMM:iTunSMPB",
+        "COMM:iTunPGAP",
+    )
     assert registry.album_policy(music / "new" / "Album One", "Example Artist") == GENERAL
-    assert registry.album_policy(music / "lmx" / "Album", "Example Artist") == GENERAL  # a prefix isn't inside
+    assert registry.album_policy(music / "ownx" / "Album", "Example Artist") == GENERAL  # a prefix isn't inside
 
 
 def test_a_failing_album_policy_hook_gives_the_general_rules(example, monkeypatch, caplog):
@@ -210,7 +219,7 @@ def test_a_dropped_release_is_planned_and_waits_for_go(example, places):
     plan = c["proposal"]
     assert plan["state"] == "waiting" and plan["origin"] == "drop" and plan["ipod"] == "TEST-IPOD"
     assert [s["action"] for s in plan["steps"]] == ["extract", "tag", "send"]
-    assert plan["steps"][0]["src"] == str(z) and plan["steps"][0]["dest"] == str(music / "lm" / "EXAMPLE Release 1")
+    assert plan["steps"][0]["src"] == str(z) and plan["steps"][0]["dest"] == str(music / "own" / "EXAMPLE Release 1")
     assert app.jobs.list_jobs() == []  # nothing runs before Go
     assert app.plugins.status() == [{"id": "example", "name": "Example", "waiting": 1, "busy": 0, "problem": False}]
 
@@ -225,7 +234,7 @@ def test_go_files_the_release_and_sends_it_to_the_ipod_the_drop_was_for(example,
     job = wait(app.jobs.get_job(prop.jobs[0]["id"]))
     assert job.kind == "example.file" and job.state == "done" and job.verdict == "PASS", job.log
     assert job.title == "Example: EXAMPLE Release 1"
-    dest = music / "lm" / "EXAMPLE Release 1"
+    dest = music / "own" / "EXAMPLE Release 1"
     assert sorted(p.name for p in dest.glob("*.mp3")) == ["01 Warm Up.mp3", "02 Squats.mp3"]
     assert z.exists()  # the zip is kept
     send = wait(app.jobs.get_job(job.result["send"]))
@@ -453,7 +462,7 @@ def test_a_job_of_a_plugin_switched_off_fails_and_says_why(example, places):
 def test_a_failed_job_makes_its_plan_failed_and_go_again_starts_it_again(example, places):
     music, downloads = places
     z = _zip(downloads / "EXAMPLE Release 1.zip")
-    (music / "lm").rmdir()  # the music folder is gone: the setting reads as unset
+    (music / "own").rmdir()  # the music folder is gone: the setting reads as unset
     app = _app()
     pid = app.plugins.claim([DropItem(str(z), "zip")], store.FAKE)[0][0]["proposal"]["id"]
     prop = app.plugins.go("example", pid)
@@ -461,7 +470,7 @@ def test_a_failed_job_makes_its_plan_failed_and_go_again_starts_it_again(example
     assert job.state == "failed" and "music folder" in job.error
     app.plugins.refresh("example")
     assert prop.state == "failed" and "music folder" in prop.note
-    (music / "lm").mkdir()
+    (music / "own").mkdir()
     again = app.plugins.go("example", pid)
     assert again.state == "approved" and len(again.jobs) == 1
     wait(app.jobs.get_job(again.jobs[0]["id"]))
@@ -537,7 +546,9 @@ def test_only_the_newest_finished_plans_are_kept(example, monkeypatch):
     monkeypatch.setattr(runtime, "KEEP", 3)
     app = _app()
     for i in range(6):
-        p, _new = app.plugins.propose(example, example._plan(app.plugins.host(example), f"/x/EXAMPLE {i}.zip", False, f"k{i}"))
+        p, _new = app.plugins.propose(
+            example, example._plan(app.plugins.host(example), f"/x/EXAMPLE {i}.zip", False, f"k{i}")
+        )
         p.state = "done" if i < 5 else "waiting"
         app.plugins.store("example").save()
     kept = app.plugins.store("example").all()

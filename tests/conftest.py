@@ -172,3 +172,38 @@ def ipod_dirs():
 
     main.adopt(TEST_UDID, "Test iPod")
     return store.dirs(TEST_UDID)
+
+
+# ---- the plugin framework's tests (test_plugins, test_album_policy, test_drops, test_external_plugins) ----
+@pytest.fixture
+def places(tmp_path):
+    """music (the library root) with own (the plugin's music folder) and new (the incoming folder), and downloads
+    outside it; Apple's catalogue and the lyrics screen off, as the tests are offline anyway."""
+    import json
+
+    from pomona import config
+
+    music, downloads = tmp_path / "music", tmp_path / "downloads"
+    for d in (music / "own", music / "new", downloads):
+        d.mkdir(parents=True)
+    config.RULES.write_text(
+        json.dumps({"library_roots": [str(music)], "catalog": {"enabled": False}, "lyrics_check": {"enabled": False}}),
+        encoding="utf-8",
+    )
+    return music, downloads
+
+
+@pytest.fixture
+def example(places):
+    """The Example plugin, registered and switched on, watching downloads and filing into music/own."""
+    from pomona import config
+    from pomona.plugins import REGISTRY
+    from pomona.plugins.example import Example
+
+    music, downloads = places
+    plugin = REGISTRY.register(Example())
+    config.save_settings(
+        {"plugins": {"example": {"enabled": True, "settings": {"watch": str(downloads), "music": str(music / "own")}}}}
+    )
+    yield plugin
+    REGISTRY.unregister("example")

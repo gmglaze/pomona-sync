@@ -6,7 +6,6 @@ album keeps Pomona's general rules exactly as before."""
 from pathlib import Path
 
 import pytest
-from helpers_plugins import example, places, wait  # noqa: F401 - fixtures
 from mutagen.id3 import COMM, ID3, TALB, TCON, TIT2, TIT3, TPE1, TPE2, TRCK, TXXX
 
 from conftest import jpeg, make_track
@@ -41,7 +40,9 @@ def lm_song(folder: Path, name: str, title: str, n: str, artist: str = "EX TEST"
 
 
 def opts_for(pol: AlbumPolicy) -> dict:
-    return albumcheck._cleaner_options({}, {"album_artist": "EX TEST"}, {"titles": {}, "explicit": []}, None, False, pol)
+    return albumcheck._cleaner_options(
+        {}, {"album_artist": "EX TEST"}, {"titles": {}, "explicit": []}, None, False, pol
+    )
 
 
 def test_the_general_policy_changes_nothing_and_describes_nothing():
@@ -128,7 +129,7 @@ def test_the_checks_skip_apple_and_the_lyrics_for_its_albums(tmp_path, monkeypat
 
 def test_a_send_of_its_album_asks_for_the_policy_by_folder_and_album_artist(example, places):
     music, _ = places
-    folder = music / "lm" / "EXAMPLE Release 1"
+    folder = music / "own" / "EXAMPLE Release 1"
     lm_song(folder, "01 Squats.mp3", "BP137_01 Squats", "1", explicit=True)
     m = jobs.Manager(fake_device=True)
     j = m.run_now(jobs.Job("send", "Send", {"folder": str(folder)}))
@@ -147,7 +148,7 @@ def test_keep_explicit_marks_its_songs_its_way(example, places):
     from pomona.explicit import mark, record, service
 
     music, _ = places
-    f = lm_song(music / "lm" / "EXAMPLE Release 1", "01 Squats.mp3", "BP137_01 Squats", "01")
+    f = lm_song(music / "own" / "EXAMPLE Release 1", "01 Squats.mp3", "BP137_01 Squats", "01")
     rec = record.new(tagwriteback.audio_sha(f.read_bytes()), f)
     rec["state"], rec["kept"] = "kept", {"by": "human", "at": 1.0, "was": "review", "marked": None, "job": None}
     service.store().save(rec)

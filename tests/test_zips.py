@@ -30,8 +30,24 @@ def names(folder: Path) -> list[str]:
 # ---- names ----------------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize(
     "name",
-    ["/abs/x.mp3", "C:/x.mp3", "c:x.mp3", "../x.mp3", "a/../../x.mp3", "a\\..\\x.mp3", "a/x\x00.mp3", "a/CON.mp3",
-     "a/nul", "a/x?.mp3", "a/x:stream", "a/trailing. ", "a/trail.", "", "./", "x" * 201],
+    [
+        "/abs/x.mp3",
+        "C:/x.mp3",
+        "c:x.mp3",
+        "../x.mp3",
+        "a/../../x.mp3",
+        "a\\..\\x.mp3",
+        "a/x\x00.mp3",
+        "a/CON.mp3",
+        "a/nul",
+        "a/x?.mp3",
+        "a/x:stream",
+        "a/trailing. ",
+        "a/trail.",
+        "",
+        "./",
+        "x" * 201,
+    ],
 )
 def test_names_that_could_leave_the_folder_or_that_windows_cant_hold_are_refused(name):
     assert zips.safe_parts(name) is None
@@ -122,7 +138,9 @@ def test_a_password_protected_entry_refuses_the_zip(tmp_path):
 
 # ---- extracting -----------------------------------------------------------------------------------------------
 def test_extract_makes_a_new_folder_named_after_the_zip_and_keeps_the_zip(tmp_path):
-    z = make_zip(tmp_path / "src" / "Zipped Album.zip", {"Zipped Album/01 Song.mp3": SONG, "Zipped Album/cover.jpg": b"j"})
+    z = make_zip(
+        tmp_path / "src" / "Zipped Album.zip", {"Zipped Album/01 Song.mp3": SONG, "Zipped Album/cover.jpg": b"j"}
+    )
     before = z.read_bytes()
     said = []
     out = zips.extract(z, tmp_path / "new", said.append)

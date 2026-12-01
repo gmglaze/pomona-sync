@@ -8,8 +8,8 @@ import zipfile
 from pathlib import Path
 
 import pytest
-from helpers_plugins import example, places, wait  # noqa: F401 - fixtures
 
+from helpers_plugins import wait
 from pomona import config, drops, incoming, jobs, server
 from pomona.devices import store
 from sim import album_folder
@@ -51,7 +51,9 @@ def test_a_folder_of_albums_imports_each_and_songs_are_grouped_by_their_folder(p
     c = album_folder(music / "Album C", ["One", "Two", "Three"], album="Album C")
     (music / "Empty").mkdir()
     songs = sorted(c.glob("*.mp3"))
-    items = [drops.classify(str(p)) for p in (music / "Collection", songs[0], songs[2], music / "Empty", music / "x.txt")]
+    items = [
+        drops.classify(str(p)) for p in (music / "Collection", songs[0], songs[2], music / "Empty", music / "x.txt")
+    ]
     p = drops.plan(items)
     assert p.imports == [
         {"folder": str(a)},
@@ -174,7 +176,9 @@ def test_a_dropped_zip_is_extracted_into_the_incoming_folder_and_each_album_impo
     config.save_settings({"file_from": str(music / "new")})
     a = album_folder(music / "src" / "A", ["One"], album="Pack A")
     b = album_folder(music / "src" / "B", ["One"], album="Pack B")
-    z = _zip(music / "Pack.zip", {"Pack/A/01 One.mp3": next(a.glob("*.mp3")), "Pack/B/01 One.mp3": next(b.glob("*.mp3"))})
+    z = _zip(
+        music / "Pack.zip", {"Pack/A/01 One.mp3": next(a.glob("*.mp3")), "Pack/B/01 One.mp3": next(b.glob("*.mp3"))}
+    )
     m = jobs.Manager(fake_device=True)
     held = []
     m.submit = lambda j: held.append(j) or j
@@ -256,8 +260,12 @@ def test_the_new_view_says_which_zip_is_being_extracted(api, places, monkeypatch
 def test_the_window_sends_drops_to_the_server_and_follows_unzips():
     js = (Path(server.UI) / "app.js").read_text(encoding="utf-8")
     assert "dirs = paths.filter" not in js  # no more guessing a folder by its name
-    assert 'api("drop", {paths, row: !!target' in js and "if (r.replace) return confirmReplace(target, r.replace);" in js
+    assert (
+        'api("drop", {paths, row: !!target' in js and "if (r.replace) return confirmReplace(target, r.replace);" in js
+    )
     assert 'if (full.kind === "unzip") return unzipFinished(full);' in js and "function dropSaid(r)" in js
-    assert 'p => handlePaths([p])' not in js and "handlePaths([p]);" in js  # Import, Album folder: a folder of albums too
+    assert (
+        "p => handlePaths([p])" not in js and "handlePaths([p]);" in js
+    )  # Import, Album folder: a folder of albums too
     new = (Path(server.UI) / "incoming.js").read_text(encoding="utf-8")
-    assert "Extract and send" in new and "handlePaths([e.currentTarget.closest(\".li\").dataset.zip], null, d.ipod" in new
+    assert "Extract and send" in new and 'handlePaths([e.currentTarget.closest(".li").dataset.zip], null, d.ipod' in new
