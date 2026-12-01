@@ -3,6 +3,7 @@
 
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -79,6 +80,12 @@ def no_leftover_device_jobs(monkeypatch):
     yield
     for job in queued:
         job.cancelled = True
+    # A job already running when the test ends (a plugin's send, say) is let finish here, so its reads and writes
+    # never land in the next test (seen in CI on 1 Dec: a send left by a plugin test was counted by test_read_once)
+    end = time.time() + 20
+    for job in queued:
+        while job.state == "running" and time.time() < end:
+            time.sleep(0.02)
 
 
 @pytest.fixture(autouse=True)

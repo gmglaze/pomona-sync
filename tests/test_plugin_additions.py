@@ -2,6 +2,7 @@
 a plan), Proposal.owner_only (a plan only the owner's Go starts), the "path" setting (checked for its form, not that
 it exists) and the limits a plugin keeps. Offline, with a small plugin of the tests' own."""
 
+import os
 import threading
 from typing import ClassVar
 
@@ -196,7 +197,16 @@ def test_owner_only_must_be_true_or_false_and_is_kept_across_a_restart(slow):
 
 # ---- the "path" setting ---------------------------------------------------------------------------------------
 @pytest.mark.parametrize(
-    "good", ["", "C:\\Downloads\\New", "\\\\nas\\share\\Downloads", "/mnt/share/downloads", "D:/Music"]
+    "good",
+    [
+        "",
+        "C:\\Downloads\\New",
+        "\\\\nas\\share\\Downloads",
+        pytest.param(
+            "/mnt/share/downloads", marks=pytest.mark.skipif(os.name == "nt", reason="no drive: relative on Windows")
+        ),
+        "D:/Music",
+    ],
 )
 def test_a_path_setting_takes_a_full_path_whether_or_not_it_is_there(good):
     assert check_path(good) == good
