@@ -488,6 +488,8 @@ def _selfcheck(out: str | None = None) -> int:
     import importlib
     import traceback
 
+    from .plugins import bundled
+
     # A build whose import hangs (a native library waiting on something) would otherwise sit there until CI gives up
     # with nothing to show: after HANG_AFTER seconds every thread's stack goes to <out>.stacks and the check exits.
     stacks = open(out + ".stacks", "w", encoding="utf-8") if out else None  # noqa: SIM115 - open until the end
@@ -518,6 +520,9 @@ def _selfcheck(out: str | None = None) -> int:
                 "mp3info",
             )
         ),
+        "pomona.plugins.external",
+        "pomona.plugins.runtime",
+        *bundled.names(),  # what a plugin from a folder may import (tools/build_exe.py bundles them by name)
         "pymobiledevice3.usbmux",
         "pymobiledevice3.lockdown",
         "pymobiledevice3.services.afc",

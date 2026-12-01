@@ -2,4 +2,5 @@ pymobiledevice3>=4.14
 mutagen>=1.47
 Pillow>=10.0
 cryptography>=42
+pypdf>=6.0  # for plugins that read PDFs (the frozen app carries it; docs/architecture.html#plugins)
 pywebview>=5.0; sys_platform == "win32"

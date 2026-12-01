@@ -9,12 +9,14 @@ from tools/, which setup copies into the worker folder (DATA lists them).
   python tools/build_exe.py            (Windows, from the repo root, with pyinstaller installed)
 """
 
+import importlib.util
 import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CORE = ROOT / "pomona" / "core"
+PLUGINS = ROOT / "pomona" / "plugins"
 EXCLUDE = ["av", "IPython", "jedi", "parso", "matplotlib", "tkinter"]  # never loaded; they only add size
 # Data files outside pomona/ui: (source, where in the app)
 DATA = [
@@ -45,12 +47,31 @@ def args() -> list:
         a += ["--exclude-module", m]
     for m in sorted(p.stem for p in CORE.glob("*.py") if p.stem != "__init__"):
         a += ["--hidden-import", f"pomona.core.{m}"]
+    for m in sorted(p.stem for p in PLUGINS.glob("*.py") if p.stem != "__init__"):
+        a += ["--hidden-import", f"pomona.plugins.{m}"]
+    b = for_plugins()
+    for m in b.STDLIB_MODULES:
+        a += ["--hidden-import", m]
+    for m in b.STDLIB_PACKAGES:
+        a += ["--collect-submodules", m]
+    for m in b.LIBRARIES:
+        a += ["--collect-all", m]
     t = abi3t_dll()
     if t:
         print(f"build_exe: bundling {t}", file=sys.stderr)
         a += ["--add-binary", f"{t}{sep}."]
     a += ["--hidden-import", "pomona._build", "Pomona.pyw"]
     return a
+
+
+def for_plugins():
+    """pomona/plugins/bundled.py, read by its path (importing pomona here would need its requirements)."""
+    spec = importlib.util.spec_from_file_location("bundled", PLUGINS / "bundled.py")
+    if spec is None or spec.loader is None:
+        raise SystemExit("build_exe: can't read pomona/plugins/bundled.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
 
 
 def abi3t_dll(base: Path | None = None) -> Path | None:
