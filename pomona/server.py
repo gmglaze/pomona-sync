@@ -19,10 +19,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 from urllib.parse import parse_qs, urlparse
 
-from . import cleanup, config, imports, jobs, library, workersetup
+from . import cleanup, config, imports, incoming, jobs, library, workersetup
 from .core.models import JobView, JSONObject
 from .devices import main as main_device
-from .devices import store
+from .devices import rules, store
 from .explicit import service as explicit
 
 if TYPE_CHECKING:
@@ -160,6 +160,26 @@ class App:
             "attention": imports.attention(self.jobs),
         }
 
+    def incoming(self) -> dict[str, object]:
+        """GET /api/incoming, the New view: the album folders waiting in the incoming folder (Settings' file_from),
+        newest first, each with on_ipod (the main iPod has it already) and sending (a job for it is queued, waiting
+        or running)."""
+        root = str(config.settings().get("file_from") or "")
+        udid = main_device.main()[0]
+        out: dict[str, object] = {"folder": root, "albums": [], "loose": 0}
+        if root and Path(root).is_dir():
+            out = incoming.waiting(Path(root), self.jobs.library_of(udid) if udid else None)
+        busy = {
+            os.path.normcase(str(j.params.get("folder") or "")): j.state
+            for j in self.jobs.list_jobs()
+            if j.kind in ("send", "preview") and j.state in jobs.ACTIVE
+        }
+        albums: list[dict[str, object]] = out["albums"]  # type: ignore[assignment]  # incoming.waiting's list
+        for a in albums:
+            a["sending"] = busy.get(os.path.normcase(str(a["path"])))
+        out.update(ipod=udid, ipod_name=main_device.label(udid) if udid else "", set=bool(root))
+        return out
+
     def library(self) -> dict[str, object]:
         s = self.jobs.snapshot or {"songs": [], "albums": []}
         return {"taken": s.get("taken"), "songs": s["songs"], "albums": s["albums"], "stats": s.get("stats")}
@@ -219,6 +239,8 @@ class App:
             j = J("flag_explicit", "Flag explicit and clean songs on the iPod", body)
         elif kind == "fix_covers":
             j = J("fix_covers", _fix_covers_title(body), body)
+        elif kind == "keep":
+            j = J("keep", "Check what the iPod keeps", body, device=False)
         elif kind == "wifi":
             turn = body.get("turn")
             j = J("wifi", f"Turn Wi-Fi sync {turn} and try it" if turn in ("on", "off") else "Check Wi-Fi sync", body)
@@ -234,15 +256,35 @@ class App:
             )
         else:
             raise ValueError(kind)
-        if j.device or j.kind == "preview":  # its iPod (body "device": a UDID): named, else the one shown in the
-            # window, or for scripts (automation) the main iPod
-            wanted = body.get("device") or (main_device.main()[0] if source == "automation" else "")
-            j.udid = self.jobs.target(wanted)
-            if not source:  # the owner is using the shown iPod: a new iPod doesn't take the window over now
-                self.jobs.shown_at = time.time()
+        self._aim(j, body, source)
         if source:
             j.title = f"{j.title} ({source})"
         return self.jobs.submit(j).view()
+
+    def rules(self) -> dict[str, object]:
+        """GET /api/rules: each iPod Pomona knows, with what it keeps (devices/rules.py)."""
+        return {
+            str(d["udid"]): {"name": d["name"], "main": d["main"], **rules.load(str(d["udid"])).view()}
+            for d in self.jobs.known_devices()
+            if d["udid"] != store.FAKE
+        }
+
+    def set_rules(self, body: JSONObject) -> dict[str, object]:
+        """POST /api/rules {device, keep: [folders], auto}: settle what an iPod keeps."""
+        udid = self.jobs.target(body.get("device"))
+        if not udid:
+            raise ValueError("which iPod? (device)")
+        return {"device": udid, **rules.save(udid, body.get("keep", []), body.get("auto", True)).view()}
+
+    def _aim(self, j: jobs.Job, body: JSONObject, source: str | None) -> None:
+        """A job's iPod (body "device": a UDID): the one named, else the one shown in the window, or for scripts
+        (automation) the main iPod. Local jobs that work for an iPod (preview, keep) get one too."""
+        if not (j.device or j.kind in ("preview", "keep")):
+            return
+        wanted = body.get("device") or (main_device.main()[0] if source == "automation" else "")
+        j.udid = self.jobs.target(wanted)
+        if not source:  # the owner is using the shown iPod: a new iPod doesn't take the window over now
+            self.jobs.shown_at = time.time()
 
     def show(self, body: JSONObject) -> dict[str, object]:
         """POST /api/show: the window shows this iPod (body "device": its UDID)."""
@@ -410,6 +452,8 @@ def _static_file(rel: str) -> Reply:
 GET_ROUTES = {
     "/api/status": lambda app, q: Reply(200, app.status()),
     "/api/library": lambda app, q: Reply(200, app.library(), gz=True),
+    "/api/incoming": lambda app, q: Reply(200, app.incoming(), gz=True),  # the New view
+    "/api/rules": lambda app, q: Reply(200, app.rules()),  # what each iPod keeps
     "/api/settings": lambda app, q: Reply(200, _settings_view()),
     "/api/jobs": lambda app, q: Reply(200, [j.view() for j in reversed(app.jobs.list_jobs())][:50]),
     "/api/imports": lambda app, q: Reply(200, imports.entries(app.jobs), gz=True),  # the History view
@@ -459,6 +503,7 @@ API_JOB_KINDS = (
     "explicit_scan",
     "explicit_clean",
     "wifi",
+    "keep",
 )
 
 
@@ -508,6 +553,7 @@ POST_ROUTES = {
     **{kind: functools.partial(_post_job, kind=kind) for kind in API_JOB_KINDS},
     "cancel": lambda app, body: Reply(200, {"ok": app.jobs.cancel(int(body["id"]))}),
     "show": lambda app, body: Reply(200, app.show(body)),
+    "rules": lambda app, body: Reply(200, app.set_rules(body)),
     "update": _post_update,
     "resolve": lambda app, body: Reply(200, app.resolve(body.get("names", []))),
     "pick": lambda app, body: Reply(200, {"path": app.pick(body.get("kind", "folder"))}),

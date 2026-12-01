@@ -520,8 +520,9 @@ class Manager:
         """One look by the watcher. state: was (the UDIDs connected at the last look) and last_check (UDID -> time).
         An iPod that connects has its library read, or, when this run has read it before (the cable plugged in
         again, the iPod back on Wi-Fi after sleeping), only if it changed; and the window shows it, unless the shown
-        iPod is still connected and in use (decided 30 Nov 2026). Every auto_refresh_minutes while connected, the
-        light check."""
+        iPod is still connected and in use (decided 30 Nov 2026). When the shown iPod goes away, the window shows one
+        that is connected (the main one first), unless the owner chose the shown one in the last minutes. Every
+        auto_refresh_minutes while connected, the light check."""
         if self.busy.locked():
             return
         now_on = set(self.poll_devices())
@@ -536,6 +537,11 @@ class Manager:
             state["last_check"][udid] = time.time()
         if came and came[-1] != self.shown and not (self.shown in now_on and self._in_use(self.shown)):
             self.show(came[-1], by_owner=False)
+        elif self.shown not in now_on and now_on and time.time() - self.shown_at >= self.BUSY_FOR:
+            # the shown iPod went away and the owner isn't looking at it on purpose: show one that is connected,
+            # the main iPod if it is
+            main_udid = main_device.main()[0]
+            self.show(main_udid if main_udid in now_on else sorted(now_on)[0], by_owner=False)
         mins = float(config.settings().get("auto_refresh_minutes", 5) or 0)
         for udid in now_on & state["was"]:
             if self._idle(udid) and mins > 0 and time.time() - state["last_check"].get(udid, 0.0) > mins * 60:

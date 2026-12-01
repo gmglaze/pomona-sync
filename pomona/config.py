@@ -182,8 +182,9 @@ _TEXT = {  # the settings that are one string of a given shape
 }
 
 
-def _check_music_folder(v: object) -> str:
-    """A filing folder: empty, or the full path of a folder inside the music folders Pomona may use."""
+def check_music_folder(v: object) -> str:
+    """A folder setting (filing, an iPod's keep rules): empty, or the full path of a folder inside the music folders
+    Pomona may use."""
     if v == "":
         return ""
     if not isinstance(v, str) or "\x00" in v or len(v) > 1024 or not os.path.isabs(v) or not os.path.isdir(v):
@@ -225,7 +226,7 @@ def _check_setting(k: str, v: object) -> object:
             raise ValueError('must be {"k": key, "dir": 1 or -1}')
         return {"k": v["k"], "dir": v["dir"]}
     if k in ("file_from", "file_to"):
-        return _check_music_folder(v)
+        return check_music_folder(v)
     if k in ("explicit_python", "explicit_worker", "explicit_models", "explicit_ffmpeg"):
         from .explicit import worker
 

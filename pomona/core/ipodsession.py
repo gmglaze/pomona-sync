@@ -44,6 +44,22 @@ async def pull(afc: Afc, d: Path) -> None:
 PART, OLD = ".part", ".old"  # the folders a pull fills and replaces (never taken for a copy of the database)
 
 
+def _connection_lost() -> tuple[type[BaseException], ...]:
+    """The errors that mean the connection to the iPod is gone: the operating system's, and pymobiledevice3's own
+    (which aren't ConnectionError: seen 30 Nov 2026 as ConnectionTerminatedError, an iPod on Wi-Fi dropping off
+    mid-read)."""
+    from pymobiledevice3 import exceptions as x
+
+    return (
+        ConnectionError,  # reset, refused, aborted
+        TimeoutError,
+        x.ConnectionTerminatedError,
+        x.ConnectionFailedError,
+        x.DeviceNotFoundError,
+        x.NoDeviceConnectedError,
+    )
+
+
 async def _read_whole(afc: Afc, f: str) -> bytes:
     """One file off the iPod, its size checked against the iPod's own count. A file that changed as it was read (a
     song played on the iPod meanwhile) is read once more before giving up."""
@@ -115,15 +131,21 @@ class Ipod:
         serial = self.serial = dev.serial
         kind = str(dev.connection_type)  # "USB", or "Network" over Wi-Fi: the same serial can be listed both ways
         self.via = "USB" if kind.upper().startswith("USB") else "Wi-Fi"
+        gone = _connection_lost()
+        opening: tuple[type[BaseException], ...] = (*gone, OSError)
         try:
             self.ld = await create_using_usbmux(serial=serial, autopair=False, connection_type=kind)
-        except (ConnectionError, OSError) as e:  # gone again between the listing and the connection
+        except opening as e:  # gone again between the listing and the connection
             raise DeviceGone(f"the iPod went away as the session opened ({type(e).__name__}: {e})") from e
         self.device = {k: self.ld.all_values.get(k) for k in ("DeviceName", "ProductType", "ProductVersion")}
         self._opened(serial)
         self._stack = contextlib.AsyncExitStack()
         try:
             await self._open()
+        except gone as e:  # lost while only reading (an iPod on Wi-Fi going to sleep): nothing was written
+            # (an error of this PC's own disk, an OSError, still stops the job as it is)
+            await self._stack.aclose()
+            raise DeviceGone(f"the iPod went away as the session opened ({type(e).__name__}: {e})") from e
         except BaseException:
             await self._stack.aclose()  # the file service, and anything else opened, is closed on the way out
             raise

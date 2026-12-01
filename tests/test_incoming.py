@@ -1,0 +1,119 @@
+"""The New view (pomona/incoming.py, GET /api/incoming): the album folders waiting in the incoming folder, newest
+first, each marked when the main iPod has it already; Send puts one on the main iPod (decided 30 Nov 2026: "list them,
+I click"). The same scanner gives an iPod's keep rules the albums it doesn't have yet."""
+
+import json
+import os
+import time
+
+import pytest
+
+from pomona import config, incoming, jobs
+from pomona.devices import main
+from sim import album_folder
+
+
+def _touch(folder, when):
+    for p in [*folder.iterdir(), folder]:
+        os.utime(p, (when, when))
+
+
+@pytest.fixture
+def new(tmp_path):
+    """music/new with three album folders (Old, Middle, Newest by their songs' times), a loose song, a folder of
+    Pomona's own, a hidden one and an empty one; music is the library root and new the incoming folder."""
+    root = tmp_path / "music"
+    n = root / "new"
+    for i, name in enumerate(("Old", "Middle", "Newest")):
+        f = album_folder(n / f"{name} Folder", ["Song"], album=f"{name} Album", album_artist="Some Artist")
+        _touch(f, time.time() - 3600 * (3 - i))
+    album_folder(n / "_to_delete", ["Song"], album="Gone")
+    album_folder(n / ".hidden", ["Song"], album="Hidden")
+    (n / "Empty").mkdir()
+    (n / "01. Some Artist - Loose.mp3").write_bytes((n / "Old Folder" / "01 Song.mp3").read_bytes())
+    config.RULES.write_text(json.dumps({"library_roots": [str(root)]}), encoding="utf-8")
+    config.save_settings({"file_from": str(n)})
+    return n
+
+
+def test_album_folders_are_the_ones_with_songs(new):
+    names = [p.name for p in incoming.album_folders(new)]
+    assert names == ["Middle Folder", "Newest Folder", "Old Folder"]
+    assert incoming.loose_songs(new) == 1
+
+
+def test_a_summary_comes_from_the_first_songs_tags_and_is_kept_until_the_folder_changes(new, monkeypatch):
+    a = incoming.summary(new / "Old Folder")
+    assert (a.album, a.album_artist, a.songs, a.name) == ("Old Album", "Some Artist", 1, "Old Folder") and a.size > 0
+    reads = []
+    real = incoming._first_tags
+    monkeypatch.setattr(incoming, "_first_tags", lambda p: reads.append(p) or real(p))
+    assert incoming.summary(new / "Old Folder") == a and reads == []  # unchanged: not read again
+    album_folder(new / "Old Folder", ["Song", "Another"], album="Old Album", album_artist="Some Artist")
+    assert incoming.summary(new / "Old Folder").songs == 2 and len(reads) == 1
+    assert incoming.summary(new / "Empty") is None and incoming.summary(new / "nowhere") is None
+
+
+def test_waiting_lists_newest_first_and_marks_what_the_ipod_has(new):
+    snap = {"albums": [{"album": "middle album (Deluxe Edition)", "album_artist": "SOME ARTIST"}]}
+    w = incoming.waiting(new, snap)
+    assert [(a["name"], a["on_ipod"]) for a in w["albums"]] == [
+        ("Newest Folder", False),
+        ("Middle Folder", True),  # case and an edition note don't matter (catalog.album_key)
+        ("Old Folder", False),
+    ]
+    assert w["loose"] == 1 and w["folder"] == str(new)
+    assert [a["on_ipod"] for a in incoming.waiting(new, None)["albums"]] == [False, False, False]
+
+
+def test_an_album_without_tags_is_never_taken_for_one_on_the_ipod(new):
+    f = new / "Untagged"
+    f.mkdir()
+    (f / "x.mp3").write_bytes(b"\xff\xfb" + b"\x00" * 400)
+    a = incoming.summary(f)
+    assert a.album == "" and not incoming.on_ipod(a, {("", "")})
+
+
+def test_missing_looks_deep_and_skips_what_the_ipod_has(tmp_path):
+    gym = tmp_path / "Gym"
+    album_folder(gym / "Workout" / "Release 1", ["Track"], album="Release 1", album_artist="Club")
+    album_folder(gym / "Workout" / "Release 2", ["Track"], album="Release 2", album_artist="Club")
+    album_folder(gym / "a" / "b" / "c" / "d" / "Too Deep", ["Track"], album="Too Deep")
+    snap = {"albums": [{"album": "Release 1", "album_artist": "Club"}]}
+    assert [a.name for a in incoming.missing([gym, gym / "Workout"], snap)] == ["Release 2"]  # each once
+
+
+# ---- the API ------------------------------------------------------------------------------------------------------
+def test_the_new_view_lists_the_incoming_folder_for_the_main_ipod(api, new, ipod_dirs):
+    app, _port, req = api
+    from pomona import library
+
+    library.save_snapshot({"albums": [{"album": "Old Album", "album_artist": "Some Artist"}], "songs": []}, ipod_dirs)
+    app.jobs.libraries.clear()
+    headers = {"X-Token": app.token}
+    out = json.loads(req("/api/incoming", headers=headers)[2])
+    assert out["set"] is True and out["ipod_name"] == "Test iPod" and out["loose"] == 1
+    assert [(a["name"], a["on_ipod"], a["sending"]) for a in out["albums"]] == [
+        ("Newest Folder", False, None),
+        ("Middle Folder", False, None),
+        ("Old Folder", True, None),
+    ]
+    held = jobs.Job("send", "Send", {"folder": str(new / "Newest Folder")}, udid=main.main()[0])
+    app.jobs._register(held)
+    held.state = "waiting"
+    out = json.loads(req("/api/incoming", headers=headers)[2])
+    assert out["albums"][0]["sending"] == "waiting"
+
+
+def test_without_an_incoming_folder_the_view_says_so(api):
+    app, _port, req = api
+    out = json.loads(req("/api/incoming", headers={"X-Token": app.token})[2])
+    assert out == {"folder": "", "albums": [], "loose": 0, "ipod": "", "ipod_name": "", "set": False}
+
+
+def test_the_window_has_the_new_view(api):
+    req = api[2]
+    page = req("/")[2]
+    assert 'data-view="incoming"' in page and '<script src="/static/incoming.js"></script>' in page
+    js = req("/static/incoming.js")[2]
+    assert "function renderIncoming" in js and 'api("import", {folder: row.dataset.path, device: d.ipod' in js

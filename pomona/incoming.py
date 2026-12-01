@@ -1,0 +1,153 @@
+"""Album folders on the PC, and whether an iPod has them: what the New view lists (the incoming folder, Settings'
+file_from: albums wait there until they are sent to the main iPod and filed into done; decided 30 Nov 2026: "list
+them, I click") and what an iPod's keep rules look through (devices/rules.py).
+
+An album folder is a folder with mp3 files directly in it. Its summary is read from the tags of its first song (album,
+album artist) and its files' sizes and times, and kept while the folder's own time and the newest file time stay the
+same. Whether an iPod has it is a quick match of album and album artist (catalog.album_key) against that iPod's
+library as last read: enough to list and to choose what to send; the send itself decides what changes."""
+
+from __future__ import annotations
+
+import logging
+import os
+import threading
+from collections.abc import Iterable, Mapping
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+from .core import catalog
+
+log = logging.getLogger(__name__)
+
+SKIP = ("_to_delete", ".")  # folder names that start so are never albums (Pomona's own and hidden ones)
+MAX_DEPTH = 4  # how deep keep rules look under a folder
+
+
+@dataclass(frozen=True)
+class Album:
+    path: str
+    name: str  # the folder's name
+    songs: int
+    size: int
+    changed: float  # the newest song's time
+    album: str  # from the first song's tags, "" if it has none
+    album_artist: str
+
+    def view(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+_cache: dict[str, tuple[tuple[float, float], Album]] = {}
+_lock = threading.Lock()
+
+
+def _songs(folder: Path) -> list[os.DirEntry[str]]:
+    try:
+        with os.scandir(folder) as it:
+            return sorted((e for e in it if e.is_file() and e.name.lower().endswith(".mp3")), key=lambda e: e.name)
+    except OSError:
+        return []
+
+
+def _first_tags(path: str) -> tuple[str, str]:
+    """(album, album artist) from a song's ID3 tag (artist when there is no album artist)."""
+    from mutagen.id3 import ID3, ID3NoHeaderError
+
+    try:
+        t = ID3(path)
+    except ID3NoHeaderError, OSError, ValueError:
+        return "", ""
+
+    def txt(k: str) -> str:
+        f = t.get(k)
+        return str(f.text[0]).strip() if f is not None and f.text else ""
+
+    return txt("TALB"), txt("TPE2") or txt("TPE1")
+
+
+def summary(folder: Path) -> Album | None:
+    """The folder as an album, or None if it holds no mp3 files."""
+    songs = _songs(folder)
+    if not songs:
+        return None
+    stats = [e.stat() for e in songs]
+    newest = max(s.st_mtime for s in stats)
+    try:
+        own = folder.stat().st_mtime
+    except OSError:
+        return None
+    key, sig = str(folder), (own, newest)
+    with _lock:
+        hit = _cache.get(key)
+    if hit and hit[0] == sig:
+        return hit[1]
+    album, artist = _first_tags(songs[0].path)
+    a = Album(str(folder), folder.name, len(songs), sum(s.st_size for s in stats), newest, album, artist)
+    with _lock:
+        _cache[key] = (sig, a)
+    return a
+
+
+def album_folders(root: Path, depth: int = 1) -> list[Path]:
+    """The album folders under root, to depth levels (1: its direct subfolders). A folder with songs counts as an
+    album and isn't looked into further."""
+    out: list[Path] = []
+
+    def walk(d: Path, left: int) -> None:
+        try:
+            with os.scandir(d) as it:
+                subs = sorted((Path(e.path) for e in it if e.is_dir() and not e.name.startswith(SKIP)), key=str)
+        except OSError:
+            return
+        for s in subs:
+            if _songs(s):
+                out.append(s)
+            elif left > 1:
+                walk(s, left - 1)
+
+    walk(root, depth)
+    return out
+
+
+def loose_songs(root: Path) -> int:
+    """The mp3 files directly in root (not in an album folder)."""
+    return len(_songs(root))
+
+
+def library_keys(snapshot: Mapping[str, Any] | None) -> set[tuple[str, str]]:
+    """(album, album artist) keys of an iPod's library as last read."""
+    return {
+        (catalog.album_key(a.get("album")), catalog.album_key(a.get("album_artist")))
+        for a in (snapshot or {}).get("albums") or []
+    }
+
+
+def on_ipod(a: Album, keys: set[tuple[str, str]]) -> bool:
+    return bool(a.album) and (catalog.album_key(a.album), catalog.album_key(a.album_artist)) in keys
+
+
+def waiting(root: Path, snapshot: Mapping[str, Any] | None) -> dict[str, Any]:
+    """The New view: the album folders directly in root, newest first, each with on_ipod (the main iPod has an album
+    of that name and album artist already), and how many loose songs sit in root itself."""
+    keys = library_keys(snapshot)
+    albums = [a for a in (summary(f) for f in album_folders(root)) if a is not None]
+    albums.sort(key=lambda a: a.changed, reverse=True)
+    return {
+        "folder": str(root),
+        "albums": [{**a.view(), "on_ipod": on_ipod(a, keys)} for a in albums],
+        "loose": loose_songs(root),
+    }
+
+
+def missing(roots: Iterable[Path], snapshot: Mapping[str, Any] | None) -> list[Album]:
+    """The album folders under roots (to MAX_DEPTH) whose album the iPod doesn't have, oldest first."""
+    keys = library_keys(snapshot)
+    found: dict[str, Album] = {}
+    for r in roots:
+        for f in album_folders(r, MAX_DEPTH):
+            a = summary(f)
+            if a is not None and not on_ipod(a, keys):
+                found.setdefault(a.path, a)
+    return sorted(found.values(), key=lambda a: a.changed)

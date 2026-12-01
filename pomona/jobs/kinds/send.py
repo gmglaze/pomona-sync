@@ -17,7 +17,7 @@ from functools import partial
 from pathlib import Path
 from typing import cast
 
-from ... import config, filing, jobs, syncplan
+from ... import config, filing, incoming, jobs, syncplan
 from ...core import cover, plan
 from ...core.atcsync import SyncError
 from ...core.models import (
@@ -32,7 +32,7 @@ from ...core.models import (
     WriteBackResult,
 )
 from ...core.trackfiles import TrackFiles
-from ...devices import main, store
+from ...devices import main, rules, store
 from ...devices.session import Ipod
 from .. import album, concerns
 from ..pipeline import Check, DeviceJob, Ops, snapshot
@@ -294,9 +294,14 @@ class Send(DeviceJob):
             )
 
     def after(self) -> dict[str, object]:
-        """A finished album's folder is filed into the done folder, when Settings say so (pomona/filing.py)."""
+        """A finished album's folder is filed into the done folder, when Settings say so (pomona/filing.py); a keep
+        send records the album as kept on its iPod (devices/rules.py)."""
         if self.job.verdict not in ("PASS", "CHECK"):  # stopped for review: the owner has it in hand
             return {}
+        if self.job.params.get("keep") and self.job.verdict == "PASS":
+            a = incoming.summary(self.folder)
+            if a is not None:
+                rules.record(self.job.udid, a)
         if self.job.udid != main.main()[0] and not self.manager.fake:  # filed once it is on the main iPod
             return {}
         out = filing.file_album(self.manager, self.job, self.folder, getattr(self, "wb", None))

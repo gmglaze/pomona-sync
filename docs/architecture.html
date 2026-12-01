@@ -450,6 +450,7 @@ ul.entries>li{margin:7px 0}
 <tr><td><code>send</code>, <code>replace</code>, <code>remove</code>, <code>renumber</code>, <code>fix_covers</code>, <code>flag_explicit</code></td><td>device</td><td>change the iPod, each in one signed session</td></tr>
 <tr><td><code>preview</code></td><td>local</td><td>what a send would do, against the newest copy of the database</td></tr>
 <tr><td><code>audit</code></td><td>local</td><td>check or fix album folders against the tag policy (the <code>pomona audit</code> and <code>fix-tags</code> commands)</td></tr>
+<tr><td><code>keep</code></td><td>local</td><td>an iPod's keep rules (<a href="#keep">below</a>): queue a hands-off send for each album in its keep folders it doesn't have yet</td></tr>
 </tbody>
 </table></div>
 <p>Device jobs run as asyncio coroutines (pymobiledevice3 is async): <code>Manager._run</code> calls <code>asyncio.run</code> on the job's pipeline, on the worker thread (or, through <code>run_now</code>, on the caller's). While one runs, the manager holds its <code>busy</code> lock and pauses the cover reader.</p>
@@ -764,6 +765,7 @@ ul.entries>li{margin:7px 0}
 <tr><td><code>main.py</code></td><td>which iPod a job uses (<code>default_target</code>, <code>pick</code>), which listed entries may be used (<code>reachable</code>: USB, and an iPod Pomona knows over Wi-Fi when Settings allow it), names (<code>label</code>), and the main iPod (<code>adopt</code>, <code>make_main</code>, <code>forget</code>).</td></tr>
 <tr><td><code>session.py</code></td><td>the app's <code>Ipod</code>: core's session opening the iPod its job names (<code>want</code>), recording it as seen and adopting the first one as main.</td></tr>
 <tr><td><code>wifi.py</code></td><td>the Wi-Fi check (<a href="#wifi">below</a>).</td></tr>
+<tr><td><code>rules.py</code></td><td>what an iPod keeps (<a href="#keep">below</a>).</td></tr>
 </tbody></table></div>
 <ul>
 <li><b>Every device job names its iPod</b> (<code>Job.udid</code>, in its view and report as <code>ipod</code> and <code>ipod_name</code>, and in the saved queue). The window's jobs are for the iPod it shows; scripts and the inbox use the main iPod unless the body names one (<code>"device": udid</code>); the command line uses the main iPod. A job that names none takes the main iPod when it starts, or before there is one the only iPod connected (which becomes the main one). A job never runs on another iPod: it waits for its own, saying "waiting: &lt;name&gt; isn't connected".</li>
@@ -796,6 +798,25 @@ ul.entries>li{margin:7px 0}
 </ul>
 <p>Later: loose songs at the top of the incoming folder, and filing onwards to the NAS by rules (phase 3 of the original plan).</p>
 
+<h3 id="incoming">The New view (<code>pomona/incoming.py</code>, <code>ui/incoming.js</code>)</h3>
+<p>The owner's choice for new albums (decided 30 Nov 2026: "list them, I click"): Pomona lists what waits in the incoming folder and he sends each one; nothing is sent on its own. The incoming folder is Settings' <code>file_from</code>, the same one filing moves albums out of.</p>
+<ul>
+<li><b>The list</b> (<code>GET /api/incoming</code>, <code>incoming.waiting</code>): each folder directly in the incoming folder with songs in it, newest first by its songs' times. Pomona's own folders (<code>_to_delete</code>...) and hidden ones are skipped; songs loose at the top are only counted, for now.</li>
+<li><b>What each row says</b> (<code>incoming.summary</code>): the album and album artist from its first song's tags, the songs' count and size, when it last changed. The summary is kept until the folder or its newest song changes, so the 15-second refresh reads no tags again.</li>
+<li><b>On the iPod</b> (<code>incoming.on_ipod</code>): the album and album artist, matched the way the library matches albums (<code>catalog.album_key</code>: case and an edition note don't count), against the iPod's library as last read. A folder without an album tag is never taken for one on the iPod. A row also shows a send for it that is queued, waiting or running.</li>
+<li><b>Send</b> is the window's import (<code>POST /api/import</code>), aimed at the main iPod: review or not as Settings say, and once it is finished, filing moves the folder to done.</li>
+</ul>
+
+<h3 id="keep">Keep rules (<code>pomona/devices/rules.py</code>, <code>jobs/kinds/keep.py</code>)</h3>
+<p>Another iPod holds part of the main one's music (decided 30 Nov 2026 for the iPod touch 6th generation: "part of the G7, by folder"). Each iPod can keep folders: the albums under them are kept on that iPod. Settings, iPods: per iPod, the folders (Add a folder, Remove), Send when it connects, and Check now.</p>
+<ul>
+<li><b>The rules</b>: <code>devices/&lt;udid&gt;/rules.json</code>, <code>{"keep": [folders], "auto": true}</code>, at most 50 folders, each inside the music folders (<code>config.check_music_folder</code>, the same check as filing's). <code>GET /api/rules</code> lists every iPod Pomona knows with its rules; <code>POST /api/rules {device, keep, auto}</code> settles one iPod's.</li>
+<li><b>When</b>: after an iPod's library is read (<code>Refresh.after</code>) when its rules have folders and say auto, unless a keep job for it is already waiting; and on Check now (<code>POST /api/keep {device}</code>, also offered to scripts).</li>
+<li><b>The keep job</b> (local): the album folders under the keep folders, up to four levels deep, that the iPod doesn't have by the same quick check as the New view (<code>incoming.missing</code>), oldest first. Each gets its own send for that iPod, <code>{"folder", "auto": true, "remove_missing": false, "keep": true}</code>: hands-off, and never removing a song from the iPod. At most 40 are queued at once (<code>keep.MAX</code>); the next check queues the rest. A folder with a send already active isn't queued again. Its verdict is CHECK when the iPod's library hasn't been read yet.</li>
+<li><b>Kept</b>: a keep send that ends PASS records the album folder with its songs' count and newest time (<code>devices/&lt;udid&gt;/kept.json</code>, <code>rules.record</code>), so an album whose tags don't match the quick check isn't sent again and again; it is due again only once its songs change.</li>
+<li><b>Never removed</b>: rules only ever add. Taking a folder off the rules leaves its albums on the iPod, and a keep send never files the folder (filing is the main iPod's, for the incoming folder).</li>
+</ul>
+
 <h3 id="source-tree">Where the code is</h3>
 <div class="tablewrap"><table class="kv">
 <thead><tr><th>Path</th><th>What is there</th></tr></thead>
@@ -806,8 +827,9 @@ ul.entries>li{margin:7px 0}
 <tr><td><code>pomona/explicit/</code></td><td>the explicit-content pipeline: find the explicit words, listen and decide, make clean copies</td></tr>
 <tr><td><code>pomona/workersetup/</code></td><td>Set up audio scan: the audio worker made in Pomona's own folder, one module per step, with the worker's hash-pinned lock</td></tr>
 <tr><td><code>pomona/cleanup/</code></td><td>the cleanup tools: the plugin contract and registry the Cleanup view reads, and its tools (Explicit content, Covers, Duplicates)</td></tr>
-<tr><td><code>pomona/devices/</code></td><td>several iPods: each one's folder (<code>store.py</code>), the iPods Pomona knows (<code>registry.py</code>), which iPod a job uses and the main one (<code>main.py</code>), the session (<code>session.py</code>) and the Wi-Fi check (<code>wifi.py</code>); <a href="#devices">below</a></td></tr>
+<tr><td><code>pomona/devices/</code></td><td>several iPods: each one's folder (<code>store.py</code>), the iPods Pomona knows (<code>registry.py</code>), which iPod a job uses and the main one (<code>main.py</code>), the session (<code>session.py</code>), the Wi-Fi check (<code>wifi.py</code>) and what each iPod keeps (<code>rules.py</code>); <a href="#devices">below</a></td></tr>
 <tr><td><code>pomona/filing.py</code></td><td>filing: a finished album's folder moves from the incoming folder to the done folder (<a href="#filing">below</a>)</td></tr>
+<tr><td><code>pomona/incoming.py</code></td><td>the album folders waiting in the incoming folder, and which of them an iPod has (<a href="#incoming">the New view</a>); keep rules use the same scan (<code>devices/rules.py</code>, <a href="#keep">below</a>)</td></tr>
 <tr><td><code>pomona/server.py</code></td><td>local API on 127.0.0.1 with a token; <code>app.py</code> is the WebView2 window (pywebview)</td></tr>
 <tr><td><code>pomona/ui/</code></td><td>the interface: HTML, CSS, JavaScript, no build step</td></tr>
 <tr><td><code>site/</code></td><td>the download page (Cloudflare Pages)</td></tr>
@@ -1153,10 +1175,10 @@ ul.entries>li{margin:7px 0}
 <thead><tr><th>Name</th><th>What it holds</th></tr></thead>
 <tbody>
 <tr><td><code>jobs.DEVICE_KINDS</code></td><td>refresh, send, replace, remove, renumber, fix_covers, flag_explicit, wifi (a frozenset)</td></tr>
-<tr><td><code>jobs.LOCAL_KINDS</code></td><td>preview, audit, explicit_scan, explicit_clean, explicit_setup, explicit_remove_worker (a frozenset); <code>jobs.SLOW_LOCAL_KINDS</code>, the four explicit-content kinds, run one at a time on their own thread</td></tr>
+<tr><td><code>jobs.LOCAL_KINDS</code></td><td>preview, audit, keep, explicit_scan, explicit_clean, explicit_setup, explicit_remove_worker (a frozenset); <code>jobs.SLOW_LOCAL_KINDS</code>, the four explicit-content kinds, run one at a time on their own thread</td></tr>
 <tr><td><code>kinds.DEVICE</code>, <code>kinds.LOCAL</code></td><td>map each kind to its code; a test checks they match the two sets</td></tr>
 <tr><td><code>CARRY_KINDS</code></td><td>every device kind but refresh: the ones saved to <code>queue.json</code></td></tr>
-<tr><td><code>server.API_JOB_KINDS</code>, <code>inbox.JOB_KINDS</code></td><td>the ten the API and the inbox offer, kept in step by hand: renumber and audit are the command line's only, and explicit_setup and explicit_remove_worker are started only by their own routes, <code>POST /api/explicit_setup</code> and <code>/api/explicit_remove_worker</code>, since they change Settings, which the inbox never offers</td></tr>
+<tr><td><code>server.API_JOB_KINDS</code>, <code>inbox.JOB_KINDS</code></td><td>the eleven the API and the inbox offer, kept in step by hand: renumber and audit are the command line's only, and explicit_setup and explicit_remove_worker are started only by their own routes, <code>POST /api/explicit_setup</code> and <code>/api/explicit_remove_worker</code>, since they change Settings, which the inbox never offers</td></tr>
 </tbody>
 </table></div>
 <p><code>Manager.submit</code> raises <code>ValueError</code> for a kind not in the set its job is for (device or local), and <code>run_now</code> for a kind in neither. <code>_restore_queue</code> skips and logs an unknown kind in <code>queue.json</code>.</p>
@@ -1337,6 +1359,7 @@ ul.entries>li{margin:7px 0}
 <tr><td><code>settings.json</code></td><td>window settings: theme, sorting, play counts shown or not, auto-refresh, update channel and interval, the inbox switch, Import without review, the explicit-content scan switch and its worker paths</td><td><code>config.save_settings</code> (each value checked first)</td></tr>
 <tr><td><code>devices.json</code></td><td>the iPods Pomona has opened: name, model, iOS, first and last seen, how</td><td><code>devices.registry.seen</code></td></tr>
 <tr><td><code>devices/&lt;udid&gt;/state.json</code></td><td>an iPod's cover-id high-water mark, so a cover id is never reused on it</td><td><code>plan.art_id_allocator</code></td></tr>
+<tr><td><code>devices/&lt;udid&gt;/rules.json</code>, <code>kept.json</code></td><td>the folders an iPod keeps and whether it is sent them when it connects; the album folders a keep send finished, with their songs' count and newest time</td><td><code>devices.rules.save</code>, <code>rules.record</code></td></tr>
 <tr><td><code>queue.json</code></td><td>iPod changes not yet run, carried over to the next start</td><td><code>Manager._save_queue</code></td></tr>
 <tr><td><code>devices/&lt;udid&gt;/backups/ipod_backup_&lt;uid&gt;/</code></td><td>an iPod's database files pulled before each write (its newest 10 are kept)</td><td><code>Ipod.__aenter__</code>, <code>store.prune_backups</code></td></tr>
 <tr><td><code>reports/&lt;kind&gt;_&lt;uid&gt;.json</code></td><td>one report per job, with <code>app_version</code>; deleted after 90 days</td><td><code>Job.report</code>, <code>housekeeping.prune</code></td></tr>

@@ -252,3 +252,52 @@ def test_a_send_over_wifi_with_short_answers_lands_whole(on_wifi, tmp_path):
 def test_the_window_says_syncing_over_wifi(api):
     js = api[2]("/static/app.js")[2]
     assert "Syncing over Wi-Fi: keep the iPod on this network" in js and "Nothing syncing" in js
+
+
+# ---- an iPod on Wi-Fi dropping off as a session opens ---------------------------------------------------------------
+def test_a_connection_lost_while_the_session_reads_waits_for_the_ipod(on_wifi, monkeypatch):
+    from pymobiledevice3.exceptions import ConnectionTerminatedError
+
+    from pomona.core import ipodsession
+
+    on_wifi.unplug()
+    real, calls = ipodsession.pull, []
+
+    async def flaky(afc, d):  # the first read is cut off, as the iPod goes to sleep
+        calls.append(1)
+        if len(calls) == 1:
+            raise ConnectionTerminatedError()
+        return await real(afc, d)
+
+    monkeypatch.setattr(ipodsession, "pull", flaky)
+    m = jobs.Manager()
+    m.RETRY_PAUSE = 0
+    j = m.run_now(jobs.Job("refresh", "Read", {}))
+    assert j.state == "done" and j.verdict == "PASS", j.error
+    assert any("could not be reached as the job started" in line for line in j.log) and len(calls) == 2
+
+
+def test_an_error_of_this_pcs_own_disk_still_stops_the_job(on_wifi, monkeypatch):
+    from pomona.core import ipodsession
+
+    async def full(afc, d):
+        raise PermissionError("the backup folder is read-only")
+
+    monkeypatch.setattr(ipodsession, "pull", full)
+    j = jobs.Manager().run_now(jobs.Job("refresh", "Read", {}))
+    assert j.state == "failed" and "PermissionError" in j.error
+
+
+def test_the_window_leaves_an_ipod_that_went_away_for_one_connected(on_wifi):
+    from pomona.devices import registry
+
+    other = "00008030-0011AABB22CC33DD"
+    registry.seen(other, "Second iPod")
+    m = jobs.Manager()
+    m.show(other, by_owner=False)  # shown, not connected, not chosen just now
+    st = {"was": {on_wifi.serial}, "last_check": {}}
+    m.watch_step(st)
+    assert m.shown == on_wifi.serial
+    m.show(other)  # the owner picks it on purpose to look at its library: it stays
+    m.watch_step(st)
+    assert m.shown == other

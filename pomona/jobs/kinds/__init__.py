@@ -11,6 +11,7 @@ from . import (
     explicit_setup,
     fix_covers,
     flag_explicit,
+    keep,
     preview,
     refresh,
     remove,
@@ -40,5 +41,6 @@ LOCAL: dict[str, Callable[[Manager, Job], dict[str, object]]] = {  # kind -> fun
     "explicit_scan": explicit.scan,
     "explicit_remove_worker": explicit_setup.remove,
     "explicit_setup": explicit_setup.run,
+    "keep": keep.run,
     "preview": preview.run,
 }

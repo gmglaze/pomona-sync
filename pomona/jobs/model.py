@@ -20,7 +20,7 @@ log = logging.getLogger(__name__)
 # and anything else is refused on submit and skipped when an old queue.json is read back.
 DEVICE_KINDS = frozenset({"refresh", "send", "replace", "remove", "renumber", "fix_covers", "flag_explicit", "wifi"})
 LOCAL_KINDS = frozenset(
-    {"preview", "audit", "explicit_scan", "explicit_clean", "explicit_setup", "explicit_remove_worker"}
+    {"preview", "audit", "explicit_scan", "explicit_clean", "explicit_setup", "explicit_remove_worker", "keep"}
 )
 # Local kinds that can run for minutes (the explicit-content pipeline's audio work, and setting its worker up or
 # removing it): one at a time on a thread of their own, so previews never wait behind them and a scan never runs on a

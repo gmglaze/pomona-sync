@@ -173,6 +173,7 @@ ul.entries>li{margin:7px 0}
 <h2>On this page</h2>
 <ol>
 <li><a href="#unreleased">Unreleased</a></li>
+<li><a href="#v1.6.0">1.6.0 (30 Nov 2026)</a></li>
 <li><a href="#v1.5.0">1.5.0 (30 Nov 2026)</a></li>
 <li><a href="#v1.4.0">1.4.0 (30 Nov 2026)</a></li>
 <li><a href="#v1.3.2">1.3.2 (30 Nov 2026)</a></li>
@@ -186,8 +187,16 @@ ul.entries>li{margin:7px 0}
 <h2 id="unreleased">Unreleased</h2>
 <ul class="entries" id="unreleased-list">
 </ul>
+<h2 id="v1.6.0">1.6.0 (30 Nov 2026)</h2>
+<p>On staging as 1.6.0-rc.1 (30 Nov 2026). 1.5.0 was not released by itself; this release carries it.</p>
+<ul class="entries">
+<li><b>New.</b> A new view lists the album folders waiting in the incoming folder (Settings, Filing's "new" folder), newest first, each with its album, artist, songs and size, and marked "On the iPod" when the main iPod has it already. <b>Send</b> puts one on the main iPod, with or without review as Settings say, and once it is finished filing moves it to done. Nothing is sent on its own. The badge on New counts the albums the iPod doesn't have yet. <a href="architecture.html#incoming">Architecture</a> has the rules.</li>
+<li><b>What each iPod keeps.</b> Settings has a new iPods section: for each iPod, the folders whose albums it should hold (for an iPod touch 6th generation that carries part of the main iPod's music: a gym folder, a few artists). When that iPod connects and its library is read, Pomona sends it each album in those folders it doesn't have yet, one hands-off send per album; <b>Check now</b> does the same at once, and "Send when it connects" can be switched off. Nothing is ever removed from that iPod, and taking a folder off leaves its albums where they are. <a href="architecture.html#keep">Architecture</a> has the rules.</li>
+<li>When an iPod on Wi-Fi drops off the network during a sync (an iPod touch 6th generation did, part way through reading its database), the job now waits for it and starts again when it is back, as it does when a cable is pulled, instead of failing. A problem with this PC's own disk still stops the job and says so.</li>
+<li>When the iPod shown in the window is no longer connected and another one is, the window switches to the connected one (after the shown iPod's five minutes of use are up).</li>
+</ul>
 <h2 id="v1.5.0">1.5.0 (30 Nov 2026)</h2>
-<p>On staging as 1.5.0-rc.2 (30 Nov 2026), after rc.1.</p>
+<p>On staging as 1.5.0-rc.2 (30 Nov 2026), after rc.1; not released by itself, its code is in 1.6.0.</p>
 <ul class="entries">
 <li><b>Several iPods.</b> Each iPod now has its own library in Pomona, kept in its own folder with its own backups and covers, so plugging in a second iPod never touches the first one's. An iPod plugged in for the first time is read and can be used at once. When Pomona knows more than one iPod, a switcher under the device panel lists them (the main one first, each with how it is connected and its song count); a click shows that iPod's Albums, Songs and Cleanup, and drops go to the iPod shown. Pomona switches to an iPod as it is plugged in, unless the one shown is still connected and in use.</li>
 <li>Every job names its iPod and waits for it ("waiting: &lt;name&gt; isn't connected"), and a job waiting for one iPod never holds up another iPod's. Scripts and the automation inbox use the main iPod unless they name one (<code>"device"</code>), and History says which iPod each import went to.</li>

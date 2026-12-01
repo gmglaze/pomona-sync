@@ -134,7 +134,7 @@ function setView(v, album) {
 }
 function render() {
   const v = S.view, el = $("#view");
-  const titles = {albums: "Albums", songs: "Songs", recent: "Recently Added", activity: "Activity", cleanup: "Cleanup", imports: "History"};
+  const titles = {albums: "Albums", songs: "Songs", recent: "Recently Added", incoming: "New", activity: "Activity", cleanup: "Cleanup", imports: "History"};
   $("#title").textContent = v === "album" ? "" : titles[v];
   if (!T) {      // a bare address or a reload: the token was only ever in the address the app opened
     el.innerHTML = `<div class="empty"><i data-i="device" style="width:44px;height:44px"></i><b>Open Pomona from its shortcut</b>
@@ -142,6 +142,7 @@ function render() {
     return icons(el);
   }
   if (v === "cleanup" && typeof renderCleanup === "function") return renderCleanup(el);   // cleanup.js
+  if (v === "incoming" && typeof renderIncoming === "function") return renderIncoming(el);   // incoming.js
   if (!S.lib.albums.length && !["activity", "imports"].includes(v)) return noLibrary(el);
   if (v === "albums" || v === "recent") return renderAlbums(el, v === "recent");
   if (v === "album") return renderAlbum(el);
@@ -634,6 +635,7 @@ async function openSettings() {
     <label class="set-row"><span>Accept automation requests<small>Lets scripts and Claude on this PC send jobs as files in Pomona's automation folder. Each is checked like the window's own (this run's token, your music folders only) and shows in Activity.</small></span><input type="checkbox" id="s-auto" ${st.automation_inbox ? "checked" : ""}></label>
     ${typeof explicitSettings === "object" ? explicitSettings.html(st) : ""}
     ${typeof filingSettings === "object" ? filingSettings.html(st) : ""}
+    ${typeof deviceSettings === "object" ? deviceSettings.html(st) : ""}
     <p>Updates</p>
     <div class="set-row"><span>Release channel<small>Production gets full releases. Staging also gets test builds before they are released.</small></span>
       <select id="s-ch">${[["production", "Production"], ["staging", "Staging (test builds)"]].map(([v, l]) => `<option value="${v}" ${(st.update_channel || "production") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
@@ -669,6 +671,7 @@ async function openSettings() {
     $$("input[data-r]", m).forEach(x => x.onchange = () => api("settings", {rules: {[x.dataset.r]: x.checked}}));
     if (typeof explicitSettings === "object") explicitSettings.bind(m);
     if (typeof filingSettings === "object") filingSettings.bind(m);
+    if (typeof deviceSettings === "object") deviceSettings.bind(m);
     $("#s-done", m).onclick = () => { m.classList.remove("wide"); closeModal(); };
   });
 }

@@ -319,6 +319,7 @@ def test_the_sidebar_always_shows_cleanup_with_one_badge_for_every_tool():
         "albums",
         "songs",
         "recent",
+        "incoming",  # New (1.6.0): the albums waiting in the incoming folder
         "cleanup",
         "activity",
         "imports",

@@ -271,3 +271,8 @@ label.opt{display:flex;gap:9px;align-items:flex-start;padding:9px 0;color:var(--
 .dev-row:hover{background:var(--hover,rgba(127,127,127,.08))} .dev-row.on{border-color:var(--line2);background:var(--dev1)}
 .dev-row .nm{font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .dev-row small{grid-column:2 / 4;color:var(--muted);font-size:11px}
 .dev-row .chip.sm{font-size:10px;padding:0 6px}
+.dv-ipod{padding:6px 0 10px;border-bottom:1px solid var(--line)} .dv-ipod:last-child{border-bottom:0}
+.dv-folders{list-style:none;margin:2px 0 6px;padding:0} .dv-folders li{display:flex;align-items:center;gap:8px;font-size:12px;padding:2px 0}
+.dv-folders li span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .dv-btns{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.dv-auto-l{display:flex;align-items:center;gap:5px;font-size:12px}
+.new-list .li{cursor:default} .new-list .li>div:first-child{flex:1} .new-list .rowbtn,.dv-set .rowbtn{opacity:1}
