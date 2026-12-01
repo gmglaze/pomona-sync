@@ -11,6 +11,7 @@ moment with PermissionError; the swap is retried a few times before giving up.
 
 import json
 import os
+import threading
 import time
 from pathlib import Path
 
@@ -30,7 +31,9 @@ def within(root: StrPath, *parts: str) -> Path:
 
 
 def _tmp_beside(path: Path) -> Path:
-    return path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    """A temporary name beside path, unique to this process and thread: two writers of the same file at once (two
+    threads, or two job managers in one process) must never share one, or the second finds it gone (1 Dec 2026)."""
+    return path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
 
 
 def replace(src: StrPath, dst: StrPath, retries: int = RETRIES, delay: float = RETRY_DELAY) -> None:
