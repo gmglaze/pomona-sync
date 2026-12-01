@@ -50,7 +50,7 @@ def test_the_tables_hold_the_routes_the_window_uses():
         "/api/plugins",  # the plugins, their settings and their plans
     }
     assert {"show", "rules", "keep"} <= set(server.POST_ROUTES)
-    assert {"drop", "plugin_go", "plugin_skip", "plugin_look"} <= set(server.POST_ROUTES)
+    assert {"drop", "plugin_go", "plugin_skip", "plugin_look", "plugin_folder"} <= set(server.POST_ROUTES)
     assert set(server.PROGRAMS_ONLY) == {"open"}
 
 

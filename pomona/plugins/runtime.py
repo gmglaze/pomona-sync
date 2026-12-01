@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Any
 
 from .. import config, jobs
 from ..core import fsutil
-from . import registry
+from . import external, registry
 from .base import ACTIONS, MAX_TEXT, Drop, DropItem, JobKind, Plugin, Proposal, Status, Step
 
 if TYPE_CHECKING:
@@ -44,6 +44,7 @@ PROPOSAL_ID = re.compile(r"p_[0-9]{8}_[0-9]{6}_[0-9a-f]{6}")
 MAX_STEPS = 200
 WAITING, APPROVED, SKIPPED, DONE, FAILED, STOPPED = "waiting", "approved", "skipped", "done", "failed", "stopped"
 CAN_GO = (WAITING, FAILED, STOPPED)
+VERIFY_EVERY = 60.0  # seconds between checks that a folder plugin's files are still the ones trusted
 
 
 class Cancelled(Exception):
@@ -310,6 +311,7 @@ class Runtime:
         self._stores: dict[str, Store] = {}
         self._watches: dict[tuple[str, str], tuple[str, FolderWatch]] = {}
         self._last_look: dict[str, float] = {}
+        self._last_check: dict[str, float] = {}  # a folder plugin's files last checked against its trust
         self._problems: dict[str, str] = {}  # plugin id -> its last hook's failure, shown in the window
         self._lock = threading.RLock()
         self._tick_lock = threading.Lock()
@@ -341,9 +343,8 @@ class Runtime:
             if self._problems.get(plugin.id, "").startswith(f"{what}:"):
                 self._problems.pop(plugin.id, None)
             return got
-        except Exception as e:  # broad on purpose: a plugin's mistake must not stop the drop, the watcher or the view
-            log.warning("plugin %s: %s failed", plugin.id, what, exc_info=True)
-            self._problems[plugin.id] = f"{what}: {type(e).__name__}: {e}"[:MAX_TEXT]
+        except Exception as e:  # noqa: BLE001 - a plugin's mistake must not stop the drop, the watcher or the view
+            self._problems[plugin.id] = registry.failed(plugin, what, e)[:MAX_TEXT]
             return default
 
     # ---- (a) drops ----
@@ -384,6 +385,10 @@ class Runtime:
             now = time.time() if now is None else now
             n = 0
             for p, _c in registry.enabled():
+                if registry.REGISTRY.source(p.id) and now - self._last_check.get(p.id, 0.0) >= VERIFY_EVERY:
+                    self._last_check[p.id] = now
+                    if not external.verify(p.id):
+                        continue  # its files changed: switched off for this run
                 if p.watch_every and now - self._last_look.get(p.id, 0.0) >= p.watch_every:
                     self._last_look[p.id] = now
                     n += self.look(p.id)
@@ -427,6 +432,8 @@ class Runtime:
             raise ValueError(f"no plugin {plugin_id!r}")
         if not registry.config_of(p).enabled:
             raise ValueError(f"{p.name} is switched off in Settings")
+        if why := registry.REGISTRY.off(p.id):
+            raise ValueError(f"{p.name} is switched off for this run: {why}")
         return p
 
     def _proposal(self, plugin_id: object, proposal_id: object) -> tuple[Plugin, Proposal]:
@@ -516,6 +523,8 @@ class Runtime:
         """A plugin job's run (the manager calls it on the plugins' thread)."""
         pid, _, name = job.kind.partition(".")
         p = self._enabled(pid)
+        external.verify(p.id)  # a plugin from a folder: its files still the ones the owner trusted
+        p = self._enabled(pid)
         kind: JobKind = next(k for k in p.jobs if k.name == name)
         ctx = JobContext(self, p, job)
         try:
@@ -523,6 +532,11 @@ class Runtime:
         except Cancelled:
             job.say("cancelled")
             return {"cancelled": True}
+        except Exception as e:
+            registry.failed(p, f"its job {kind.name}", e)  # switched off for this run unless it said it can't
+            raise
+        if not isinstance(out, dict):
+            out = {}
         if job.verdict is None:
             job.verdict = "PASS"
         return out
@@ -576,7 +590,7 @@ class Runtime:
         for p in registry.REGISTRY.plugins():
             c = registry.config_of(p)
             v = registry.view(p, c)
-            if c.enabled:
+            if c.enabled and not registry.REGISTRY.off(p.id):
                 self.refresh(p.id)
                 s: Status = self._hook(p, "status", functools.partial(p.status, self.host(p)), Status())
                 needs = [*s.needs] + (

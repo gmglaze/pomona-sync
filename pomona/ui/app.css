@@ -326,3 +326,9 @@ label.opt{display:flex;gap:9px;align-items:flex-start;padding:9px 0;color:var(--
 .pl-act{font-weight:600;color:var(--accentl);font-size:12px;text-transform:uppercase;letter-spacing:.05em}
 .pl-where{font:12px Consolas,"Cascadia Mono",monospace;color:var(--codetext);margin-top:2px;word-break:break-all}
 .pl-jobs{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+/* Settings, Plugins: a plugin switched off for this run, and the Trust sheet for a plugin folder */
+.set-row small.pl-off{color:var(--red)}
+.pl-man{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:10px 14px;margin:8px 0}
+.pl-files{margin:8px 0} .pl-files summary{cursor:pointer;color:var(--muted);font-size:12.5px}
+.pl-files ul{max-height:220px;overflow:auto;margin:6px 0 0;padding:0 0 0 18px;font-size:12.5px}
+.pl-sha{display:block;font:12px Consolas,"Cascadia Mono",monospace;word-break:break-all;color:var(--codetext);margin:4px 0 10px}

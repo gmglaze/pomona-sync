@@ -1,0 +1,7 @@
+{
+  "id": "sample",
+  "name": "Sample",
+  "version": "0.1.0",
+  "api": 1,
+  "entry": "sample_plugin.plugin:PLUGIN"
+}

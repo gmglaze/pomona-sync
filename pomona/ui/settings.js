@@ -125,17 +125,72 @@ settingsGroup("automation", {
 });
 settingsGroup("plugins", {
   label: "Plugins", section: "Plugins",
-  html: ({plugins}) => `<h2>Plugins</h2><p class="set-p">Features only some people need. Each comes with Pomona and is off until you switch it on; once on, it has its own group here and its own page in the sidebar.</p>
-    ${(plugins || []).length ? plugins.map(p => `<label class="set-row"><span>${esc(p.name)}<small>${esc(p.description)}</small></span><input type="checkbox" class="pl-on" data-p="${esc(p.id)}" ${p.enabled ? "checked" : ""}></label>`).join("")
-      : '<div class="empty-line">No plugins in this version of Pomona.</div>'}`,
+  html: ({plugins, plugin_folders: folders}) => `<h2>Plugins</h2><p class="set-p">Features only some people need. Each is off until you switch it on; once on, it has its own group here and its own page in the sidebar.</p>
+    ${(plugins || []).length ? plugins.map(p => `<label class="set-row"><span>${esc(p.name)}<small>${esc(p.description)}</small>${plSource(p)}${p.off ? `<small class="pl-off">Switched off for this run: ${esc(p.off)}</small>` : ""}</span><input type="checkbox" class="pl-on" data-p="${esc(p.id)}" ${p.enabled ? "checked" : ""}></label>`).join("")
+      : '<div class="empty-line">No plugins yet.</div>'}
+    <h3 class="set-h">Plugin folders</h3>
+    <p class="set-p">A plugin that isn't part of Pomona, in a folder of its own with a pomona_plugin.json. Pomona shows you its files first and loads it only after you trust them; if they change, it waits until you trust them again.</p>
+    ${(folders || []).map(f => `<div class="set-row pl-folder" data-f="${esc(f.folder)}"><span>${esc(f.name)}${f.version ? ` <span class="dim small">${esc(f.version)}</span>` : ""}<small class="path">${esc(f.folder)}</small>${f.why ? `<small class="pl-off">${esc(f.why)}</small>` : ""}</span>
+      <span class="chip ${PL_FOLDER[f.state] ? PL_FOLDER[f.state][1] : ""}">${esc(PL_FOLDER[f.state] ? PL_FOLDER[f.state][0] : f.state)}</span>
+      ${f.state === "loaded" ? "" : '<button class="pl-again">Look again</button>'}<button class="pl-forget">Remove</button></div>`).join("")}
+    <div class="set-row"><span>Add a plugin folder<small>Pick the folder that holds its pomona_plugin.json.</small></span><button id="pl-add">Add a plugin folder</button></div>`,
   bind(el) {
     $$(".pl-on", el).forEach(x => x.onchange = async () => {
       try { await setSave({plugins: {[x.dataset.p]: {enabled: x.checked}}}); }
       catch (e) { x.checked = !x.checked; return toast(e.message, "bad"); }
       SET.drawn = null; renderSettings($("#view")); poll();
     });
+    $("#pl-add", el).onclick = async () => { const f = await pick("folder"); if (f) plTrust(f); };
+    $$(".pl-folder", el).forEach(row => {
+      const again = $(".pl-again", row); if (again) again.onclick = () => plTrust(row.dataset.f);
+      $(".pl-forget", row).onclick = async e => {     // two clicks: the first asks
+        const b = e.currentTarget;
+        if (!b.classList.contains("armed")) { b.classList.add("armed", "danger"); b.textContent = "Remove it?"; return; }
+        try { await api("plugin_folder", {action: "forget", folder: row.dataset.f}); toast("Removed. Pomona won't load it again."); }
+        catch (err) { toast(err.message, "bad"); }
+        SET.drawn = null; renderSettings($("#view")); poll();
+      };
+    });
   },
 });
+const PL_FOLDER = {loaded: ["Trusted", "green"], changed: ["Changed since you trusted it", "amber"], refused: ["Not loaded", "red"],
+                   failed: ["Failed while loading", "red"], missing: ["Folder not found", "amber"]};
+function plSource(p) {
+  if (!p.source) return "";
+  const f = ((SET.cur || {}).plugin_folders || []).find(x => x.id === p.id) || {};
+  return `<small class="dim">From a plugin folder${f.version ? `, version ${esc(f.version)}` : ""}: <span class="path">${esc(p.source)}</span></small>`;
+}
+/* Add a plugin folder (or look at one again): its manifest, every file Pomona would load and the SHA-256 over them,
+   then Trust. Nothing in the folder runs until you click Trust (POST /api/plugin_folder, pomona/plugins/external.py). */
+async function plTrust(folder) {
+  let lk;
+  try { lk = await api("plugin_folder", {action: "look", folder}); } catch (e) { return toast(e.message, "bad"); }
+  const m = lk.manifest || {}, kb = n => n < 1024 ? `${n} bytes` : `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB`;
+  const shown = lk.files.slice(0, 200);
+  modal(`<h3>Trust this plugin?</h3>
+    <p class="dim small path">${esc(lk.folder)}</p>
+    ${lk.manifest ? `<div class="pl-man"><div><b>${esc(m.name)}</b> <span class="dim">${esc(m.version)}</span></div>
+      <div class="small muted">id ${esc(m.id)} · plugin API ${esc(m.api)} · entry ${esc(m.entry)}</div></div>` : ""}
+    ${lk.problem ? `<div class="note red">Pomona can't load it: ${esc(lk.problem)}</div>` : `
+    <p class="small">It runs inside Pomona with the same access to your files as Pomona itself. Trust it only if you know where it came from.</p>
+    <details class="pl-files"><summary>${plural(lk.files.length, "file")} to load, ${esc(kb(lk.size))}</summary>
+      <ul>${shown.map(f => `<li><span class="path">${esc(f.path)}</span> <span class="dim small">${esc(kb(f.size))}</span></li>`).join("")}${lk.files.length > shown.length ? `<li class="dim">and ${lk.files.length - shown.length} more</li>` : ""}</ul></details>
+    <div class="small">SHA-256 of all of them</div><code class="pl-sha">${esc(lk.sha256)}</code>`}
+    <div class="btns"><button id="pl-cancel">Cancel</button>${lk.problem ? "" : '<button class="primary" id="pl-trust">Trust</button>'}</div>`, md => {
+    $("#pl-cancel", md).onclick = closeModal;
+    const t = $("#pl-trust", md);
+    if (t) t.onclick = async () => {
+      t.disabled = true;
+      try {
+        const r = await api("plugin_folder", {action: "trust", folder: lk.folder, sha256: lk.sha256});
+        closeModal();
+        const f = r.folder || {};
+        toast(f.state === "loaded" ? `${f.name} is trusted and loaded. Switch it on above when you want it.` : `${f.name} is trusted, but not loaded: ${f.why}`, f.state === "loaded" ? "ok" : "bad");
+      } catch (e) { t.disabled = false; return toast(e.message, "bad"); }
+      SET.group = "plugins"; SET.drawn = null; renderSettings($("#view")); poll();
+    };
+  });
+}
 settingsGroup("about", {
   label: "About", section: "",
   html: cur => `<h2>About</h2><div class="set-about">
@@ -207,5 +262,14 @@ async function renderSettings(el, force) {
   SET.drawn = SET.group;
   icons(el);
   $$(".setnav a", el).forEach(a => a.onclick = e => { e.preventDefault(); SET.group = a.dataset.g; SET.drawn = null; renderSettings(el, false); });
+  try { history.replaceState(null, "", "#settings/" + SET.group); } catch (e) { /* no history here: no link */ }
   try { g.bind($(".setbody", el), cur); } catch (e) { console.warn(e); }
 }
+
+/* A link to a group: #settings/<group id> in the window's address opens it (the address follows the group shown) */
+function settingsFromHash() {
+  const m = /^#settings\/([a-z0-9_:]+)$/.exec(location.hash || "");
+  if (m) openSettings(m[1]);
+}
+window.addEventListener("hashchange", settingsFromHash);
+if (location.hash) setTimeout(settingsFromHash, 0);   // opened with a link to a group

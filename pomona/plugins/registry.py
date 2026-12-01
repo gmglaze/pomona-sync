@@ -37,20 +37,47 @@ class Config:
 
 
 class Registry:
-    """The plugins in the order they were registered: the order Settings lists them and drops are offered to them."""
+    """The plugins in the order they were registered: the order Settings lists them and drops are offered to them.
+
+    source: where each came from ("" for Pomona's own, else the plugin folder it was loaded from, external.py).
+    A plugin can be switched off for the rest of this run (switch_off): one whose hook or job raised something other
+    than ValueError or OSError, or whose folder's files changed since the owner trusted them. It stays registered,
+    so Settings can say why, and its stored switch is left as the owner set it: the next run tries it again."""
 
     def __init__(self) -> None:
         self._plugins: dict[str, Plugin] = {}
+        self._source: dict[str, str] = {}
+        self._off: dict[str, str] = {}
 
-    def register(self, plugin: Plugin) -> Plugin:
+    def register(self, plugin: Plugin, source: str = "") -> Plugin:
+        if not isinstance(plugin, Plugin):
+            raise ValueError(f"a plugin must be a Plugin, not {type(plugin).__name__}")
         check_plugin(type(plugin))
         if plugin.id in self._plugins:
             raise ValueError(f"a plugin named {plugin.id} is already registered")
         self._plugins[plugin.id] = plugin
+        self._source[plugin.id] = source
+        self._off.pop(plugin.id, None)
         return plugin
 
     def unregister(self, plugin_id: str) -> None:
         self._plugins.pop(plugin_id, None)
+        self._source.pop(plugin_id, None)
+        self._off.pop(plugin_id, None)
+
+    def source(self, plugin_id: str) -> str:
+        """The plugin folder it was loaded from; "" for one of Pomona's own."""
+        return self._source.get(plugin_id, "")
+
+    def switch_off(self, plugin_id: str, why: str) -> None:
+        """Off for the rest of this run, with why (shown in Settings and logged once)."""
+        if plugin_id in self._plugins and plugin_id not in self._off:
+            log.warning("plugin %s is switched off for this run: %s", plugin_id, why)
+            self._off[plugin_id] = why[:300]
+
+    def off(self, plugin_id: str) -> str:
+        """Why it is switched off for this run ("" while it isn't)."""
+        return self._off.get(plugin_id, "")
 
     def plugins(self) -> list[Plugin]:
         return list(self._plugins.values())
@@ -96,14 +123,25 @@ def config_of(plugin: Plugin, stored: Mapping[str, object] | None = None) -> Con
 
 
 def enabled() -> list[tuple[Plugin, Config]]:
-    """The plugins switched on, each with its settings, in registry order."""
+    """The plugins switched on (and not switched off for this run), each with its settings, in registry order."""
     stored = _stored()
     out = []
     for p in REGISTRY.plugins():
         c = config_of(p, stored)
-        if c.enabled:
+        if c.enabled and not REGISTRY.off(p.id):
             out.append((p, c))
     return out
+
+
+def failed(plugin: Plugin, what: str, e: BaseException) -> str:
+    """A plugin's hook or job raised e: logged with its traceback, and what to show. A ValueError or an OSError is
+    the plugin saying it can't (a folder not set, a file gone, a zip refused): the plugin stays on. Anything else is
+    a mistake in the plugin: it is switched off for the rest of this run, and Pomona carries on."""
+    why = f"{what}: {type(e).__name__}: {e}"[:300]
+    log.warning("plugin %s: %s failed", plugin.id, what, exc_info=e)
+    if not isinstance(e, (ValueError, OSError)):
+        REGISTRY.switch_off(plugin.id, f"it raised an error in {why}")
+    return why
 
 
 def check_changes(changes: object) -> dict[str, dict[str, object]]:
@@ -172,8 +210,10 @@ def album_policy(folder: Path | str, album_artist: str | None) -> AlbumPolicy:
     for p, c in enabled():
         try:
             pol = p.album_policy(folder, album_artist, c.settings)
-        except Exception:  # broad on purpose: a plugin's mistake must not stop the album; it gets the general rules
-            log.exception("plugin %s: album_policy failed for %s", p.id, folder.name)
+            if pol is not None and not isinstance(pol, AlbumPolicy):
+                raise TypeError(f"album_policy returned {type(pol).__name__}, not an AlbumPolicy")
+        except Exception as e:  # noqa: BLE001 - a plugin's mistake must not stop the album (general rules)
+            failed(p, f"album_policy for {folder.name}", e)
             continue
         if pol is not None:
             return pol if pol.owner else dataclasses.replace(pol, owner=p.id)
@@ -191,5 +231,7 @@ def view(plugin: Plugin, c: Config) -> dict[str, object]:
         "drop_go": c.drop_go,
         "watches": bool(plugin.watch_every),
         "claims_drops": plugin.claims_drops,
+        "source": REGISTRY.source(plugin.id),
+        "off": REGISTRY.off(plugin.id),
         "settings": [{**s.view(), "value": c.settings[s.key]} for s in plugin.settings],
     }

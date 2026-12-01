@@ -196,9 +196,21 @@ def test_its_albums_get_its_policy_by_album_artist_or_folder_and_every_other_alb
     assert registry.album_policy(music / "ownx" / "Album", "Example Artist") == GENERAL  # a prefix isn't inside
 
 
-def test_a_failing_album_policy_hook_gives_the_general_rules(example, monkeypatch, caplog):
+def test_a_failing_album_policy_hook_gives_the_general_rules_and_switches_it_off(example, monkeypatch, caplog):
     monkeypatch.setattr(type(example), "album_policy", lambda *a: 1 / 0)
-    assert registry.album_policy(Path("x"), "EX TEST") == GENERAL and "album_policy failed" in caplog.text
+    assert registry.album_policy(Path("x"), "EX TEST") == GENERAL and "album_policy for x failed" in caplog.text
+    assert "ZeroDivisionError" in REGISTRY.off("example")  # a mistake in the plugin: off for the rest of this run
+    assert registry.enabled() == [] and registry.config_of(example).enabled  # the owner's switch is left as it was
+
+
+def test_a_policy_hook_that_says_it_cant_leaves_the_plugin_on(example, monkeypatch):
+    def cant(*a):
+        raise ValueError("no music folder set")
+
+    monkeypatch.setattr(type(example), "album_policy", cant)
+    assert registry.album_policy(Path("x"), "EX TEST") == GENERAL and REGISTRY.off("example") == ""
+    monkeypatch.setattr(type(example), "album_policy", lambda *a: "not a policy")
+    assert registry.album_policy(Path("x"), "EX TEST") == GENERAL and "not an AlbumPolicy" in REGISTRY.off("example")
 
 
 def test_a_policy_without_an_owner_gets_its_plugins_id(example, monkeypatch):
@@ -419,13 +431,29 @@ def test_the_manager_tells_its_watchers_and_a_failing_one_doesnt_stop_it(caplog)
     assert seen == [1] and "a watcher failed" in caplog.text
 
 
-def test_a_watch_hook_that_fails_is_shown_and_the_next_look_clears_it(example, monkeypatch):
+def test_a_watch_hook_that_says_it_cant_is_shown_and_the_next_look_clears_it(example, monkeypatch):
     app = _app()
-    monkeypatch.setattr(type(example), "watch", lambda *a: 1 / 0)
+
+    def offline(*a):
+        raise OSError("the share is offline")
+
+    monkeypatch.setattr(type(example), "watch", offline)
     assert app.plugins.look("example") == 0 and app.plugins.status()[0]["problem"]
     monkeypatch.setattr(type(example), "watch", lambda *a: [])
     app.plugins.look("example")
     assert not app.plugins.status()[0]["problem"]
+
+
+def test_a_watch_hook_that_raises_switches_the_plugin_off_for_this_run(example, monkeypatch):
+    app = _app()
+    monkeypatch.setattr(type(example), "watch", lambda *a: 1 / 0)
+    assert app.plugins.look("example") == 0
+    assert app.plugins.status() == [] and "ZeroDivisionError" in REGISTRY.off("example")  # gone from the window
+    with pytest.raises(ValueError, match="switched off for this run"):
+        app.plugins.look("example")
+    view = next(v for v in app.plugins.view() if v["id"] == "example")
+    assert "watch: ZeroDivisionError" in view["off"] and "proposals" not in view
+    assert app.plugins.tick(time.time() + 999) == 0  # the watcher passes it over
 
 
 def test_a_tick_already_running_is_not_run_twice(example):

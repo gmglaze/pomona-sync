@@ -25,7 +25,9 @@ from .devices import main as main_device
 from .devices import rules, store
 from .explicit import service as explicit
 from .explicit.record import check_sha
+from .plugins import external as plugin_folders
 from .plugins import registry as plugin_registry
+from .plugins.base import API as PLUGIN_API
 from .plugins.runtime import Runtime
 
 if TYPE_CHECKING:
@@ -140,6 +142,7 @@ class App:
         self._chosen: set[str] = set()  # real paths chosen this run (picked, dropped, handed over): see allowed()
         self._lock = threading.Lock()
         self._setup_lock = threading.Lock()  # one setup job at a time, even for two requests at once
+        plugin_folders.load_all()  # the plugin folders the owner trusted, while their files are the ones trusted
         self.plugins = Runtime(self.jobs)  # the plugins at work (pomona/plugins): their drops, looks, plans and jobs
         if watch:
             self.jobs.watch()
@@ -388,6 +391,27 @@ class App:
         self.jobs.shown_at = time.time()  # the owner is using the shown iPod
         return {"jobs": views, "claimed": claimed, "skipped": planned.skipped}
 
+    def plugin_folder(self, body: JSONObject) -> dict[str, object]:
+        """POST /api/plugin_folder {"action", "folder", "sha256"?}: Settings, Plugins, Add a plugin folder.
+        look: the folder's manifest, every file Pomona would load and the SHA-256 over them (nothing is imported);
+        trust: the owner's Trust of exactly that SHA-256, kept and loaded now (off until switched on); forget: no
+        longer trusted. The folder must be one picked this run (or inside the music folders), or one trusted already
+        (looked at again after a change)."""
+        action, folder = body.get("action"), body.get("folder")
+        if action not in ("look", "trust", "forget"):
+            raise ValueError("action must be look, trust or forget")
+        if not isinstance(folder, str) or not folder or len(folder) > 1024 or "\x00" in folder:
+            raise ValueError("folder must be the path of a plugin folder")
+        if action == "forget":
+            plugin_folders.forget(folder)
+            return {"folders": plugin_folders.folders()}
+        if not plugin_folders.is_trusted_folder(folder):
+            self.check_paths([folder])
+        if action == "look":
+            return plugin_folders.look(folder).view()
+        rec = plugin_folders.trust(folder, body.get("sha256"))
+        return {"folder": rec.view(), "folders": plugin_folders.folders()}
+
     def plugins_view(self) -> dict[str, object]:
         """GET /api/plugins: every plugin, its settings, and for one that is on its status and its plans."""
         return {"plugins": self.plugins.view()}
@@ -494,7 +518,14 @@ NOT_FOUND = {"error": "not found"}
 def _settings_view() -> dict:
     """GET /api/settings: the settings, the rule switches, and each plugin with its settings (Settings' groups)."""
     plugs = [plugin_registry.view(p, plugin_registry.config_of(p)) for p in plugin_registry.REGISTRY.plugins()]
-    return {"settings": config.settings(), "rules": config.rule_switches(), "plugins": plugs}
+    return {
+        "settings": config.settings(),
+        "rules": config.rule_switches(),
+        "plugins": plugs,
+        "plugin_folders": plugin_folders.folders(),  # the trusted plugin folders, each with what became of it
+        "plugin_api": PLUGIN_API,
+        "data_folder": str(config.DATA),  # About
+    }
 
 
 def _page() -> Reply:
@@ -641,6 +672,7 @@ POST_ROUTES = {
         200, app.plugins.proposal_view(app.plugins.skip(body.get("plugin"), body.get("id"), body.get("undo") is True))
     ),
     "plugin_look": lambda app, body: Reply(200, {"found": app.plugins.look(body.get("plugin"))}),
+    "plugin_folder": lambda app, body: Reply(200, app.plugin_folder(body)),  # Settings: Add a plugin folder, Trust
 }
 # Routes only another program may call: a second launch of Pomona sends no Origin. Any request carrying one (a web
 # page, even the window itself) is refused.

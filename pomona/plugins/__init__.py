@@ -1,13 +1,15 @@
 """Plugins: features only some owners want, shipped with Pomona and off until switched on in Settings, Plugins.
 
-Only Pomona's own code: a plugin is a module in this package, registered below (BUILTIN). Nothing is loaded from
-disk, from entry points or from other packages. Every plugin gets the same checks as the rest of the app: its
+A plugin is a module in this package, registered below (BUILTIN), or comes from a plugin folder the owner added in
+Settings and trusted (external.py: loaded only while its files are the ones trusted). Nothing is loaded from entry
+points or other installed packages. Every plugin gets the same checks as the rest of the app: its
 settings are checked as config checks every setting, its jobs run on Pomona's job queue, the paths it is given come
 through the API's path checks, and the window's routes for it get the Handler's ordered checks.
 
   base.py      the contract: Plugin and its hooks, Setting, Drop and DropItem, Proposal and Step, JobKind, Status
   registry.py  the registered plugins, their settings under "plugins" in settings.json, album_policy()
   runtime.py   the plugins at work: drops, the watcher's looks, Plan then Go, their jobs, the window's views
+  external.py  plugin folders: the manifest, the SHA-256 the owner trusts, loading and checking them
   example.py   a small plugin the tests use (registered only with POMONA_EXAMPLE_PLUGIN=1)
 
 The hooks (docs/architecture.html, Plugins):
@@ -22,7 +24,7 @@ setting (found) or drop setting (dropped) says it goes straight through."""
 
 import os
 
-from .base import Drop, DropItem, JobKind, Plugin, Proposal, Setting, Status, Step
+from .base import API, Drop, DropItem, JobKind, Plugin, Proposal, Setting, Status, Step
 from .registry import REGISTRY, Config, Registry, album_policy, config_of, enabled
 
 BUILTIN: tuple[type[Plugin], ...] = ()  # the plugins every Pomona has (each off until switched on)
@@ -42,6 +44,7 @@ def register_builtin() -> None:
 register_builtin()
 
 __all__ = [
+    "API",
     "BUILTIN",
     "REGISTRY",
     "Config",

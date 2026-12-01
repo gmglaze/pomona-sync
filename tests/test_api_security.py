@@ -229,6 +229,7 @@ def _path_requests(folder: Path):
         ("/api/reveal", {"path": str(song)}),
         ("/api/explicit_scan", {"folder": str(folder)}),
         ("/api/explicit_scan", {"folder": str(folder), "files": [song.name]}),
+        ("/api/plugin_folder", {"action": "look", "folder": str(folder)}),  # Settings, Add a plugin folder
     ]
 
 

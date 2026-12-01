@@ -1,7 +1,7 @@
 """The plugin contract: what a plugin is (Plugin), the settings it declares (Setting), what it is shown when something
 is dropped (Drop, DropItem), the plan it proposes before it acts (Proposal, Step), its own kinds of job (JobKind) and
-the status it reports (Status). Plugins are Pomona's own modules, registered in pomona/plugins/__init__.py; nothing
-is loaded from anywhere else.
+the status it reports (Status). A plugin is one of Pomona's own modules (registered in pomona/plugins/__init__.py)
+or comes from a plugin folder the owner trusted (external.py), which names in its manifest the API version below.
 
 Every hook has a default that does nothing, so a plugin fills in only what it needs. The hooks get a Host (runtime.py),
 the plugin's view of the app: its checked settings, its state folder, proposing a plan, submitting its own jobs."""
@@ -20,6 +20,7 @@ from ..core.albumpolicy import AlbumPolicy
 if TYPE_CHECKING:
     from .runtime import Host, JobContext
 
+API = 1  # the plugin API version: a plugin folder's manifest names it ("api": 1); external.py loads only these
 NAME = re.compile(r"[a-z][a-z0-9_]{0,31}")  # a plugin's id, a setting's key, a job kind's name
 SettingKind = Literal["bool", "int", "text", "choice", "folder", "music_folder"]
 ItemKind = Literal["folder", "mp3", "zip", "other", "missing"]
