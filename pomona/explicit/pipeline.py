@@ -34,7 +34,7 @@ from .record import Candidate, Output, Probe, Store, TrackRecord, approved, need
 from .record import new as new_record
 from .worker import Worker, WorkerCancelled, WorkerError
 
-DONE = ("review", "approved", "clean", "installed")
+DONE = ("review", "approved", "clean", "installed", "kept")  # a scan leaves these as they are (unless rescanned)
 
 
 @dataclass

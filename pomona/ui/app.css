@@ -258,6 +258,15 @@ label.opt{display:flex;gap:9px;align-items:flex-start;padding:9px 0;color:var(--
 .xp-play{padding:4px 10px;font-size:12px} .xp-play i[data-i]{width:12px;height:12px}
 .xp-play.on,.xp-acts button.on{border-color:var(--accent);color:var(--accentl);background:var(--warnbg)}
 .xp-acts select{padding:4px 8px;font-size:12.5px} .xp-acts button{padding:4px 11px;font-size:12.5px}
+.xp-kept{display:flex;flex-wrap:wrap;align-items:center;gap:8px} .xp-kept button{padding:4px 11px;font-size:12.5px}
+.xp-hd .xp-keep{margin-left:auto;padding:4px 11px;font-size:12.5px}
+/* the songs an import's checks flagged as maybe explicit (flagged.js), in the review sheet and History */
+.fx{border:1px solid var(--line2);border-radius:10px;padding:10px 12px;margin:8px 0;background:var(--card)}
+.fx-hd{display:flex;align-items:baseline;gap:8px;margin-bottom:4px} .fx-hd b{font-weight:600}
+.fx-row{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:10px;align-items:center;padding:5px 0;border-bottom:1px solid var(--row)}
+.fx-row:last-child{border-bottom:0} .fx-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fx-acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px} .fx-acts button{padding:4px 11px;font-size:12.5px}
+.fx-setup{margin:8px 0 0} .fx-setup a{color:inherit;font-weight:600}
 .xp-set summary{color:var(--text);padding:10px 0 4px} .xp-set summary small{color:var(--dim);margin-left:6px}
 .xp-path span{display:flex;flex-direction:column;gap:3px}
 .xs-row button{flex:0 0 auto} #xs-more .note{margin:2px 0 8px;font-size:12.5px} #xs-more code,.xs-row code{font:12px Consolas,"Cascadia Mono",monospace;word-break:break-all}

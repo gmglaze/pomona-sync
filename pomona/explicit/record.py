@@ -12,7 +12,8 @@ counts and positions), masked ASR hits with their times, and the candidates with
 
 The states a track goes through (state): referenced (S1 and S2 done), needs_worker (stopped after S2: the audio scan
 isn't set up), review (candidates wait for a decision), approved (every candidate decided, at least one edit
-approved), clean (nothing to clean), installed (the clean copy is in place) and failed (note says where)."""
+approved), clean (nothing to clean), installed (the clean copy is in place), kept (the listener kept it explicit: no
+clean version, the song marked EXPLICIT; see kept) and failed (note says where)."""
 
 import json
 import logging
@@ -31,7 +32,7 @@ VERSION = 1
 SHA = re.compile(r"[0-9a-f]{64}")
 PROBE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,80}\.mp3")
 
-State = Literal["referenced", "needs_worker", "review", "approved", "clean", "installed", "failed"]
+State = Literal["referenced", "needs_worker", "review", "approved", "clean", "installed", "kept", "failed"]
 Status = Literal["confirmed", "suspect", "expected-unlocated", "dropped"]
 
 
@@ -183,6 +184,17 @@ class Output(TypedDict):
     at: float
 
 
+class Kept(TypedDict):
+    """Keep explicit, the listener's decision for the whole track: no clean version; the song stays as it is, marked
+    EXPLICIT (title, file name, ITUNESADVISORY 1) by the explicit_mark job (mark.py)."""
+
+    by: Literal["human"]
+    at: float
+    was: State  # the state before, which Undo puts back while the song is not marked yet
+    marked: float | None  # when the file was marked (it carries EXPLICIT now); None until then
+    job: str | None  # the uid of the job that marked it: its tag backup puts the old tags back
+
+
 class TrackRecord(TypedDict):
     version: int
     sha: str
@@ -198,6 +210,7 @@ class TrackRecord(TypedDict):
     asr: NotRequired[AsrSummary]
     candidates: list[Candidate]
     output: NotRequired[Output]
+    kept: NotRequired[Kept]
 
 
 def check_sha(sha: object) -> str:
@@ -233,9 +246,22 @@ def approved(c: Candidate) -> bool:
     return bool(d) and d is not None and d["action"] == "approve"
 
 
+def waiting(rec: TrackRecord) -> int:
+    """How many of a track's words wait for a listen: none once it is kept explicit (or its clean copy is made)."""
+    if rec.get("kept") or rec["state"] == "installed":
+        return 0
+    return sum(1 for c in rec["candidates"] if needs_decision(c))
+
+
 def settle(rec: TrackRecord) -> State:
-    """The state the candidates and their decisions put a track in (once its audio has been scanned)."""
-    if rec["state"] in ("installed", "needs_worker", "failed"):
+    """The state the candidates and their decisions put a track in (once its audio has been scanned). A track kept
+    explicit stays kept."""
+    if rec["state"] == "installed":
+        return rec["state"]
+    if rec.get("kept"):
+        rec["state"] = "kept"
+        return rec["state"]
+    if rec["state"] in ("needs_worker", "failed"):
         return rec["state"]
     cands = rec["candidates"]
     if any(needs_decision(c) for c in cands):

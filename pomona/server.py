@@ -24,6 +24,7 @@ from .core.models import JobView, JSONObject
 from .devices import main as main_device
 from .devices import rules, store
 from .explicit import service as explicit
+from .explicit.record import check_sha
 
 if TYPE_CHECKING:
     from .updater import Updater
@@ -70,7 +71,7 @@ def _plain_name(n) -> bool:
 
 def _paths_in(kind: str, body: dict) -> list:
     """The paths on disk a request names; each is checked (App.check_paths) before anything is queued or opened."""
-    if kind in ("preview", "send", "import", "explicit_scan"):
+    if kind in ("preview", "send", "import", "explicit_scan", "explicit_songs"):
         folder, files = body.get("folder"), body.get("files")
         if not isinstance(folder, str):
             raise ValueError("folder must be a path")
@@ -291,6 +292,30 @@ class App:
         udid = self.jobs.target(body.get("device"))
         self.jobs.show(udid)
         return {"shown": udid, "devices": self.jobs.known_devices()}
+
+    # ---- the explicit-content pipeline's decisions and flagged songs (pomona/explicit) -------------------------
+    def decide(self, body: JSONObject) -> JSONObject:
+        """POST /api/explicit_decide: a listener's decision (explicit.decide). Keep explicit also queues the job that
+        marks the song EXPLICIT (explicit_mark), once the song's file is checked as every path the API writes is."""
+        keeping = body.get("action") == "keep_explicit"
+        if keeping and (rec := explicit.store().load(check_sha(body.get("sha")))) is not None:
+            self.check_paths([rec["file"]])
+        view = explicit.decide(body)
+        kept = view.get("kept")
+        if keeping and isinstance(kept, dict) and not kept.get("marked"):
+            j = jobs.Job("explicit_mark", f"Mark {view['name']} EXPLICIT", {"tracks": [view["sha"]]}, device=False)
+            view["job"] = dict(self.jobs.submit(j).view())
+        return view
+
+    def explicit_songs(self, body: JSONObject) -> JSONObject:
+        """POST /api/explicit_songs {"folder", "files"}: where each of these songs stands in the explicit-content
+        pipeline (the songs an import's checks flagged, in the review sheet and History), and whether the audio scan
+        is set up. Its paths are checked first, as for a scan."""
+        files = body.get("files")
+        if not isinstance(files, list) or not files or len(files) > 500:
+            raise ValueError("files must name the songs (at most 500)")
+        scans = [j.params for j in self.jobs.list_jobs() if j.kind == "explicit_scan" and j.state in jobs.ACTIVE]
+        return explicit.songs(Path(str(body["folder"])), [str(f) for f in files], explicit.scanning_in(scans))
 
     # ---- Set up audio scan and Remove (pomona/workersetup) -----------------------------------------------------
     def _worker_jobs(self) -> list[jobs.Job]:
@@ -560,7 +585,8 @@ POST_ROUTES = {
     "open": _post_open,
     "reveal": _post_reveal,
     "dismiss": lambda app, body: Reply(200, {"ok": imports.dismiss(app.jobs, body.get("uid"))}),
-    "explicit_decide": lambda app, body: Reply(200, explicit.decide(body)),  # a listener's decision on one word
+    "explicit_decide": lambda app, body: Reply(200, app.decide(body)),  # a decision: on a word, or Keep explicit
+    "explicit_songs": lambda app, body: Reply(200, app.explicit_songs(body)),  # where flagged songs stand
     "explicit_ping": lambda app, body: Reply(200, explicit.ping()),  # Settings' Test worker
     # Settings' Set up audio scan and Remove: jobs, but not API_JOB_KINDS, since they change Settings, which the
     # automation inbox never offers
