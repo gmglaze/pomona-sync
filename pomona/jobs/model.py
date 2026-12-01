@@ -20,12 +20,24 @@ log = logging.getLogger(__name__)
 # and anything else is refused on submit and skipped when an old queue.json is read back.
 DEVICE_KINDS = frozenset({"refresh", "send", "replace", "remove", "renumber", "fix_covers", "flag_explicit", "wifi"})
 LOCAL_KINDS = frozenset(
-    {"preview", "audit", "explicit_scan", "explicit_clean", "explicit_setup", "explicit_remove_worker", "keep"}
+    {
+        "preview",
+        "audit",
+        "explicit_scan",
+        "explicit_clean",
+        "explicit_mark",
+        "explicit_setup",
+        "explicit_remove_worker",
+        "keep",
+    }
 )
 # Local kinds that can run for minutes (the explicit-content pipeline's audio work, and setting its worker up or
 # removing it): one at a time on a thread of their own, so previews never wait behind them and a scan never runs on a
-# worker half made, and cancellable while they run.
-SLOW_LOCAL_KINDS = frozenset({"explicit_scan", "explicit_clean", "explicit_setup", "explicit_remove_worker"})
+# worker half made, and cancellable while they run. explicit_mark is quick, but it renames songs a scan or a clean
+# may be working on, so it takes its turn with them.
+SLOW_LOCAL_KINDS = frozenset(
+    {"explicit_scan", "explicit_clean", "explicit_mark", "explicit_setup", "explicit_remove_worker"}
+)
 KEEP_FINISHED = 200  # finished jobs kept in memory (their reports stay on disk)
 
 PENDING = ("queued", "waiting")
@@ -60,7 +72,7 @@ def _songs_in(kind: str, params: JSONObject | None) -> int:
     try:
         if kind in ("preview", "send", "explicit_scan"):
             return len(p["files"]) if p.get("files") else len(list(Path(p["folder"]).glob("*.mp3")))
-        if kind == "explicit_clean":
+        if kind in ("explicit_clean", "explicit_mark"):
             return len(p.get("tracks") or [])
         if kind == "remove":
             return len(p.get("ids") or [])

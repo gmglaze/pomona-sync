@@ -38,6 +38,7 @@ _FLAGS = (
     ("lyrics", ": published lyrics have ", "may be explicit: its published lyrics have strong words"),
 )
 SENT = ("add", "replace")  # the actions that put new audio on the iPod
+EXPLICIT_CODES = ("explicit", "lyrics")  # the flags that send a song to the explicit-content pipeline
 
 # What a preparation or plan that stopped says (the cleaner's ValueError, a SyncError), and the reason shown for it
 _ERRORS = (
@@ -79,6 +80,17 @@ def flag_concern(flag: str) -> Concern:
     if n is not None:
         c["song"] = n
     return c
+
+
+def flagged_songs(checks: Mapping[str, Any] | None) -> set[int]:
+    """The track numbers of the songs albumcheck flagged as maybe explicit (Apple's catalogue or the lyrics screen),
+    whatever a send does with them: the songs filing waits for while the explicit scan is on (pomona/filing.py)."""
+    out: set[int] = set()
+    for flag in (checks or {}).get("flags") or []:
+        c = flag_concern(str(flag))
+        if c["code"] in EXPLICIT_CODES and "song" in c:
+            out.add(c["song"])
+    return out
 
 
 def concerns(

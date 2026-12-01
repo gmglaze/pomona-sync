@@ -371,6 +371,7 @@ function openSheet(r) {
         <div class="sum">${chips}</div><div class="dim small" style="margin-top:6px;word-break:break-all">${part ? `${r.files.length} selected song${r.files.length > 1 ? "s" : ""} from ` : ""}${esc(r.folder)}</div></div></div>
     <div class="sh-body">
       ${(r.concerns || []).length ? `<div class="note amber"><b>Worth a look before sending:</b><ul class="why-list">${r.concerns.map(c => `<li>${esc(c.reason)}</li>`).join("")}</ul></div>` : ""}
+      ${typeof fxBlock === "function" ? fxBlock(r) : ""}
       ${!isNew && p.split_on_ipod ? `<div class="note amber">This album is split into several albums on the iPod (an old iTunes first pass). Sending rebuilds it as one album in one go, keeping dates and plays.</div>` : ""}
       ${(checks.flags || []).map(f => `<div class="note amber">${esc(f)}</div>`).join("")}
       ${(checks.notes || []).map(f => `<div class="note">${esc(f)}</div>`).join("")}
@@ -386,6 +387,7 @@ function openSheet(r) {
     </div>
     <div class="sh-foot"><span class="grow" id="sh-why"></span><button id="sh-x">Close</button><button class="primary" id="sh-go"><i data-i="device"></i>${isNew ? "Send to iPod" : "Update the iPod"}</button></div>`;
   icons($("#sheet"));
+  if (typeof fxMount === "function") fxMount($("#sheet"));   // flagged.js: where the maybe-explicit songs stand
   const go = $("#sh-go"), why = $("#sh-why");
   const nothing = !isNew && !visible.filter(a => a.action !== "keep").length;
   const refresh = () => {
@@ -549,7 +551,9 @@ function impDetail(d) {
   const sent = !["review", "failed", "waiting", "running", "cancelled"].includes(d.outcome);
   return `${d.error && d.outcome === "failed" ? `<div class="note red">${esc(d.error)}</div>` : ""}
     ${d.problems.length ? `<div class="note amber">${esc(d.problems.join("; "))}</div>` : ""}
+    ${d.filed && d.filed.why ? `<div class="note">The folder stayed where it is: ${esc(d.filed.why)}.</div>` : ""}
     ${!sent && d.outcome !== "waiting" && d.outcome !== "running" ? '<div class="dim small">Nothing was sent to the iPod.</div>' : ""}
+    ${d.outcome === "review" && d.review && typeof fxBlock === "function" ? fxBlock(d.review) : ""}
     ${songs ? `<div class="plan">${songs}</div>` : ""}
     ${d.tag_backup ? `<div class="dim small foot">Old tags saved in <span class="path">${esc(d.tag_backup)}</span>. To put them back: <code>${esc(d.restore)}</code></div>` : ""}
     ${d.log.length ? `<details><summary>Log</summary><pre>${esc(d.log.join("\n"))}</pre></details>` : ""}`;
@@ -575,6 +579,7 @@ function renderImports(el) {
   el.innerHTML = IMP.list.length ? `<div class="imps">${IMP.list.map(impRow).join("")}</div>`
     : `<div class="empty"><i data-i="inbox" style="width:44px;height:44px"></i><b>No imports yet</b><span>Drag album folders or songs onto the window, or use Import. Each one shows here with what it changed.</span></div>`;
   icons(el);
+  if (typeof fxMount === "function") fxMount(el);
   $$(".imp-row", el).forEach(row => {
     const uid = row.dataset.uid, e = IMP.list.find(x => x.uid === uid);
     $(".hd", row).onclick = () => impToggle(uid);

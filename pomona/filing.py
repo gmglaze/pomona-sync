@@ -10,11 +10,18 @@ directly in file_from, and runs once its session has closed (Send.after). The fo
   - the cleaned tags were written back to the folder without a failure (when write-back is on);
   - no other job waits for or works on that folder;
   - no song in it waits for an explicit-content decision (Cleanup, Explicit content);
+  - while the explicit scan is switched on and set up: every song the send's checks flagged as maybe explicit
+    (Apple's catalogue or the lyrics screen; jobs.concerns.flagged_songs) has a settled outcome: nothing to clean,
+    all its words not explicit, a clean version made, or kept explicit (explicit.service.unsettled). One not scanned
+    yet, being scanned, waiting for a listen or approved with no clean version made keeps the folder. The flagged
+    songs are the send's own (Send.after names them as they are in the folder after the write-back), and each is
+    found by its audio, so a song renamed since (EXPLICIT added) or a folder sent again is judged the same way. With
+    the scan off or not set up, flagged songs don't hold the folder;
   - nothing of that name is in file_to already.
 
-Otherwise it stays, and Activity says why. Once moved, the explicit-content records of its songs point at the new
-place. Nothing is copied over anything: the move is a rename on the same drive (a copy, then the old folder removed,
-across drives), and a folder of the same name in file_to stops it."""
+Otherwise it stays, and Activity (and History, on the import's line) says why. Once moved, the explicit-content
+records of its songs point at the new place. Nothing is copied over anything: the move is a rename on the same drive
+(a copy, then the old folder removed, across drives), and a folder of the same name in file_to stops it."""
 
 from __future__ import annotations
 
@@ -70,8 +77,10 @@ def blocker(
     others: Sequence[Job],
     waiting_for_decision: Callable[[Path], int],
     done: Path,
+    unsettled: Callable[[Path], str] = lambda folder: "",
 ) -> str:
-    """Why the folder can't move now ("" when it can)."""
+    """Why the folder can't move now ("" when it can). unsettled: why the songs the send flagged as maybe explicit
+    hold it ("" when they don't)."""
     if job.verdict != "PASS":
         return f"the send ended {job.verdict or 'without a verdict'}"
     if job.params.get("files"):
@@ -89,6 +98,9 @@ def blocker(
     n = waiting_for_decision(folder)
     if n:
         return f"{n} of its songs wait for an explicit-content decision (Cleanup)"
+    why = unsettled(folder)
+    if why:
+        return why
     if (done / folder.name).exists():
         return f"{folder.name} is in the done folder already"
     return ""
@@ -98,34 +110,54 @@ def _waiting_for_decision(folder: Path) -> int:
     from .explicit import record, service
 
     inside = _key(folder) + os.sep
-    return sum(
-        1
-        for rec in service.store().all()
-        if _key(rec["file"]).startswith(inside) and any(record.needs_decision(c) for c in rec.get("candidates", []))
-    )
+    return sum(1 for rec in service.store().all() if _key(rec["file"]).startswith(inside) and record.waiting(rec))
+
+
+def _unsettled(folder: Path, flagged: Sequence[str]) -> str:
+    from .explicit import service
+
+    try:
+        return service.unsettled(folder, flagged)
+    except (OSError, ValueError) as e:  # the send stands: the folder just stays, and says why
+        log.warning("flagged songs of %s not checked: %s: %s", folder.name, type(e).__name__, e)
+        return f"its songs flagged as maybe explicit couldn't be checked ({type(e).__name__})"
 
 
 def _repoint(old: Path, new: Path) -> int:
-    """The explicit-content records of the moved songs now name their new place. How many changed."""
+    """The explicit-content records of the moved songs (and of the clean copies made in it) now name their new
+    place. How many changed."""
     from .explicit import service
 
     st, inside, n = service.store(), _key(old) + os.sep, 0
     for rec in st.all():
+        out, changed = rec.get("output"), False
         if _key(rec["file"]).startswith(inside):
             rec["file"] = str(new / os.path.relpath(rec["file"], old))
+            changed = True
+        if out and _key(out["file"]).startswith(inside):
+            out["file"] = str(new / os.path.relpath(out["file"], old))
+            changed = True
+        if changed:
             st.save(rec)
             n += 1
     return n
 
 
-def file_album(manager: Manager, job: Job, folder: Path, write_back: Sequence[Mapping[str, Any]] | None) -> Outcome:
-    """After a send's session: move its folder to the done folder if it is finished (see above). Says what it did."""
+def file_album(
+    manager: Manager,
+    job: Job,
+    folder: Path,
+    write_back: Sequence[Mapping[str, Any]] | None,
+    flagged: Sequence[str] = (),
+) -> Outcome:
+    """After a send's session: move its folder to the done folder if it is finished (see above). Says what it did.
+    flagged: the names (in the folder now) of the songs the send's checks flagged as maybe explicit."""
     pair = folders()
     if pair is None or not applies(folder):
         return Outcome(None, "")
     done = pair[1]
     active = [j for j in manager.list_jobs() if j.state in ("queued", "waiting", "running")]
-    why = blocker(job, folder, write_back, active, _waiting_for_decision, done)
+    why = blocker(job, folder, write_back, active, _waiting_for_decision, done, lambda f: _unsettled(f, flagged))
     if why:
         job.say(f"stays in {folder.parent.name}: {why}")
         return Outcome(None, why)

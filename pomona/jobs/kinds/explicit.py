@@ -6,19 +6,27 @@ writing each track's record. Without the audio worker each track stops after S2 
 already scanned is left as it is unless rescan is set (decisions carry over to the same words).
 
 explicit_clean params {"tracks"?: [sha, ...]}: S8 and S9 for the tracks named, or every approved one: the clean copy
-rendered, checked, tagged (" CLEAN", ITUNESADVISORY 2) and installed beside the original, which moves into _to_delete
-with its tags backed up in this job's tag backup folder (so `pomona restore-tags <uid>` moves it back).
+rendered, checked, tagged (" CLEAN", ITUNESADVISORY 2) and installed beside the original, which is marked EXPLICIT and
+moves into _to_delete with its tags backed up in this job's tag backup folder (so `pomona restore-tags <uid>` puts it
+back).
 
-Both can be cancelled while they run: the worker is stopped and the job ends after the track it was on."""
+explicit_mark params {"tracks": [sha, ...]}: each track kept explicit (Keep explicit in the listening queue, which
+queues this job) marked EXPLICIT where it is: title, file name and ITUNESADVISORY 1, its old tags backed up in this
+job's tag backup folder. No worker needed.
+
+All three can be cancelled while they run: the worker is stopped and the job ends after the track it was on. Clean
+and mark wait while a send of the track's folder runs, since its write-back rewrites the same files."""
 
 import logging
+import os
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ... import jobs
 from ...core.atcsync import SyncError
 from ...explicit import install, pipeline, service
-from ...explicit.record import TrackRecord, needs_decision
+from ...explicit.record import TrackRecord, needs_decision, waiting
 from ...explicit.worker import WorkerCancelled, WorkerError
 from ..model import Job
 
@@ -26,6 +34,7 @@ if TYPE_CHECKING:
     from ..manager import Manager
 
 log = logging.getLogger(__name__)
+HOLD_POLL = 2.0  # seconds between looks at a send of the same folder
 
 
 def _files(params: dict) -> list[Path]:
@@ -52,11 +61,40 @@ def _line(rec: TrackRecord) -> str:
         return f"{rec['name']}: Apple {apple}; lyrics {strong} strong word(s); {rec['note']}"
     if rec["state"] == "failed":
         return f"{rec['name']}: {rec['note']}"
-    todo = [c for c in cands if needs_decision(c)]
+    todo = [c for c in cands if needs_decision(c)] if waiting(rec) else []
     words = ", ".join(f"{c['masked']} {c['t0']:.1f}s" for c in todo[:6])
     if todo:
         return f"{rec['name']}: {len(todo)} to listen to ({words})"
-    return f"{rec['name']}: {rec['state']}"
+    return f"{rec['name']}: {'kept explicit' if rec['state'] == 'kept' else rec['state']}"
+
+
+def _hold_for_sends(manager: Manager | None, job: Job, folder: Path) -> None:
+    """Wait while a send or replace of this folder runs: its write-back rewrites the files this job changes."""
+    if manager is None:
+        return
+    key = os.path.normcase(os.path.normpath(folder))
+    said = False
+    while not job.cancelled:
+        busy = [
+            j
+            for j in manager.list_jobs()
+            if j.kind in ("send", "replace")
+            and j.state == "running"
+            and os.path.normcase(os.path.normpath(_folder_of(j.params))) == key
+        ]
+        if not busy:
+            return
+        if not said:
+            job.say(f"waiting for {busy[0].title} to finish: it writes to the same folder")
+            said = True
+        time.sleep(HOLD_POLL)
+
+
+def _folder_of(params: dict) -> str:
+    """The album folder a send (its folder) or a replace (its file's folder) writes to."""
+    if params.get("folder"):
+        return str(params["folder"])
+    return str(Path(str(params["file"])).parent) if params.get("file") else ""
 
 
 def scan(manager: Manager, job: Job) -> dict[str, object]:
@@ -84,7 +122,7 @@ def scan(manager: Manager, job: Job) -> dict[str, object]:
             failed += 1
             continue
         job.say(_line(rec))
-        todo = sum(1 for c in rec["candidates"] if needs_decision(c))
+        todo = waiting(rec)
         review += todo
         failed += rec["state"] == "failed"
         out.append(
@@ -114,6 +152,7 @@ def clean(manager: Manager, job: Job) -> dict[str, object]:
     backup = jobs.tag_backup_dir(job)
     installed, failed = [], []
     for rec in recs:
+        _hold_for_sends(manager, job, Path(rec["file"]).parent)
         if job.cancelled:
             job.say("cancelled")
             break
@@ -129,7 +168,10 @@ def clean(manager: Manager, job: Job) -> dict[str, object]:
             failed.append({"sha": rec["sha"], "file": rec["name"], "error": str(e)})
             continue
         out = done.get("output")
-        job.say(f"{rec['name']}: installed {Path(out['file']).name if out else ''}; the original is in _to_delete")
+        job.say(
+            f"{rec['name']}: installed {Path(out['file']).name if out else ''}; "
+            "the original is in _to_delete, marked EXPLICIT"
+        )
         installed.append(
             {
                 "sha": rec["sha"],
@@ -141,3 +183,39 @@ def clean(manager: Manager, job: Job) -> dict[str, object]:
         job.say(f"the originals' tags are kept in {backup}; pomona restore-tags {job.uid} puts them back")
     job.verdict = "CHECK" if failed else "PASS"
     return {"installed": installed, "failed": failed, "tag_backup": str(backup) if installed else None}
+
+
+def mark(manager: Manager | None, job: Job) -> dict[str, object]:
+    shas = service.to_mark(job.params)
+    job.tracks = len(shas)
+    backup = jobs.tag_backup_dir(job)
+    marked: list[dict[str, object]] = []
+    failed: list[dict[str, object]] = []
+    for sha in shas:
+        rec = service.store().load(sha)
+        if rec is not None:
+            _hold_for_sends(manager, job, Path(rec["file"]).parent)
+        if job.cancelled:
+            job.say("cancelled")
+            break
+        name = rec["name"] if rec else sha[:12]
+        try:
+            done = service.mark_kept(sha, backup, job.uid)
+        except (install.InstallError, OSError, ValueError) as e:
+            job.say(f"{name}: not marked EXPLICIT: {e}")
+            failed.append({"sha": sha, "file": name, "error": str(e)})
+            continue
+        if done is None:
+            job.say(f"{name}: nothing to mark (marked already, or no longer kept explicit)")
+            continue
+        now = Path(done["file"]).name
+        if not done["changed"]:
+            job.say(f"{name}: carries EXPLICIT already")
+        else:
+            job.say(f"{name}: marked EXPLICIT" + (f", now {now}" if now != name else ""))
+        marked.append({"sha": sha, "file": done["file"], "changed": done["changed"]})
+    wrote = any(m["changed"] for m in marked)
+    if wrote:
+        job.say(f"the old tags are kept in {backup}; pomona restore-tags {job.uid} puts them back")
+    job.verdict = "CHECK" if failed else "PASS"
+    return {"marked": marked, "failed": failed, "tag_backup": str(backup) if wrote else None}

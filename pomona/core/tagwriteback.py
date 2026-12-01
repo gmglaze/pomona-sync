@@ -10,7 +10,9 @@ with exclusive mode, so it can never be overwritten, and each source file is swa
 beside it, then os.replace), so a crash or a locked file never leaves a half-written MP3.
 
 Restore with `pomona restore-tags <job uid | backup folder | music folder>` (a dry run unless --yes); it refuses
-any file whose content changed since the write-back.
+any file whose content changed since the write-back. The explicit pipeline's changes to single files (an original
+moved into _to_delete, a song marked EXPLICIT) go into the same manifests (backup_move, rewrite), so the same command
+undoes them.
 
   python -m pomona.core.tagwriteback <cleaned folder> <source folder> <backup folder>
 """
@@ -262,10 +264,13 @@ def write_back(
     return done
 
 
-def backup_move(backup_dir: Path, source: Path, moved_to: Path, data: bytes) -> ManifestEntry:
-    """Before a file is moved unchanged (the explicit pipeline moves an original into _to_delete once its clean copy
-    is in place): its tags are backed up and the move is listed in the job's manifest, exactly as a write-back that
-    renames it would be. So `pomona restore-tags <job uid>` moves it back. data: the file's bytes."""
+def backup_move(
+    backup_dir: Path, source: Path, moved_to: Path, data: bytes, after: bytes | None = None
+) -> ManifestEntry:
+    """Before a file is moved (the explicit pipeline moves an original into _to_delete once its clean copy is in
+    place): its tags are backed up and the move is listed in the job's manifest, exactly as a write-back that renames
+    it would be. So `pomona restore-tags <job uid>` moves it back. data: the file's bytes; after: what it will hold
+    once moved, when its tags change on the way (the original marked EXPLICIT), else the same bytes."""
     backup_dir = Path(backup_dir)
     album = _album_dir(backup_dir, source.parent)
     bak = album / (source.name + ".tagbak")
@@ -275,10 +280,47 @@ def backup_move(backup_dir: Path, source: Path, moved_to: Path, data: bytes) -> 
         "renamed_to": str(moved_to),
         "tagbak": str(bak.relative_to(backup_dir)),
         "sha256_before": _sha(data),
-        "sha256_after": _sha(data),
+        "sha256_after": _sha(data if after is None else after),
         "time": datetime.datetime.now().isoformat(timespec="seconds"),
     }
     _manifest_add(backup_dir, entry)
+    return entry
+
+
+def rewrite(backup_dir: Path, source: Path, before: bytes, after: bytes, target: Path | None = None) -> ManifestEntry:
+    """One file's tags rewritten on its own, outside an album's write-back (the explicit pipeline marks a song
+    EXPLICIT this way), with write_back's safety: the audio checked identical, the old tags backed up first (never
+    over another backup), the file swapped in atomically, the change listed in the job's manifest (so `pomona
+    restore-tags <job uid>` puts the old tags and name back) and the file read back. before: the file's bytes as the
+    caller read them (it must still hold them); after: the same audio with its new tags; target: its new name in the
+    same folder, never over another file."""
+    source = Path(source)
+    target = source if target is None else Path(target)
+    if target.parent != source.parent:
+        raise ValueError(f"{target} is not beside {source.name}")
+    if not _same_audio(before, after):
+        raise ValueError(f"{source.name}: the new tags would change the audio; stopping")
+    if target != source and target.exists():
+        raise FileExistsError(f"{target.name} already exists beside {source.name}; stopping")
+    if not _reads_back(source, before):
+        raise ValueError(f"{source.name} changed since it was read; stopping")
+    renamed = target.name if target != source else None
+    bak = _album_dir(Path(backup_dir), source.parent) / (source.name + ".tagbak")
+    fsutil.write_new(bak, make_backup(before, source.name, renamed, source=str(source)))
+    fsutil.atomic_write_bytes(source, after)
+    if target != source:
+        source.rename(target)
+    entry: ManifestEntry = {
+        "source": str(source),
+        "renamed_to": str(target) if renamed else None,
+        "tagbak": str(bak.relative_to(backup_dir)),
+        "sha256_before": _sha(before),
+        "sha256_after": _sha(after),
+        "time": datetime.datetime.now().isoformat(timespec="seconds"),
+    }
+    _manifest_add(Path(backup_dir), entry)
+    if not _reads_back(target, after):
+        raise OSError(f"{target.name}: written file does not read back as written")
     return entry
 
 

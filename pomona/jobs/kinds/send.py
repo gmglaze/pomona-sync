@@ -304,8 +304,23 @@ class Send(DeviceJob):
                 rules.record(self.job.udid, a)
         if self.job.udid != main.main()[0] and not self.manager.fake:  # filed once it is on the main iPod
             return {}
-        out = filing.file_album(self.manager, self.job, self.folder, getattr(self, "wb", None))
+        out = filing.file_album(self.manager, self.job, self.folder, getattr(self, "wb", None), self._flagged())
         return {"filed": out.view()} if out.moved_to or out.why else {}
+
+    def _flagged(self) -> list[str]:
+        """The songs this send's checks flagged as maybe explicit (Apple's catalogue or the lyrics screen), by the
+        names they have in the folder now (the write-back may have renamed them): filing waits for each to be
+        settled while the explicit scan is on (pomona/filing.py)."""
+        prep = getattr(self, "prep", None)
+        if prep is None:
+            return []
+        flagged = concerns.flagged_songs(prep.checks)
+        out = []
+        for r in prep.rows:
+            if r["track"] in flagged:
+                name = Path(r["path"]).name  # the cleaned copy's name, which the write-back gives the source
+                out.append(name if (self.folder / name).exists() else prep.names.get(name, name))
+        return out
 
     def result(self) -> dict[str, object]:
         return {

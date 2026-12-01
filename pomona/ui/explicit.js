@@ -11,7 +11,8 @@ ICONS.stop = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="7" wid
 
 const XP = {data: null, sig: "", audio: new Audio(), playing: null, busy: false};
 const XP_STATE = {review: ["Listen", "amber"], approved: ["Approved", "green"], failed: ["Stopped", "red"],
-  needs_worker: ["Apple and lyrics only", ""], referenced: ["Scanning", "teal"], clean: ["Nothing to clean", ""], installed: ["Clean copy made", "green"]};
+  needs_worker: ["Apple and lyrics only", ""], referenced: ["Scanning", "teal"], clean: ["Nothing to clean", ""], installed: ["Clean copy made", "green"],
+  kept: ["Kept explicit", "green"]};
 const XP_STATUS = {confirmed: ["confirmed", "red"], suspect: ["suspect", "amber"], "expected-unlocated": ["expected", "amber"], dropped: ["dropped", ""]};
 const XP_TECH = {repeat_prev: "Repeat previous", donor: "Donor splice", repeat_next: "Repeat next", mute: "Mute",
   vocal_reverse: "Reverse vocal", muffle: "Muffle", duck: "Duck", fullmix_reverse: "Reverse mix"};
@@ -42,11 +43,11 @@ function renderExplicit(el) {
   const d = XP.data, setup = d.setup || {};
   const groups = [["To listen to", t => t.state === "review"], ["Approved, ready for clean copies", t => t.state === "approved"],
     ["Stopped or waiting for the audio scan", t => ["failed", "needs_worker", "referenced"].includes(t.state)],
-    ["Done", t => ["clean", "installed"].includes(t.state)]];
+    ["Done", t => ["clean", "installed", "kept"].includes(t.state)]];
   const approved = d.tracks.filter(t => t.state === "approved").length;
   el.innerHTML = `
     <div class="xp-top">
-      <div class="xp-intro"><b>Explicit words</b><span class="muted">Scan a folder; listen to each word the scan found; approve an edit or say it isn't explicit. Clean copies go beside the originals, which move to _to_delete.</span></div>
+      <div class="xp-intro"><b>Explicit words</b><span class="muted">Scan a folder; listen to each word the scan found; approve an edit or say it isn't explicit, or keep a song explicit. Clean copies go beside the originals, which are marked EXPLICIT and move to _to_delete.</span></div>
       <button id="xp-scan"><i data-i="folder"></i>Scan a folder...</button>
       <button class="primary" id="xp-clean" ${approved && setup.ready ? "" : "disabled"}><i data-i="check"></i>Make clean versions${approved ? ` (${approved})` : ""}</button>
     </div>
@@ -73,18 +74,19 @@ function xpTrack(t) {
   const facts = [s.artist, s.version, s.apple ? `Apple: ${s.apple}` : (s.apple_note ? "no Apple match" : ""),
     l.found ? `lyrics: ${l.totals.strong} strong, ${l.totals.mild_clean} to clean, ${l.totals.mild_keep} kept` : (l.note || "")].filter(Boolean);
   return `<div class="xp-track" data-sha="${esc(t.sha)}">
-    <div class="xp-hd"><b title="${esc(t.file)}">${esc(t.name)}</b><span class="chip ${col}">${esc(st)}</span>${t.pending ? `<span class="chip amber">${t.pending} to listen to</span>` : ""}</div>
+    <div class="xp-hd"><b title="${esc(t.file)}">${esc(t.name)}</b><span class="chip ${col}">${esc(st)}</span>${t.pending ? `<span class="chip amber">${t.pending} to listen to</span>` : ""}${xpCanKeep(t) ? '<button class="xp-keep" data-act="keep" title="No clean version: the song stays as it is, marked EXPLICIT">Keep explicit</button>' : ""}</div>
     <div class="dim small">${facts.map(esc).join(" · ")}</div>
     ${t.note ? `<div class="note ${t.state === "failed" ? "red" : ""}">${esc(xpSentence(t.note))}</div>` : ""}
     ${(l.unplaced || []).length ? `<div class="note amber">The lyrics have ${l.unplaced.map(u => `${esc(u.masked)} (stanza ${u.stanza})`).join(", ")} that the scan couldn't place in time.</div>` : ""}
-    ${t.output ? `<div class="note">Clean copy: ${esc(t.output.file)}<br>Original moved to: ${esc(t.output.moved_to)}</div>` : ""}
+    ${t.output ? `<div class="note">Clean copy: ${esc(t.output.file)}<br>Original moved to: ${esc(t.output.moved_to)}, marked EXPLICIT</div>` : ""}
+    ${xpKept(t)}
     ${live.length ? `<div class="xp-words">${live.map(c => xpWord(t, c)).join("")}</div>` : ""}
     ${quiet.length ? `<details><summary>${quiet.length} more the rules dropped or your policy keeps</summary><div class="xp-words">${quiet.map(c => xpWord(t, c, true)).join("")}</div></details>` : ""}
   </div>`;
 }
 function xpWord(t, c, quiet) {
   const [st, col] = XP_STATUS[c.status] || [c.status, ""];
-  const d = c.decision, done = t.state === "installed";
+  const d = c.decision, done = ["installed", "kept"].includes(t.state);
   const offsets = [...new Set([0, ...c.probes.filter(p => p.tech === "mute").map(p => p.offset_ms)])].sort((a, b) => b - a);
   const tech = (d && d.technique) || c.technique || "mute";
   const ev = [c.status === "expected-unlocated" ? "not heard" : `${c.reads} reads`, c.p_max !== null && c.p_max !== undefined ? `p ${c.p_max}` : "",
@@ -107,6 +109,33 @@ function xpWord(t, c, quiet) {
 function xpTechName(x, c) {
   const name = x === "donor" && c.donor ? `Donor splice from ${xpTime(c.donor.t0)}` : (XP_TECH[x] || x);
   return x === c.technique ? `${name} (suggested)` : name;
+}
+/* Keep explicit, the decision on the whole song: no clean version; the explicit_mark job marks it EXPLICIT (title,
+   file name, ITUNESADVISORY 1). Undo is there until it is marked. */
+const xpCanKeep = t => !["installed", "kept", "referenced"].includes(t.state) && !(t.song && t.song.marker === "CLEAN");
+function xpKept(t) {
+  const k = t.kept; if (!k) return "";
+  if (k.marked) return `<div class="note">Kept explicit: marked EXPLICIT in its title and file name (ITUNESADVISORY 1). No clean version is made.${k.job ? ` To put its old tags back: <code>pomona restore-tags ${esc(k.job)}</code>` : ""}</div>`;
+  return `<div class="note xp-kept">Kept explicit: being marked EXPLICIT in its title and file name (Activity shows the job).
+    ${t.note ? '<button data-act="keep">Try again</button>' : ""}<button class="ghost" data-act="undo_keep">Undo</button></div>`;
+}
+function xpConfirmKeep(t) {
+  modal(`<h3>Keep ${esc(t.name)} explicit?</h3>
+    <p>No clean version is made. The song stays as it is and is marked EXPLICIT: at the end of its title and its file name, with ITUNESADVISORY 1. Its old tags are kept, so they can be put back.</p>
+    <div class="btns"><button id="mc">Cancel</button><button class="primary" id="mo">Keep explicit</button></div>`, m => {
+    $("#mc", m).onclick = closeModal;
+    $("#mo", m).onclick = () => { closeModal(); xpKeep(t.sha, "keep_explicit"); };
+  });
+}
+async function xpKeep(sha, action) {
+  try {
+    const view = await api("explicit_decide", {sha, action});
+    if (view.job) { S.watching.add(view.job.id); poll(); }
+    const i = XP.data.tracks.findIndex(t => t.sha === sha);
+    if (i >= 0) XP.data.tracks[i] = view;
+    const at = cleanupBody("explicit"); if (at) renderExplicit(at);
+    cleanupRefresh();
+  } catch (e) { toast(e.message, "bad"); }
 }
 function xpProbeLabel(p, c) {
   if (p.tech === "original") return "Original";
@@ -153,6 +182,9 @@ document.addEventListener("click", async e => {
     return;
   }
   if (b.id === "xp-clean") return xpConfirmClean();
+  const card = b.closest(".xp-track");
+  if (card && b.dataset.act === "keep") { const t = XP.data.tracks.find(x => x.sha === card.dataset.sha); return t && (t.kept ? xpKeep(t.sha, "keep_explicit") : xpConfirmKeep(t)); }
+  if (card && b.dataset.act === "undo_keep") return xpKeep(card.dataset.sha, "undo_keep");
   if (b.id === "xp-flag") {
     try { const j = await api("flag_explicit", {}); S.watching.add(j.id); toast(j.title + "…"); poll(); } catch (err) { toast(err.message, "bad"); }
     return;
@@ -170,7 +202,7 @@ document.addEventListener("click", async e => {
 function xpConfirmClean() {
   const n = XP.data.tracks.filter(t => t.state === "approved").length;
   modal(`<h3>Make ${n} clean version${n > 1 ? "s" : ""}?</h3>
-    <p>Each approved song gets a clean copy beside it, named and titled CLEAN (ITUNESADVISORY 2), with only the approved words changed. The original moves to a _to_delete folder; nothing is deleted, and its tags are kept so it can be put back.</p>
+    <p>Each approved song gets a clean copy beside it, named and titled CLEAN (ITUNESADVISORY 2), with only the approved words changed. The original is marked EXPLICIT (title, file name, ITUNESADVISORY 1) and moves to a _to_delete folder; nothing is deleted, and its tags are kept so it can be put back.</p>
     <div class="btns"><button id="mc">Cancel</button><button class="primary" id="mo">Make clean versions</button></div>`, m => {
     $("#mc", m).onclick = closeModal;
     $("#mo", m).onclick = async () => { closeModal();
