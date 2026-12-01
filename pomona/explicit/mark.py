@@ -9,6 +9,9 @@ ITUNESADVISORY = 1 (a CLEAN version carries " CLEAN" and 2; any other track none
     read back, so `pomona restore-tags <job uid>` puts the old tags and name back;
   - a clean version made (install.install): the original is marked the same way before it moves to _to_delete.
 
+A song whose album has its own album policy (a plugin's albums, core/albumpolicy.py) is marked that policy's way:
+" (Explicit)" ending its title, and its file name left alone when the policy says so.
+
 A song whose words were all decided Not explicit gets no marker. Marking changes only tags, so the record (named by
 the audio's SHA-256) stays the song's, and it is pointed at the new name. The next send of the album puts the new
 title on the iPod and sets the iPod's own explicit flag from it (plan.content_rating, an in-place update)."""
@@ -17,7 +20,8 @@ import time
 from pathlib import Path
 from typing import TypedDict
 
-from ..core import tagwriteback
+from ..core import tagclean, tagwriteback
+from ..core.albumpolicy import AlbumPolicy
 from . import install
 from .record import Store, TrackRecord
 
@@ -25,6 +29,14 @@ from .record import Store, TrackRecord
 class Marked(TypedDict):
     file: str  # where the song is now
     changed: bool  # False: it carried EXPLICIT and ITUNESADVISORY 1 already
+
+
+def _policy(src: Path, data: bytes) -> AlbumPolicy:
+    """The album policy of the song's album: its folder and its album artist (pomona/plugins)."""
+    from .. import plugins
+
+    t = install._tags(data)
+    return plugins.album_policy(src.parent, tagclean._txt(t, "TPE2") or tagclean._txt(t, "TPE1"))
 
 
 def mark_track(store: Store, rec: TrackRecord, backup_dir: Path, job: str | None = None) -> Marked:
@@ -38,8 +50,9 @@ def mark_track(store: Store, rec: TrackRecord, backup_dir: Path, job: str | None
     data = src.read_bytes()
     if tagwriteback.audio_sha(data) != rec["sha"]:
         raise ValueError(f"{src.name}'s audio changed since it was scanned; scan it again")
-    after = install.tag_explicit(data, src.name)
-    target = src.with_name(install.explicit_name(src.name))
+    pol = _policy(src, data)
+    after = install.tag_explicit(data, src.name, pol.marker)
+    target = src.with_name(install.explicit_name(src.name)) if pol.rename_marked else src
     changed = after != data or target != src
     if changed:
         tagwriteback.rewrite(backup_dir, src, data, after, target)

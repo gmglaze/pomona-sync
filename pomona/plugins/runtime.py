@@ -1,0 +1,588 @@
+"""The plugins at work: the Runtime the app makes (server.App) runs the hooks, keeps each plugin's proposals, runs
+its jobs and answers the window.
+
+Plan, then Go (the owner's decision, 1 Dec 2026): a plugin never acts on what it finds on its own. It proposes a plan
+(a Proposal: every file it will extract, copy, rename, tag, archive and send, with where to), which waits in the
+window for Go (or Skip). Only with its hands-off setting on does a plan it found go straight through. A drop of its
+files makes a plan too, which waits for Go unless the plugin's drop setting says a drop goes straight through.
+
+  Host         a hook's view of the app: the plugin's checked settings, its state folder, folder watches, the main iPod
+  JobContext   a plugin job's view: its log, whether it was cancelled, its proposal, and send (the album to an iPod)
+  Runtime      claim (drops), tick (the watcher's looks), propose / go / skip, run_job, and the views for the API
+
+Each plugin's proposals are kept in <data>/plugins/<id>/proposals.json (the newest KEEP finished ones, and every one
+still waiting), so a plan waiting for Go is still there after a restart."""
+
+from __future__ import annotations
+
+import fnmatch
+import functools
+import json
+import logging
+import os
+import re
+import secrets
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from .. import config, jobs
+from ..core import fsutil
+from . import registry
+from .base import ACTIONS, MAX_TEXT, Drop, DropItem, JobKind, Plugin, Proposal, Status, Step
+
+if TYPE_CHECKING:
+    from ..jobs.manager import Manager
+
+log = logging.getLogger(__name__)
+
+KEEP = 100  # finished proposals kept per plugin
+PROPOSAL_ID = re.compile(r"p_[0-9]{8}_[0-9]{6}_[0-9a-f]{6}")
+MAX_STEPS = 200
+WAITING, APPROVED, SKIPPED, DONE, FAILED, STOPPED = "waiting", "approved", "skipped", "done", "failed", "stopped"
+CAN_GO = (WAITING, FAILED, STOPPED)
+
+
+class Cancelled(Exception):
+    """A plugin job saw its Cancel (JobContext.check)."""
+
+
+# ---- folder watches: cheap looks, only names, sizes and times -----------------------------------------------------
+@dataclass(frozen=True)
+class Seen:
+    """An entry of a watched folder that has settled (the same size and time at two looks)."""
+
+    path: str
+    name: str
+    is_dir: bool
+    size: int
+    mtime: float
+
+    @property
+    def key(self) -> str:
+        """What it is, for a proposal's key: the same name, size and time is the same thing found again."""
+        return f"{self.name}|{self.size}|{int(self.mtime)}"
+
+
+class FolderWatch:
+    """The entries directly in a folder whose names match patterns (fnmatch, any letter case), each reported once it
+    has settled: its size and time the same at two looks at least settle seconds apart (a download still being
+    written keeps changing). Reads only the folder's listing and each entry's stat (for a folder, its own and its
+    files' sizes and times one level down), never a file's contents."""
+
+    def __init__(self, folder: str | Path, patterns: tuple[str, ...] = ("*",), settle: float = 2.0) -> None:
+        self.folder, self.patterns, self.settle = Path(folder), patterns, settle
+        self._last: dict[str, tuple[tuple[int, int], float]] = {}  # name -> (signature, first seen at)
+        self._told: dict[str, tuple[int, int]] = {}  # name -> the signature reported
+
+    def _sig(self, e: os.DirEntry[str]) -> tuple[int, int] | None:
+        try:
+            st = e.stat()
+            if not e.is_dir():
+                return (st.st_size, st.st_mtime_ns)
+            size, newest = 0, st.st_mtime_ns
+            with os.scandir(e.path) as it:
+                for c in it:
+                    if c.is_file():
+                        cs = c.stat()
+                        size, newest = size + cs.st_size, max(newest, cs.st_mtime_ns)
+            return (size, newest)
+        except OSError:
+            return None
+
+    def look(self, now: float | None = None) -> list[Seen]:
+        now = time.time() if now is None else now
+        out: list[Seen] = []
+        try:
+            with os.scandir(self.folder) as it:
+                entries = [e for e in it if any(fnmatch.fnmatch(e.name.lower(), p.lower()) for p in self.patterns)]
+        except OSError:
+            return out
+        names = set()
+        for e in entries:
+            if e.name.startswith((".", "~$")) or e.name.lower().endswith((".part", ".crdownload", ".tmp")):
+                continue
+            sig = self._sig(e)
+            if sig is None:
+                continue
+            names.add(e.name)
+            was = self._last.get(e.name)
+            if was is None or was[0] != sig:
+                self._last[e.name] = (sig, now)
+                continue
+            if now - was[1] >= self.settle and self._told.get(e.name) != sig:
+                self._told[e.name] = sig
+                out.append(Seen(e.path, e.name, e.is_dir(), sig[0], sig[1] / 1e9))
+        for gone in set(self._last) - names:
+            self._last.pop(gone, None)
+            self._told.pop(gone, None)
+        return out
+
+
+# ---- what a hook and a job see ---------------------------------------------------------------------------------
+class Host:
+    """A plugin hook's view of the app."""
+
+    def __init__(self, runtime: Runtime, plugin: Plugin) -> None:
+        self.runtime, self.plugin = runtime, plugin
+
+    @property
+    def config(self) -> registry.Config:
+        return registry.config_of(self.plugin)
+
+    @property
+    def settings(self) -> dict[str, object]:
+        """Its own settings, each checked (an unusable one reads as its default)."""
+        return self.config.settings
+
+    @property
+    def state_dir(self) -> Path:
+        """<data>/plugins/<id>: the plugin's own files (made when asked for)."""
+        d = config.DATA / "plugins" / self.plugin.id
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    def main_ipod(self) -> str:
+        """The main iPod's UDID ("" before Pomona knows one; the simulated iPod in test mode)."""
+        from ..devices import main, store
+
+        return store.FAKE if self.runtime.manager.fake else main.main()[0]
+
+    def folder_watch(self, name: str, folder: str | Path, patterns: tuple[str, ...] = ("*",)) -> FolderWatch:
+        """The watch of one folder, kept between looks (a new one when the folder setting changes)."""
+        return self.runtime._watch(self.plugin.id, name, folder, patterns)
+
+    def proposals(self) -> list[Proposal]:
+        return self.runtime.store(self.plugin.id).all()
+
+    def known(self, key: str) -> bool:
+        """Whether a proposal about this key exists already (in any state): found again, it isn't proposed again."""
+        return self.runtime.store(self.plugin.id).by_key(key) is not None
+
+
+class JobContext:
+    """A plugin job's view: say a line in Activity, check for Cancel, read its proposal, send an album."""
+
+    def __init__(self, runtime: Runtime, plugin: Plugin, job: jobs.Job) -> None:
+        self.runtime, self.plugin, self.job = runtime, plugin, job
+        self.host = Host(runtime, plugin)
+        pid = job.params.get("proposal")
+        self.proposal = runtime.store(plugin.id).get(pid) if isinstance(pid, str) else None
+
+    @property
+    def params(self) -> dict[str, Any]:
+        return self.job.params
+
+    @property
+    def settings(self) -> dict[str, object]:
+        return self.host.settings
+
+    def say(self, line: str) -> None:
+        self.job.say(line)
+
+    @property
+    def cancelled(self) -> bool:
+        return self.job.cancelled
+
+    def check(self) -> None:
+        """Raise Cancelled when the owner pressed Cancel: call it between steps."""
+        if self.job.cancelled:
+            raise Cancelled("cancelled")
+
+    def send(self, folder: str | Path, files: list[str] | None = None, title: str = "") -> dict[str, object]:
+        """(e) An album folder to an iPod, as a hands-off import (it stops for the owner only when something needs
+        them): to the iPod its proposal names (a drop's: the one shown in the window; one found on its own: the main
+        iPod), waiting in the queue until that iPod is connected, by USB or Wi-Fi. Returns the send job's view."""
+        udid = str((self.proposal.udid if self.proposal else "") or self.params.get("udid") or "")
+        origin = self.proposal.origin if self.proposal else "found"
+        if not udid and origin == "found":
+            udid = self.host.main_ipod()
+        if not udid:
+            raise ValueError("Pomona doesn't know a main iPod yet: plug it in once, then try again")
+        folder = Path(folder)
+        params: dict[str, object] = {"folder": str(folder), "auto": True, "remove_missing": not files}
+        params["plugin"] = self.plugin.id
+        if files:
+            params["files"] = list(files)
+        j = jobs.Job("send", title or f"{self.plugin.name}: send {folder.name}", params, udid=udid)
+        self.runtime.manager.submit(j)
+        if self.proposal is not None:
+            self.runtime._add_job(self.plugin.id, self.proposal.id, j)
+        from ..devices import main
+
+        self.say(f"queued the send of {folder.name} to {main.label(udid)}; it waits until that iPod is connected")
+        return dict(j.view())
+
+
+# ---- each plugin's proposals ------------------------------------------------------------------------------------
+def _fields(d: dict[str, Any]) -> dict[str, Any]:
+    keep = set(Proposal.__dataclass_fields__)
+    return {k: v for k, v in d.items() if k in keep}
+
+
+class Store:
+    """One plugin's proposals, in memory and in proposals.json."""
+
+    def __init__(self, plugin_id: str) -> None:
+        self.plugin_id = plugin_id
+        self.file = config.DATA / "plugins" / plugin_id / "proposals.json"
+        self._lock = threading.RLock()
+        self._items: list[Proposal] = self._read()
+
+    def _read(self) -> list[Proposal]:
+        try:
+            raw = json.loads(self.file.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return []
+        except (OSError, ValueError) as e:
+            log.warning("plugin %s: its proposals can't be read (%s); starting with none", self.plugin_id, e)
+            return []
+        out = []
+        for d in raw if isinstance(raw, list) else []:
+            if not isinstance(d, dict):
+                continue
+            try:
+                p = Proposal(**_fields(d))
+                p.steps = [Step(**s) for s in d.get("steps") or []]
+                if PROPOSAL_ID.fullmatch(p.id):
+                    out.append(p)
+            except (TypeError, ValueError) as e:
+                log.warning("plugin %s: a proposal can't be read back: %s", self.plugin_id, e)
+        return out
+
+    def save(self) -> None:
+        with self._lock:
+            done = [p for p in self._items if p.state not in (WAITING, APPROVED)]
+            drop = {id(p) for p in done[:-KEEP]} if len(done) > KEEP else set()
+            self._items = [p for p in self._items if id(p) not in drop]
+            data = [asdict(p) for p in self._items]
+        try:
+            self.file.parent.mkdir(parents=True, exist_ok=True)
+            fsutil.atomic_write_json(self.file, data)
+        except OSError as e:
+            log.warning("plugin %s: its proposals could not be saved: %s", self.plugin_id, e)
+
+    def all(self) -> list[Proposal]:
+        with self._lock:
+            return list(self._items)
+
+    def get(self, pid: str) -> Proposal | None:
+        with self._lock:
+            return next((p for p in self._items if p.id == pid), None)
+
+    def by_key(self, key: str) -> Proposal | None:
+        with self._lock:
+            return next((p for p in reversed(self._items) if p.key == key), None)
+
+    def add(self, p: Proposal) -> Proposal:
+        with self._lock:
+            self._items.append(p)
+        self.save()
+        return p
+
+
+def _check_proposal(p: Proposal, plugin: Plugin) -> None:
+    kinds = {k.name for k in plugin.jobs}
+    if p.kind not in kinds:
+        raise ValueError(f"plugin {plugin.id}: a proposal's kind must be one of its jobs ({', '.join(kinds)})")
+    for what, v in (("key", p.key), ("title", p.title)):
+        if not isinstance(v, str) or not v.strip() or len(v) > MAX_TEXT:
+            raise ValueError(f"plugin {plugin.id}: a proposal's {what} must be text")
+    if not isinstance(p.summary, str) or len(p.summary) > MAX_TEXT:
+        raise ValueError(f"plugin {plugin.id}: a proposal's summary must be text")
+    if not p.steps or len(p.steps) > MAX_STEPS:
+        raise ValueError(f"plugin {plugin.id}: a proposal needs its plan: 1 to {MAX_STEPS} steps")
+    for s in p.steps:
+        if s.action not in ACTIONS or not s.text or len(s.text) > MAX_TEXT:
+            raise ValueError(f"plugin {plugin.id}: a step needs an action ({', '.join(ACTIONS)}) and its text")
+    json.dumps(p.params)  # the params must be JSON: they are saved, and become the job's
+
+
+# ---- the runtime ------------------------------------------------------------------------------------------------
+class Runtime:
+    """The plugins at work for one app: made by server.App, which hands it the job manager."""
+
+    def __init__(self, manager: Manager) -> None:
+        self.manager = manager
+        self._stores: dict[str, Store] = {}
+        self._watches: dict[tuple[str, str], tuple[str, FolderWatch]] = {}
+        self._last_look: dict[str, float] = {}
+        self._problems: dict[str, str] = {}  # plugin id -> its last hook's failure, shown in the window
+        self._lock = threading.RLock()
+        self._tick_lock = threading.Lock()
+        manager.plugins = self
+        manager.watchers.append(self.tick)
+
+    # ---- helpers ----
+    def store(self, plugin_id: str) -> Store:
+        with self._lock:
+            if plugin_id not in self._stores:
+                self._stores[plugin_id] = Store(plugin_id)
+            return self._stores[plugin_id]
+
+    def host(self, plugin: Plugin) -> Host:
+        return Host(self, plugin)
+
+    def _watch(self, pid: str, name: str, folder: str | Path, patterns: tuple[str, ...]) -> FolderWatch:
+        with self._lock:
+            have = self._watches.get((pid, name))
+            if have is None or have[0] != str(folder) or have[1].patterns != patterns:
+                have = (str(folder), FolderWatch(folder, patterns))
+                self._watches[(pid, name)] = have
+            return have[1]
+
+    def _hook(self, plugin: Plugin, what: str, fn: Callable[[], Any], default: Any) -> Any:
+        """A hook, run so that its failure is the plugin's problem (logged and shown in the window), never the app's."""
+        try:
+            got = fn()
+            if self._problems.get(plugin.id, "").startswith(f"{what}:"):
+                self._problems.pop(plugin.id, None)
+            return got
+        except Exception as e:  # broad on purpose: a plugin's mistake must not stop the drop, the watcher or the view
+            log.warning("plugin %s: %s failed", plugin.id, what, exc_info=True)
+            self._problems[plugin.id] = f"{what}: {type(e).__name__}: {e}"[:MAX_TEXT]
+            return default
+
+    # ---- (a) drops ----
+    def claim(self, items: list[DropItem], udid: str) -> tuple[list[dict[str, object]], list[DropItem]]:
+        """Offer the dropped items to each plugin that is on and claims drops, in turn. Returns what they took (with
+        the plan each made, waiting for Go unless the plugin's drop setting says go) and the items left."""
+        rest, claimed = list(items), []
+        for p, c in registry.enabled():
+            if not p.claims_drops or not rest:
+                continue
+            offered = tuple(rest)
+            got = self._hook(p, "claim", functools.partial(p.claim, self.host(p), Drop(offered, udid)), [])
+            taken: set[str] = set()
+            for item, prop in got or []:
+                if item not in offered or item.path in taken:
+                    continue
+                taken.add(item.path)
+                entry: dict[str, object] = {"path": item.path, "name": item.name, "plugin": p.id, "plugin_name": p.name}
+                if prop is not None:
+                    prop.origin, prop.udid = "drop", prop.udid or udid
+                    got_prop = self._hook(p, "claim", functools.partial(self.propose, p, prop, True), None)
+                    made = got_prop[0] if got_prop else None
+                    if made is not None:
+                        if c.drop_go and made.state == WAITING:
+                            made = self.go(p.id, made.id, by="drop")
+                        entry["proposal"] = self.proposal_view(made)
+                claimed.append(entry)
+            rest = [i for i in rest if i.path not in taken]
+        return claimed, rest
+
+    # ---- (b) the watcher's looks ----
+    def tick(self, now: float | None = None) -> int:
+        """Called at the end of every look by the watcher: each plugin that is on and watches gets its look when its
+        watch_every has passed. Returns the plans proposed."""
+        if not self._tick_lock.acquire(blocking=False):
+            return 0  # the last tick is still running
+        try:
+            now = time.time() if now is None else now
+            n = 0
+            for p, _c in registry.enabled():
+                if p.watch_every and now - self._last_look.get(p.id, 0.0) >= p.watch_every:
+                    self._last_look[p.id] = now
+                    n += self.look(p.id)
+            return n
+        finally:
+            self._tick_lock.release()
+
+    def look(self, plugin_id: object) -> int:
+        """One plugin's look now (the watcher's, or Look now in the window): the plans it proposes, each going
+        straight through when the plugin is hands-off. Returns how many were new."""
+        p = self._enabled(plugin_id)
+        found = self._hook(p, "watch", functools.partial(p.watch, self.host(p)), [])
+        n = 0
+        for prop in found or []:
+            prop.origin = "found"
+            made, new = self._hook(p, "watch", functools.partial(self.propose, p, prop), (None, False))
+            if made is None or not new:
+                continue  # proposed before
+            n += 1
+            if registry.config_of(p).hands_off and made.state == WAITING:
+                self.go(p.id, made.id, by="hands-off")
+        return n
+
+    # ---- proposals ----
+    def propose(self, plugin: Plugin, prop: Proposal, again: bool = False) -> tuple[Proposal, bool]:
+        """Keep a plan, waiting for Go; (the plan, whether it is new). One about a key already proposed is not
+        proposed twice: the one there is returned (again: a drop, which makes a new plan unless the last one is still
+        waiting or running)."""
+        _check_proposal(prop, plugin)
+        st = self.store(plugin.id)
+        have = st.by_key(prop.key)
+        if have is not None and (not again or have.state in (WAITING, APPROVED)):
+            return have, False
+        prop.id, prop.plugin, prop.state = f"p_{jobs.stamp()}_{secrets.token_hex(3)}", plugin.id, WAITING
+        prop.created, prop.decided, prop.by, prop.jobs, prop.note = time.time(), None, "", [], ""
+        return st.add(prop), True
+
+    def _enabled(self, plugin_id: object) -> Plugin:
+        p = registry.REGISTRY.get(plugin_id)
+        if p is None:
+            raise ValueError(f"no plugin {plugin_id!r}")
+        if not registry.config_of(p).enabled:
+            raise ValueError(f"{p.name} is switched off in Settings")
+        return p
+
+    def _proposal(self, plugin_id: object, proposal_id: object) -> tuple[Plugin, Proposal]:
+        p = self._enabled(plugin_id)
+        if not isinstance(proposal_id, str) or not PROPOSAL_ID.fullmatch(proposal_id):
+            raise ValueError("which plan? (id)")
+        prop = self.store(p.id).get(proposal_id)
+        if prop is None:
+            raise ValueError("that plan isn't there any more")
+        return p, prop
+
+    def go(self, plugin_id: object, proposal_id: object, by: str = "owner") -> Proposal:
+        """Go: the plan's job is queued (the plugin's own thread, Activity shows its log). A plan that failed or was
+        stopped can be started again."""
+        p, prop = self._proposal(plugin_id, proposal_id)
+        self.refresh(p.id)
+        if prop.state not in CAN_GO:
+            raise ValueError(f"that plan is {prop.state} already")
+        kind = next(k for k in p.jobs if k.name == prop.kind)
+        params = {**prop.params, "proposal": prop.id, "udid": prop.udid}
+        job = jobs.Job(f"{p.id}.{kind.name}", f"{p.name}: {prop.title}"[:MAX_TEXT], params, device=False)
+        with self._lock:
+            prop.state, prop.decided, prop.by, prop.note = APPROVED, time.time(), by, ""
+            prop.jobs = []
+        self.manager.submit(job)
+        self._add_job(p.id, prop.id, job)
+        return prop
+
+    def skip(self, plugin_id: object, proposal_id: object, undo: bool = False) -> Proposal:
+        """Skip (not now): the plan is set aside and not proposed again; undo brings it back, waiting for Go."""
+        p, prop = self._proposal(plugin_id, proposal_id)
+        if undo:
+            if prop.state != SKIPPED:
+                raise ValueError("only a skipped plan can be brought back")
+            prop.state, prop.decided = WAITING, None
+        else:
+            if prop.state != WAITING:
+                raise ValueError(f"that plan is {prop.state}: only one waiting for Go can be skipped")
+            prop.state, prop.decided, prop.by = SKIPPED, time.time(), "owner"
+        self.store(p.id).save()
+        return prop
+
+    def _add_job(self, plugin_id: str, proposal_id: str, job: jobs.Job) -> None:
+        st = self.store(plugin_id)
+        prop = st.get(proposal_id)
+        if prop is None:
+            return
+        with self._lock:
+            prop.jobs.append({"id": job.id, "uid": job.uid, "kind": job.kind, "title": job.title})
+        st.save()
+
+    def _job_state(self, rec: dict[str, Any]) -> tuple[str, str]:
+        """(state, error) of one of a proposal's jobs: from the job this run, else its report, else "gone"."""
+        jid = rec.get("id")
+        j = self.manager.get_job(jid) if isinstance(jid, int) else None
+        if j is not None and j.uid == rec.get("uid"):
+            return j.state, j.error or ""
+        try:
+            rep = json.loads((config.REPORTS / f"{rec.get('kind')}_{rec.get('uid')}.json").read_text(encoding="utf-8"))
+            return str(rep.get("state") or "gone"), str(rep.get("error") or "")
+        except OSError, ValueError:
+            return "gone", ""
+
+    def refresh(self, plugin_id: str) -> None:
+        """An approved plan's state from its jobs: done when every one is done, failed when one failed or was
+        cancelled, stopped when Pomona closed before one ran."""
+        st, changed = self.store(plugin_id), False
+        for prop in st.all():
+            if prop.state != APPROVED or not prop.jobs:
+                continue
+            states = [self._job_state(r) for r in prop.jobs]
+            if any(s in jobs.ACTIVE for s, _ in states):
+                continue
+            bad = next(((s, e) for s, e in states if s in ("failed", "cancelled")), None)
+            if bad:
+                prop.state, prop.note = FAILED, bad[1] or "cancelled"
+            elif any(s == "gone" for s, _ in states):
+                prop.state, prop.note = STOPPED, "Pomona closed before it finished: press Go to start it again"
+            else:
+                prop.state = DONE
+            changed = True
+        if changed:
+            st.save()
+
+    # ---- (c) its jobs ----
+    def run_job(self, job: jobs.Job) -> dict[str, object]:
+        """A plugin job's run (the manager calls it on the plugins' thread)."""
+        pid, _, name = job.kind.partition(".")
+        p = self._enabled(pid)
+        kind: JobKind = next(k for k in p.jobs if k.name == name)
+        ctx = JobContext(self, p, job)
+        try:
+            out = kind.run(ctx)
+        except Cancelled:
+            job.say("cancelled")
+            return {"cancelled": True}
+        if job.verdict is None:
+            job.verdict = "PASS"
+        return out
+
+    # ---- (f) what the window shows ----
+    def proposal_view(self, prop: Proposal) -> dict[str, object]:
+        from ..devices import main
+
+        js = []
+        for r in prop.jobs:
+            s, e = self._job_state(r)
+            js.append({**r, "state": s, "error": e})
+        return {
+            "id": prop.id,
+            "plugin": prop.plugin,
+            "title": prop.title,
+            "summary": prop.summary,
+            "origin": prop.origin,
+            "state": prop.state,
+            "created": prop.created,
+            "decided": prop.decided,
+            "by": prop.by,
+            "ipod": prop.udid,
+            "ipod_name": main.label(prop.udid) if prop.udid else "",
+            "steps": [s.view() for s in prop.steps],
+            "jobs": js,
+            "note": prop.note,
+        }
+
+    def status(self) -> list[dict[str, object]]:
+        """For the window's status poll (kept quick: no plugin code runs): each plugin that is on, with how many plans
+        wait for Go, how many are under way, and whether a hook failed."""
+        out = []
+        for p, _c in registry.enabled():
+            items = self.store(p.id).all()
+            out.append(
+                {
+                    "id": p.id,
+                    "name": p.name,
+                    "waiting": sum(1 for x in items if x.state == WAITING),
+                    "busy": sum(1 for x in items if x.state == APPROVED),
+                    "problem": bool(self._problems.get(p.id)),
+                }
+            )
+        return out
+
+    def view(self) -> list[dict[str, object]]:
+        """GET /api/plugins: every plugin, with its settings; one that is on also with its status and its plans,
+        the newest first."""
+        out = []
+        for p in registry.REGISTRY.plugins():
+            c = registry.config_of(p)
+            v = registry.view(p, c)
+            if c.enabled:
+                self.refresh(p.id)
+                s: Status = self._hook(p, "status", functools.partial(p.status, self.host(p)), Status())
+                needs = [*s.needs] + (
+                    [f"Something went wrong in {self._problems[p.id]}"] if p.id in self._problems else []
+                )
+                v["status"] = {"line": s.line, "doing": s.doing, "needs": needs}
+                v["proposals"] = [self.proposal_view(x) for x in reversed(self.store(p.id).all())][:60]
+            out.append(v)
+        return out

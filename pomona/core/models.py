@@ -113,6 +113,11 @@ class CleanOptions(TypedDict, total=False):
     cover_jpeg: bytes
     keep_optional: list[str]
     share_cover: bool
+    # an album policy's (core/albumpolicy.py): absent for Pomona's general rules
+    keep_titles: bool
+    keep_track_numbers: bool
+    keep_frames: list[str]
+    marker_style: str  # "word" (" EXPLICIT") or "bracket" (" (Explicit)")
 
 
 class CleanedFile(TypedDict):
@@ -433,6 +438,7 @@ class AlbumChecks(TypedDict):
     flags: list[str]
     notes: list[str]
     lyrics: dict[int | None, dict[str, object]]  # track number -> the lyrics counts (no lyrics)
+    policy: NotRequired[str]  # the album policy's owner (a plugin's id), when it isn't Pomona's general rules
     cover_jpeg: NotRequired[bytes]  # Apple's cover for a folder without one (not in the returned summary)
 
 

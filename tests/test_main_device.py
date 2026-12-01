@@ -185,5 +185,5 @@ def test_settings_show_the_main_ipod_and_forget_it(api):
     body = json.dumps({"settings": {"main_device": "", "main_device_name": ""}}).encode()  # the Forget button
     code, _, out = req("/api/settings", data=body, headers=headers)
     assert code == 200 and json.loads(out)["settings"]["main_device"] == "" and main.main() == ("", "")
-    js = req("/static/app.js")[2]
+    js = req("/static/settings.js")[2]  # Settings, iPods
     assert "function mainLine" in js and 'main_device: "", main_device_name: ""' in js

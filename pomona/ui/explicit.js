@@ -175,7 +175,7 @@ async function xpDecide(sha, id, action, row) {
 document.addEventListener("click", async e => {
   const root = cleanupBody("explicit"); if (!root) return;
   const b = e.target.closest("button, #xp-setup"); if (!b || !root.contains(b)) return;
-  if (b.id === "xp-setup") { e.preventDefault(); return openSettings(); }
+  if (b.id === "xp-setup") { e.preventDefault(); return openSettings("explicit"); }
   if (b.id === "xp-scan") {
     const folder = await pick("folder"); if (!folder) return;
     try { const j = await api("explicit_scan", {folder}); S.watching.add(j.id); toast(`${j.title}…`); poll(); } catch (err) { toast(err.message, "bad"); }
@@ -334,11 +334,11 @@ function xsFinished(j) {
   toast(j.verdict === "PASS" ? "The audio scan is set up and ready." : "Setup is done, with something left to do: Activity says what.", j.verdict === "PASS" ? "ok" : "warn");
 }
 
-/* ---------- Settings: the Explicit-content scan section ---------- */
+/* ---------- Settings, Explicit content: the audio scan (settings.js draws it in that group) ---------- */
 const explicitSettings = {
   html(st) {
     const path = (id, label, help, value, ph) => `<div class="set-row xp-path"><span>${label}<small>${help}</small><input type="text" id="${id}" value="${esc(value || "")}" placeholder="${esc(ph)}" spellcheck="false"></span></div>`;
-    return `<details class="xp-set" ${st.explicit_scan ? "open" : ""}><summary>Explicit-content scan<small>${st.explicit_scan ? "on" : "off"}</small></summary>
+    return `<h3 class="set-h">Audio scan</h3>
       <label class="set-row"><span>Scan the audio for explicit words<small>Off by default. Needs the audio worker: Set up audio scan gets it for you. Without it a scan checks Apple's flag and the lyrics only.</small></span><input type="checkbox" id="xp-on" ${st.explicit_scan ? "checked" : ""}></label>
       <div class="set-row xs-row"><span>Set up audio scan<small id="xs-line">Checking what's there…</small></span><button class="primary" id="xs-go">Set up audio scan</button><button class="hidden" id="xs-rm">Remove</button></div>
       <div id="xs-more"></div>
@@ -348,7 +348,7 @@ const explicitSettings = {
       ${path("xp-script", "Worker script", "explicit_worker.py, wherever you keep it.", st.explicit_worker, "C:\\PomonaWorker\\explicit_worker.py")}
       ${path("xp-models", "Model folder", "Holds faster-whisper-base, faster-whisper-small and demucs.", st.explicit_models, "C:\\PomonaWorker\\models")}
       ${path("xp-ffmpeg", "ffmpeg folder", "Holds ffmpeg.exe and ffprobe.exe. Leave it empty to use the ffmpeg on PATH.", st.explicit_ffmpeg, "C:\\ffmpeg\\bin")}
-      <div class="set-row"><span>Test the worker<small id="xp-test-line">Runs it once and lists what it found.</small></span><button id="xp-test">Test worker</button></div></details>`;
+      <div class="set-row"><span>Test the worker<small id="xp-test-line">Runs it once and lists what it found.</small></span><button id="xp-test">Test worker</button></div>`;
   },
   bind(m) {
     const save = async changes => { try { await api("settings", {settings: changes}); XP.data = null; xsLoad(m); } catch (e) { toast(e.message, "bad"); } };

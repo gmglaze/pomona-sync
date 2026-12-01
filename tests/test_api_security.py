@@ -491,6 +491,7 @@ def test_the_window_works_under_the_csp_in_a_real_browser(api, ipod_dirs):
             assert page.evaluate("T") == app.token  # kept in memory
             assert page.locator(".alb .ph").count() == 1  # the placeholder shows where the cover failed
             page.click("#btn-settings")
+            page.click('.setnav a[data-g="appearance"]')  # Settings opens on General; the theme is in Appearance
             with page.expect_response(
                 lambda r: r.url.endswith("/api/settings") and r.request.method == "POST"
             ) as saved:

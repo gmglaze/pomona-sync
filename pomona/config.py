@@ -8,6 +8,8 @@ Everything belongs to the user's data folder, %LOCALAPPDATA%\\Pomona (or POMONA_
   reports\\        one JSON report per job, and the old tags of every file written back
   work\\, cache\\, art\\, snapshot\\   working copies, catalogue cache, cover cache, the latest library snapshot
   worker\\        the explicit-content audio worker, when Set up audio scan made it (pomona/workersetup)
+  unzipped\\      zips dropped while no incoming folder is set, extracted (pomona/zips.py)
+  plugins\\       each plugin's own files: its plans waiting for Go, its state (pomona/plugins)
 """
 
 import copy
@@ -32,6 +34,7 @@ WORK, CACHE = DATA / "work", DATA / "cache"
 # and these are only moved into the main iPod's folder (store.migrate).
 BACKUPS, ART, SNAP = DATA / "backups", DATA / "art", DATA / "snapshot"
 REPORTS = DATA / "reports"
+UNZIPPED = DATA / "unzipped"  # a dropped zip's albums, when no incoming folder is set (pomona/zips.py)
 RULES = DATA / "rules.json"
 STATE = DATA / "state.json"
 SETTINGS = DATA / "settings.json"
@@ -143,6 +146,7 @@ DEFAULTS: JSONObject = {  # settings.json without the user's changes
     "file_done": False,  # move a finished album's folder from file_from to file_to (pomona/filing.py)
     "file_from": "",  # the incoming folder: albums in it are filed once finished
     "file_to": "",  # the done folder
+    "plugins": {},  # each plugin's switches and settings, by its id (pomona/plugins/registry.py)
 }
 
 
@@ -244,16 +248,24 @@ def save_settings(changes: object) -> JSONObject:
     """Save the known settings in changes, each checked first; raises ValueError (nothing saved) on a bad value."""
     if not isinstance(changes, dict):
         raise ValueError("settings must be an object")
-    clean = {}
+    from .plugins import registry
+
+    clean: dict[str, object] = {}
+    plugs: dict[str, dict[str, object]] = {}
     for k, v in changes.items():
         if k not in DEFAULTS:
             continue
         try:
+            if k == "plugins":  # each plugin's switches and settings, checked by its own declarations
+                plugs = registry.check_changes(v)
+                continue
             clean[k] = _check_setting(k, v)
         except ValueError as e:
             raise ValueError(f"setting {k}: {e}") from None
     with _SETTINGS_LOCK:
         s = settings()
+        if plugs:  # a change names only what changes: laid over what is stored, plugin by plugin
+            clean["plugins"] = registry.merge(s.get("plugins"), plugs)
         s.update(clean)
         fsutil.atomic_write_json(SETTINGS, s)
         return s

@@ -222,8 +222,8 @@ def test_settings_have_a_filing_section_and_history_shows_where_the_folder_went(
     assert '<script src="/static/filing.js"></script>' in req("/")[2]
     js = req("/static/filing.js")[2]
     assert "const filingSettings" in js and 'id="fl-on"' in js and "file_from" in js and "file_to" in js
-    app = req("/static/app.js")[2]
-    assert "filingSettings.html(st)" in app and "function impFiled" in app
+    assert "filingSettings.html(st)" in req("/static/settings.js")[2]  # in Settings, Import and filing
+    assert "function impFiled" in req("/static/app.js")[2]
 
 
 def test_a_history_line_carries_the_filing_outcome(library, sim_ipod):

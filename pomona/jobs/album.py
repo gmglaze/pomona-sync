@@ -4,6 +4,7 @@ copy of the album, what the review sheet shows of it, what an old track passes o
 the write-back of the cleaned tags."""
 
 import base64
+import functools
 import logging
 import shutil
 from collections.abc import Mapping
@@ -102,6 +103,7 @@ def check(
         cache_dir=config.CACHE,
         log=log,
         store=files,
+        policy=policy_lookup(Path(job.params.get("folder") or src)),
     )
     if work.exists():
         shutil.rmtree(work)
@@ -118,6 +120,14 @@ def check(
             sizes[r["path"]] |= before.get(tagwriteback.audio_sha(files.data(p)), set())
         rows.append({**r, "has_cover": bool(files.cover(p))})
     return Prepared(src, work, bool(job.params.get("files")), rules, opts, checks, rep, rows, names, sizes, files)
+
+
+def policy_lookup(folder: Path) -> albumcheck.PolicyLookup:
+    """The album policy of an album folder, by its album artist (a plugin's albums: pomona/plugins), for the checks.
+    folder: the album's own folder (a selection's staging copy is not where the album lives)."""
+    from .. import plugins
+
+    return functools.partial(plugins.album_policy, folder)
 
 
 def plan_against(

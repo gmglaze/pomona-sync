@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict
 
 from ..core import fsutil, mp3info, tagclean, tagwriteback
+from ..core.albumpolicy import marker_text
 from ..core.tagwriteback import _reads_back
 
 if TYPE_CHECKING:
@@ -65,15 +66,16 @@ def clean_name(name: str) -> str:
     return stem + p.suffix
 
 
-def explicit_title(title: str | None, name: str = "") -> str:
+def explicit_title(title: str | None, name: str = "", marker: str = "word") -> str:
     """An explicit song's title: EXPLICIT at the end, unless it says EXPLICIT already (bare in capitals, or bracketed
     in any case, as tagclean.title_marker reads it). name: the file name, whose "Artist - Title" gives the title when
-    the tags have none. A title marked CLEAN is a clean version, never marked EXPLICIT."""
+    the tags have none. A title marked CLEAN is a clean version, never marked EXPLICIT. marker: an album policy's
+    style, "bracket" for " (Explicit)" (core/albumpolicy.py)."""
     t = (title or "").strip() or str(tagclean.from_filename(Path(name).stem).get("title") or "").strip()
     mark = tagclean.title_marker(t)
     if mark == "CLEAN":
         raise InstallError(f"{name or t} is marked CLEAN: a clean version is not marked EXPLICIT")
-    return t if mark == "EXPLICIT" else f"{t} EXPLICIT".strip()
+    return t if mark == "EXPLICIT" else f"{t} {marker_text('EXPLICIT', marker)}".strip()
 
 
 def name_marker(name: str) -> str | None:
@@ -98,15 +100,15 @@ def _drop_advisory(t: ID3) -> None:
         del t[k]
 
 
-def tag_explicit(data: bytes, name: str = "") -> bytes:
+def tag_explicit(data: bytes, name: str = "", marker: str = "word") -> bytes:
     """The song's bytes with its title ending EXPLICIT and ITUNESADVISORY = 1, every other frame, the cover, the
     audio and anything after it as they were (checked); the same bytes when it carries both already. name: its file
-    name, for a title the tags lack."""
+    name, for a title the tags lack. marker: "bracket" ends the title " (Explicit)" (an album policy's style)."""
     from mutagen.id3 import TIT2, TXXX
 
     t = _tags(data)
     old = tagclean._txt(t, "TIT2")
-    title = explicit_title(old, name)
+    title = explicit_title(old, name, marker)
     if old == title and tagclean.advisory(t) == 1:
         return data
     t.setall("TIT2", [TIT2(encoding=3, text=title)])

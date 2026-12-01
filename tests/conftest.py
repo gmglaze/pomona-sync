@@ -40,6 +40,7 @@ def private_data(tmp_path, monkeypatch):
         "STATE": tmp_path / "state.json",
         "SETTINGS": tmp_path / "settings.json",
         "RULES": tmp_path / "rules.json",
+        "UNZIPPED": d / "unzipped",
     }
     for k, v in paths.items():
         monkeypatch.setattr(config, k, v)

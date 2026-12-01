@@ -72,6 +72,7 @@ async function poll() {
   try {
     const st = await api("status"); S.status = st; renderDevice(); renderActBadge(st.active || []); renderUpdate(st.update);
     if (typeof renderDevices === "function") renderDevices();
+    if (typeof renderPluginNav === "function") renderPluginNav(st.plugins);   // plugins.js
     impStatus(st);
     const ver = $("#ver"); if (ver && st.version && ver.textContent !== "v" + st.version) ver.textContent = "v" + st.version;
     if (st.pending_paths && st.pending_paths.length) handlePaths(st.pending_paths);
@@ -114,7 +115,7 @@ function renderDevice() {
   $("#snapinfo").textContent = snap.taken ? `Library read ${new Date(snap.taken).toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"})}` : "Library not read yet";
 }
 function unplugLine(st, d) {     // the shown iPod: is a job working on it, and is it safe to unplug
-  const local = k => ["preview", "audit"].includes(k) || String(k).startsWith("explicit_");   // jobs that never touch the iPod
+  const local = k => ["preview", "audit", "keep", "unzip"].includes(k) || String(k).startsWith("explicit_") || String(k).includes(".");   // jobs that never touch the iPod (a plugin's are "<id>.<name>")
   const mine = j => !j.ipod || !st.shown || j.ipod === st.shown;   // this iPod's jobs (another iPod's are its own)
   const act = (st.active || []).filter(mine), running = act.some(j => j.state === "running" && !local(j.kind)), held = act.filter(j => j.state === "waiting").length;
   const wifi = d.via === "Wi-Fi";
@@ -130,12 +131,13 @@ function setView(v, album) {
   S.view = v; S.album = album || null; S.sel.clear();
   $$("#nav a").forEach(a => a.classList.toggle("on", a.dataset.view === v || (v === "album" && a.dataset.view === "albums")));
   $("#sort").classList.toggle("hidden", !["albums", "recent"].includes(v));
+  $("#top .search").classList.toggle("hidden", v === "settings" || v.startsWith("plugin:"));   // nothing there to search
   render();
 }
 function render() {
   const v = S.view, el = $("#view");
-  const titles = {albums: "Albums", songs: "Songs", recent: "Recently Added", incoming: "New", activity: "Activity", cleanup: "Cleanup", imports: "History"};
-  $("#title").textContent = v === "album" ? "" : titles[v];
+  const titles = {albums: "Albums", songs: "Songs", recent: "Recently Added", incoming: "New", activity: "Activity", cleanup: "Cleanup", imports: "History", settings: "Settings"};
+  if (!v.startsWith("plugin:")) $("#title").textContent = v === "album" ? "" : titles[v];
   if (!T) {      // a bare address or a reload: the token was only ever in the address the app opened
     el.innerHTML = `<div class="empty"><i data-i="device" style="width:44px;height:44px"></i><b>Open Pomona from its shortcut</b>
       <span>This page was opened without its session key, so it can't reach the app. Close it and start Pomona again.</span></div>`;
@@ -143,6 +145,8 @@ function render() {
   }
   if (v === "cleanup" && typeof renderCleanup === "function") return renderCleanup(el);   // cleanup.js
   if (v === "incoming" && typeof renderIncoming === "function") return renderIncoming(el);   // incoming.js
+  if (v === "settings" && typeof renderSettings === "function") return renderSettings(el);   // settings.js
+  if (v.startsWith("plugin:") && typeof renderPlugin === "function") return renderPlugin(el, v.slice(7));   // plugins.js
   if (!S.lib.albums.length && !["activity", "imports"].includes(v)) return noLibrary(el);
   if (v === "albums" || v === "recent") return renderAlbums(el, v === "recent");
   if (v === "album") return renderAlbum(el);
@@ -270,7 +274,7 @@ function renderActivity() {
   el.innerHTML = jobs.length ? jobs.map(j => `<div class="job"><div class="hd">${j.state === "running" ? '<span class="spin"></span>' : ""}
       <b>${esc(j.title)}</b>${j.ipod_name && ((S.status || {}).devices || []).length > 1 ? `<span class="dim small">${esc(j.ipod_name)}</span>` : ""}${j.tracks ? `<span class="dim small">${j.tracks} song${j.tracks > 1 ? "s" : ""}</span>` : ""}<span class="chip ${j.state === "failed" ? "red" : j.verdict === "PASS" ? "green" : j.verdict === "CHECK" || j.state === "waiting" ? "amber" : j.state === "cancelled" ? "" : "teal"}">${esc(j.verdict || j.state)}</span>
       <span class="dim small" style="margin-left:auto">${new Date(j.created * 1000).toLocaleTimeString()}</span>
-      ${["queued", "waiting"].includes(j.state) || (j.state === "running" && String(j.kind).startsWith("explicit_")) ? `<button class="rowbtn cancel" data-id="${j.id}" style="opacity:1">Cancel</button>` : ""}</div>
+      ${["queued", "waiting"].includes(j.state) || (j.state === "running" && String(j.kind).startsWith("explicit_")) || (j.state === "running" && String(j.kind).includes(".")) ? `<button class="rowbtn cancel" data-id="${j.id}" style="opacity:1">Cancel</button>` : ""}</div>
       ${j.error ? `<div class="note red">${esc(j.error)}</div>` : ""}${(j.log || []).length ? `<pre>${esc(j.log.join("\n"))}</pre>` : `<div class="dim small" style="padding:2px 2px 4px">Waiting its turn.</div>`}</div>`).join("")
     : `<div class="empty"><b>Nothing yet</b><span>Jobs you start appear here with their full log.</span></div>`;
   $$("pre", el).forEach(p => p.scrollTop = p.scrollHeight);
@@ -319,15 +323,35 @@ window.addEventListener("drop", async e => {
 }, true);
 window.addEventListener("keydown", e => { if (e.key === "Escape" && $("#drop").classList.contains("on")) dropOff(); });
 window.pomonaDropped = paths => handlePaths(paths, S.lastDropTarget);
-function handlePaths(paths, target) {
-  const mp3s = paths.filter(p => /\.mp3$/i.test(p)), dirs = paths.filter(p => !/\.[a-z0-9]{2,4}$/i.test(p));
-  if (target && mp3s.length === 1 && !dirs.length) return confirmReplace(target, mp3s[0]);
-  // songs (rather than folders): grouped by the folder they sit in, one check per folder, only those songs
-  const groups = new Map();
-  mp3s.forEach(p => { const i = Math.max(p.lastIndexOf("\\"), p.lastIndexOf("/")); const d = p.slice(0, i), f = p.slice(i + 1);
-    if (!groups.has(d)) groups.set(d, []); groups.get(d).push(f); });
-  groups.forEach((files, d) => startPreview(d, {files}));
-  dirs.forEach(d => startPreview(d));
+/* A drop (or Import, or paths handed over): the server says what each path is (a folder, a song, a zip), offers them
+   to the plugins, and queues one import per album folder (each album folder under a folder of albums too), one per
+   folder of dropped songs, and one unzip per zip (POST /api/drop, pomona/drops.py). One song dropped on a row is a
+   replace, confirmed here first. */
+async function handlePaths(paths, target, device) {
+  let r;
+  try { r = await api("drop", {paths, row: !!target, ...(device ? {device} : {})}); } catch (e) { return toast(e.message, "bad"); }
+  if (r.replace) return confirmReplace(target, r.replace);
+  dropSaid(r);
+}
+function dropSaid(r) {
+  const name = p => String(p || "").split(/[\\/]/).pop();
+  const imp = r.jobs.filter(j => j.kind !== "unzip"), unz = r.jobs.filter(j => j.kind === "unzip");
+  r.jobs.forEach(j => S.watching.add(j.id));
+  const said = [];
+  if (imp.length === 1) said.push(imp[0].kind === "send" ? `Importing ${imp[0].title.replace(/^Import /, "")}: comparing it with the iPod…` : `Checking ${imp[0].title.replace(/^Check /, "")}…`);
+  else if (imp.length) said.push(`${imp[0].kind === "send" ? "Importing" : "Checking"} ${plural(imp.length, "album")}…`);
+  if (unz.length) said.push(`Extracting ${unz.length === 1 ? name(unz[0].title.replace(/^Unzip /, "")) : plural(unz.length, "zip")}, then importing it…`);
+  if (said.length) toast(said.join(" "));
+  const byPlugin = new Map();
+  (r.claimed || []).forEach(c => { if (!byPlugin.has(c.plugin)) byPlugin.set(c.plugin, []); byPlugin.get(c.plugin).push(c); });
+  byPlugin.forEach((cs, pid) => {
+    const plans = cs.filter(c => c.proposal), waiting = plans.filter(c => c.proposal.state === "waiting").length;
+    plans.forEach(c => (c.proposal.jobs || []).forEach(j => S.watching.add(j.id)));
+    toast(waiting ? `${cs[0].plugin_name}: ${plural(waiting, "plan")} ready, waiting for your Go. Click to see.` : `${cs[0].plugin_name} is taking ${plural(cs.length, "item")}.`,
+      waiting ? "warn" : "ok", () => setView("plugin:" + pid));
+  });
+  if ((r.skipped || []).length) toast(`Skipped ${r.skipped.map(s => `${s.name} (${s.why})`).join("; ")}`, "bad");
+  poll();
 }
 
 /* ---------- preview, review, send ---------- */
@@ -346,8 +370,18 @@ async function finished(j) {
     return;
   }
   if (["explicit_setup", "explicit_remove_worker"].includes(full.kind) && typeof xsFinished === "function") return xsFinished(full);   // explicit.js
+  if (full.kind === "unzip") return unzipFinished(full);
   toast(`${full.title}: ${full.state === "failed" ? full.error : full.verdict}`, full.state === "failed" || full.verdict === "CHECK" ? "bad" : "ok");
   await loadLibrary();
+}
+/* An unzip ended: its imports are followed like a drop's (the review sheet opens for a check, a toast says how each went) */
+function unzipFinished(j) {
+  const zip = String(j.params.zip || "").split(/[\\/]/).pop();
+  if (j.state !== "done") return toast(`Couldn't extract ${zip}: ${(j.error || j.state).replace(/^\w+: /, "")}`, "bad");
+  const ids = (j.result || {}).jobs || [];
+  ids.forEach(id => S.watching.add(id));
+  toast(`${zip} is extracted: importing ${plural(ids.length, "album")}…`);
+  poll();
 }
 const sheetQueue = [];
 function openSheet(r) {
@@ -606,80 +640,7 @@ function renderUpdate(u) {
   } : null;
 }
 
-/* ---------- settings ---------- */
-const THEMES = [["midnight", "Midnight", "#102A43", "#E8A33D"], ["graphite", "Graphite", "#222226", "#0A84FF"], ["daylight", "Daylight", "#FFFFFF", "#FA2D48"],
-                ["aurora", "Aurora", "#1E1633", "#C084FC"], ["forest", "Forest", "#15241F", "#34D399"]];
-function updLine() {
-  const u = (S.status || {}).update; if (!u) return "";
-  const when = u.checked ? new Date(u.checked * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}) : "not yet";
-  const st = u.state === "error" ? `Last check failed: ${esc(u.error)}` : u.latest ? `${esc(u.latest)} found` : "You have the latest";
-  return `Pomona ${esc(u.current)}. ${st} (checked ${when}). Automatic: every ${u.channel === "staging" ? "5 minutes" : "4 hours"}.`;
-}
-function mainLine(st) {      // Settings: the default iPod (pomona/devices/main.py)
-  return st.main_device
-    ? `${esc(st.main_device_name || "iPod")}. Scripts and the command line use it when they name no iPod, and its sends file albums into the done folder. Each iPod keeps its own library; Forget it and the next iPod Pomona reads becomes the main one.`
-    : "None yet: the first iPod Pomona reads becomes its main iPod.";
-}
-async function openSettings() {
-  const cur = await api("settings");
-  const st = cur.settings, ru = cur.rules;
-  const sw = THEMES.map(([k, n, bg, ac]) => `<div class="sw ${st.theme === k ? "on" : ""}" data-k="${k}"><i style="background:linear-gradient(135deg,${bg} 0 62%,${ac} 62%)"></i>${n}</div>`).join("");
-  const tog = (k, label, help) => `<label class="set-row"><span>${label}<small>${help}</small></span><input type="checkbox" data-r="${k}" ${ru[k] ? "checked" : ""}></label>`;
-  modal(`<h3>Settings</h3>
-    <p>Theme</p><div class="themes">${sw}</div>
-    <div class="set-row"><span>Check the iPod for changes<small>Re-reads the library only when the iPod's database changed (songs deleted or played on the iPod).</small></span>
-      <select id="s-ar">${[[0, "Off"], [1, "Every minute"], [5, "Every 5 minutes"], [15, "Every 15 minutes"]].map(([v, l]) => `<option value="${v}" ${+st.auto_refresh_minutes === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
-    <div class="set-row"><span>Main iPod<small id="s-main-line">${mainLine(st)}</small></span>${S.shown && S.shown !== st.main_device && S.shown !== "TEST-IPOD" ? '<button id="s-make-main">Make the shown iPod main</button>' : ""}<button id="s-forget" ${st.main_device ? "" : "disabled"}>Forget</button></div>
-    <label class="set-row"><span>Use Wi-Fi when an iPod isn't plugged in<small>An iPod Pomona has read before, when it allows Wi-Fi sync (iTunes' "Sync with this iPod over Wi-Fi") and is on the same network as this PC. About six times slower than the cable, which is used whenever it's in.</small></span><input type="checkbox" id="s-wifi" ${st.wifi_sync ? "checked" : ""}></label>
-    <label class="set-row"><span>Import without review<small>Drops and Import go straight onto the iPod, unless something needs a look. Off: every import opens the review first.</small></span><input type="checkbox" id="s-imp" ${st.import_without_review !== false ? "checked" : ""}></label>
-    <label class="set-row"><span>Show play counts<small>A Plays column in albums and songs, and "Most played" sorting.</small></span><input type="checkbox" id="s-plays" ${st.show_plays ? "checked" : ""}></label>
-    ${tog("write_back", "Write cleaned tags back to my files", "After a verified send; the old tags are kept for an exact restore.")}
-    ${tog("catalog", "Check albums against Apple's catalogue", "Official titles, explicit flags, missing tracks.")}
-    ${tog("fetch_cover", "Use Apple's cover when an album has none", "Exact album matches only.")}
-    ${tog("lyrics", "Screen published lyrics for explicit words", "Counts only; lyrics are never stored or shown.")}
-    <label class="set-row"><span>Accept automation requests<small>Lets scripts and Claude on this PC send jobs as files in Pomona's automation folder. Each is checked like the window's own (this run's token, your music folders only) and shows in Activity.</small></span><input type="checkbox" id="s-auto" ${st.automation_inbox ? "checked" : ""}></label>
-    ${typeof explicitSettings === "object" ? explicitSettings.html(st) : ""}
-    ${typeof filingSettings === "object" ? filingSettings.html(st) : ""}
-    ${typeof deviceSettings === "object" ? deviceSettings.html(st) : ""}
-    <p>Updates</p>
-    <div class="set-row"><span>Release channel<small>Production gets full releases. Staging also gets test builds before they are released.</small></span>
-      <select id="s-ch">${[["production", "Production"], ["staging", "Staging (test builds)"]].map(([v, l]) => `<option value="${v}" ${(st.update_channel || "production") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
-    <div class="set-row"><span>Check for updates<small id="s-upd-line">${updLine()}</small></span>
-      <span class="row2" style="gap:8px;flex:0 0 auto"><select id="s-um">${[[0, "Automatic"], [5, "Every 5 minutes"], [60, "Every hour"], [240, "Every 4 hours"], [1440, "Once a day"]].map(([v, l]) => `<option value="${v}" ${+(st.update_minutes || 0) === v ? "selected" : ""}>${l}</option>`).join("")}</select>
-      <button id="s-chk">Check now</button></span></div>
-    <div class="btns"><button class="primary" id="s-done">Done</button></div>`, m => {
-    $("#s-ch", m).onchange = e => api("settings", {settings: {update_channel: e.target.value}});
-    $("#s-um", m).onchange = e => api("settings", {settings: {update_minutes: +e.target.value}});
-    $("#s-chk", m).onclick = async () => { await api("update", {action: "check"}); $("#s-upd-line", m).textContent = "Checking…";
-      setTimeout(() => { const l = $("#s-upd-line", m); if (l) l.innerHTML = updLine(); }, 4000); };
-    m.classList.add("wide");
-    $$(".sw", m).forEach(x => x.onclick = async () => { $$(".sw", m).forEach(y => y.classList.remove("on")); x.classList.add("on");
-      document.documentElement.dataset.theme = x.dataset.k; await api("settings", {settings: {theme: x.dataset.k}}); });
-    $("#s-ar", m).onchange = e => api("settings", {settings: {auto_refresh_minutes: +e.target.value}});
-    $("#s-wifi", m).onchange = e => api("settings", {settings: {wifi_sync: e.target.checked}});
-    const mk = $("#s-make-main", m);
-    if (mk) mk.onclick = async () => {     // the iPod shown in the window becomes the default one
-      const d = ((S.status || {}).devices || []).find(x => x.udid === S.shown) || {};
-      const r = await api("settings", {settings: {main_device: S.shown, main_device_name: d.name || "iPod"}});
-      $("#s-main-line", m).textContent = mainLine(r && r.settings ? r.settings : {}); mk.remove(); poll();
-    };
-    $("#s-forget", m).onclick = async e => {     // two clicks: the first asks, the second forgets
-      const b = e.currentTarget;
-      if (!b.classList.contains("armed")) { b.classList.add("armed", "danger"); b.textContent = "Forget it?"; return; }
-      const r = await api("settings", {settings: {main_device: "", main_device_name: ""}});
-      b.classList.remove("armed", "danger"); b.textContent = "Forget"; b.disabled = true;
-      $("#s-main-line", m).textContent = mainLine(r && r.settings ? r.settings : {});
-    };
-    $("#s-imp", m).onchange = e => { S.settings.import_without_review = e.target.checked; api("settings", {settings: {import_without_review: e.target.checked}}); };
-    $("#s-plays", m).onchange = async e => { S.settings.show_plays = e.target.checked; await api("settings", {settings: {show_plays: e.target.checked}}); syncSortOptions(); render(); };
-    $("#s-auto", m).onchange = e => api("settings", {settings: {automation_inbox: e.target.checked}});
-    $$("input[data-r]", m).forEach(x => x.onchange = () => api("settings", {rules: {[x.dataset.r]: x.checked}}));
-    if (typeof explicitSettings === "object") explicitSettings.bind(m);
-    if (typeof filingSettings === "object") filingSettings.bind(m);
-    if (typeof deviceSettings === "object") deviceSettings.bind(m);
-    $("#s-done", m).onclick = () => { m.classList.remove("wide"); closeModal(); };
-  });
-}
+/* ---------- settings: settings.js (the Settings view, its groups, openSettings) ---------- */
 
 /* ---------- modal, toast ---------- */
 function modal(html, bind) { const m = $("#modal"); m.innerHTML = html; $("#modal-wrap").classList.remove("hidden"); icons(m); bind && bind(m); }
@@ -696,9 +657,9 @@ $("#q").oninput = e => { S.q = e.target.value.trim(); clearTimeout(window._qt); 
 $("#sort").onchange = e => { S.sort = e.target.value; render(); api("settings", {settings: {album_sort: S.sort}}).catch(() => {}); };
 $("#btn-add").onclick = e => { e.stopPropagation(); $("#imp-menu").classList.toggle("hidden"); };
 document.addEventListener("click", () => $("#imp-menu").classList.add("hidden"));
-$("#imp-folder").onclick = async () => { $("#imp-menu").classList.add("hidden"); const p = await pick("folder"); if (p) startPreview(p); };
+$("#imp-folder").onclick = async () => { $("#imp-menu").classList.add("hidden"); const p = await pick("folder"); if (p) handlePaths([p]); };   // a folder of albums imports each
 $("#imp-files").onclick = async () => { $("#imp-menu").classList.add("hidden"); const ps = await pick("files"); if (ps && ps.length) handlePaths(ps); };
-$("#btn-settings").onclick = openSettings;
+$("#btn-settings").onclick = () => openSettings();   // settings.js
 $("#btn-refresh").onclick = async () => { if (!canSend()) return toast(S.status?.itunes_running ? "Quit iTunes first." : "Plug in the iPod first.", "bad");
   const j = await api("refresh", {}); S.watching.add(j.id); toast("Reading the iPod's library…"); poll(); };
 document.addEventListener("keydown", e => { if (e.key === "Escape") { closeModal(); closeSheet(); } if (e.key === "/" && document.activeElement.tagName !== "INPUT") { e.preventDefault(); $("#q").focus(); } });

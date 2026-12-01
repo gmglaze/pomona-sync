@@ -12,6 +12,7 @@ from ...core import albumcheck, tagclean, tagwriteback
 from ...core.atcsync import SyncError
 from ...core.models import CleanReport, JSONObject
 from ...core.trackfiles import TrackFiles
+from .. import album
 from ..model import Job
 
 if TYPE_CHECKING:
@@ -94,7 +95,9 @@ def _folder(job: Job, src: Path, work: Path, rules: JSONObject, totals: dict[str
         if work.exists():
             shutil.rmtree(work)
         files = TrackFiles()  # each song read once, for the checks, the cleaner and the write-back
-        opts, _ = albumcheck.decide(src, rules, cache_dir=config.CACHE, log=_quiet, store=files)
+        opts, _ = albumcheck.decide(
+            src, rules, cache_dir=config.CACHE, log=_quiet, store=files, policy=album.policy_lookup(src)
+        )
         rep = tagclean.clean_album(src, work, opts, files)
         entry["album"], entry["album_artist"] = rep["album"], rep["album_artist"]
         entry["songs"] = len(rep["tracks"])

@@ -47,8 +47,10 @@ def test_the_tables_hold_the_routes_the_window_uses():
         "/api/explicit_setup",
         "/api/incoming",  # the New view (1.6.0)
         "/api/rules",  # what each iPod keeps (1.6.0)
+        "/api/plugins",  # the plugins, their settings and their plans
     }
     assert {"show", "rules", "keep"} <= set(server.POST_ROUTES)
+    assert {"drop", "plugin_go", "plugin_skip", "plugin_look"} <= set(server.POST_ROUTES)
     assert set(server.PROGRAMS_ONLY) == {"open"}
 
 

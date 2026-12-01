@@ -29,6 +29,7 @@ LOCAL_KINDS = frozenset(
         "explicit_setup",
         "explicit_remove_worker",
         "keep",
+        "unzip",
     }
 )
 # Local kinds that can run for minutes (the explicit-content pipeline's audio work, and setting its worker up or
@@ -39,6 +40,15 @@ SLOW_LOCAL_KINDS = frozenset(
     {"explicit_scan", "explicit_clean", "explicit_mark", "explicit_setup", "explicit_remove_worker"}
 )
 KEEP_FINISHED = 200  # finished jobs kept in memory (their reports stay on disk)
+
+
+def plugin_kinds() -> frozenset[str]:
+    """The plugins' own local kinds of job, "<plugin id>.<name>" (pomona/plugins): run one at a time on the plugins'
+    own thread, cancellable while they run, like the slow local kinds."""
+    from ..plugins import registry
+
+    return frozenset(f"{p.id}.{k.name}" for p in registry.REGISTRY.plugins() for k in p.jobs)
+
 
 PENDING = ("queued", "waiting")
 ACTIVE = ("queued", "waiting", "running")

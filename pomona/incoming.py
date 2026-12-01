@@ -7,7 +7,12 @@ album artist) and its files' sizes and times, and kept while the folder's own ti
 same. The New view lists the newest arrivals first (asked for 30 Nov 2026): by when the folder was added, which is its
 creation time where the system keeps one (Windows, macOS), not when its songs were last changed (tagging changes
 those). Whether an iPod has it is a quick match of album and album artist (catalog.album_key) against that iPod's
-library as last read: enough to list and to choose what to send; the send itself decides what changes."""
+library as last read: enough to list and to choose what to send; the send itself decides what changes.
+
+Zips of albums waiting in the incoming folder are listed too (zips_waiting): a zip is how an album often arrives, and
+the incoming folder is where a dropped zip is extracted anyway, so listing it there saves a drop. Only a zip whose
+directory shows an mp3 album (pomona/zips.py, read from its directory alone and kept until it changes) and that has
+no folder of its name beside it yet (extracted already) is listed; Send extracts it beside itself and sends it."""
 
 from __future__ import annotations
 
@@ -141,7 +146,8 @@ def on_ipod(a: Album, keys: set[tuple[str, str]]) -> bool:
 
 def waiting(root: Path, snapshot: Mapping[str, Any] | None) -> dict[str, Any]:
     """The New view: the album folders directly in root, the most recently added first, each with on_ipod (the main
-    iPod has an album of that name and album artist already), and how many loose songs sit in root itself."""
+    iPod has an album of that name and album artist already), how many loose songs sit in root itself, and the zips
+    of albums not extracted yet."""
     keys = library_keys(snapshot)
     albums = [a for a in (summary(f) for f in album_folders(root)) if a is not None]
     albums.sort(key=lambda a: (a.added, a.name.lower()), reverse=True)
@@ -149,7 +155,38 @@ def waiting(root: Path, snapshot: Mapping[str, Any] | None) -> dict[str, Any]:
         "folder": str(root),
         "albums": [{**a.view(), "on_ipod": on_ipod(a, keys)} for a in albums],
         "loose": loose_songs(root),
+        "zips": zips_waiting(root),
     }
+
+
+def zips_waiting(root: Path) -> list[dict[str, Any]]:
+    """The zips directly in root that hold an mp3 album and have no folder of their name beside them, newest first."""
+    from . import zips
+
+    out = []
+    try:
+        with os.scandir(root) as it:
+            found = [e for e in it if e.is_file() and e.name.lower().endswith(".zip") and not e.name.startswith(".")]
+    except OSError:
+        return []
+    for e in found:
+        if (root / zips.folder_name(e.name)).exists():
+            continue
+        lk = zips.look_cached(e.path)
+        if not lk.ok:
+            continue
+        st = e.stat()
+        out.append(
+            {
+                "path": e.path,
+                "name": e.name,
+                "size": st.st_size,
+                "added": added_time(st),
+                "songs": lk.songs,
+                "albums": len(lk.albums),
+            }
+        )
+    return sorted(out, key=lambda z: (z["added"], z["name"].lower()), reverse=True)
 
 
 def missing(roots: Iterable[Path], snapshot: Mapping[str, Any] | None) -> list[Album]:

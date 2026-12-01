@@ -18,6 +18,7 @@ from . import (
     renumber,
     replace,
     send,
+    unzip,
     wifi,
 )
 
@@ -44,4 +45,5 @@ LOCAL: dict[str, Callable[[Manager, Job], dict[str, object]]] = {  # kind -> fun
     "explicit_setup": explicit_setup.run,
     "keep": keep.run,
     "preview": preview.run,
+    "unzip": unzip.run,
 }

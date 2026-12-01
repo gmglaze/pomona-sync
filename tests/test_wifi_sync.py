@@ -213,8 +213,8 @@ def test_the_light_check_runs_every_few_minutes_while_connected(on_wifi, monkeyp
 
 # ---- the window -------------------------------------------------------------------------------------------------
 def test_the_window_says_how_the_ipod_is_connected_and_settings_offer_the_switch(api):
-    js = api[2]("/static/app.js")[2]
-    assert "Connected over Wi-Fi" in js and 'id="s-wifi"' in js and "wifi_sync: e.target.checked" in js
+    js, settings = api[2]("/static/app.js")[2], api[2]("/static/settings.js")[2]
+    assert "Connected over Wi-Fi" in js and 'id="s-wifi"' in settings and "wifi_sync: e.target.checked" in settings
 
 
 # ---- short answers (seen 30 Nov 2026 over Wi-Fi on iOS 12: a 4 MB database file read back as 3.3 MB) -------------

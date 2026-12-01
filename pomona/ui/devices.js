@@ -70,17 +70,17 @@ function pickOpen(open) {
   window.addEventListener("resize", () => { if (PICK.open) pickOpen(false); });
 })();
 
-/* Settings' iPods section: what each iPod keeps (pomona/devices/rules.py). Folders whose albums an iPod should hold;
+/* Settings, iPods (settings.js draws it in that group): what each iPod keeps (pomona/devices/rules.py). Folders whose albums an iPod should hold;
    when it connects (or on Check now), the albums it doesn't have yet are sent to it. Nothing is ever removed. */
 const deviceSettings = {
   html() {
-    return `<details class="xp-set dv-set"><summary>iPods<small>what each keeps</small></summary><div id="dv-rules" class="dim small">Loading…</div></details>`;
+    return `<h3 class="set-h">What each iPod keeps</h3><div id="dv-rules" class="dv-set dim small">Loading…</div>`;
   },
   async bind(m) {
     const el = $("#dv-rules", m);
     let all;
     try { all = await api("rules"); } catch (e) { el.textContent = e.message; return; }
-    el.className = "";
+    el.className = "dv-set";
     const draw = () => {
       const ids = Object.keys(all);
       el.innerHTML = ids.length ? ids.map(u => { const r = all[u];

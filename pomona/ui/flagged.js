@@ -73,7 +73,7 @@ document.addEventListener("click", async e => {
   if (!b || !box) return;
   e.preventDefault();
   const key = box.dataset.fx, w = FX.what.get(key), got = FX.got.get(key), act = b.dataset.fxAct;
-  if (act === "settings") return openSettings();
+  if (act === "settings") return openSettings("explicit");
   if (act === "queue") {
     const close = $("#sh-x"); if (close && box.closest("#sheet")) close.click();   // the sheet's own Close stops its timer
     CL.tool = "explicit"; XP.data = null; return setView("cleanup");

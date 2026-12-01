@@ -9,6 +9,7 @@ import shutil
 import threading
 import time
 import traceback
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -49,6 +50,9 @@ class Manager:
         self._qlock = threading.Lock()
         self.previews = ThreadPoolExecutor(2, thread_name_prefix="preview")
         self.slow = ThreadPoolExecutor(1, thread_name_prefix="explicit")  # jobs.SLOW_LOCAL_KINDS, one at a time
+        self.plugin_pool = ThreadPoolExecutor(1, thread_name_prefix="plugin")  # the plugins' own jobs, one at a time
+        self.plugins: Any = None  # the plugins' runtime (pomona/plugins/runtime.py), which runs their jobs
+        self.watchers: list[Callable[[], object]] = []  # called at the end of every look by the watcher (plugins)
         udid = store.FAKE if fake_device else main_device.main()[0]
         if udid and not fake_device:
             store.migrate(udid)  # the folders before 1.5.0 held the main iPod's library: they move into its own
@@ -167,7 +171,8 @@ class Manager:
 
     def cancel(self, job_id: int) -> bool:
         j = self.get_job(job_id)
-        if j and j.state == "running" and j.kind in jobs.SLOW_LOCAL_KINDS and not j.cancelled:
+        stoppable = j is not None and (j.kind in jobs.SLOW_LOCAL_KINDS or j.kind in jobs.plugin_kinds())
+        if j and j.state == "running" and stoppable and not j.cancelled:
             j.cancelled = True  # the job stops its worker and ends after the track it is on
             j.say("cancelling")
             return True
@@ -238,7 +243,8 @@ class Manager:
 
     # ---- queue -------------------------------------------------------------------------------------------
     def submit(self, job: Job) -> Job:
-        if job.kind not in (jobs.DEVICE_KINDS if job.device else jobs.LOCAL_KINDS):
+        plugin = not job.device and job.kind in jobs.plugin_kinds()
+        if job.kind not in (jobs.DEVICE_KINDS if job.device else jobs.LOCAL_KINDS) and not plugin:
             raise ValueError(f"unknown {'device' if job.device else 'local'} job kind: {job.kind!r}")
         self._register(job)
         if job.device:
@@ -246,13 +252,15 @@ class Manager:
                 self._pending.append(job)
                 self._cv.notify()
             self._save_queue()
+        elif plugin:
+            self.plugin_pool.submit(self._run, job)
         else:
             (self.slow if job.kind in jobs.SLOW_LOCAL_KINDS else self.previews).submit(self._run, job)
         return job
 
     def run_now(self, job: Job) -> Job:
         """For the command line: run in this thread."""
-        if job.kind not in jobs.DEVICE_KINDS | jobs.LOCAL_KINDS:
+        if job.kind not in jobs.DEVICE_KINDS | jobs.LOCAL_KINDS | jobs.plugin_kinds():
             raise ValueError(f"unknown job kind: {job.kind!r}")
         self._register(job)
         self._run(job)
@@ -366,6 +374,8 @@ class Manager:
             return lambda: pipeline.run(self, job, kinds.DEVICE[job.kind])
         if job.kind in kinds.LOCAL:
             return lambda: kinds.LOCAL[job.kind](self, job)
+        if job.kind in jobs.plugin_kinds() and self.plugins is not None:
+            return lambda: self.plugins.run_job(job)
         raise ValueError(f"unknown job kind: {job.kind!r}")
 
     def _clean_up(self, job: Job) -> None:
@@ -509,6 +519,7 @@ class Manager:
             state: dict[str, Any] = {"was": set(), "last_check": {}}
             while True:
                 self.watch_step(state, auto_refresh)
+                self._tell_watchers()  # even while a job holds the iPods: the plugins' folders are not the iPod's
                 time.sleep(every)
 
         threading.Thread(target=loop, daemon=True, name="watch").start()
@@ -568,3 +579,12 @@ class Manager:
                 state["last_check"][udid] = time.time()
                 self.light_check(udid)
         state["was"], state["usb"] = now_on, usb
+
+    def _tell_watchers(self) -> None:
+        """The plugins' looks at their folders (each decides whether its turn has come). Nothing they do can stop
+        the watcher."""
+        for w in list(self.watchers):
+            try:
+                w()
+            except Exception:  # broad on purpose: a watcher's mistake must not stop the iPods being watched
+                log.exception("a watcher failed (the watcher carries on)")

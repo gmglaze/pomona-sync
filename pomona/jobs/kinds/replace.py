@@ -9,7 +9,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from ... import config, jobs, syncplan
+from ... import config, jobs, plugins, syncplan
 from ...core import albumcheck, plan, tagclean
 from ...core.atcsync import SyncError
 from ...core.models import CleanReport, FolderTrack, IpodRow, JSONObject
@@ -83,6 +83,7 @@ class Replace(DeviceJob):
             cache_dir=config.CACHE,
             log=self.job.say,
             store=self.files,
+            policy=lambda _aa: plugins.album_policy(self.new.parent, old["album_artist"]),  # the album it goes into
         )
         opts.update({"album": old["album"], "album_artist": old["album_artist"], "track_override": old["track"]})
         if not opts.get("genre"):  # fall back to the album's own genre on the iPod

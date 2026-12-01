@@ -23,6 +23,12 @@ Rules (preferences, 26 Nov 2026):
 - EXPLICIT / CLEAN stays at the end of the title; tracks listed in defaults["explicit"] get EXPLICIT at the
   end of the title AND the filename
 - a missing cover can be supplied (defaults["cover_jpeg"], Apple's 600x600 cover)
+
+An album a plugin owns may come with its own album policy (core/albumpolicy.py), in the options: keep_titles (no
+official title, contraction fix or featured-artist credit), keep_track_numbers (TRCK as the file has it), keep_frames
+(frames kept beyond the allowlist, such as TIT3 or the iTunes COMM:iTunNORM) and marker_style "bracket" (" (Explicit)"
+ending the title in place of " EXPLICIT"); rename_marked off leaves file names alone. Without those keys every rule
+above applies as written.
 """
 
 import collections
@@ -34,6 +40,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict
 
+from .albumpolicy import frame_kept, marker_text
 from .models import CleanedFile, CleanOptions, CleanReport, TagPlan
 from .trackfiles import TrackFiles
 
@@ -69,8 +76,12 @@ def allowed_frames(optional: Iterable[str] | None = DEFAULT_OPTIONAL) -> set[str
     return keep
 
 
-def frame_allowed(key: str, keep: set[str]) -> bool:
+def frame_allowed(key: str, keep: set[str], extra: tuple[str, ...] | list[str] = ()) -> bool:
+    """Whether a frame stays: its id is in keep (a TXXX only by the names in KEEP_TXXX), or an album policy's
+    keep_frames names it (extra)."""
     fid = key.split(":")[0][:4]
+    if extra and frame_kept(key, extra):
+        return True
     if fid == "TXXX":
         return key.split(":", 1)[1].upper() in KEEP_TXXX if ":" in key else False
     return fid in keep
@@ -381,7 +392,7 @@ def _clean_track(
     before = _frames_shown(t)
     changes = _filled_note(getattr(t, "_pomona_filled", []))
     allowed = allowed_frames(opts.get("keep_optional", DEFAULT_OPTIONAL))
-    changes += _drop_unlisted(t, allowed)
+    changes += _drop_unlisted(t, allowed, opts.get("keep_frames") or ())
     changes += _set_album_values(t, p)
     changes += _set_year(t, p["year"])
     trk, n = _track_number(t, f.name, opts, len(p["files"]))
@@ -389,7 +400,7 @@ def _clean_track(
     changes += _set_advisory(t, marker)
     changes += _set_title(t, old_title, new_title)
     changes += _set_artist(t, new_title, p["album_artist"], opts)
-    changes += _set_track(t, trk, str(n).zfill(p["width"]))
+    changes += _set_track(t, trk, trk if opts.get("keep_track_numbers") and trk else str(n).zfill(p["width"]))
     changes += _drop_unshared_sort(t, p)
     changes += _set_cover(t, opts, album_cover)
     _save_v23(t, copy, allowed)
@@ -427,11 +438,12 @@ def _filled_note(filled: list[str]) -> list[str]:
     return [("no tag in file; " if "no tag" in filled else "") + "from the filename: " + ", ".join(named)]
 
 
-def _drop_unlisted(t: ID3, allowed: set[str]) -> list[str]:
-    """Remove every frame the allowlist doesn't keep; hidden and binary frames are named without their content."""
+def _drop_unlisted(t: ID3, allowed: set[str], extra: tuple[str, ...] | list[str] = ()) -> list[str]:
+    """Remove every frame the allowlist doesn't keep (nor an album policy's keep_frames, extra); hidden and binary
+    frames are named without their content."""
     changes: list[str] = []
     for k in list(t.keys()):
-        if frame_allowed(k, allowed):
+        if frame_allowed(k, allowed, extra):
             continue
         fid = k.split(":")[0]
         label = k if fid in ("TXXX", "COMM", "PRIV", "GEOB", "WXXX") and ":" in k else fid
@@ -484,19 +496,24 @@ def _new_title(
     t: ID3, n: int, marker: str | None, album_artist: str | None, opts: CleanOptions
 ) -> tuple[str | None, str | None]:
     """(the title now, the title it gets): the official title if one is given, the guest credit, then the
-    EXPLICIT / CLEAN marker at the end."""
+    EXPLICIT / CLEAN marker at the end. An album policy's keep_titles keeps the title as it is but for the marker;
+    its marker_style "bracket" ends the title " (Explicit)" (a bare " EXPLICIT" becomes that)."""
     old_title = _txt(t, "TIT2")
+    bracket = opts.get("marker_style") == "bracket"
     mk = re.search(r"\s+(EXPLICIT|CLEAN)\s*$", old_title or "")
     base_title = (old_title or "")[: mk.start()] if mk else old_title  # a match means a title
-    titles = opts.get("titles", {})
-    base_title = titles.get(n) or titles.get(str(n)) or fix_contractions(base_title)
-    new_title = (
-        feat_title(base_title, _txt(t, "TPE1"), album_artist, tuple(opts.get("feat_separators", [";"])))
-        if opts.get("feat_in_title", True)
-        else base_title
-    )
+    if opts.get("keep_titles"):
+        new_title = base_title
+    else:
+        titles = opts.get("titles", {})
+        base_title = titles.get(n) or titles.get(str(n)) or fix_contractions(base_title)
+        new_title = (
+            feat_title(base_title, _txt(t, "TPE1"), album_artist, tuple(opts.get("feat_separators", [";"])))
+            if opts.get("feat_in_title", True)
+            else base_title
+        )
     if marker and not title_marker(new_title):
-        new_title = f"{new_title} {marker}"
+        new_title = f"{new_title} {marker_text(marker, 'bracket' if bracket else 'word')}"
     return old_title, new_title
 
 

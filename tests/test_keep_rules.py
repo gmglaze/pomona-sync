@@ -272,7 +272,7 @@ def test_the_settings_have_an_ipods_section(api):
     js = req("/static/devices.js")[2]
     assert "const deviceSettings" in js and 'api("rules", {device: u, keep, auto})' in js
     assert 'api("keep", {device: u})' in js and 'pick("folder")' in js and "Send when it connects" in js
-    assert "deviceSettings.html(st)" in req("/static/app.js")[2]
+    assert "deviceSettings.html(st)" in req("/static/settings.js")[2]  # in Settings, iPods
 
 
 def test_scripts_can_ask_for_a_keep_check():

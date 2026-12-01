@@ -12,6 +12,10 @@ Explicit policy (streaming badges alone are not proof):
   -> flagged for the explicit detector, not tagged
 - published lyrics carry strong words that Apple doesn't flag -> flagged for the explicit detector
 A title or filename already carrying EXPLICIT or CLEAN keeps it.
+
+An album with its own album policy (core/albumpolicy.py: a plugin's albums) may skip the catalogue and the lyrics
+screen; the policy's other choices (titles, track numbers, frames kept, how explicit songs are marked) go to the
+cleaner in its options. decide() asks for the policy (policy, by the album artist) once it has read the folder.
 """
 
 import logging
@@ -22,6 +26,7 @@ from pathlib import Path
 from typing import cast
 
 from . import catalog, lyricscheck, tagclean
+from .albumpolicy import GENERAL, AlbumPolicy
 from .models import (
     AlbumChecks,
     CatalogCollection,
@@ -38,6 +43,8 @@ from .models import (
 from .trackfiles import TrackFiles
 
 logger = logging.getLogger(__name__)  # not "log": the functions here take log, the job's progress lines
+
+PolicyLookup = Callable[[str | None], AlbumPolicy]  # the album artist -> the album's policy
 
 
 def local_tracks(folder: Path, store: TrackFiles | None = None) -> list[LocalTrack]:
@@ -74,14 +81,19 @@ def decide(
     cache_dir: Path | None = None,
     log: Log = print,
     store: TrackFiles | None = None,
+    policy: PolicyLookup | None = None,
 ) -> tuple[CleanOptions, AlbumChecks]:
     """The album's cleaner options and findings: 1. Apple's catalogue (titles, explicit flags, a missing cover),
     2. the lyrics screen, 3. the genre. Returns (options for tagclean.clean_album, summary for the report).
-    store: the job's files, which the cleaner then takes from memory (a store of its own if not given)."""
+    store: the job's files, which the cleaner then takes from memory (a store of its own if not given).
+    policy: the album's policy, asked by its album artist (None: Pomona's general rules)."""
     src = Path(src)
     cache_dir = Path(cache_dir or src / "_cache")
     store = store or TrackFiles()
     p0 = tagclean.plan_album(src, store=store)
+    pol = policy(p0["album_artist"]) if policy else GENERAL
+    if not pol.general:
+        log(pol.describe())
     local = local_tracks(src, store)
     kp, cr, lr = rules.get("kpop", {}), rules.get("catalog", {}), rules.get("lyrics_check", {})
     f: AlbumChecks = {"catalog": None, "titles": {}, "explicit": [], "flags": [], "notes": [], "lyrics": {}}
@@ -93,7 +105,7 @@ def decide(
     per_track = not p0["album"] or (p0["album_artist"] or "").lower() in {
         x.lower() for x in cr.get("per_track_album_artists", ["Various Artists"])
     }
-    cat, lookups = _ask_catalogue(p0, local, cr, per_track, cache_dir, log)
+    cat, lookups = _ask_catalogue(p0, local, cr, per_track, cache_dir, log) if pol.catalog else (None, None)
     f["catalog"] = cat
     if cat and cat["ok"]:
         korean = _log_catalogue_match(cat, p0, local, lookups or [], per_track, f, log) or korean
@@ -104,7 +116,7 @@ def decide(
         _note_catalogue(cat, len(local), f)
 
     # 2. lyrics-first screen
-    if lr.get("enabled", True):
+    if lr.get("enabled", True) and pol.lyrics:
         _lyrics_screen(local, p0, cat, per_track, cache_dir, f, log)
     _log_explicit(f, log)
 
@@ -118,7 +130,9 @@ def decide(
         "notes": f["notes"],
         "lyrics": f["lyrics"],
     }
-    return _cleaner_options(rules, p0, f, genre, per_track), summary
+    if not pol.general:
+        summary["policy"] = pol.owner
+    return _cleaner_options(rules, p0, f, genre, per_track, pol), summary
 
 
 REMIX = re.compile(r"\b(remix|rmx|edit|flip|bootleg|mashup|vip mix|extended mix|club mix|dub)\b", re.I)
@@ -420,9 +434,9 @@ def _genre_missing(
 
 
 def _cleaner_options(
-    rules: JSONObject, p0: TagPlan, f: AlbumChecks, genre: str | None, per_track: bool
+    rules: JSONObject, p0: TagPlan, f: AlbumChecks, genre: str | None, per_track: bool, pol: AlbumPolicy = GENERAL
 ) -> CleanOptions:
-    """The options tagclean.clean_album takes, from the rules and the findings."""
+    """The options tagclean.clean_album takes, from the rules, the findings and the album's policy."""
     opts: CleanOptions = {
         "feat_in_title": rules.get("feat_in_title", True),
         "feat_separators": rules.get("feat_separators", [";"]),
@@ -433,9 +447,17 @@ def _cleaner_options(
     if genre:
         opts["genre"] = genre
     skip = rules.get("explicit_filename", {}).get("skip_album_artist_prefixes", [])
-    opts["rename_marked"] = not any((p0["album_artist"] or "").startswith(x) for x in skip)
+    opts["rename_marked"] = pol.rename_marked and not any((p0["album_artist"] or "").startswith(x) for x in skip)
     if f.get("cover_jpeg"):
         opts["cover_jpeg"] = f["cover_jpeg"]
     opts["keep_optional"] = (rules.get("tag_policy") or {}).get("keep_when_present", list(tagclean.DEFAULT_OPTIONAL))
     opts["share_cover"] = not per_track  # download batches: every track keeps its own art
+    if pol.keep_titles:
+        opts["keep_titles"] = True
+    if pol.keep_track_numbers:
+        opts["keep_track_numbers"] = True
+    if pol.keep_frames:
+        opts["keep_frames"] = list(pol.keep_frames)
+    if pol.marker != "word":
+        opts["marker_style"] = pol.marker
     return opts

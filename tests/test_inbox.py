@@ -72,7 +72,7 @@ def test_the_switch_takes_only_true_or_false():
 
 
 def test_the_settings_panel_has_the_switch():
-    js = (Path(server.UI) / "app.js").read_text(encoding="utf-8")
+    js = (Path(server.UI) / "settings.js").read_text(encoding="utf-8")  # Settings, Automation
     assert 'id="s-auto"' in js and "automation_inbox: e.target.checked" in js
 
 
