@@ -64,28 +64,37 @@ def test_a_locked_file_is_retried(tmp_path, monkeypatch):
     assert f.read_bytes() == b"new" and len(calls) == 3
 
 
-def test_two_threads_writing_one_file_at_once_never_collide(tmp_path):
+def test_two_threads_writing_one_file_at_once_never_collide(tmp_path, monkeypatch):
     """1 Dec 2026, seen in CI on Windows: two job managers in one process saved queue.json at once through the same
-    temporary name, and the second found it gone. Each thread now writes through its own."""
+    temporary name, and the second found it gone. Each thread now writes through its own. Made deterministic: one
+    write waits just before its swap while another one runs from start to end."""
     import threading
 
     (tmp_path / "w").mkdir()
-    f, errors, go = tmp_path / "w" / "queue.json", [], threading.Barrier(4)
+    f, errors = tmp_path / "w" / "queue.json", []
+    real, waiting, other_done = fsutil.replace, threading.Event(), threading.Event()
 
-    def write(n):
-        go.wait()
-        for i in range(150):
-            try:
-                fsutil.atomic_write_json(f, {"writer": n, "i": i})
-            except OSError as e:
-                errors.append(e)
+    def replace(src, dst, *a, **k):
+        if threading.current_thread().name == "first":
+            waiting.set()
+            assert other_done.wait(5)
+        real(src, dst, *a, **k)
 
-    threads = [threading.Thread(target=write, args=(n,)) for n in range(4)]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join()
-    assert errors == [] and json.loads(f.read_text())["i"] == 149
+    monkeypatch.setattr(fsutil, "replace", replace)
+
+    def first():
+        try:
+            fsutil.atomic_write_json(f, {"by": "first"})
+        except OSError as e:
+            errors.append(e)
+
+    t = threading.Thread(target=first, name="first")
+    t.start()
+    assert waiting.wait(5)
+    fsutil.atomic_write_json(f, {"by": "second"})  # all of it, while the first waits with its temporary file written
+    other_done.set()
+    t.join(5)
+    assert errors == [] and json.loads(f.read_text()) == {"by": "first"}
     assert [x.name for x in f.parent.iterdir()] == ["queue.json"]  # no temporary file left behind
 
 
