@@ -4,9 +4,15 @@ its jobs and answers the window.
 Plan, then Go (the owner's decision, 1 Dec 2026): a plugin never acts on what it finds on its own. It proposes a plan
 (a Proposal: every file it will extract, copy, rename, tag, archive and send, with where to), which waits in the
 window for Go (or Skip). Only with its hands-off setting on does a plan it found go straight through. A drop of its
-files makes a plan too, which waits for Go unless the plugin's drop setting says a drop goes straight through.
+files makes a plan too, which waits for Go unless the plugin's drop setting says a drop goes straight through. A plan
+marked owner_only (bulk work) waits for the owner's Go whatever those settings say.
 
-  Host         a hook's view of the app: the plugin's checked settings, its state folder, folder watches, the main iPod
+Slow work (a full check of a big download before its plan is made) doesn't belong in watch, which runs in the
+watcher's look: the plugin hands it to Host.submit, which runs it on the runtime's own thread, one piece at a time,
+and keeps the plan it hands back as if watch had returned it.
+
+  Host         a hook's view of the app: the plugin's checked settings, its state folder, folder watches, the main iPod,
+               and submit (slow work on the runtime's own thread, handing back a plan)
   JobContext   a plugin job's view: its log, whether it was cancelled, its proposal, and send (the album to an iPod)
   Runtime      claim (drops), tick (the watcher's looks), propose / go / skip, run_job, and the views for the API
 
@@ -20,6 +26,7 @@ import functools
 import json
 import logging
 import os
+import queue
 import re
 import secrets
 import threading
@@ -32,7 +39,7 @@ from typing import TYPE_CHECKING, Any
 from .. import config, jobs
 from ..core import fsutil
 from . import external, registry
-from .base import ACTIONS, MAX_TEXT, Drop, DropItem, JobKind, Plugin, Proposal, Status, Step
+from .base import ACTIONS, MAX_PENDING, MAX_STEPS, MAX_TEXT, Drop, DropItem, JobKind, Plugin, Proposal, Status, Step
 
 if TYPE_CHECKING:
     from ..jobs.manager import Manager
@@ -41,10 +48,12 @@ log = logging.getLogger(__name__)
 
 KEEP = 100  # finished proposals kept per plugin
 PROPOSAL_ID = re.compile(r"p_[0-9]{8}_[0-9]{6}_[0-9a-f]{6}")
-MAX_STEPS = 200
 WAITING, APPROVED, SKIPPED, DONE, FAILED, STOPPED = "waiting", "approved", "skipped", "done", "failed", "stopped"
 CAN_GO = (WAITING, FAILED, STOPPED)
 VERIFY_EVERY = 60.0  # seconds between checks that a folder plugin's files are still the ones trusted
+
+
+Later = Callable[[], "Proposal | list[Proposal] | None"]  # slow work for Host.submit: the plan (or plans) it found
 
 
 class Cancelled(Exception):
@@ -162,6 +171,22 @@ class Host:
     def known(self, key: str) -> bool:
         """Whether a proposal about this key exists already (in any state): found again, it isn't proposed again."""
         return self.runtime.store(self.plugin.id).by_key(key) is not None
+
+    def submit(self, fn: Later, key: str) -> bool:
+        """Slow work (a full check of a big download, a read of every file of a folder) off the watcher's look: fn
+        runs on the runtime's own thread, one piece at a time across the plugins, and the plan (or plans) it returns
+        is kept as one its watch found (going straight through when the plugin is hands-off, unless it is
+        owner_only); None for nothing to propose. key names the work (the same as the plan's key, as a rule):
+        work already waiting or running under that key, or about a key already proposed, is not submitted again.
+        False when it wasn't submitted. ValueError past MAX_PENDING pieces waiting for this plugin. A failure in fn
+        is the plugin's problem, shown in the window, as a hook's is; fn is not run if the plugin was switched off
+        meanwhile."""
+        return self.runtime.submit(self.plugin, fn, key)
+
+    @property
+    def pending(self) -> list[str]:
+        """The keys of its submitted work still waiting or running."""
+        return self.runtime.pending(self.plugin.id)
 
 
 class JobContext:
@@ -294,6 +319,8 @@ def _check_proposal(p: Proposal, plugin: Plugin) -> None:
             raise ValueError(f"plugin {plugin.id}: a proposal's {what} must be text")
     if not isinstance(p.summary, str) or len(p.summary) > MAX_TEXT:
         raise ValueError(f"plugin {plugin.id}: a proposal's summary must be text")
+    if not isinstance(p.owner_only, bool):
+        raise ValueError(f"plugin {plugin.id}: a proposal's owner_only must be true or false")
     if not p.steps or len(p.steps) > MAX_STEPS:
         raise ValueError(f"plugin {plugin.id}: a proposal needs its plan: 1 to {MAX_STEPS} steps")
     for s in p.steps:
@@ -315,6 +342,10 @@ class Runtime:
         self._problems: dict[str, str] = {}  # plugin id -> its last hook's failure, shown in the window
         self._lock = threading.RLock()
         self._tick_lock = threading.Lock()
+        self._later: queue.Queue[tuple[str, str, Later]] = queue.Queue()
+        self._pending: dict[str, list[str]] = {}  # plugin id -> keys of its submitted work, in order
+        self._later_idle = threading.Condition(self._lock)
+        self._later_thread: threading.Thread | None = None
         manager.plugins = self
         manager.watchers.append(self.tick)
 
@@ -368,7 +399,7 @@ class Runtime:
                     got_prop = self._hook(p, "claim", functools.partial(self.propose, p, prop, True), None)
                     made = got_prop[0] if got_prop else None
                     if made is not None:
-                        if c.drop_go and made.state == WAITING:
+                        if c.drop_go and made.state == WAITING and not made.owner_only:
                             made = self.go(p.id, made.id, by="drop")
                         entry["proposal"] = self.proposal_view(made)
                 claimed.append(entry)
@@ -401,16 +432,80 @@ class Runtime:
         straight through when the plugin is hands-off. Returns how many were new."""
         p = self._enabled(plugin_id)
         found = self._hook(p, "watch", functools.partial(p.watch, self.host(p)), [])
-        n = 0
-        for prop in found or []:
-            prop.origin = "found"
-            made, new = self._hook(p, "watch", functools.partial(self.propose, p, prop), (None, False))
-            if made is None or not new:
-                continue  # proposed before
-            n += 1
-            if registry.config_of(p).hands_off and made.state == WAITING:
-                self.go(p.id, made.id, by="hands-off")
-        return n
+        return sum(self._found(p, prop, "watch") for prop in found or [])
+
+    def _found(self, p: Plugin, prop: Proposal, what: str) -> bool:
+        """A plan a plugin found on its own (by watch, or by work it submitted): kept, and going straight through when
+        the plugin is hands-off and the plan isn't owner_only. Whether it was new."""
+        prop.origin = "found"
+        made, new = self._hook(p, what, functools.partial(self.propose, p, prop), (None, False))
+        if made is None or not new:
+            return False  # proposed before, or not a plan it may propose
+        if registry.config_of(p).hands_off and made.state == WAITING and not made.owner_only:
+            self.go(p.id, made.id, by="hands-off")
+        return True
+
+    # ---- slow work: Host.submit ----
+    def submit(self, plugin: Plugin, fn: Later, key: str) -> bool:
+        if not callable(fn):
+            raise ValueError(f"plugin {plugin.id}: submit takes the work to run")
+        if not isinstance(key, str) or not key.strip() or len(key) > MAX_TEXT:
+            raise ValueError(f"plugin {plugin.id}: submitted work needs a key (text)")
+        with self._lock:
+            keys = self._pending.setdefault(plugin.id, [])
+            if key in keys or self.store(plugin.id).by_key(key) is not None:
+                return False
+            if len(keys) >= MAX_PENDING:
+                raise ValueError(f"plugin {plugin.id}: {MAX_PENDING} pieces of work are waiting already")
+            keys.append(key)
+            if self._later_thread is None or not self._later_thread.is_alive():
+                self._later_thread = threading.Thread(target=self._later_loop, daemon=True, name="plugin-later")
+                self._later_thread.start()
+        self._later.put((plugin.id, key, fn))
+        return True
+
+    def pending(self, plugin_id: str) -> list[str]:
+        with self._lock:
+            return list(self._pending.get(plugin_id, []))
+
+    def _later_loop(self) -> None:
+        """The runtime's own thread for submitted work (a daemon: closing Pomona doesn't wait for a long check; what
+        it found is found again at the next look)."""
+        while True:
+            pid, key, fn = self._later.get()
+            try:
+                self._run_later(pid, key, fn)
+            except Exception:  # broad on purpose: one plugin's work must not stop the others'
+                log.exception("plugin %s: submitted work %r failed", pid, key)
+            finally:
+                with self._lock:
+                    keys = self._pending.get(pid, [])
+                    if key in keys:
+                        keys.remove(key)
+                    self._later_idle.notify_all()
+
+    def _run_later(self, pid: str, key: str, fn: Later) -> None:
+        p = registry.REGISTRY.get(pid)
+        if p is None or not registry.config_of(p).enabled or registry.REGISTRY.off(p.id):
+            log.info("plugin %s: its work %r was not run: the plugin is off now", pid, key)
+            return
+        got = self._hook(p, "submit", fn, None)
+        for prop in got if isinstance(got, list) else [got] if got is not None else []:
+            if not isinstance(prop, Proposal):
+                self._problems[p.id] = f"submit: its work handed back {type(prop).__name__}, not a Proposal"
+                continue
+            self._found(p, prop, "submit")
+
+    def settle(self, timeout: float = 20.0) -> bool:
+        """Wait until no submitted work is waiting or running (the tests); whether it is."""
+        end = time.time() + timeout
+        with self._lock:
+            while any(self._pending.values()):
+                left = end - time.time()
+                if left <= 0:
+                    return False
+                self._later_idle.wait(left)
+        return True
 
     # ---- proposals ----
     def propose(self, plugin: Plugin, prop: Proposal, again: bool = False) -> tuple[Proposal, bool]:
@@ -452,6 +547,8 @@ class Runtime:
         self.refresh(p.id)
         if prop.state not in CAN_GO:
             raise ValueError(f"that plan is {prop.state} already")
+        if prop.owner_only and by != "owner":
+            raise ValueError("that plan waits for the owner's Go")
         kind = next(k for k in p.jobs if k.name == prop.kind)
         params = {**prop.params, "proposal": prop.id, "udid": prop.udid}
         job = jobs.Job(f"{p.id}.{kind.name}", f"{p.name}: {prop.title}"[:MAX_TEXT], params, device=False)
@@ -561,6 +658,7 @@ class Runtime:
             "by": prop.by,
             "ipod": prop.udid,
             "ipod_name": main.label(prop.udid) if prop.udid else "",
+            "owner_only": prop.owner_only,
             "steps": [s.view() for s in prop.steps],
             "jobs": js,
             "note": prop.note,
@@ -597,6 +695,7 @@ class Runtime:
                     [f"Something went wrong in {self._problems[p.id]}"] if p.id in self._problems else []
                 )
                 v["status"] = {"line": s.line, "doing": s.doing, "needs": needs}
+                v["checking"] = len(self.pending(p.id))
                 v["proposals"] = [self.proposal_view(x) for x in reversed(self.store(p.id).all())][:60]
             out.append(v)
         return out

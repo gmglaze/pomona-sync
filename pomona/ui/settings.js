@@ -209,7 +209,7 @@ function pluginField(p, f) {
   if (f.kind === "int") ctl = `<input type="number" id="${id}" data-k="${esc(f.key)}" data-t="int" min="${f.lo}" max="${f.hi}" value="${esc(v)}">`;
   else if (f.kind === "choice") ctl = `<select id="${id}" data-k="${esc(f.key)}" data-t="choice">${f.choices.map(([c, l]) => `<option value="${esc(c)}" ${c === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
   else {
-    const folder = f.kind === "folder" || f.kind === "music_folder";
+    const folder = ["folder", "path", "music_folder"].includes(f.kind);
     return `<div class="set-row xp-path"><span>${esc(f.label)}<small>${esc(f.help)}</small><span class="fl-pick"><input type="text" id="${id}" data-k="${esc(f.key)}" data-t="text" value="${esc(v)}" spellcheck="false">${folder ? `<button class="pl-browse" data-for="${id}">Browse</button>` : ""}</span></span></div>`;
   }
   return `<div class="set-row"><span>${esc(f.label)}<small>${esc(f.help)}</small></span>${ctl}</div>`;

@@ -61,6 +61,7 @@ function plProposal(p, pr) {
   return `<div class="pl-prop${pr.state === "waiting" ? " att" : ""}" data-id="${esc(pr.id)}">
     <div class="hd"><div class="what"><b>${esc(pr.title)}</b><small>${esc(pr.summary)}</small></div>
       <span class="chip ${col}">${esc(label)}</span><span class="dim small when">${esc(how)} ${esc(when)}${to}</span></div>
+    ${pr.owner_only && pr.state === "waiting" ? '<div class="dim small">Bulk work: it starts only when you press Go, even when hands-off.</div>' : ""}
     ${pr.note ? `<div class="note ${pr.state === "failed" ? "red" : ""}">${esc(pr.note)}</div>` : ""}
     ${plJobs(pr)}
     <details class="pl-plan" ${open ? "open" : ""}><summary>The plan: ${pr.steps.length} step${pr.steps.length === 1 ? "" : "s"}</summary><ol>${pr.steps.map(plStep).join("")}</ol></details>
@@ -76,7 +77,7 @@ async function renderPlugin(el, id, again) {
   const st = p.status || {}, props = p.proposals || [];
   const groups = [["Waiting for your Go", x => x.state === "waiting"], ["Under way", x => x.state === "approved"],
                   ["Done and stopped", x => ["done", "failed", "stopped"].includes(x.state)], ["Skipped", x => x.state === "skipped"]];
-  el.innerHTML = `<div class="pl-top"><div class="xp-intro"><b>${esc(st.line || p.description)}</b>${st.doing ? `<span class="muted">${esc(st.doing)}</span>` : ""}</div>
+  el.innerHTML = `<div class="pl-top"><div class="xp-intro"><b>${esc(st.line || p.description)}</b>${st.doing ? `<span class="muted">${esc(st.doing)}</span>` : ""}${p.checking ? `<span class="muted">Checking ${p.checking} in the background.</span>` : ""}</div>
       ${p.watches ? '<button id="pl-look"><i data-i="refresh"></i>Look now</button>' : ""}<button id="pl-set"><i data-i="gear"></i>Settings</button></div>
     ${(st.needs || []).map(n => `<div class="note amber">${esc(n)}</div>`).join("")}
     <p class="dim small">${p.hands_off ? "Hands-off: what it finds goes straight through." : "Each plan waits for your Go."}${p.claims_drops ? (p.drop_go ? " Drops of its files go straight through." : " Drops of its files show their plan first.") : ""}</p>

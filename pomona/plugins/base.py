@@ -4,10 +4,21 @@ the status it reports (Status). A plugin is one of Pomona's own modules (registe
 or comes from a plugin folder the owner trusted (external.py), which names in its manifest the API version below.
 
 Every hook has a default that does nothing, so a plugin fills in only what it needs. The hooks get a Host (runtime.py),
-the plugin's view of the app: its checked settings, its state folder, proposing a plan, submitting its own jobs."""
+the plugin's view of the app: its checked settings, its state folder, its folder watches, and Host.submit, which runs
+slow work (a full check of a big download) off the watcher's look and keeps the Proposal it hands back.
+
+The limits a plugin keeps (anything past them is refused, and the hook's failure is shown as the plugin's problem):
+  MAX_TEXT (300)          characters in a plugin's name and description, a plan's key, title and summary, a step's text
+  MAX_STEPS (200)         steps in one plan (at least 1)
+  MAX_SETTING_TEXT (200)  characters in a text setting; a folder or path setting's full path is at most MAX_PATH (1024)
+  params                  a plan's params must be JSON (dicts, lists, text, numbers, true/false, null): they are saved
+                          in proposals.json and become its job's params
+  MAX_PENDING (20)        pieces of work one plugin has waiting in Host.submit at once
+  watch_every             0, or at least 5 seconds"""
 
 from __future__ import annotations
 
+import ntpath
 import os
 import re
 from collections.abc import Callable, Mapping
@@ -22,12 +33,16 @@ if TYPE_CHECKING:
 
 API = 1  # the plugin API version: a plugin folder's manifest names it ("api": 1); external.py loads only these
 NAME = re.compile(r"[a-z][a-z0-9_]{0,31}")  # a plugin's id, a setting's key, a job kind's name
-SettingKind = Literal["bool", "int", "text", "choice", "folder", "music_folder"]
+SettingKind = Literal["bool", "int", "text", "choice", "folder", "path", "music_folder"]
 ItemKind = Literal["folder", "mp3", "zip", "other", "missing"]
 Origin = Literal["found", "drop"]
 # What a step of a plan does; the window shows each with its own word
 ACTIONS = ("extract", "copy", "move", "rename", "tag", "archive", "send", "file", "note")
 MAX_TEXT = 300  # characters in a step's text, a title or a summary (they are shown in the window)
+MAX_STEPS = 200  # steps in one plan
+MAX_SETTING_TEXT = 200  # characters in a text setting
+MAX_PATH = 1024  # characters in a folder or path setting
+MAX_PENDING = 20  # pieces of work one plugin may have waiting in Host.submit
 
 
 @dataclass(frozen=True)
@@ -37,7 +52,9 @@ class Setting:
 
     kind: bool, int (lo..hi), text (at most 200 characters, matching pattern when given), choice (one of choices,
     as (value, label) pairs), folder (the full path of a folder that exists, anywhere: a Downloads folder, a NAS
-    share) or music_folder (one inside the music folders, as Settings' incoming and done folders)."""
+    share), path (a full path checked for its form only, not that it exists: a share that is offline now, or a
+    folder on another machine, doesn't stop the plugin loading or its settings saving; the plugin finds out when it
+    looks there) or music_folder (one inside the music folders, as Settings' incoming and done folders)."""
 
     key: str
     label: str
@@ -66,13 +83,15 @@ class Setting:
         if not isinstance(v, str) or "\x00" in v or any(ord(c) < 32 for c in v):
             raise ValueError("must be text")
         if self.kind == "text":
-            if len(v) > 200 or (self.pattern and v and not re.fullmatch(self.pattern, v)):
+            if len(v) > MAX_SETTING_TEXT or (self.pattern and v and not re.fullmatch(self.pattern, v)):
                 raise ValueError("isn't in the form this setting takes")
             return v
         if self.kind == "music_folder":
             from .. import config
 
             return config.check_music_folder(v.strip())
+        if self.kind == "path":
+            return check_path(v.strip())
         return check_folder(v.strip())
 
     def view(self) -> dict[str, object]:
@@ -88,8 +107,20 @@ def check_folder(v: str) -> str:
     """A folder setting outside the music folders: empty, or the full path of a folder that exists."""
     if v == "":
         return ""
-    if len(v) > 1024 or not os.path.isabs(v) or not os.path.isdir(v):
+    if len(v) > MAX_PATH or not os.path.isabs(v) or not os.path.isdir(v):
         raise ValueError("must be the full path of a folder")
+    return v
+
+
+def check_path(v: str) -> str:
+    """A path setting: empty, or a full path in its form (a drive and folders, or a share's \\\\server\\name and
+    folders), whether or not it is there now. Not a relative path, not one with a ".." in it."""
+    if v == "":
+        return ""
+    win = ntpath.splitdrive(v)[0] != "" and ntpath.isabs(v)  # C:\\Music, \\\\nas\\share\\Downloads
+    parts = re.split(r"[\\/]+", v)
+    if len(v) > MAX_PATH or not (win or os.path.isabs(v)) or ".." in parts:
+        raise ValueError("must be a full path")
     return v
 
 
@@ -134,7 +165,12 @@ class Proposal:
     """What a plugin found (in its watched folders, or in a drop) and the plan for it, waiting for the owner's Go
     (or going straight through when its plugin is hands-off for it). key names what it is about (a zip's name, size
     and time), so the same thing found again is not proposed twice. On Go, the plugin's job kind (kind, one of its
-    JobKinds) runs with params; its sends go to udid."""
+    JobKinds) runs with params; its sends go to udid.
+
+    owner_only: the plan starts only on the owner's Go, never on its own (hands-off, or a drop that goes straight
+    through): for bulk work, such as clearing out a library or filling in an archive.
+
+    key, title and summary are at most MAX_TEXT characters, steps 1 to MAX_STEPS, params JSON."""
 
     key: str
     title: str
@@ -144,6 +180,7 @@ class Proposal:
     params: dict[str, object] = field(default_factory=dict)
     origin: Origin = "found"
     udid: str = ""
+    owner_only: bool = False
     # set by the runtime
     id: str = ""
     plugin: str = ""
