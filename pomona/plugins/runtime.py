@@ -555,8 +555,14 @@ class Runtime:
         with self._lock:
             prop.state, prop.decided, prop.by, prop.note = APPROVED, time.time(), by, ""
             prop.jobs = []
-        self.manager.submit(job)
-        self._add_job(p.id, prop.id, job)
+        self._add_job(p.id, prop.id, job)  # listed before it can run, so a send it queues at once comes after it
+        try:
+            self.manager.submit(job)
+        except Exception:  # broad on purpose: whatever stops the queue taking it, the plan doesn't list it
+            with self._lock:
+                prop.jobs = [j for j in prop.jobs if j["id"] != job.id]
+            self.store(p.id).save()
+            raise
         return prop
 
     def skip(self, plugin_id: object, proposal_id: object, undo: bool = False) -> Proposal:
