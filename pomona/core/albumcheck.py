@@ -133,6 +133,8 @@ def decide(
     }
     if not pol.general:
         summary["policy"] = pol.owner
+    if pol.former_names:
+        summary["former_names"] = list(pol.former_names)
     return _cleaner_options(rules, p0, f, genre, per_track, pol), summary
 
 

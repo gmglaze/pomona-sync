@@ -90,8 +90,15 @@ class Send(DeviceJob):
             self.prep = await asyncio.to_thread(
                 album.check, job, self.src, self.work, fresh, self.genre.say_again, self.files
             )
-        self.ip_rows, self.pl = album.plan_against(job, self.prep, ip.bdir, job.params.get("remove_missing", False))
+        update_only = job.params.get("update_only") is True  # never adds an album, never removes a song
+        remove = bool(job.params.get("remove_missing", False)) and not update_only
+        self.ip_rows, self.pl = album.plan_against(job, self.prep, ip.bdir, remove)
         pl = self.pl
+        if update_only and pl["mode"] == "new":
+            rep = self._prepared().rep
+            self.say(f"'{rep['album']}' isn't on this iPod (by its name or an older one): an update never adds it")
+            job.verdict = "PASS"
+            return {"plan": pl, "ops": 0, "album": rep["album"], "album_artist": rep["album_artist"], "not_there": True}
         if job.params.get("auto") is True and (found := concerns.concerns(pl, self.prep.checks, self.prep.partial)):
             return self._stop_for_review(ip, found)
         self.rebuild = not pl.get("partial") and (

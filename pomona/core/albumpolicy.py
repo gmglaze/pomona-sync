@@ -21,7 +21,12 @@ cleaner options carry the rest to tagclean.clean_album. The engine itself never 
   bpm_hint            the tempo the plugin expects, which settles a half / double question (85 or 170)
   bpm_hints           track number -> the tempo expected for that track, for an album whose tracks differ (a slow
                       last track, a fast third): a track's own hint wins over bpm_hint, which the other tracks get
-                      (hint_for). Read-only once made: track numbers from 1, tempos 10 to 1000 BPM, kept as floats"""
+                      (hint_for). Read-only once made: track numbers from 1, tempos 10 to 1000 BPM, kept as floats
+  former_names        names this album may have on an iPod from before its owner's naming changed (a symbol since
+                      dropped, a prefix, a program's old name): an iPod album under one of them, while none has the
+                      album's own name, is this album, so a send updates it in place (dates added and plays kept)
+                      even when its titles changed too. Exact names, compared without case and with runs of spaces
+                      as one; at most MAX_FORMER of them"""
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -30,6 +35,7 @@ from typing import Literal
 
 Marker = Literal["word", "bracket"]
 MARKERS: tuple[Marker, ...] = ("word", "bracket")
+MAX_FORMER = 64  # former names a policy may give
 
 
 @dataclass(frozen=True)
@@ -46,6 +52,7 @@ class AlbumPolicy:
     bpm_hint: float | None = None
     # read-only (a mapping proxy), so left out of the hash; == still compares it
     bpm_hints: Mapping[int, float] = field(default_factory=lambda: MappingProxyType({}), hash=False)
+    former_names: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.marker not in MARKERS:
@@ -63,6 +70,13 @@ class AlbumPolicy:
         if self.bpm_hint is not None and not (isinstance(self.bpm_hint, (int, float)) and 10 <= self.bpm_hint <= 1000):
             raise ValueError("an album policy's bpm_hint must be a tempo in BPM")
         object.__setattr__(self, "bpm_hints", _hints(self.bpm_hints))  # frozen: set once, here
+        f = self.former_names
+        if not (
+            isinstance(f, tuple)
+            and len(f) <= MAX_FORMER
+            and all(isinstance(n, str) and n.strip() and len(n) <= 200 for n in f)
+        ):
+            raise ValueError(f"an album policy's former_names must be up to {MAX_FORMER} album names")
 
     @property
     def general(self) -> bool:
@@ -93,6 +107,9 @@ class AlbumPolicy:
         if self.bpm_hints:
             n = len(self.bpm_hints)
             parts.append(f"a tempo hint of its own for {n} track number{'s' if n != 1 else ''}")
+        if self.former_names:
+            n = len(self.former_names)
+            parts.append(f"found on an iPod under {n} older name{'s' if n != 1 else ''} too")
         return f"{self.owner or 'its own'} album policy: " + ("; ".join(parts) or "as the general rules")
 
 
@@ -108,6 +125,11 @@ def _hints(h: object) -> Mapping[int, float]:
     ):
         raise ValueError("an album policy's bpm_hints must map track numbers (1 up) to tempos in BPM (10 to 1000)")
     return MappingProxyType({int(k): float(v) for k, v in sorted(h.items())})
+
+
+def name_key(album: str | None) -> str:
+    """An album name as former_names are compared: without case, runs of spaces as one, no spaces at the ends."""
+    return " ".join((album or "").split()).casefold()
 
 
 def track_hint(hints: Mapping[int, float], hint: float | None, track: int | None) -> float | None:

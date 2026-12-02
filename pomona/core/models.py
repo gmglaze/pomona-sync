@@ -277,10 +277,12 @@ class PlanAction(TypedDict):
 
 
 class RenamedFrom(TypedDict):
-    """syncplan.renamed_album: the name an album folder's album has on the iPod, from before it was renamed."""
+    """syncplan.renamed_album (or former_album): the name an album folder's album has on the iPod, from before it was
+    renamed. former: found by one of the album policy's former names, not by its songs."""
 
     album: str
     album_artist: str | None
+    former: NotRequired[bool]
 
 
 class AlbumPlan(TypedDict):
@@ -459,6 +461,7 @@ class AlbumChecks(TypedDict):
     notes: list[str]
     lyrics: dict[int | None, dict[str, object]]  # track number -> the lyrics counts (no lyrics)
     policy: NotRequired[str]  # the album policy's owner (a plugin's id), when it isn't Pomona's general rules
+    former_names: NotRequired[list[str]]  # the policy's older names of the album (albumpolicy.former_names)
     cover_jpeg: NotRequired[bytes]  # Apple's cover for a folder without one (not in the returned summary)
 
 

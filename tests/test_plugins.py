@@ -645,6 +645,39 @@ def test_send_needs_an_ipod_and_a_found_plan_goes_only_to_the_main_one(example, 
     assert sent["ipod"] == "00008030-MAINIPOD" and sent["title"] == "Example: send new"
 
 
+def test_an_update_only_send_neither_adds_nor_removes(example, places, monkeypatch):
+    from pomona.plugins.runtime import JobContext
+
+    app = _app()
+    app.jobs.fake = False
+    monkeypatch.setattr("pomona.devices.main.main", lambda: ("00008030-MAINIPOD", "Main"))
+    got = []
+    monkeypatch.setattr(app.jobs, "submit", lambda j: got.append(j) or j)
+    job = jobs.Job("example.file", "x", {}, device=False)
+    sent = JobContext(app.plugins, example, job).send(places[0] / "new", update_only=True)
+    assert got[0].params["update_only"] is True and got[0].params["remove_missing"] is False
+    assert sent["ipod"] == "00008030-MAINIPOD"
+    JobContext(app.plugins, example, job).send(places[0] / "new")
+    assert "update_only" not in got[1].params and got[1].params["remove_missing"] is True
+    assert any("queued an update of new to" in line for line in job.log)
+
+
+def test_a_plugin_reads_the_albums_an_ipod_has_from_its_last_read_library(example, places, monkeypatch):
+    from pomona import library
+    from pomona.devices import store as dstore
+
+    app = _app()
+    host = app.plugins.host(example)
+    udid = "00008030-MAINIPOD"
+    monkeypatch.setattr("pomona.devices.main.main", lambda: (udid, "Main"))
+    app.jobs.fake = False
+    assert host.ipod_albums() == [] and not (dstore.root() / udid).exists()  # never read: nothing, nothing made
+    snap = {"albums": [{"album": "Album One", "album_artist": "Example Artist", "tracks": 3, "plays": 9}]}
+    library.save_snapshot(snap, dstore.dirs(udid))
+    assert host.ipod_albums() == [{"album": "Album One", "album_artist": "Example Artist", "tracks": 3}]
+    assert host.ipod_albums("not an id/..") == [] and host.ipod_albums(udid) == host.ipod_albums()
+
+
 # ---- (f) the window ---------------------------------------------------------------------------------------------
 def test_the_view_has_every_plugin_and_for_one_that_is_on_its_status_and_plans(example, places):
     _, downloads = places

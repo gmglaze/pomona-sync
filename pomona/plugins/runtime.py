@@ -161,6 +161,24 @@ class Host:
 
         return store.FAKE if self.runtime.manager.fake else main.main()[0]
 
+    def ipod_albums(self, udid: str = "") -> list[dict[str, object]]:
+        """The albums on an iPod (the main one by default) as Pomona last read its library: each {"album",
+        "album_artist", "tracks"}. [] for an iPod not read yet (or none known)."""
+        from .. import library
+        from ..devices import store
+
+        udid = udid or self.main_ipod()
+        if not udid:
+            return []
+        try:  # its folders as they are (store.dirs would make them for an iPod never read)
+            snap = library.load_snapshot(store.Dirs(store.check(udid), fsutil.within(store.root(), udid)))
+        except ValueError:  # not an iPod's id
+            return []
+        return [
+            {"album": a.get("album") or "", "album_artist": a.get("album_artist") or "", "tracks": a.get("tracks") or 0}
+            for a in (snap or {}).get("albums") or []
+        ]
+
     def folder_watch(self, name: str, folder: str | Path, patterns: tuple[str, ...] = ("*",)) -> FolderWatch:
         """The watch of one folder, kept between looks (a new one when the folder setting changes)."""
         return self.runtime._watch(self.plugin.id, name, folder, patterns)
@@ -218,10 +236,14 @@ class JobContext:
         if self.job.cancelled:
             raise Cancelled("cancelled")
 
-    def send(self, folder: str | Path, files: list[str] | None = None, title: str = "") -> dict[str, object]:
+    def send(
+        self, folder: str | Path, files: list[str] | None = None, title: str = "", update_only: bool = False
+    ) -> dict[str, object]:
         """(e) An album folder to an iPod, as a hands-off import (it stops for the owner only when something needs
         them): to the iPod its proposal names (a drop's: the one shown in the window; one found on its own: the main
-        iPod), waiting in the queue until that iPod is connected, by USB or Wi-Fi. Returns the send job's view."""
+        iPod), waiting in the queue until that iPod is connected, by USB or Wi-Fi. Returns the send job's view.
+        update_only: bring the iPod's copy of the album (under its name, or an older one) up to the folder, and
+        nothing else: an album the iPod doesn't have is not added, and no song of it is removed."""
         udid = str((self.proposal.udid if self.proposal else "") or self.params.get("udid") or "")
         origin = self.proposal.origin if self.proposal else "found"
         if not udid and origin == "found":
@@ -229,8 +251,11 @@ class JobContext:
         if not udid:
             raise ValueError("Pomona doesn't know a main iPod yet: plug it in once, then try again")
         folder = Path(folder)
-        params: dict[str, object] = {"folder": str(folder), "auto": True, "remove_missing": not files}
+        params: dict[str, object] = {"folder": str(folder), "auto": True}
+        params["remove_missing"] = not files and not update_only
         params["plugin"] = self.plugin.id
+        if update_only:
+            params["update_only"] = True
         if files:
             params["files"] = list(files)
         j = jobs.Job("send", title or f"{self.plugin.name}: send {folder.name}", params, udid=udid)
@@ -239,7 +264,8 @@ class JobContext:
             self.runtime._add_job(self.plugin.id, self.proposal.id, j)
         from ..devices import main
 
-        self.say(f"queued the send of {folder.name} to {main.label(udid)}; it waits until that iPod is connected")
+        what = "an update of" if update_only else "the send of"
+        self.say(f"queued {what} {folder.name} to {main.label(udid)}; it waits until that iPod is connected")
         return dict(j.view())
 
 
