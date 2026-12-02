@@ -153,17 +153,24 @@ DEFAULTS: JSONObject = {  # settings.json without the user's changes
 _settings_problem: dict[str, str | None] = {"msg": None}  # the last problem logged, so a poll doesn't repeat it
 
 
+def _defaults() -> JSONObject:
+    """DEFAULTS, and the settings Pomona's own plugins keep at the top of settings.json (Setting.stored_as)."""
+    from .plugins import registry
+
+    return {**DEFAULTS, **registry.stored_defaults()}
+
+
 def settings() -> JSONObject:
     try:
-        s = {**DEFAULTS, **json.loads(SETTINGS.read_text(encoding="utf-8"))}
+        s = {**_defaults(), **json.loads(SETTINGS.read_text(encoding="utf-8"))}
     except FileNotFoundError:
-        return dict(DEFAULTS)  # nothing saved yet
+        return _defaults()  # nothing saved yet
     except (OSError, ValueError, TypeError) as e:  # unreadable, not JSON, or not one {...} object
         msg = f"{SETTINGS.name} can't be read ({type(e).__name__}: {e}); the default settings are used"
         if _settings_problem["msg"] != msg:
             log.warning("%s", msg)
             _settings_problem["msg"] = msg
-        return dict(DEFAULTS)
+        return _defaults()
     _settings_problem["msg"] = None
     return s
 
@@ -252,16 +259,18 @@ def save_settings(changes: object) -> JSONObject:
 
     clean: dict[str, object] = {}
     plugs: dict[str, dict[str, object]] = {}
+    theirs = registry.stored_keys()  # Pomona's own plugins' settings kept at the top (Setting.stored_as)
     for k, v in changes.items():
-        if k not in DEFAULTS:
+        if k not in DEFAULTS and k not in theirs:
             continue
         try:
             if k == "plugins":  # each plugin's switches and settings, checked by its own declarations
                 plugs = registry.check_changes(v)
                 continue
-            clean[k] = _check_setting(k, v)
+            clean[k] = theirs[k].check(v) if k in theirs else _check_setting(k, v)
         except ValueError as e:
             raise ValueError(f"setting {k}: {e}") from None
+    clean.update(registry.take_stored(plugs))  # named under the plugin's entry, saved where they are kept
     with _SETTINGS_LOCK:
         s = settings()
         if plugs:  # a change names only what changes: laid over what is stored, plugin by plugin

@@ -54,7 +54,14 @@ class Setting:
     as (value, label) pairs), folder (the full path of a folder that exists, anywhere: a Downloads folder, a NAS
     share), path (a full path checked for its form only, not that it exists: a share that is offline now, or a
     folder on another machine, doesn't stop the plugin loading or its settings saving; the plugin finds out when it
-    looks there) or music_folder (one inside the music folders, as Settings' incoming and done folders)."""
+    looks there) or music_folder (one inside the music folders, as Settings' incoming and done folders).
+
+    API 2 adds two, each optional:
+      validate   checks the value instead of the kind's own check (the kind then says only how Settings shows it):
+                 the value as it is saved, or ValueError in the user's words, on save and on read-back alike
+      stored_as  Pomona's own plugins only: the setting lives at this key at the top of settings.json instead of
+                 under the plugin's entry, where it was before the feature became a plugin, so it is read and saved
+                 where it always was (and an older Pomona still finds it there)"""
 
     key: str
     label: str
@@ -65,9 +72,13 @@ class Setting:
     hi: int = 0
     choices: tuple[tuple[str, str], ...] = ()
     pattern: str = ""
+    validate: Callable[[object], object] | None = None
+    stored_as: str = ""
 
     def check(self, v: object) -> object:
         """The value as it is saved; ValueError (in the user's words) for one it may not take."""
+        if self.validate is not None:
+            return self.validate(v)
         if self.kind == "bool":
             if not isinstance(v, bool):
                 raise ValueError("must be true or false")
@@ -299,6 +310,10 @@ def check_plugin(p: type[Plugin]) -> None:
     if len(set(keys)) != len(keys) or not all(NAME.fullmatch(k) for k in keys):
         raise ValueError(f"plugin {p.id}: its settings need unique short lower-case keys")
     for s in p.settings:
+        if s.validate is not None and not callable(s.validate):
+            raise ValueError(f"plugin {p.id}: setting {s.key}: validate must be a function")
+        if not isinstance(s.stored_as, str) or (s.stored_as and not NAME.fullmatch(s.stored_as)):
+            raise ValueError(f"plugin {p.id}: setting {s.key}: stored_as must be a short lower-case name")
         s.check(s.default)  # every default must be a value the setting takes
     names = [j.name for j in p.jobs]
     if len(set(names)) != len(names) or not all(NAME.fullmatch(n) for n in names):

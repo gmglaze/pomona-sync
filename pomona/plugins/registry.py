@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..core.albumpolicy import GENERAL, AlbumPolicy
-from .base import JobKind, Plugin, check_plugin
+from .base import JobKind, Plugin, Setting, check_plugin
 
 log = logging.getLogger(__name__)
 
@@ -64,8 +64,17 @@ class Registry:
     def _check_own_only(self, plugin: Plugin, source: str) -> None:
         """The parts of API 2 only Pomona's own plugins may use, and aliases that name no other kind."""
         aliases = [a for k in plugin.jobs for a in k.aliases]
-        if source and (aliases or plugin.part_of_pomona):
-            raise ValueError(f"plugin {plugin.id}: only Pomona's own plugins may use aliases or part_of_pomona")
+        stored = [s.stored_as for s in plugin.settings if s.stored_as]
+        if source and (aliases or stored or plugin.part_of_pomona):
+            raise ValueError(
+                f"plugin {plugin.id}: only Pomona's own plugins may use aliases, stored_as or part_of_pomona"
+            )
+        if stored:
+            from .. import config
+
+            taken_keys = set(config.DEFAULTS) | set(stored_keys())
+            if len(set(stored)) != len(stored) or taken_keys & set(stored):
+                raise ValueError(f"plugin {plugin.id}: a setting's stored_as names another setting")
         if not aliases:
             return
         from ..jobs import model
@@ -124,12 +133,43 @@ def _stored() -> Mapping[str, object]:
     return raw if isinstance(raw, dict) else {}
 
 
+def stored_keys() -> dict[str, Setting]:
+    """The settings Pomona's own plugins keep at the top of settings.json (Setting.stored_as), by that key: every
+    registered plugin's, switched on or not, so they are always checked when saved."""
+    return {s.stored_as: s for p in REGISTRY.plugins() for s in p.settings if s.stored_as}
+
+
+def stored_defaults() -> dict[str, object]:
+    return {k: s.default for k, s in stored_keys().items()}
+
+
+def take_stored(changes: dict[str, dict[str, object]]) -> dict[str, object]:
+    """The checked changes to settings kept at the top of settings.json (stored_as), taken out of changes (from
+    check_changes) and keyed where they are saved."""
+    out: dict[str, object] = {}
+    for pid, ch in changes.items():
+        p, own = REGISTRY.get(pid), ch.get("settings")
+        if p is None or not isinstance(own, dict):
+            continue
+        for s in p.settings:
+            if s.stored_as and s.key in own:
+                out[s.stored_as] = own.pop(s.key)
+        if not own:
+            ch.pop("settings", None)
+    return out
+
+
 def config_of(plugin: Plugin, stored: Mapping[str, object] | None = None) -> Config:
     """A plugin's settings, each checked; an unusable stored value reads as its default (logged once)."""
     entry = (stored if stored is not None else _stored()).get(plugin.id)
     entry = entry if isinstance(entry, dict) else {}
     own = entry.get("settings")
     own = own if isinstance(own, dict) else {}
+    if any(s.stored_as for s in plugin.settings):  # kept at the top of settings.json (Setting.stored_as)
+        from .. import config
+
+        top = config.settings()
+        own = {**own, **{s.key: top[s.stored_as] for s in plugin.settings if s.stored_as and s.stored_as in top}}
     values: dict[str, object] = {}
     for s in plugin.settings:
         v = own.get(s.key, s.default)
