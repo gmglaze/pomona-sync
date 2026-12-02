@@ -8,6 +8,7 @@ import json
 import pytest
 
 from pomona import server
+from pomona.plugins import BUILTIN
 
 
 def _raw(port, method, path, body=b"", headers=None):
@@ -22,7 +23,10 @@ def _raw(port, method, path, body=b"", headers=None):
     return out
 
 
-POST_KINDS = sorted(server.POST_ROUTES)
+# every POST route: the app's own, and Pomona's own plugins' (/api/plugin/<id>/<name>, switched on in these tests)
+POST_KINDS = sorted(server.POST_ROUTES) + sorted(
+    f"plugin/{cls.id}/{r.name}" for cls in BUILTIN for r in cls.routes if r.method == "POST"
+)
 GET_PATHS = [
     *sorted(server.GET_ROUTES),
     "/api/art/tok",
@@ -32,6 +36,11 @@ GET_PATHS = [
     "/api/plugin/explicit/queue",
     "/api/plugin/explicit/setup",
 ]
+
+
+def test_the_explicit_content_plugins_routes_are_in_the_guard_tests():
+    assert {"plugin/explicit/decide", "plugin/explicit/songs", "plugin/explicit/setup"} <= set(POST_KINDS)
+    assert {"/api/plugin/explicit/queue", "/api/plugin/explicit/setup"} <= set(GET_PATHS)
 
 
 def test_the_tables_hold_the_routes_the_window_uses():
