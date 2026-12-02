@@ -40,7 +40,20 @@ from .. import config, jobs
 from ..core import fsutil
 from ..core.models import JobView
 from . import external, registry
-from .base import ACTIONS, MAX_PENDING, MAX_STEPS, MAX_TEXT, Drop, DropItem, JobKind, Plugin, Proposal, Status, Step
+from .base import (
+    ACTIONS,
+    MAX_PENDING,
+    MAX_STEPS,
+    MAX_TEXT,
+    Drop,
+    DropItem,
+    JobKind,
+    Plugin,
+    Proposal,
+    Route,
+    Status,
+    Step,
+)
 
 if TYPE_CHECKING:
     from ..jobs.manager import Manager
@@ -55,6 +68,10 @@ VERIFY_EVERY = 60.0  # seconds between checks that a folder plugin's files are s
 
 
 Later = Callable[[], "Proposal | list[Proposal] | None"]  # slow work for Host.submit: the plan (or plans) it found
+
+
+class RouteOff(LookupError):
+    """A route of a plugin switched off: the request is answered 404 with this message."""
 
 
 class Cancelled(Exception):
@@ -190,6 +207,13 @@ class Host:
     def pending(self) -> list[str]:
         """The keys of its submitted work still waiting or running."""
         return self.runtime.pending(self.plugin.id)
+
+    def data(self, name: str) -> Path:
+        """(API 2) One of its own data folders (Plugin.data_folders): <data>/<name>, as it was before the feature
+        became a plugin. Not made here."""
+        if name not in self.plugin.data_folders:
+            raise ValueError(f"{self.plugin.name} has no data folder {name!r}")
+        return config.DATA / name
 
     def queue(self, kind: str, params: Mapping[str, object], title: str = "") -> JobView:
         """(API 2) Queue one of its own kinds of job now, by its short name, and get the job's view. Only for something
@@ -632,6 +656,37 @@ class Runtime:
             changed = True
         if changed:
             st.save()
+
+    # ---- its routes (API 2) ----
+    def route(self, plugin_id: str, method: str, name: str) -> tuple[Plugin, Route] | None:
+        """A plugin's route by its name and method; None when it has none such (or isn't registered); RouteOff when
+        it is switched off, in Settings or for this run."""
+        p = registry.REGISTRY.get(plugin_id)
+        r = next((r for r in p.routes if r.name == name and r.method == method), None) if p else None
+        if p is None or r is None:
+            return None
+        if not registry.config_of(p).enabled or registry.REGISTRY.off(p.id):
+            raise RouteOff(f"{p.name} is switched off")
+        return p, r
+
+    def run_route(self, p: Plugin, r: Route, body: dict[str, Any]) -> object:
+        """A route's run, for something the owner did: its Host may queue jobs. A ValueError or OSError is the
+        plugin saying it can't (the request's 400); anything else is a mistake in it, which switches a plugin that is
+        not one of the app's own features off for this run, and is the request's 500."""
+        if not external.verify(p.id):  # a plugin from a folder: its files still the ones the owner trusted
+            raise RouteOff(f"{p.name} is switched off")
+        try:
+            return r.run(Host(self, p, owner=True), body)
+        except ValueError, OSError:
+            raise
+        except Exception as e:
+            if not p.part_of_pomona:
+                registry.failed(p, f"its route {r.name}", e)
+            raise
+
+    def data_roots(self, p: Plugin) -> list[Path]:
+        """The folders a plugin's file routes may serve from: its own state folder and its data folders."""
+        return [config.DATA / "plugins" / p.id, *(config.DATA / d for d in p.data_folders)]
 
     # ---- (c) its jobs ----
     def queue(self, plugin: Plugin, name: str, params: Mapping[str, object], title: str = "") -> JobView:

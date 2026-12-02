@@ -23,6 +23,10 @@ from .base import JobKind, Plugin, Setting, check_plugin
 
 log = logging.getLogger(__name__)
 
+# the folders of the data folder that are Pomona's own: a plugin's data_folders may not name one
+POMONAS_FOLDERS = frozenset(
+    {"work", "cache", "backups", "art", "snapshot", "reports", "unzipped", "plugins", "devices"}
+)
 FRAMEWORK = ("enabled", "hands_off", "drop_go")  # the keys every plugin's entry has besides its settings
 
 
@@ -65,10 +69,14 @@ class Registry:
         """The parts of API 2 only Pomona's own plugins may use, and aliases that name no other kind."""
         aliases = [a for k in plugin.jobs for a in k.aliases]
         stored = [s.stored_as for s in plugin.settings if s.stored_as]
-        if source and (aliases or stored or plugin.part_of_pomona):
+        if source and (aliases or stored or plugin.data_folders or plugin.part_of_pomona):
             raise ValueError(
-                f"plugin {plugin.id}: only Pomona's own plugins may use aliases, stored_as or part_of_pomona"
+                f"plugin {plugin.id}: only Pomona's own plugins may use aliases, stored_as, data_folders or "
+                "part_of_pomona"
             )
+        theirs = {d for p in self._plugins.values() for d in p.data_folders}
+        if set(plugin.data_folders) & (theirs | POMONAS_FOLDERS):
+            raise ValueError(f"plugin {plugin.id}: a data folder of its own is another's")
         if stored:
             from .. import config
 

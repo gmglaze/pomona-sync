@@ -24,7 +24,7 @@ import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, ClassVar, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from ..core.albumpolicy import AlbumPolicy
 
@@ -249,6 +249,32 @@ class JobKind:
     aliases: tuple[str, ...] = ()
 
 
+RouteRun = Callable[["Host", dict[str, Any]], object]
+CONTENT_TYPES = {".mp3": "audio/mpeg", ".jpg": "image/jpeg", ".png": "image/png", ".txt": "text/plain; charset=utf-8"}
+MAX_PARTS = 4  # extra path segments a GET route may take
+
+
+@dataclass(frozen=True)
+class Route:
+    """(API 2) A route of the plugin's own in the local API, at /api/plugin/<plugin id>/<name>, behind the same checks
+    as every route (host, origin, token, size, JSON, paths). run(host, body) gets a Host that may queue jobs (the
+    owner pressed something) and the request: a POST's JSON object, or a GET's query (one value a name) with the
+    path's extra segments under "parts". It returns a JSON object, or for a file route (GET only) the Path of a file
+    inside the plugin's own data folders, served with its type from CONTENT_TYPES. A ValueError or OSError answers 400
+    with its message.
+
+    paths   every path on disk the request names, checked like every path from the window before run sees them
+    parts   a GET route's extra path segments, each matched whole against its pattern (no free path reaches run)
+    file    a file route: the token may then come in the query (?t=), as an <audio> or <img> element can't send it"""
+
+    name: str
+    method: Literal["GET", "POST"]
+    run: RouteRun
+    paths: Callable[[Params], list[object]] | None = None
+    file: bool = False
+    parts: tuple[str, ...] = ()
+
+
 class Plugin:
     """A plugin: subclass it, set the class attributes, and fill in the hooks it needs.
 
@@ -272,6 +298,10 @@ class Plugin:
     # API 2, Pomona's own plugins only: a feature of the app made a plugin. Its jobs run on any job manager, as the
     # app's own kinds do, and one that raises fails that job only (the plugin stays on, as the app's own would).
     part_of_pomona: ClassVar[bool] = False
+    routes: ClassVar[tuple[Route, ...]] = ()  # API 2: its own routes in the local API (Route)
+    # API 2, Pomona's own plugins only: folders under the data folder it owns besides <data>/plugins/<id> (Host.data),
+    # kept where they were before the feature became a plugin; its file routes serve only from these and its own
+    data_folders: ClassVar[tuple[str, ...]] = ()
 
     # ---- hooks: each does nothing until a plugin fills it in ----------------------------------------------------
     def claim(self, host: Host, drop: Drop) -> list[tuple[DropItem, Proposal | None]]:
@@ -320,6 +350,15 @@ def check_plugin(p: type[Plugin]) -> None:
         raise ValueError(f"plugin {p.id}: its job kinds need unique short lower-case names")
     for j in p.jobs:
         _check_kind(p, j)
+    names = [r.name for r in p.routes]
+    if len(set(names)) != len(names):
+        raise ValueError(f"plugin {p.id}: its routes need unique names")
+    for r in p.routes:
+        _check_route(p, r)
+    if not isinstance(p.data_folders, tuple) or not all(
+        isinstance(d, str) and NAME.fullmatch(d) and d != "plugins" for d in p.data_folders
+    ):
+        raise ValueError(f"plugin {p.id}: its data folders must be short lower-case names")
     if p.watch_every and p.watch_every < 5:
         raise ValueError(f"plugin {p.id}: watch_every must be 0 or at least 5 seconds")
 
@@ -337,3 +376,22 @@ def _check_kind(p: type[Plugin], j: JobKind) -> None:
         raise ValueError(f"{where}: a kind the window may start must name the paths its params hold (paths)")
     if not isinstance(j.aliases, tuple) or not all(isinstance(a, str) and NAME.fullmatch(a) for a in j.aliases):
         raise ValueError(f"{where}: its aliases must be short lower-case names")
+
+
+def _check_route(p: type[Plugin], r: Route) -> None:
+    where = f"plugin {p.id}: route {r.name!r}"
+    if not isinstance(r.name, str) or not NAME.fullmatch(r.name):
+        raise ValueError(f"{where}: its name must be a short lower-case name")
+    if r.method not in ("GET", "POST") or not callable(r.run):
+        raise ValueError(f"{where}: needs a method (GET or POST) and a function to run")
+    if r.paths is not None and not callable(r.paths):
+        raise ValueError(f"{where}: paths must be a function")
+    if r.method == "POST" and (r.file or r.parts):
+        raise ValueError(f"{where}: only a GET route serves a file or takes extra path segments")
+    if not isinstance(r.parts, tuple) or len(r.parts) > MAX_PARTS:
+        raise ValueError(f"{where}: it takes at most {MAX_PARTS} extra path segments")
+    for part in r.parts:
+        try:
+            re.compile(part)
+        except (re.error, TypeError) as e:
+            raise ValueError(f"{where}: a segment's pattern doesn't compile: {e}") from None

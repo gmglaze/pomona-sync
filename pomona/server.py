@@ -17,7 +17,7 @@ from collections.abc import Callable, Iterable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from . import cleanup, config, drops, imports, incoming, jobs, library, workersetup
 from .core.models import JobView, JSONObject
@@ -28,7 +28,9 @@ from .explicit.record import check_sha
 from .plugins import external as plugin_folders
 from .plugins import registry as plugin_registry
 from .plugins.base import API as PLUGIN_API
-from .plugins.runtime import Runtime
+from .plugins.base import CONTENT_TYPES as PLUGIN_CONTENT_TYPES
+from .plugins.base import MAX_PARTS, Plugin, Route
+from .plugins.runtime import RouteOff, Runtime
 
 if TYPE_CHECKING:
     from .updater import Updater
@@ -585,6 +587,85 @@ def _api_get(app: App, path: str, q: dict) -> Reply | None:
     return None
 
 
+# A plugin's own routes (plugins/base.Route): /api/plugin/<plugin id>/<route name>[/<segment>...]
+PLUGIN_PATH = re.compile(rf"/api/plugin/([a-z][a-z0-9_]{{0,31}})/([a-z][a-z0-9_]{{0,31}})((?:/[^/]+){{0,{MAX_PARTS}}})")
+
+
+def _plugin_route(app: App, method: str, path: str) -> tuple[Plugin, Route, list[str]] | Reply:
+    """The plugin route a path names, with its extra segments; else the Reply (404) that answers it."""
+    m = PLUGIN_PATH.fullmatch(path)
+    if not m:
+        return Reply(404, NOT_FOUND)
+    try:
+        found = app.plugins.route(m.group(1), method, m.group(2))
+    except RouteOff as e:
+        return Reply(404, {"error": str(e)})
+    parts = [unquote(x) for x in m.group(3).split("/")[1:]]
+    if found is None or len(parts) != len(found[1].parts):
+        return Reply(404, NOT_FOUND)
+    for x, pattern in zip(parts, found[1].parts, strict=True):  # each segment a plain name its pattern takes whole
+        if not (_plain_name(x) and not x.startswith(".") and re.fullmatch(pattern, x)):
+            return Reply(404, NOT_FOUND)
+    return found[0], found[1], parts
+
+
+def _plugin_get(app: App, path: str, q: dict, by_header: bool) -> Reply:
+    """GET /api/plugin/...: a JSON route needs the token in X-Token; a file route may have it in ?t= (an <audio> or
+    <img> element can't send a header), and serves only a file inside the plugin's own data folders."""
+    found = _plugin_route(app, "GET", path)
+    if isinstance(found, Reply):
+        return found
+    p, r, parts = found
+    if not r.file and not by_header:
+        return Reply(403, {"error": "forbidden"})
+    body: dict[str, Any] = {k: v[0] for k, v in q.items() if k != "t" and v}
+    body["parts"] = parts
+    try:
+        out = app.plugins.run_route(p, r, body)
+    except RouteOff as e:
+        return Reply(404, {"error": str(e)})
+    except (ValueError, OSError) as e:
+        return Reply(400, {"error": f"{type(e).__name__}: {e}"})
+    if not r.file:
+        if not isinstance(out, dict):
+            raise TypeError(f"{p.name}'s route {r.name} answered {type(out).__name__}, not an object")
+        return Reply(200, out, gz=True)
+    f = _served_file(app, p, out)
+    return Reply(200, f.read_bytes(), PLUGIN_CONTENT_TYPES[f.suffix.lower()]) if f else Reply(404, NOT_FOUND)
+
+
+def _served_file(app: App, p: Plugin, out: object) -> Path | None:
+    """The file a file route named, once it is a file inside one of the plugin's own data folders (.. and links
+    resolved first) with a type it may be served as; None for anything else."""
+    if not isinstance(out, Path):
+        return None
+    f = out.resolve()
+    roots = [d.resolve() for d in app.plugins.data_roots(p)]
+    if not any(r in f.parents for r in roots) or not f.is_file() or f.suffix.lower() not in PLUGIN_CONTENT_TYPES:
+        return None
+    return f
+
+
+def _plugin_post(app: App, kind: str, body: dict) -> Reply:
+    """POST /api/plugin/...: its paths checked like every path from the window, then the route."""
+    found = _plugin_route(app, "POST", f"/api/{kind}")
+    if isinstance(found, Reply):
+        return found
+    p, r, _parts = found
+    if r.paths is not None:
+        paths = r.paths(body)
+        if not isinstance(paths, list):
+            raise ValueError("the request's paths aren't a list")
+        app.check_paths(paths)
+    try:
+        out = app.plugins.run_route(p, r, body)
+    except RouteOff as e:
+        return Reply(404, {"error": str(e)})
+    if not isinstance(out, dict):
+        raise TypeError(f"{p.name}'s route {r.name} answered {type(out).__name__}, not an object")
+    return Reply(200, out)
+
+
 # POST /api/<kind>: each route gets the app and the request's JSON object (its paths already checked), and returns
 # a Reply. The job kinds go to App.submit, and so does import (a send or a preview, as Settings say).
 API_JOB_KINDS = (
@@ -703,16 +784,17 @@ class Handler(BaseHTTPRequestHandler):
     GET   1. Host is this server by its own name (127.0.0.1:<port> or localhost:<port>), else 421
           2. the page and /static/ files need nothing more
           3. any other path outside /api/ is 404
-          4. the token (X-Token, or ?t= for images and probe excerpts), else 403
-          5. the route (GET_ROUTES, covers, job details, import details, probes); an unknown path is 404, an error in
-             a route 500
+          4. the token (X-Token, or ?t= for images, probe excerpts and a plugin's file routes), else 403
+          5. the route (GET_ROUTES, covers, job details, import details, probes, a plugin's own under /api/plugin/,
+             whose JSON routes take the token in X-Token only); an unknown path is 404 (and a plugin switched off
+             says so), an error in a route 500
     POST  1. Host as above, else 421
           2. no Origin (a program) or this server's own, else 403
           3. the token in X-Token (never the query string), else 403
              (a POST refused at 1 to 3 has a body of up to DRAIN_MAX read and dropped first, then is closed)
           4. Content-Length a number from 0 to MAX_BODY, else 400 or 413 (and the connection is closed)
           5. the body a JSON object, else 400
-          6. every path it names usable (App.check_paths), else 400 or 403
+          6. every path it names usable (App.check_paths, or a plugin's route's own paths), else 400 or 403
           7. PROGRAMS_ONLY routes: no Origin at all, else 403
           8. the route (POST_ROUTES, by the path after /api/); any other path is 404, an error in a route 400
     Every response carries SECURITY_HEADERS."""
@@ -801,6 +883,9 @@ class Handler(BaseHTTPRequestHandler):
         if not self._authed(q):
             return self._send(403, {"error": "forbidden"})
         try:
+            if u.path.startswith("/api/plugin/"):
+                by_header = bool(self.headers.get("X-Token"))  # checked above: X-Token wins over ?t= when both come
+                return self._send(*_plugin_get(self.app, u.path, q, by_header))
             reply = _api_get(self.app, u.path, q)
             if reply is not None:
                 return self._send(*reply)
@@ -826,6 +911,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = _json_object(self.rfile.read(n))
             kind = u.path[len("/api/") :] if u.path.startswith("/api/") else None  # anything else: 404
+            if kind and kind.startswith("plugin/"):  # a plugin's own route: its paths are checked there
+                return self._send(*_plugin_post(self.app, kind, body))
             if kind == "plugin_job":  # a plugin's kind names its own paths (JobKind.paths)
                 self.app.check_paths(self.app.plugins.offered_paths(body.get("kind"), body))
             self.app.check_paths(_paths_in(kind, body))  # before anything is queued or opened
