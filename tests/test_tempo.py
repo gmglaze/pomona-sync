@@ -3,12 +3,13 @@ offline: the BPM within 0.5 of the true tempo, the half / double question (85 or
 or a range, swing, noise and silence; decoding through ffmpeg (stood in for); and a missing BPM filled through the
 cleaner, shown in the review before anything is written, never over a BPM already set."""
 
+import dataclasses
 import json
 import subprocess
 from pathlib import Path
 
 import pytest
-from mutagen.id3 import ID3, TBPM
+from mutagen.id3 import ID3, TBPM, TRCK
 
 from pomona import config, jobs
 from pomona.core import albumcheck, tempo
@@ -221,15 +222,113 @@ def test_without_ffmpeg_nothing_is_detected_and_that_is_said(sim_ipod, tmp_path,
 
 def test_who_gets_a_bpm_detected():
     rules = {"tag_policy": {"bpm_detect": {"album_artists": ["Various Artists"], "album_artist_prefixes": ["Gym "]}}}
-    assert albumcheck.bpm_detect(rules, "various artists") == {"lo": 60.0, "hi": 200.0, "hint": None}
+    assert albumcheck.bpm_detect(rules, "various artists") == {"lo": 60.0, "hi": 200.0, "hint": None, "hints": {}}
     assert albumcheck.bpm_detect(rules, "Gym Hits") is not None
     assert albumcheck.bpm_detect(rules, "Some Artist") is None and albumcheck.bpm_detect(rules, None) is None
     pol = AlbumPolicy(owner="p", bpm_range=(110, 150), bpm_hint=128)
-    assert albumcheck.bpm_detect({}, "Some Artist", pol) == {"lo": 110.0, "hi": 150.0, "hint": 128}
+    assert albumcheck.bpm_detect({}, "Some Artist", pol) == {"lo": 110.0, "hi": 150.0, "hint": 128, "hints": {}}
     assert "a missing BPM detected between 110 and 150" in pol.describe()
     for bad in ({"bpm_range": (150, 110)}, {"bpm_range": (10, 150)}, {"bpm_range": [60, 120]}, {"bpm_hint": 0}):
         with pytest.raises(ValueError, match="bpm"):
             AlbumPolicy(**bad)
+
+
+# ---- a tempo hint per track number (an album policy's bpm_hints) -----------------------------------------------
+
+PROGRAM_A = AlbumPolicy(owner="p", bpm_range=(60, 200), bpm_hint=120, bpm_hints={3: 90, 1: 150.5})
+
+
+def test_a_policys_track_hints_are_checked_and_kept_read_only():
+    assert dict(PROGRAM_A.bpm_hints) == {1: 150.5, 3: 90.0} and list(PROGRAM_A.bpm_hints) == [1, 3]
+    assert all(type(v) is float for v in PROGRAM_A.bpm_hints.values())
+    with pytest.raises(TypeError):
+        PROGRAM_A.bpm_hints[2] = 100  # type: ignore[index]
+    assert AlbumPolicy().bpm_hints == {} and AlbumPolicy().general
+    assert not AlbumPolicy(bpm_hints={1: 100}).general
+    assert AlbumPolicy(bpm_hints={1: 100}) == AlbumPolicy(bpm_hints={1: 100.0})
+    assert AlbumPolicy(bpm_hints={1: 100}) != AlbumPolicy(bpm_hints={1: 101})
+    assert hash(PROGRAM_A) == hash(dataclasses.replace(PROGRAM_A))  # still hashable, as a frozen dataclass is
+    assert dataclasses.replace(PROGRAM_A, bpm_hint=None).bpm_hints == PROGRAM_A.bpm_hints
+    assert json.loads(json.dumps(dict(PROGRAM_A.bpm_hints))) == {"1": 150.5, "3": 90.0}
+    assert "a tempo hint of its own for 2 track numbers" in PROGRAM_A.describe()
+    one = AlbumPolicy(owner="p", bpm_hints={4: 99})
+    assert one.describe() == "p album policy: a tempo hint of its own for 1 track number"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {0: 120},
+        {-1: 120},
+        {True: 120},
+        {"3": 120},
+        {1.0: 120},
+        {1: 9.9},
+        {1: 1000.5},
+        {1: True},
+        {1: "128"},
+        {1: None},
+        {1: float("nan")},
+        {1: float("inf")},
+        [(1, 120)],
+        "1:120",
+    ],
+)
+def test_a_track_hint_must_be_a_track_number_and_a_tempo(bad):
+    with pytest.raises(ValueError, match="bpm_hints"):
+        AlbumPolicy(bpm_hints=bad)
+
+
+def test_a_tracks_own_hint_wins_then_the_albums_then_none():
+    assert [PROGRAM_A.hint_for(n) for n in (1, 2, 3, 4, None)] == [150.5, 120, 90.0, 120, 120]
+    no_album_hint = AlbumPolicy(bpm_hints={2: 140})
+    assert [no_album_hint.hint_for(n) for n in (1, 2, None)] == [None, 140.0, None]
+    assert AlbumPolicy().hint_for(1) is None
+    detect = albumcheck.bpm_detect({}, "Some Artist", PROGRAM_A)
+    assert detect == {"lo": 60.0, "hi": 200.0, "hint": 120, "hints": {1: 150.5, 3: 90.0}}
+    rules = {"tag_policy": {"bpm_detect": {"album_artists": ["Various Artists"]}}}
+    no_range = AlbumPolicy(owner="p", bpm_hint=128, bpm_hints={2: 140})
+    assert albumcheck.bpm_detect(rules, "Various Artists", no_range) == {
+        "lo": 60.0,
+        "hi": 200.0,
+        "hint": 128,
+        "hints": {2: 140.0},
+    }
+
+
+def test_a_send_detects_each_song_with_its_tracks_own_hint(sim_ipod, tmp_path, detected, monkeypatch):
+    src = album_folder(tmp_path / "Program A 1", ["First Song", "Second Song", "Third Song", "Fourth Song"])
+    f = src / "03 Third Song.mp3"
+    t = ID3(str(f))
+    t.delall("TRCK")  # the track number from the file name, as the cleaner reads it
+    t.save(str(f), v2_version=3)
+    monkeypatch.setattr(album, "policy_lookup", lambda folder: lambda album_artist: PROGRAM_A)
+    j = jobs.Manager().run_now(jobs.Job("preview", "Check", {"folder": str(src)}, device=False))
+    assert j.state == "done", j.error
+    assert sorted((c[0], c[3]) for c in detected) == [
+        ("01 First Song.mp3", 150.5),
+        ("02 Second Song.mp3", 120),
+        ("03 Third Song.mp3", 90.0),
+        ("04 Fourth Song.mp3", 120),
+    ]
+    assert all(c[1:3] == (60.0, 200.0) for c in detected)
+
+
+@pytest.mark.parametrize(
+    ("name", "trck", "n"),
+    [
+        ("05 Song.mp3", "03", 3),
+        ("05 Song.mp3", "3/12", 3),
+        ("05 Song.mp3", " 12 ", 12),
+        ("05 Song.mp3", None, 5),
+        ("05 Song.mp3", "", 5),
+        ("05 Song.mp3", "A1", 5),
+        ("Song.mp3", None, None),
+    ],
+)
+def test_a_songs_track_number_for_its_hint(name, trck, n):
+    frame = TRCK(encoding=3, text=trck) if trck is not None else None
+    assert album.track_of(Path(name), frame) == n
 
 
 def test_ffmpeg_path_follows_the_setup_rules(monkeypatch, tmp_path):

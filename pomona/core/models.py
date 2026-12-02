@@ -99,11 +99,13 @@ class TagPlan(TypedDict):
 
 
 class BpmDetect(TypedDict):
-    """Where to look for a missing BPM (core/tempo.py): the tempo range, and the tempo expected (or None)."""
+    """Where to look for a missing BPM (core/tempo.py): the tempo range, and the tempo expected (or None), for the
+    album or, in hints, for a track number (an album policy's bpm_hints: a track's own wins, albumpolicy.track_hint)."""
 
     lo: float
     hi: float
     hint: float | None
+    hints: dict[int, float]
 
 
 class CleanOptions(TypedDict, total=False):

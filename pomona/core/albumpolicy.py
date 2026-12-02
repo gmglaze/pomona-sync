@@ -18,9 +18,14 @@ cleaner options carry the rest to tagclean.clean_album. The engine itself never 
   bpm_range           (lo, hi): a song without a BPM gets one detected in this tempo range (core/tempo.py), shown
                       in the review with the other tag changes; a BPM already set is never changed. None: the
                       general rules (tag_policy.bpm_detect in the rules file) decide
-  bpm_hint            the tempo the plugin expects, which settles a half / double question (85 or 170)"""
+  bpm_hint            the tempo the plugin expects, which settles a half / double question (85 or 170)
+  bpm_hints           track number -> the tempo expected for that track, for an album whose tracks differ (a slow
+                      last track, a fast third): a track's own hint wins over bpm_hint, which the other tracks get
+                      (hint_for). Read-only once made: track numbers from 1, tempos 10 to 1000 BPM, kept as floats"""
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Literal
 
 Marker = Literal["word", "bracket"]
@@ -39,6 +44,8 @@ class AlbumPolicy:
     rename_marked: bool = True
     bpm_range: tuple[float, float] | None = None
     bpm_hint: float | None = None
+    # read-only (a mapping proxy), so left out of the hash; == still compares it
+    bpm_hints: Mapping[int, float] = field(default_factory=lambda: MappingProxyType({}), hash=False)
 
     def __post_init__(self) -> None:
         if self.marker not in MARKERS:
@@ -55,10 +62,15 @@ class AlbumPolicy:
             raise ValueError("an album policy's bpm_range must be (lo, hi) in BPM, 20 to 400, lo below hi")
         if self.bpm_hint is not None and not (isinstance(self.bpm_hint, (int, float)) and 10 <= self.bpm_hint <= 1000):
             raise ValueError("an album policy's bpm_hint must be a tempo in BPM")
+        object.__setattr__(self, "bpm_hints", _hints(self.bpm_hints))  # frozen: set once, here
 
     @property
     def general(self) -> bool:
         return self == GENERAL
+
+    def hint_for(self, track: int | None) -> float | None:
+        """The tempo hint for a song with this track number: its own (bpm_hints), else bpm_hint, else None."""
+        return track_hint(self.bpm_hints, self.bpm_hint, track)
 
     def describe(self) -> str:
         """The policy in one line for a job's log ("" for the general rules)."""
@@ -78,7 +90,30 @@ class AlbumPolicy:
             parts.append("file names left alone")
         if self.bpm_range:
             parts.append(f"a missing BPM detected between {self.bpm_range[0]:g} and {self.bpm_range[1]:g}")
+        if self.bpm_hints:
+            n = len(self.bpm_hints)
+            parts.append(f"a tempo hint of its own for {n} track number{'s' if n != 1 else ''}")
         return f"{self.owner or 'its own'} album policy: " + ("; ".join(parts) or "as the general rules")
+
+
+def _is_tempo(x: object) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and 10 <= x <= 1000
+
+
+def _hints(h: object) -> Mapping[int, float]:
+    """bpm_hints checked and made read-only: track number (an int from 1) -> tempo (10 to 1000 BPM, so never NaN or
+    infinite), the tempos as floats, in track order."""
+    if not isinstance(h, Mapping) or not all(
+        isinstance(k, int) and not isinstance(k, bool) and k >= 1 and _is_tempo(v) for k, v in h.items()
+    ):
+        raise ValueError("an album policy's bpm_hints must map track numbers (1 up) to tempos in BPM (10 to 1000)")
+    return MappingProxyType({int(k): float(v) for k, v in sorted(h.items())})
+
+
+def track_hint(hints: Mapping[int, float], hint: float | None, track: int | None) -> float | None:
+    """The tempo hint for a track: its own in hints, else hint (None: no hint, so the detector's own preference)."""
+    own = hints.get(track) if track is not None else None
+    return own if own is not None else hint
 
 
 GENERAL = AlbumPolicy()
