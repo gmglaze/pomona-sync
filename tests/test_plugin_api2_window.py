@@ -143,7 +143,9 @@ def test_its_window_files_are_served_only_while_it_is_on(windowed, api):
         "/static/plugins/windowed/__init__.py",
         "/static/plugins/windowed/../windowed/windowed.js",
         "/static/plugins/windowed/%2e%2e/windowed_pkg/windowed.js",
-        "/static/plugins/windowed/parts%2fmore.js",
+        "/static/plugins/windowed/parts%2fmore.js",  # an encoded slash is never a folder separator
+        "/static/plugins/windowed/parts%5cmore.js",  # nor an encoded backslash
+        "/static/plugins/windowed%2fwindowed.js",
         "/static/plugins/nobody/windowed.js",
         "/static/plugins/windowed",
         "/static/plugins/",
@@ -152,8 +154,7 @@ def test_its_window_files_are_served_only_while_it_is_on(windowed, api):
 def test_nothing_else_is_served_from_under_static_plugins(windowed, api, path):
     _app, _port, req = api
     _on("windowed")
-    st, _h, body = req(path)
-    assert st == 404 or (st == 200 and path.endswith("parts%2fmore.js") and body == "// more\n"), (path, st)
+    assert req(path)[0] == 404, path
 
 
 def test_a_window_file_named_but_missing_or_a_link_out_of_its_package_isnt_served(windowed, api, tmp_path):

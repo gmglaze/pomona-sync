@@ -470,8 +470,12 @@ def _static_file(rel: str) -> Reply:
 
 def _plugin_static(rel: str) -> Reply:
     """A window file of a plugin switched on (Plugin.ui_scripts, ui_styles: /static/plugins/<id>/<name>), and only a
-    name it declares, inside its package."""
-    pid, _slash, name = unquote(rel).partition("/")
+    name it declares, inside its package. Each segment is decoded on its own, so an encoded slash (%2f) or backslash
+    is never a folder separator."""
+    segments = [unquote(s) for s in rel.split("/")]
+    if any("/" in s or "\\" in s for s in segments):
+        return Reply(404, NOT_FOUND)
+    pid, name = segments[0], "/".join(segments[1:])
     f = plugin_registry.ui_file(pid, name)
     if f is None:
         return Reply(404, NOT_FOUND)
