@@ -5,15 +5,16 @@
 
    The page stays still (2 Dec 2026): every plan is one row (its title, what it is, its state and its buttons) that
    opens to show its jobs and its steps, and stays as you left it, open or closed; each group (waiting, under way,
-   done, skipped) folds away too. The page is drawn again only when something on it changed, and keeps its place
-   when it is. Loaded after app.js; built on its helpers (api, esc, $, $$, icons, toast, poll, setView,
+   done, skipped) folds away too, and a plan its plugin has a picture for (a release's cover) shows it. The page is
+   drawn again only when something on it changed, and keeps its place when it is. Loaded after app.js; built on its helpers (api, esc, $, $$, icons, toast, poll, setView,
    openSettings, S). */
 "use strict";
 
 ICONS.plug = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0V8zM12 17v4"/></svg>';
 ICONS.chev = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>';
 // open: the plans you opened; groups: the groups you folded or unfolded (by plugin and group); sig: what is drawn
-const PL = {data: null, at: 0, busy: false, navSig: "", open: new Set(), groups: {}, sig: ""};
+// noArt: plans whose picture the plugin didn't give (not asked for again this run)
+const PL = {data: null, at: 0, busy: false, navSig: "", open: new Set(), groups: {}, sig: "", noArt: new Set()};
 const PL_STEP = {extract: "Extract", copy: "Copy", move: "Move", rename: "Rename", tag: "Tags", archive: "Archive", send: "Send", file: "File", note: "Note"};
 const PL_STATE = {waiting: ["Waiting for your Go", "amber"], approved: ["Under way", "teal"], done: ["Done", "green"], failed: ["Stopped", "red"],
                   stopped: ["Not finished", "amber"], skipped: ["Skipped", ""]};
@@ -75,6 +76,11 @@ function plJobs(pr) {
   if (!pr.jobs.length) return "";
   return `<div class="pl-jobs">${pr.jobs.map(j => `<span class="chip ${j.state === "failed" ? "red" : j.state === "done" ? "green" : ["running", "queued", "waiting"].includes(j.state) ? "teal" : ""}">${["running"].includes(j.state) ? '<span class="spin sm"></span>' : ""}${esc(j.title)}: ${esc(PL_JOB[j.state] || j.state)}</span>`).join("")}</div>`;
 }
+/* The plan's picture (a release's cover), when its plugin gives one: asked for once, and left out after a miss */
+function plArt(p, pr) {
+  if (!pr.art || PL.noArt.has(pr.id)) return "";
+  return `<img class="pl-art" alt="" loading="lazy" data-id="${esc(pr.id)}" src="/api/plugin_art?plugin=${encodeURIComponent(p.id)}&id=${encodeURIComponent(pr.id)}&t=${encodeURIComponent(T)}">`;
+}
 function plButtons(pr) {
   return pr.state === "waiting" ? '<button class="primary pl-go">Go</button><button class="pl-skip" title="Not now: set it aside. You can bring it back from Skipped.">Skip</button>'
     : ["failed", "stopped"].includes(pr.state) ? '<button class="pl-go">Go again</button>'
@@ -89,7 +95,7 @@ function plProposal(p, pr) {
   const busy = pr.jobs.some(j => j.state === "running");
   return `<div class="pl-prop${pr.state === "waiting" ? " att" : ""}${open ? " open" : ""}" data-id="${esc(pr.id)}">
     <div class="hd" role="button" tabindex="0" aria-expanded="${open}" title="${open ? "Close" : "Open"} the plan">
-      <i data-i="chev" class="pl-chev"></i>
+      <i data-i="chev" class="pl-chev"></i>${plArt(p, pr)}
       <div class="what"><b>${esc(pr.title)}</b><small>${esc(pr.summary)}</small>
         <span class="dim small">${esc(how)} ${esc(when)}${to}${pr.steps.length ? ` · ${pr.steps.length} step${pr.steps.length === 1 ? "" : "s"}` : ""}${jobs ? ` · ${esc(jobs)}` : ""}</span></div>
       ${["waiting", "skipped"].includes(pr.state) ? "" : `<span class="chip ${col}">${busy ? '<span class="spin sm"></span>' : ""}${esc(label)}</span>`}
@@ -130,6 +136,10 @@ async function renderPlugin(el, id, again) {
     ${props.length ? PL_GROUPS.map(g => plGroup(p, g, props)).join("")
       : `<div class="empty"><i data-i="plug" style="width:44px;height:44px"></i><b>Nothing found yet</b><span>${p.claims_drops ? "Drop its files on the window, or wait for it to find them." : "It shows here what it finds."}</span></div>`}</div>`;
   icons(el);
+  $$(".pl-art", el).forEach(img => {
+    const gone = () => { PL.noArt.add(img.dataset.id); img.remove(); };
+    if (img.complete && !img.naturalWidth) gone(); else img.addEventListener("error", gone);
+  });
   el.scrollTop = top;
   $$(".pl-steps", el).forEach(o => { if (inner[o.dataset.id]) o.scrollTop = inner[o.dataset.id]; });
   const redraw = () => renderPlugin($("#view"), id, true);

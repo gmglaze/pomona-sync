@@ -14,6 +14,7 @@ The limits a plugin keeps (anything past them is refused, and the hook's failure
   params                  a plan's params must be JSON (dicts, lists, text, numbers, true/false, null): they are saved
                           in proposals.json and become its job's params
   MAX_PENDING (20)        pieces of work one plugin has waiting in Host.submit at once
+  MAX_ART (2 MB)          a plan's picture (the art hook): a JPEG or PNG file in the plugin's own folder
   watch_every             0, or at least 5 seconds"""
 
 from __future__ import annotations
@@ -43,6 +44,7 @@ MAX_STEPS = 200  # steps in one plan
 MAX_SETTING_TEXT = 200  # characters in a text setting
 MAX_PATH = 1024  # characters in a folder or path setting
 MAX_PENDING = 20  # pieces of work one plugin may have waiting in Host.submit
+MAX_ART = 2 * 1024 * 1024  # bytes in a plan's picture
 
 
 @dataclass(frozen=True)
@@ -260,6 +262,12 @@ class Plugin:
     def status(self, host: Host) -> Status:
         """(f) What the window says about it: what it is watching, doing, and what needs the owner."""
         return Status()
+
+    def art(self, host: Host, proposal: Proposal) -> Path | None:
+        """(g) A picture of what a plan is about (a release's cover), shown beside the plan on the plugin's page: a
+        JPEG or PNG file of at most MAX_ART bytes inside the plugin's own folder (host.state_dir), or None for none.
+        Asked when the page shows the plan, so it must be quick: make the picture once and give its file after."""
+        return None
 
 
 def check_plugin(p: type[Plugin]) -> None:

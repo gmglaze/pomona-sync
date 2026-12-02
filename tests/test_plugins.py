@@ -15,10 +15,11 @@ from pomona import config, jobs, server
 from pomona.core.albumpolicy import GENERAL, AlbumPolicy
 from pomona.devices import store
 from pomona.plugins import REGISTRY, JobKind, Plugin, Proposal, Registry, Setting, Status, Step, registry
-from pomona.plugins.base import DropItem, check_folder
+from pomona.plugins.base import MAX_ART, DropItem, check_folder
 from pomona.plugins.example import Example
 from pomona.plugins.runtime import FolderWatch, Runtime
 from sim import album_folder
+from sim.media import jpeg
 
 
 def _zip(path: Path, album: str = "EXAMPLE Release 1", artist: str = "EX TEST") -> Path:
@@ -732,6 +733,46 @@ def test_the_api_lists_the_plugins_and_takes_go_skip_and_look(example, places, a
     assert code == 400 and "which plan" in out["error"]
     settings = json.loads(req("/api/settings", headers={"X-Token": app.token})[2])
     assert settings["plugins"][0]["id"] == "example" and settings["plugins"][0]["enabled"] is True
+
+
+def test_a_plans_picture_comes_from_the_plugins_own_folder_and_nowhere_else(example, places, api, monkeypatch):
+    import urllib.request
+
+    app, port, req = api
+    _, downloads = places
+    app.allow([str(_zip(downloads / "EXAMPLE Release 1.zip"))])
+    _, out = _post(req, app, "/api/drop", {"paths": [str(downloads / "EXAMPLE Release 1.zip")]})
+    pid = out["claimed"][0]["proposal"]["id"]
+    url = f"/api/plugin_art?plugin=example&id={pid}"
+    got = json.loads(req("/api/plugins", headers={"X-Token": app.token})[2])
+    assert got["plugins"][0]["proposals"][0]["art"] is False  # the Example plugin gives no pictures
+    assert req(url, headers={"X-Token": app.token})[0] == 404
+    host = app.plugins.host(example)
+    jpg = host.state_dir / "covers" / "one.jpg"
+    jpg.parent.mkdir(parents=True)
+    jpg.write_bytes(jpeg((40, 40)))
+    answer = {"f": jpg}
+    monkeypatch.setattr(type(example), "art", lambda self, host, prop: answer["f"])
+    got = json.loads(req("/api/plugins", headers={"X-Token": app.token})[2])
+    assert got["plugins"][0]["proposals"][0]["art"] is True
+    with urllib.request.urlopen(f"http://127.0.0.1:{port}{url}&t={app.token}", timeout=10) as r:  # as an <img> asks
+        assert r.status == 200 and r.headers["Content-Type"] == "image/jpeg" and r.read() == jpg.read_bytes()
+    assert req(url)[0] == 403  # still not without the token
+    outside = places[1] / "outside.jpg"
+    outside.write_bytes(jpeg((40, 40)))
+    not_a_jpeg = host.state_dir / "covers" / "fake.jpg"
+    not_a_jpeg.write_bytes(b"GIF89a not a jpeg")
+    big = host.state_dir / "covers" / "big.png"
+    big.write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(MAX_ART))
+    gif = host.state_dir / "covers" / "a.gif"
+    gif.write_bytes(b"GIF89a")
+    for f in (outside, not_a_jpeg, big, gif, host.state_dir / "covers" / ".." / ".." / ".." / "app.port", "nope.png"):
+        answer["f"] = f
+        assert req(url, headers={"X-Token": app.token})[0] == 404, f
+    monkeypatch.setattr(type(example), "art", lambda self, host, prop: 1 / 0)
+    assert req(url, headers={"X-Token": app.token})[0] == 404  # a failing hook costs only its picture
+    assert req("/api/plugin_art?plugin=example&id=../x", headers={"X-Token": app.token})[0] == 404
+    assert req("/api/plugin_art?plugin=nope&id=" + pid, headers={"X-Token": app.token})[0] == 404
 
 
 def test_the_example_plugin_is_registered_only_when_asked(monkeypatch):

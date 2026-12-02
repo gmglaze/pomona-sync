@@ -544,6 +544,15 @@ def _static_file(rel: str) -> Reply:
 
 
 # GET /api/...: each route gets the app and the query string, and returns a Reply.
+def _plugin_art(app: App, q: dict) -> Reply:
+    """GET /api/plugin_art?plugin=<id>&id=<plan id>: the picture a plugin gives for one of its plans, or 404."""
+    try:
+        got = app.plugins.art((q.get("plugin") or [""])[0], (q.get("id") or [""])[0])
+    except ValueError:  # a plugin that is off, or a plan that isn't there
+        got = None
+    return Reply(200, got[0], got[1], cache=True) if got else Reply(404, {"error": "no picture"})
+
+
 GET_ROUTES = {
     "/api/status": lambda app, q: Reply(200, app.status()),
     "/api/library": lambda app, q: Reply(200, app.library(), gz=True),
@@ -557,6 +566,7 @@ GET_ROUTES = {
     "/api/explicit": lambda app, q: Reply(200, explicit.queue(), gz=True),  # the listening queue
     "/api/explicit_setup": lambda app, q: Reply(200, app.setup_view(bool(q.get("size")))),  # Set up audio scan
     "/api/plugins": lambda app, q: Reply(200, app.plugins_view(), gz=True),  # the plugins and their plans
+    "/api/plugin_art": _plugin_art,  # a plan's picture (an <img>, so the token comes as ?t=)
 }
 # An explicit-content probe excerpt: /api/explicit/probe/<track sha>/<file>, from <data>/explicit/probes/<sha>/
 PROBE = re.compile(r"/api/explicit/probe/([0-9a-f]{64})/([A-Za-z0-9][A-Za-z0-9_.-]{0,80}\.mp3)")

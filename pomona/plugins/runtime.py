@@ -39,7 +39,20 @@ from typing import TYPE_CHECKING, Any
 from .. import config, jobs
 from ..core import fsutil
 from . import external, registry
-from .base import ACTIONS, MAX_PENDING, MAX_STEPS, MAX_TEXT, Drop, DropItem, JobKind, Plugin, Proposal, Status, Step
+from .base import (
+    ACTIONS,
+    MAX_ART,
+    MAX_PENDING,
+    MAX_STEPS,
+    MAX_TEXT,
+    Drop,
+    DropItem,
+    JobKind,
+    Plugin,
+    Proposal,
+    Status,
+    Step,
+)
 
 if TYPE_CHECKING:
     from ..jobs.manager import Manager
@@ -353,6 +366,31 @@ def _check_proposal(p: Proposal, plugin: Plugin) -> None:
         if s.action not in ACTIONS or not s.text or len(s.text) > MAX_TEXT:
             raise ValueError(f"plugin {plugin.id}: a step needs an action ({', '.join(ACTIONS)}) and its text")
     json.dumps(p.params)  # the params must be JSON: they are saved, and become the job's
+
+
+PICTURES = {b"\xff\xd8\xff": "image/jpeg", b"\x89PNG\r\n\x1a\n": "image/png"}  # a picture's first bytes, its type
+
+
+def _has_art(plugin_id: str) -> bool:
+    """Whether a plugin gives pictures for its plans (it fills in the art hook): the page asks for each, then."""
+    p = registry.REGISTRY.get(plugin_id)
+    return p is not None and type(p).art is not Plugin.art
+
+
+def _picture(f: str | Path, root: Path) -> tuple[bytes, str] | None:
+    """The picture a plugin named, if it is a JPEG or PNG of at most MAX_ART bytes inside its folder (root)."""
+    try:
+        path = Path(f).resolve()
+        if not path.is_relative_to(root.resolve()) or path.suffix.lower() not in (".jpg", ".jpeg", ".png"):
+            log.warning("a plugin's picture must be a .jpg or .png in its own folder, not %s", f)
+            return None
+        if not path.is_file() or path.stat().st_size > MAX_ART:
+            return None
+        data = path.read_bytes()
+    except OSError, ValueError, TypeError:
+        return None
+    kind = next((t for magic, t in PICTURES.items() if data.startswith(magic)), None)
+    return (data, kind) if kind and len(data) <= MAX_ART else None
 
 
 # ---- the runtime ------------------------------------------------------------------------------------------------
@@ -690,6 +728,21 @@ class Runtime:
         return out
 
     # ---- (f) what the window shows ----
+    def art(self, plugin_id: object, proposal_id: object) -> tuple[bytes, str] | None:
+        """A plan's picture (Plugin.art) as (bytes, its type), or None: the plugin has none for it, its hook failed,
+        or the file it named isn't a JPEG or PNG of at most MAX_ART bytes inside its own folder. ValueError for a
+        plugin that is off or a plan that isn't there."""
+        p, prop = self._proposal(plugin_id, proposal_id)
+        if type(p).art is Plugin.art:
+            return None
+        host = self.host(p)
+        try:
+            f = p.art(host, prop)
+        except Exception as e:  # noqa: BLE001 - a plugin's hook failing costs it its picture, nothing more
+            log.warning("plugin %s: no picture for %s: %s: %s", p.id, prop.title, type(e).__name__, e)
+            return None
+        return _picture(f, host.state_dir) if f else None
+
     def proposal_view(self, prop: Proposal) -> dict[str, object]:
         from ..devices import main
 
@@ -713,6 +766,7 @@ class Runtime:
             "steps": [s.view() for s in prop.steps],
             "jobs": js,
             "note": prop.note,
+            "art": _has_art(prop.plugin),
         }
 
     def status(self) -> list[dict[str, object]]:
