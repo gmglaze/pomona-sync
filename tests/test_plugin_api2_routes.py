@@ -114,7 +114,7 @@ def _tok(app, **more):
 
 # ---- JSON routes --------------------------------------------------------------------------------------------------
 def test_a_get_route_answers_with_the_query(routed):
-    app, port, _music = routed
+    app, port, _songs = routed
     code, h, raw = _raw(port, "GET", "/api/plugin/routed/info?x=1&x=2&y=", headers=_tok(app))
     assert code == 200 and _json(raw) == {"hello": "there", "query": {"x": "1", "parts": []}}
     assert h["content-security-policy"].startswith("default-src 'self'")
@@ -146,14 +146,14 @@ def test_a_get_route_has_its_paths_checked_too(routed, tmp_path):
     [("cant", 400, "ValueError: no folder set"), ("list", 400, "not an object"), ("nothing", 404, "not found")],
 )
 def test_a_route_that_cant_answers_400_and_an_unknown_one_404(routed, name, code, why):
-    app, port, _music = routed
+    app, port, _songs = routed
     got, _h, raw = _raw(port, "POST", f"/api/plugin/routed/{name}", {}, _tok(app))
     assert got == code and why in _json(raw)["error"]
     assert REGISTRY.off("routed") == ""
 
 
 def test_a_route_that_raises_is_a_mistake_in_the_plugin(routed):
-    app, port, _music = routed
+    app, port, _songs = routed
     code, _h, raw = _raw(port, "POST", "/api/plugin/routed/boom", {}, _tok(app))
     assert code == 400 and "RuntimeError" in _json(raw)["error"]
     assert "its route boom" in REGISTRY.off("routed")  # off for the rest of this run
@@ -162,7 +162,7 @@ def test_a_route_that_raises_is_a_mistake_in_the_plugin(routed):
 
 
 def test_a_route_of_a_feature_of_the_app_that_raises_leaves_it_on(routed, monkeypatch):
-    app, port, _music = routed
+    app, port, _songs = routed
     monkeypatch.setattr(Routed, "part_of_pomona", True)
     code, _h, _raw_body = _raw(port, "POST", "/api/plugin/routed/boom", {}, _tok(app))
     assert code == 400 and REGISTRY.off("routed") == ""
@@ -193,7 +193,7 @@ def test_a_plugin_switched_off_answers_404_and_runs_nothing(routed):
     ],
 )
 def test_anything_else_under_the_prefix_is_404(routed, method, path):
-    app, port, _music = routed
+    app, port, _songs = routed
     code, _h, raw = _raw(port, method, path, {} if method == "POST" else None, _tok(app))
     assert code == 404 and _json(raw) == {"error": "not found"} and CALLS == []
 
@@ -214,7 +214,7 @@ def test_the_host_origin_and_token_are_checked_first(routed):
 
 
 def test_the_body_is_checked_before_the_route(routed):
-    app, port, _music = routed
+    app, port, _songs = routed
     h = _tok(app)
     assert _raw(port, "POST", "/api/plugin/routed/echo", headers={**h, "Content-Length": str(2 << 20)})[0] == 413
     assert _raw(port, "POST", "/api/plugin/routed/echo", b"[1]", h)[0] == 400
@@ -224,7 +224,7 @@ def test_the_body_is_checked_before_the_route(routed):
 
 # ---- file routes --------------------------------------------------------------------------------------------------
 def test_a_file_route_serves_from_its_data_folder_with_the_token_in_the_query(routed):
-    app, port, _music = routed
+    app, port, _songs = routed
     code, h, raw = _raw(port, "GET", f"/api/plugin/routed/clip/{SHA}/a.mp3?t={app.token}")
     assert code == 200 and raw == b"ID3 not really" and h["content-type"] == "audio/mpeg"
     code, h, raw = _raw(port, "GET", f"/api/plugin/routed/clip/{SHA}/a.txt", headers=_tok(app))
@@ -243,13 +243,13 @@ def test_a_file_route_serves_from_its_data_folder_with_the_token_in_the_query(ro
     ],
 )
 def test_a_file_route_serves_nothing_else(routed, path):
-    app, port, _music = routed
+    app, port, _songs = routed
     code, _h, _raw_body = _raw(port, "GET", f"{path}?t={app.token}")
     assert code == 404
 
 
 def test_a_file_route_cant_leave_its_data_folders(routed, tmp_path):
-    app, port, _music = routed
+    app, port, _songs = routed
     outside = tmp_path / "secret.txt"
     outside.write_text("no", encoding="utf-8")
     other = config.DATA / "plugins" / "another" / "x.txt"

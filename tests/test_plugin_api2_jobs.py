@@ -311,7 +311,7 @@ def test_the_inbox_refuses_a_kind_not_offered_or_of_a_plugin_switched_off(box, k
 
 
 def test_the_inbox_checks_an_offered_kinds_paths(box, tmp_path):
-    app, ib, _music = box
+    app, ib, _songs = box
     _drop(app, "lanes.long", {"folder": str(tmp_path)})
     ib.poll_once()
     assert _answer()["state"] == "refused" and app.jobs.list_jobs() == []
