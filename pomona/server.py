@@ -551,7 +551,10 @@ def _plugin_get(app: App, path: str, q: dict, by_header: bool) -> Reply:
     body: dict[str, Any] = {k: v[0] for k, v in q.items() if k != "t" and v}
     body["parts"] = parts
     try:
+        _check_route_paths(app, r, body)
         out = app.plugins.run_route(p, r, body)
+    except PathRefused as e:
+        return Reply(403, {"error": str(e)})
     except RouteOff as e:
         return Reply(404, {"error": str(e)})
     except (ValueError, OSError) as e:
@@ -576,17 +579,25 @@ def _served_file(app: App, p: Plugin, out: object) -> Path | None:
     return f
 
 
+def _check_route_paths(app: App, r: Route, body: dict[str, Any]) -> None:
+    """Every path a plugin route's request names (Route.paths), checked like every path from the window before the
+    route runs, for a GET as for a POST: ValueError for a request that isn't one, PathRefused for a path it may not
+    use."""
+    if r.paths is None:
+        return
+    paths = r.paths(body)
+    if not isinstance(paths, list):
+        raise ValueError("the request's paths aren't a list")
+    app.check_paths(paths)
+
+
 def _plugin_post(app: App, kind: str, body: dict) -> Reply:
     """POST /api/plugin/...: its paths checked like every path from the window, then the route."""
     found = _plugin_route(app, "POST", f"/api/{kind}")
     if isinstance(found, Reply):
         return found
     p, r, _parts = found
-    if r.paths is not None:
-        paths = r.paths(body)
-        if not isinstance(paths, list):
-            raise ValueError("the request's paths aren't a list")
-        app.check_paths(paths)
+    _check_route_paths(app, r, body)
     try:
         out = app.plugins.run_route(p, r, body)
     except RouteOff as e:

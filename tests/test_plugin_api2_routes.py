@@ -62,6 +62,7 @@ class Routed(Plugin):
     data_folders = ("clips",)
     routes = (
         Route("info", "GET", _info),
+        Route("look", "GET", _info, paths=lambda b: [b.get("folder")]),  # a GET that names a path
         Route("echo", "POST", _echo, paths=lambda b: [b.get("folder")]),
         Route("clip", "GET", _clip, file=True, parts=(r"[0-9a-f]{8}", r"[a-z0-9_]+\.(mp3|txt|exe)")),
         Route("elsewhere", "GET", _elsewhere, file=True),
@@ -126,6 +127,18 @@ def test_a_post_route_has_its_paths_checked_and_may_queue_a_job(routed, tmp_path
     assert [j.kind for j in app.jobs.list_jobs()] == ["routed.tidy"]
     code, _h, raw = _raw(port, "POST", "/api/plugin/routed/echo", {"folder": str(tmp_path)}, _tok(app))
     assert code == 403 and [c for c, _ in CALLS] == ["echo"]  # refused before the route ran
+
+
+def test_a_get_route_has_its_paths_checked_too(routed, tmp_path):
+    from urllib.parse import quote
+
+    app, port, music = routed
+    code, _h, raw = _raw(port, "GET", f"/api/plugin/routed/look?folder={quote(str(music))}", headers=_tok(app))
+    assert code == 200 and _json(raw)["query"]["folder"] == str(music)
+    code, _h, raw = _raw(port, "GET", f"/api/plugin/routed/look?folder={quote(str(tmp_path))}", headers=_tok(app))
+    assert code == 403 and "outside your music folders" in _json(raw)["error"]
+    assert _raw(port, "GET", "/api/plugin/routed/look", headers=_tok(app))[0] == 400  # no path: not a request
+    assert [c for c, _ in CALLS] == ["info"]  # the route ran only for the path it may use
 
 
 @pytest.mark.parametrize(
