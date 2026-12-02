@@ -423,6 +423,33 @@ def test_hands_off_lets_what_it_finds_go_straight_through_to_the_main_ipod(examp
     wait(send)
 
 
+def test_switching_hands_off_on_starts_the_plans_it_found_before_but_not_owner_only_ones(example, places, caplog):
+    """2 Dec 2026: the owner switched hands-off on expecting it to pick up the releases already waiting; it only acted
+    on new finds. Now each look starts the found plans still waiting (once each), never an owner_only one or a drop."""
+    _, downloads = places
+    app = _app()
+    _zip(downloads / "EXAMPLE Release 1.zip")
+    app.plugins.look("example")
+    w = next(iter(app.plugins._watches.values()))[1]
+    w.settle = 0
+    assert app.plugins.look("example") == 1
+    (prop,) = app.plugins.store("example").all()
+    assert prop.state == "waiting"  # hands-off off: it waits for Go
+    kind = prop.kind
+    owner = Proposal("own", "Owner's own", "waits for the owner", [Step("copy", "x")], kind, owner_only=True)
+    dropped = Proposal("dropped", "Dropped", "a drop waiting for Go", [Step("copy", "y")], kind, origin="drop")
+    made_owner, _ = app.plugins.propose(example, owner)
+    made_drop, _ = app.plugins.propose(example, dropped, again=True)
+    app.plugins.tick(now=2000.0)
+    assert prop.state == "waiting"  # still off: nothing starts
+    config.save_settings({"plugins": {"example": {"hands_off": True}}})
+    app.plugins.tick(now=4000.0)
+    assert prop.state == "approved" and prop.by == "hands-off"
+    assert made_owner.state == "waiting" and made_drop.state == "waiting"
+    wait(app.jobs.get_job(prop.jobs[0]["id"]))
+    assert app.plugins._start_waiting(example) == 0  # tried once: not again
+
+
 def test_the_manager_tells_its_watchers_and_a_failing_one_doesnt_stop_it(caplog):
     m = jobs.Manager(fake_device=True)
     seen = []

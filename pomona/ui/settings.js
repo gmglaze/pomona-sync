@@ -218,7 +218,7 @@ function pluginGroup(p) {
   return {
     label: p.name, section: "Plugins",
     html: () => `<h2>${esc(p.name)}</h2><p class="set-p">${esc(p.description)} <a href="#" class="pl-page">Open its page</a></p>
-      ${p.watches ? `<label class="set-row"><span>Hands-off<small>What it finds on its own goes straight through, without waiting for your Go. Off: each plan waits in its page for Go.</small></span><input type="checkbox" class="pl-fw" data-k="hands_off" ${p.hands_off ? "checked" : ""}></label>` : ""}
+      ${p.watches ? `<label class="set-row"><span>Hands-off<small>What it finds on its own goes straight through, without waiting for your Go, including plans it found earlier that are still waiting. Bulk work it marks as yours still waits for Go. Off: each plan waits in its page for Go.</small></span><input type="checkbox" class="pl-fw" data-k="hands_off" ${p.hands_off ? "checked" : ""}></label>` : ""}
       ${p.claims_drops ? `<label class="set-row"><span>Act on drops without asking<small>A drop of its files goes straight through. Off: a drop shows its plan and waits for your Go.</small></span><input type="checkbox" class="pl-fw" data-k="drop_go" ${p.drop_go ? "checked" : ""}></label>` : ""}
       ${p.settings.map(f => pluginField(p, f)).join("")}<p class="xs-own pl-line"></p>`,
     bind(el) {

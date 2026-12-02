@@ -338,6 +338,7 @@ class Runtime:
         self._stores: dict[str, Store] = {}
         self._watches: dict[tuple[str, str], tuple[str, FolderWatch]] = {}
         self._last_look: dict[str, float] = {}
+        self._hands_off_tried: set[str] = set()  # waiting plans hands-off has tried to start this run (once each)
         self._last_check: dict[str, float] = {}  # a folder plugin's files last checked against its trust
         self._problems: dict[str, str] = {}  # plugin id -> its last hook's failure, shown in the window
         self._lock = threading.RLock()
@@ -423,6 +424,8 @@ class Runtime:
                 if p.watch_every and now - self._last_look.get(p.id, 0.0) >= p.watch_every:
                     self._last_look[p.id] = now
                     n += self.look(p.id)
+                if _c.hands_off:
+                    self._start_waiting(p)
             return n
         finally:
             self._tick_lock.release()
@@ -433,6 +436,22 @@ class Runtime:
         p = self._enabled(plugin_id)
         found = self._hook(p, "watch", functools.partial(p.watch, self.host(p)), [])
         return sum(self._found(p, prop, "watch") for prop in found or [])
+
+    def _start_waiting(self, p: Plugin) -> int:
+        """Hands-off on, with plans it found before still waiting (found while it was off): they go now, so switching
+        hands-off on picks them up (2 Dec 2026). Not drops (drop_go decides those) and never owner_only ones; each
+        is tried once a run, so a plan that can't start isn't retried on every look. Returns how many started."""
+        started = 0
+        for prop in self.store(p.id).all():
+            if prop.state != WAITING or prop.origin != "found" or prop.owner_only or prop.id in self._hands_off_tried:
+                continue
+            self._hands_off_tried.add(prop.id)
+            try:
+                self.go(p.id, prop.id, by="hands-off")
+                started += 1
+            except (ValueError, OSError) as e:
+                log.warning("plugin %s: hands-off couldn't start %s: %s", p.id, prop.title, e)
+        return started
 
     def _found(self, p: Plugin, prop: Proposal, what: str) -> bool:
         """A plan a plugin found on its own (by watch, or by work it submitted): kept, and going straight through when
