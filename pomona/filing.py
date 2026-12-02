@@ -9,19 +9,16 @@ directly in file_from, and runs once its session has closed (Send.after). The fo
   - the send ended PASS: everything planned is on the iPod, read back and checked, and the anchor held;
   - the cleaned tags were written back to the folder without a failure (when write-back is on);
   - no other job waits for or works on that folder;
-  - no song in it waits for an explicit-content decision (Cleanup, Explicit content);
-  - while the explicit scan is switched on and set up: every song the send's checks flagged as maybe explicit
-    (Apple's catalogue or the lyrics screen; jobs.concerns.flagged_songs) has a settled outcome: nothing to clean,
-    all its words not explicit, a clean version made, or kept explicit (explicit.service.unsettled). One not scanned
-    yet, being scanned, waiting for a listen or approved with no clean version made keeps the folder. The flagged
-    songs are the send's own (Send.after names them as they are in the folder after the write-back), and each is
-    found by its audio, so a song renamed since (EXPLICIT added) or a folder sent again is judged the same way. With
-    the scan off or not set up, flagged songs don't hold the folder;
+  - no gate holds it: explicit content's (explicit/gate.py: a song waiting for an explicit-content decision, or one
+    the send's checks flagged as maybe explicit without a settled outcome), then each plugin switched on
+    (Plugin.holds_folder). The flagged songs are the send's own (Send.after names them as they are in the folder after
+    the write-back; jobs.concerns.flagged_songs). A gate that raises holds the folder: one held can be filed later;
   - nothing of that name is in file_to already.
 
-Otherwise it stays, and Activity (and History, on the import's line) says why. Once moved, the explicit-content
-records of its songs point at the new place. Nothing is copied over anything: the move is a rename on the same drive
-(a copy, then the old folder removed, across drives), and a folder of the same name in file_to stops it."""
+Otherwise it stays, and Activity (and History, on the import's line) says why. Once moved, the gates are told
+(explicit content repoints the records of its songs, Plugin.folder_moved). Nothing is copied over anything: the move
+is a rename on the same drive (a copy, then the old folder removed, across drives), and a folder of the same name in
+file_to stops it."""
 
 from __future__ import annotations
 
@@ -75,12 +72,10 @@ def blocker(
     folder: Path,
     write_back: Sequence[Mapping[str, Any]] | None,
     others: Sequence[Job],
-    waiting_for_decision: Callable[[Path], int],
     done: Path,
-    unsettled: Callable[[Path], str] = lambda folder: "",
+    holds: Callable[[Path], str] = lambda folder: "",
 ) -> str:
-    """Why the folder can't move now ("" when it can). unsettled: why the songs the send flagged as maybe explicit
-    hold it ("" when they don't)."""
+    """Why the folder can't move now ("" when it can). holds: why the gates hold it ("" when they don't)."""
     if job.verdict != "PASS":
         return f"the send ended {job.verdict or 'without a verdict'}"
     if job.params.get("files"):
@@ -95,10 +90,7 @@ def blocker(
     busy = [j for j in others if j is not job and _key(str(j.params.get("folder") or "")) == _key(folder)]
     if busy:
         return f"another job is using it ({busy[0].title})"
-    n = waiting_for_decision(folder)
-    if n:
-        return f"{n} of its songs wait for an explicit-content decision (Cleanup)"
-    why = unsettled(folder)
+    why = holds(folder)
     if why:
         return why
     if (done / folder.name).exists():
@@ -106,41 +98,30 @@ def blocker(
     return ""
 
 
-def _waiting_for_decision(folder: Path) -> int:
-    from .explicit import record, service
-
-    inside = _key(folder) + os.sep
-    return sum(1 for rec in service.store().all() if _key(rec["file"]).startswith(inside) and record.waiting(rec))
-
-
-def _unsettled(folder: Path, flagged: Sequence[str]) -> str:
-    from .explicit import service
+def gates(folder: Path, flagged: Sequence[str]) -> str:
+    """Why a gate holds the folder: explicit content's, then each plugin switched on's ("" when none does). One that
+    raises holds it."""
+    from . import plugins
+    from .explicit import gate
 
     try:
-        return service.unsettled(folder, flagged)
-    except (OSError, ValueError) as e:  # the send stands: the folder just stays, and says why
-        log.warning("flagged songs of %s not checked: %s: %s", folder.name, type(e).__name__, e)
-        return f"its songs flagged as maybe explicit couldn't be checked ({type(e).__name__})"
+        why = gate.holds(folder, flagged)
+    except Exception as e:  # broad on purpose: fail closed, a folder held can be filed later
+        log.warning("explicit content couldn't check %s", folder.name, exc_info=True)
+        return f"Explicit content couldn't check it ({type(e).__name__})"
+    return why or plugins.holds_folder(folder, tuple(flagged))
 
 
-def _repoint(old: Path, new: Path) -> int:
-    """The explicit-content records of the moved songs (and of the clean copies made in it) now name their new
-    place. How many changed."""
-    from .explicit import service
+def moved(old: Path, new: Path) -> None:
+    """Tell the gates the folder moved: explicit content repoints its records, then each plugin switched on."""
+    from . import plugins
+    from .explicit import gate
 
-    st, inside, n = service.store(), _key(old) + os.sep, 0
-    for rec in st.all():
-        out, changed = rec.get("output"), False
-        if _key(rec["file"]).startswith(inside):
-            rec["file"] = str(new / os.path.relpath(rec["file"], old))
-            changed = True
-        if out and _key(out["file"]).startswith(inside):
-            out["file"] = str(new / os.path.relpath(out["file"], old))
-            changed = True
-        if changed:
-            st.save(rec)
-            n += 1
-    return n
+    try:
+        gate.moved(old, new)
+    except (OSError, ValueError) as e:  # the move stands; a record left pointing at the old place is found again
+        log.warning("explicit-content records not repointed after filing %s: %s", new.name, e)
+    plugins.folder_moved(old, new)
 
 
 def file_album(
@@ -157,7 +138,7 @@ def file_album(
         return Outcome(None, "")
     done = pair[1]
     active = [j for j in manager.list_jobs() if j.state in ("queued", "waiting", "running")]
-    why = blocker(job, folder, write_back, active, _waiting_for_decision, done, lambda f: _unsettled(f, flagged))
+    why = blocker(job, folder, write_back, active, done, lambda f: gates(f, flagged))
     if why:
         job.say(f"stays in {folder.parent.name}: {why}")
         return Outcome(None, why)
@@ -167,10 +148,7 @@ def file_album(
     except OSError as e:  # a file open in another program, the drive full: the folder stays where it was
         job.say(f"stays in {folder.parent.name}: it couldn't be moved ({type(e).__name__}: {e})")
         return Outcome(None, f"it couldn't be moved ({type(e).__name__})")
-    try:
-        _repoint(folder, dest)
-    except (OSError, ValueError) as e:  # the move stands; a record left pointing at the old place is found again
-        log.warning("explicit-content records not repointed after filing %s: %s", folder.name, e)
+    moved(folder, dest)
     job.say(f"filed: moved {folder.name} to {done.name}")
     log.info("filed %s into %s", folder, done)
     return Outcome(str(dest), "")

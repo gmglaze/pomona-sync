@@ -15,6 +15,7 @@ from conftest import jpeg, make_track
 from helpers_logic import FakeClock
 from pomona import config
 from pomona.core import albumcheck, catalog, lyricscheck, pacing
+from pomona.jobs import album as album_job
 
 RULES = config.default_rules()
 
@@ -166,14 +167,16 @@ def stubs(monkeypatch):
         monkeypatch.setattr(albumcheck.catalog, "lookup_album", la)
         monkeypatch.setattr(albumcheck.catalog, "lookup_tracks", lt)
         monkeypatch.setattr(albumcheck.catalog, "lookup_album_tracks", lat)
-        monkeypatch.setattr(albumcheck.lyricscheck, "check", lyrics or lyrics_by_title())
+        monkeypatch.setattr(lyricscheck, "check", lyrics or lyrics_by_title())
         return calls
 
     return use
 
 
 def run(src, r=None, **k):
+    """decide with explicit content's contributor, as a send has it (contributors=() for the base app alone)."""
     lines = []
+    k.setdefault("contributors", album_job.contributors())
     opts, summary = albumcheck.decide(src, r or RULES, cache_dir=src.parent / "cache", log=lines.append, **k)
     return opts, summary, "\n".join(lines)
 
@@ -234,7 +237,7 @@ def test_strong_lyrics_apple_does_not_flag_are_flagged(tmp_path, stubs):
         "02 Second Song: published lyrics have 3 strong word(s) (f-word, s-word) but Apple doesn't flag it; "
         "run the explicit detector"
     ]
-    assert s["lyrics"][2] == {
+    assert s["extra"]["explicit"]["lyrics"][2] == {
         "found": True,
         "instrumental": False,
         "strong": 3,
@@ -416,7 +419,7 @@ def test_network_down_leaves_every_decision_to_the_local_rules(tmp_path, offline
     src = album(tmp_path / "a", [(1, "First Song", None, None), (2, "Second Song EXPLICIT", None, None)])
     opts, s, log = run(src)
     assert s["catalog"]["ok"] is False and s["catalog"]["reason"].startswith("catalogue lookup unavailable (URLError")
-    assert all(v["error"] for v in s["lyrics"].values())
+    assert all(v["error"] for v in s["extra"]["explicit"]["lyrics"].values())
     assert "lyrics screen unavailable (no connection to lrclib.net); carrying on" in log
     assert opts["explicit"] == [] and s["flags"] == [] and opts["titles"] == {}
     assert not list((tmp_path / "cache").glob("lyr_*.json"))  # failures are not cached
@@ -517,7 +520,11 @@ def test_country_and_switches_come_from_the_rules(tmp_path, stubs):
     check = lyrics_by_title()
     stubs(apple_album({1: ("First Song!", "notExplicit")}), lyrics=check)
     _, s, log = run(src, rules(lyrics_check__enabled=False))
-    assert s["lyrics"] == {} and check.calls == [] and not any(line.startswith("lyrics") for line in log.splitlines())
+    assert (
+        "explicit" not in s["extra"]
+        and check.calls == []
+        and not any(line.startswith("lyrics") for line in log.splitlines())
+    )
 
 
 def test_titles_differing_only_by_a_marker_are_not_changed(tmp_path, stubs):
@@ -715,7 +722,7 @@ def test_local_tracks_read_titles_as_the_cleaner_writes_them(tmp_path):
     ],
 )
 def test_first_artist(artist, first):
-    assert albumcheck._first_artist(artist) == first
+    assert albumcheck.first_artist(artist) == first
 
 
 # ---- folders the cleaner will refuse: decide must still finish, so the cleaner's own message is what you see ----

@@ -17,7 +17,7 @@ from conftest import jpeg, make_track
 from helpers_explicit import POL, install_fake_worker
 from pomona import config, filing, imports, jobs
 from pomona.core import tagclean, tagwriteback
-from pomona.explicit import install, mark, pipeline, record, service, worker
+from pomona.explicit import gate, install, mark, pipeline, record, service, worker
 from pomona.jobs import concerns
 from pomona.jobs.kinds import explicit as explicit_kind
 from sim import album_folder
@@ -571,7 +571,8 @@ def test_filing_stays_when_the_flagged_songs_cant_be_checked(tmp_path, monkeypat
         raise OSError("the drive went away")
 
     monkeypatch.setattr(service, "unsettled", broken)
-    assert filing._unsettled(tmp_path, ["a.mp3"]) == "its songs flagged as maybe explicit couldn't be checked (OSError)"
+    assert gate.unsettled(tmp_path, ["a.mp3"]) == "its songs flagged as maybe explicit couldn't be checked (OSError)"
+    assert filing.gates(tmp_path, ["a.mp3"]) == "its songs flagged as maybe explicit couldn't be checked (OSError)"
 
 
 def test_scanning_in_reads_the_scan_jobs(tmp_path):
@@ -611,24 +612,34 @@ def test_the_unsettled_songs_in_plain_words(tmp_path, monkeypatch):
     assert service.unsettled(album, []) == ""
 
 
-def test_the_blocker_asks_about_the_flagged_songs_last_but_the_done_folder(tmp_path):
+def test_the_blocker_asks_about_the_flagged_songs_last_but_the_done_folder(tmp_path, monkeypatch):
     from test_filing import _Job
 
     a, done = tmp_path / "A", tmp_path / "done"
     a.mkdir()
     done.mkdir()
     (done / "A").mkdir()
-    why = filing.blocker(_Job(), a, None, [], lambda f: 0, done, lambda f: "1 of its songs flagged ...")
+    monkeypatch.setattr(gate, "unsettled", lambda f, names: "1 of its songs flagged ...")
+    why = filing.blocker(_Job(), a, None, [], done, lambda f: filing.gates(f, ["x.mp3"]))
     assert why == "1 of its songs flagged ..."
-    assert filing.blocker(_Job(), a, None, [], lambda f: 2, done, lambda f: "x").startswith("2 of its songs wait")
-    assert filing.blocker(_Job(), a, None, [], lambda f: 0, done) == "A is in the done folder already"
+    monkeypatch.setattr(gate, "waiting_for_decision", lambda f: 2)  # waiting for a listen comes first
+    assert filing.gates(a, ["x.mp3"]) == "2 of its songs wait for an explicit-content decision (Cleanup)"
+    assert filing.blocker(_Job(), a, None, [], done) == "A is in the done folder already"
+
+
+def test_a_gate_that_raises_holds_the_folder(tmp_path, monkeypatch):
+    def broken(folder, names):
+        raise RuntimeError("a mistake")
+
+    monkeypatch.setattr(gate, "holds", broken)
+    assert filing.gates(tmp_path, []) == "Explicit content couldn't check it (RuntimeError)"
 
 
 @pytest.fixture
 def incoming(tmp_path, monkeypatch):
     """Filing on (new and done in the music folder), the lyrics screen on and answering from a stub (strong words in
     "Loud Song"), the catalogue off: an album of two songs with audio of their own, the second one flagged."""
-    from pomona.core import albumcheck
+    from pomona.core import lyricscheck
 
     root = tmp_path / "Music"
     (root / "new").mkdir(parents=True)
@@ -636,7 +647,7 @@ def incoming(tmp_path, monkeypatch):
     roots(tmp_path, catalog={"enabled": False}, lyrics_check={"enabled": True})
     config.save_settings({"file_done": True, "file_from": str(root / "new"), "file_to": str(root / "done")})
     monkeypatch.setattr(
-        albumcheck.lyricscheck, "check", lambda artist, title, *a: dict(STRONG if title == "Loud Song" else NOT_FOUND)
+        lyricscheck, "check", lambda artist, title, *a: dict(STRONG if title == "Loud Song" else NOT_FOUND)
     )
     src = album_folder(root / "new" / "Album One", ["First Song"])
     album_folder(src, ["Loud Song"], first=2, repeat=2)

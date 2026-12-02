@@ -721,7 +721,8 @@ class Runtime:
     def offered_paths(self, name: object, params: Mapping[str, object]) -> list[object]:
         """The paths an offered kind's params name, for the API's path checks before anything is queued."""
         _p, kind = self.offered(name)
-        assert kind.paths is not None  # check_plugin: an offered kind names its paths
+        if kind.paths is None:  # check_plugin refuses an offered kind without paths: never reached
+            raise ValueError(f"no kind of job {name!r} can be started this way")
         paths = kind.paths(params)
         if not isinstance(paths, list):
             raise ValueError("the job's paths aren't a list")

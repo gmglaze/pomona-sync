@@ -27,15 +27,13 @@ LOUD = "02 Loud Song: may be explicit: its published lyrics have strong words"
 def lyrics(monkeypatch):
     """The catalogue off and the lyrics screen on, answering from a stub: strong words in the songs whose titles are
     added to the set this returns, none found for any other (no network)."""
-    from pomona.core import albumcheck
+    from pomona.core import lyricscheck
 
     config.RULES.write_text(
         json.dumps({"catalog": {"enabled": False}, "lyrics_check": {"enabled": True}}), encoding="utf-8"
     )
     loud: set[str] = set()
-    monkeypatch.setattr(
-        albumcheck.lyricscheck, "check", lambda artist, title, *a: dict(STRONG if title in loud else NOT_FOUND)
-    )
+    monkeypatch.setattr(lyricscheck, "check", lambda artist, title, *a: dict(STRONG if title in loud else NOT_FOUND))
     return loud
 
 

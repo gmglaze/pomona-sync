@@ -1,11 +1,14 @@
 """albumcheck.decide's steps one by one (WP13 split decide into them), on plain dicts: whether the catalogue is asked
-and how, the explicit policy per track, the lyrics findings, the genre choice and the cleaner's options.
-test_albumcheck.py checks the whole decision on real folders; these pin each rule where it now lives."""
+and how, the explicit policy per track (the base app's marks, and explicit content's flags: explicit/albumchecks.py),
+the lyrics findings, the genre choice and the cleaner's options. test_albumcheck.py checks the whole decision on real
+folders; these pin each rule where it now lives."""
 
 import pytest
 
 from pomona import config
 from pomona.core import albumcheck
+from pomona.core.albumpolicy import GENERAL
+from pomona.explicit import albumchecks
 
 RULES = config.default_rules()
 
@@ -26,7 +29,41 @@ def local(*tracks):
 
 
 def findings():
-    return {"catalog": None, "titles": {}, "explicit": [], "flags": [], "notes": [], "lyrics": {}}
+    return {"catalog": None, "titles": {}, "explicit": [], "flags": [], "notes": [], "extra": {}}
+
+
+def album_data(f, tracks=(), cat_=None, per_track=False):
+    """What explicit content's contributor is told, from findings so far."""
+    return {
+        "folder": None,
+        "album_artist": "Example Artist",
+        "tracks": list(tracks),
+        "policy": GENERAL,
+        "catalog": cat_,
+        "per_track": per_track,
+        "titles": f["titles"],
+        "explicit": f["explicit"],
+        "flags": f["flags"],
+        "rules": RULES,
+        "cache_dir": "cache",
+        "log": print,
+    }
+
+
+def marks_and_flags(c, tracks, cr, per_track, f):
+    """The base app's marks and titles, then explicit content's flags, into f (as decide does)."""
+    korean = albumcheck._catalogue_titles_and_marks(c, tracks, cr, per_track, f)
+    out = {"flags": [], "notes": []}
+    albumchecks._apple_flags(album_data(f, tracks, c, per_track), out)
+    f["flags"] += out["flags"]
+    return korean
+
+
+def strong_lyrics(t, title, r, f):
+    out = {"flags": [], "notes": []}
+    albumchecks._strong_lyrics(album_data(f), t, title, r, out)
+    f["flags"] += out["flags"]
+    f["notes"] += out["notes"]
 
 
 PLAN = {"album": "Album One", "album_artist": "Example Artist", "year": "2024", "genre": None, "genres": {}}
@@ -136,20 +173,20 @@ def test_explicit_is_added_only_when_apple_sells_just_the_explicit_edition():
     tracks = local((1, "One"), (2, "Two"), (3, "Three EXPLICIT"), (4, "Four", "04 Four CLEAN.mp3"))
     c = cat({t["n"]: apple(t["title"], True) for t in tracks})
     c["tracks"][2]["explicit_original"] = False
-    assert albumcheck._catalogue_titles_and_flags(c, tracks, {}, False, f) is False
+    assert marks_and_flags(c, tracks, {}, False, f) is False
     assert f["explicit"] == [1] and f["flags"] == [] and f["titles"] == {}  # marked ones keep their marker
 
 
 def test_with_a_clean_edition_or_in_a_batch_the_track_is_flagged_instead():
     f = findings()
-    albumcheck._catalogue_titles_and_flags(cat({1: apple("One", True)}, clean=True), local((1, "One")), {}, False, f)
+    marks_and_flags(cat({1: apple("One", True)}, clean=True), local((1, "One")), {}, False, f)
     assert f["explicit"] == [] and f["flags"] == [
         "01 One: explicit in Apple's original; Apple also sells a clean version, so run the explicit detector to "
         "tell which this copy is"
     ]
     f = findings()
     c = cat({1: apple("One", True), 2: apple("Two", True, both_editions=True)})
-    albumcheck._catalogue_titles_and_flags(c, local((1, "One"), (2, "Two")), {}, True, f)
+    marks_and_flags(c, local((1, "One"), (2, "Two")), {}, True, f)
     assert [x.split(";")[1].split(",")[0] for x in f["flags"]] == [
         " download batch",
         " Apple also sells a clean version",
@@ -160,17 +197,17 @@ def test_official_titles_are_taken_unless_they_differ_only_by_a_marker_or_titles
     tracks = local((1, "One"), (2, "Two EXPLICIT"), (3, "Three"))
     c = cat({1: apple("One (feat. Guest Star)", False), 2: apple("Two", False), 3: apple("", False)})
     f = findings()
-    albumcheck._catalogue_titles_and_flags(c, tracks, {}, False, f)
+    marks_and_flags(c, tracks, {}, False, f)
     assert f["titles"] == {1: "One (feat. Guest Star)"}
     f = findings()
-    albumcheck._catalogue_titles_and_flags(c, tracks, {"apply_titles": False}, False, f)
+    marks_and_flags(c, tracks, {"apply_titles": False}, False, f)
     assert f["titles"] == {}
 
 
 def test_a_batch_track_filed_under_k_pop_counts_as_korean():
     c = cat({1: apple("One", False, genre="K-Pop")})
-    assert albumcheck._catalogue_titles_and_flags(c, local((1, "One")), {}, True, findings()) is True
-    assert albumcheck._catalogue_titles_and_flags(c, local((1, "One")), {}, False, findings()) is False
+    assert marks_and_flags(c, local((1, "One")), {}, True, findings()) is True
+    assert marks_and_flags(c, local((1, "One")), {}, False, findings()) is False
 
 
 def test_the_album_match_log_and_notes():
@@ -201,22 +238,22 @@ def test_the_album_match_log_and_notes():
 def test_strong_lyrics_flag_a_track_once_and_never_a_marked_one():
     r = {"strong": 2, "labels": ["s-word", "f-word"]}
     f = findings()
-    albumcheck._strong_lyrics(local((1, "One"))[0], "One (feat. Guest Star)", r, f)
+    strong_lyrics(local((1, "One"))[0], "One (feat. Guest Star)", r, f)
     assert f["flags"] == [
         "01 One (feat. Guest Star): published lyrics have 2 strong word(s) (s-word, f-word) but Apple doesn't flag "
         "it; run the explicit detector"
     ]
-    albumcheck._strong_lyrics(local((1, "One"))[0], "One", r, f)
+    strong_lyrics(local((1, "One"))[0], "One", r, f)
     assert len(f["flags"]) == 1  # flagged already
     f = findings()
-    albumcheck._strong_lyrics(local((1, "One CLEAN"))[0], "One CLEAN", r, f)
+    strong_lyrics(local((1, "One CLEAN"))[0], "One CLEAN", r, f)
     assert f["flags"] == [] and f["notes"] == [
         "01 One CLEAN: published lyrics have strong words; this copy is marked CLEAN, so not flagged"
     ]
     f = findings()
     f["explicit"].append(1)
-    albumcheck._strong_lyrics(local((1, "One"))[0], "One", r, f)
-    albumcheck._strong_lyrics(local((2, "Two EXPLICIT"))[0], "Two EXPLICIT", r, f)
+    strong_lyrics(local((1, "One"))[0], "One", r, f)
+    strong_lyrics(local((2, "Two EXPLICIT"))[0], "Two EXPLICIT", r, f)
     assert f["flags"] == [] and f["notes"] == []
 
 

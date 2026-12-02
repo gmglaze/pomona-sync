@@ -12,6 +12,8 @@ from conftest import jpeg, make_track
 from pomona import config, jobs
 from pomona.core import albumcheck, albumpolicy, tagclean
 from pomona.core.albumpolicy import GENERAL, AlbumPolicy
+from pomona.explicit import albumchecks
+from pomona.jobs import album
 from pomona.plugins.example import POLICY
 
 ART = jpeg((600, 600))
@@ -118,12 +120,14 @@ def test_the_checks_skip_apple_and_the_lyrics_for_its_albums(tmp_path, monkeypat
     lm_song(src, "01 Song.mp3", "Song", "01")
     asked = []
     monkeypatch.setattr(albumcheck, "_ask_catalogue", lambda *a: asked.append("apple") or (None, None))
-    monkeypatch.setattr(albumcheck, "_lyrics_screen", lambda *a: asked.append("lyrics"))
-    said = []
-    opts, checks = albumcheck.decide(src, config.rules(), cache_dir=tmp_path, log=said.append, policy=lambda aa: POLICY)
+    monkeypatch.setattr(albumchecks, "_lyrics_screen", lambda *a: asked.append("lyrics"))
+    said, them = [], album.contributors()
+    opts, checks = albumcheck.decide(
+        src, config.rules(), cache_dir=tmp_path, log=said.append, policy=lambda aa: POLICY, contributors=them
+    )
     assert asked == [] and checks["policy"] == "example" and opts["keep_titles"] and opts["rename_marked"] is False
     assert said[0].startswith("example album policy:")
-    _opts, checks = albumcheck.decide(src, config.rules(), cache_dir=tmp_path, log=said.append)
+    _opts, checks = albumcheck.decide(src, config.rules(), cache_dir=tmp_path, log=said.append, contributors=them)
     assert asked == ["apple", "lyrics"] and "policy" not in checks
 
 

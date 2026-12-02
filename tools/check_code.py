@@ -38,7 +38,6 @@ ALLOWED = (
     "pomona.cleanup",
     "pomona.cli",
     "pomona.config",
-    "pomona.core.albumcheck",
     "pomona.filing",
     "pomona.jobs.album",
     "pomona.jobs.kinds.explicit",

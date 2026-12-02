@@ -4,39 +4,24 @@ folder a running app may not yet have on its PATH). Without them setup still doe
 get them: the winget command below, or a folder named in Settings."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
-from pathlib import Path
 
-from ..explicit import worker
+from .. import programs
 from .context import Ctx
 from .seams import Seams
 
 WINGET = "winget install --id Gyan.FFmpeg -e --source winget"
-# Where winget links the commands of a portable package such as Gyan.FFmpeg: for the user, or for everyone
-WINGET_LINKS = (("LOCALAPPDATA", "Microsoft/WinGet/Links"), ("ProgramFiles", "WinGet/Links"))
+WINGET_LINKS = programs.WINGET_LINKS
 MISSING = (
     f"ffmpeg: not found. Install it (in a terminal: {WINGET}) or name the folder that holds ffmpeg.exe and "
     "ffprobe.exe in Settings, then press Test worker"
 )
-
-
-@dataclass(frozen=True)
-class Found:
-    where: str  # "folder" (Settings' ffmpeg folder), "path" or "winget"
-    folder: str  # the folder holding both; "" for PATH
+Found = programs.Found
 
 
 def find(settings: Mapping[str, object], seams: Seams) -> Found | None:
-    folder = str(settings.get("explicit_ffmpeg") or "")
-    if folder:
-        return Found("folder", folder) if worker.ffmpeg_tools(folder) else None
-    if seams.which("ffmpeg") and seams.which("ffprobe"):
-        return Found("path", "")
-    for key, sub in WINGET_LINKS:
-        base = seams.environ.get(key)
-        if base and worker.ffmpeg_tools(str(Path(base) / sub)):
-            return Found("winget", str(Path(base) / sub))
-    return None
+    """Where ffmpeg and ffprobe are for the worker: the folder Settings names (only there, when named), else PATH,
+    else winget's links (programs.find_ffmpeg)."""
+    return programs.find_ffmpeg(str(settings.get("explicit_ffmpeg") or ""), seams.which, seams.environ)
 
 
 def step(ctx: Ctx) -> Found | None:

@@ -13,10 +13,10 @@ builds its CleanupTool, a register() line below, its job kinds and settings adde
 and its UI module in pomona/ui (docs/architecture.html, Cleanup tools, has the steps)."""
 
 from . import covers, duplicates, explicit
-from .registry import CleanupTool, Context, Registry, ToolState, get, register, tools, view
+from .registry import CleanupTool, Context, Registry, ToolState, get, register, shown, tools, view
 
 register(explicit.TOOL)
 register(covers.TOOL)
 register(duplicates.TOOL)
 
-__all__ = ["CleanupTool", "Context", "Registry", "ToolState", "get", "register", "tools", "view"]
+__all__ = ["CleanupTool", "Context", "Registry", "ToolState", "get", "register", "shown", "tools", "view"]

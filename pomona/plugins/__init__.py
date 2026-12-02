@@ -19,13 +19,27 @@ The hooks (docs/architecture.html, Plugins):
   (d) album_policy  how the checks and the tag cleaner treat the albums it owns (core/albumpolicy.py)
   (e) send          JobContext.send: a dropped plan's album to the iPod shown, a found one's to the main iPod only
   (f) status        what it is watching, doing and what needs the owner; the window adds its plans with Go and Skip
+API 2 adds (base.py): routes of its own, job lanes and other job options, settings kept where they were, album
+check contributors (album_checks), the filing gate (holds_folder, folder_moved), Cleanup tools and a program folder.
 What a plugin finds or is dropped becomes a plan (Proposal) that waits for the owner's Go, unless its hands-off
 setting (found) or drop setting (dropped) says it goes straight through."""
 
 import os
 
 from .base import API, Drop, DropItem, JobKind, Plugin, Proposal, Setting, Status, Step
-from .registry import REGISTRY, Config, Registry, album_policy, config_of, enabled
+from .registry import (
+    REGISTRY,
+    Config,
+    Registry,
+    album_contributors,
+    album_policy,
+    cleanup_tools,
+    config_of,
+    enabled,
+    folder_moved,
+    holds_folder,
+    program_folders,
+)
 
 BUILTIN: tuple[type[Plugin], ...] = ()  # the plugins every Pomona has (each off until switched on)
 
@@ -57,8 +71,13 @@ __all__ = [
     "Setting",
     "Status",
     "Step",
+    "album_contributors",
     "album_policy",
+    "cleanup_tools",
     "config_of",
     "enabled",
+    "folder_moved",
+    "holds_folder",
+    "program_folders",
     "register_builtin",
 ]

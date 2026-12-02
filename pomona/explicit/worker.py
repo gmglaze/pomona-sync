@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, TypeGuard, cast
 
+from .. import programs
 from ..core.models import JSONObject
 from .protocol import OPS, PROTOCOL, DonorHit, Located, Op, ProbeOut, Read, Word
 from .record import PROBE_NAME
@@ -75,13 +76,7 @@ def check_ffmpeg(v: object) -> str:
 
 def ffmpeg_tools(folder: str) -> dict[str, str]:
     """{"ffmpeg": path, "ffprobe": path} when the folder holds both (ffmpeg.exe or ffmpeg), else {}."""
-    found = {}
-    for t in ("ffmpeg", "ffprobe"):
-        f = next((Path(folder) / n for n in (f"{t}.exe", t) if (Path(folder) / n).is_file()), None)
-        if f is None:
-            return {}
-        found[t] = str(f)
-    return found
+    return programs.ffmpeg_tools(folder)
 
 
 def _path(v: object, what: str, ok: Callable[[str], bool], kind: str) -> str:

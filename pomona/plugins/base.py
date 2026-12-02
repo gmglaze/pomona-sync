@@ -29,6 +29,8 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal
 from ..core.albumpolicy import AlbumPolicy
 
 if TYPE_CHECKING:
+    from ..cleanup.registry import CleanupTool
+    from ..core.models import AlbumData, AlbumFindings
     from .runtime import Host, JobContext
 
 API = 1  # the plugin API version: a plugin folder's manifest names it ("api": 1); external.py loads only these
@@ -302,6 +304,8 @@ class Plugin:
     # API 2, Pomona's own plugins only: folders under the data folder it owns besides <data>/plugins/<id> (Host.data),
     # kept where they were before the feature became a plugin; its file routes serve only from these and its own
     data_folders: ClassVar[tuple[str, ...]] = ()
+    # API 2: tools it adds to the Cleanup view while it is on, after Pomona's own (cleanup/registry.py)
+    cleanup_tools: ClassVar[tuple[CleanupTool, ...]] = ()
 
     # ---- hooks: each does nothing until a plugin fills it in ----------------------------------------------------
     def claim(self, host: Host, drop: Drop) -> list[tuple[DropItem, Proposal | None]]:
@@ -327,6 +331,29 @@ class Plugin:
     def status(self, host: Host) -> Status:
         """(f) What the window says about it: what it is watching, doing, and what needs the owner."""
         return Status()
+
+    # ---- API 2 hooks, asked from inside the app's own jobs (a send, a preview, a replace), so like album_policy
+    # they get the plugin's settings rather than a Host ----------------------------------------------------------
+    def album_checks(self, album: AlbumData, settings: Mapping[str, object]) -> AlbumFindings | None:
+        """(API 2) Its findings about an album a send, a preview or a replace checks, once Apple's catalogue has
+        answered and before the genre is chosen (core/albumcheck.decide): tracks to give the explicit marker, flags
+        to check ("NN Title: why"), notes for the review, and what it keeps in the report under its id. album is
+        plain data; None for nothing to add. One that raises leaves the album without its findings, and says so."""
+        return None
+
+    def holds_folder(self, folder: Path, flagged: tuple[str, ...], settings: Mapping[str, object]) -> str:
+        """(API 2) Why a sent album's folder can't move to the done folder yet (filing.py), or "" to let it go.
+        flagged: the file names, as they are in the folder now, of the songs the send's checks flagged. Asked after
+        Pomona's own reasons. One that raises holds the folder: a folder held can be filed later."""
+        return ""
+
+    def folder_moved(self, old: Path, new: Path, settings: Mapping[str, object]) -> None:
+        """(API 2) A sent album's folder moved from old to new (filing.py), so it can repoint what it keeps."""
+
+    def program_folder(self, program: str, settings: Mapping[str, object]) -> str:
+        """(API 2) The folder its settings name for a program Pomona runs ("ffmpeg": a folder holding ffmpeg and
+        ffprobe), or "" (programs.py then looks on PATH and where winget put it)."""
+        return ""
 
 
 def check_plugin(p: type[Plugin]) -> None:
@@ -359,8 +386,30 @@ def check_plugin(p: type[Plugin]) -> None:
         isinstance(d, str) and NAME.fullmatch(d) and d != "plugins" for d in p.data_folders
     ):
         raise ValueError(f"plugin {p.id}: its data folders must be short lower-case names")
+    _check_tools(p)
     if p.watch_every and p.watch_every < 5:
         raise ValueError(f"plugin {p.id}: watch_every must be 0 or at least 5 seconds")
+
+
+def _check_tools(p: type[Plugin]) -> None:
+    """Its Cleanup tools: each described properly (cleanup/registry.py), with unique ids, owning only its own kinds."""
+    if not isinstance(p.cleanup_tools, tuple):
+        raise ValueError(f"plugin {p.id}: cleanup_tools must be a tuple of CleanupTool")
+    if not p.cleanup_tools:
+        return
+    from ..cleanup.registry import CleanupTool, check_tool  # only when it has some: the Cleanup view's own modules
+
+    own = {n for j in p.jobs for n in (f"{p.id}.{j.name}", *j.aliases)}
+    ids = []
+    for t in p.cleanup_tools:
+        if not isinstance(t, CleanupTool):
+            raise ValueError(f"plugin {p.id}: cleanup_tools must be a tuple of CleanupTool")
+        check_tool(t)
+        if not set(t.job_kinds) <= own:
+            raise ValueError(f"plugin {p.id}: cleanup tool {t.id} may name only the plugin's own kinds of job")
+        ids.append(t.id)
+    if len(set(ids)) != len(ids):
+        raise ValueError(f"plugin {p.id}: its cleanup tools need unique ids")
 
 
 def _check_kind(p: type[Plugin], j: JobKind) -> None:

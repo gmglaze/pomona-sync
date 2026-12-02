@@ -16,6 +16,7 @@ from ...core.models import CleanReport, FolderTrack, IpodRow, JSONObject
 from ...core.trackfiles import TrackFiles
 from ...devices import store
 from ...devices.session import Ipod
+from .. import album
 from ..album import write_back
 from ..pipeline import Check, DeviceJob, Ops
 
@@ -84,6 +85,7 @@ class Replace(DeviceJob):
             log=self.job.say,
             store=self.files,
             policy=lambda _aa: plugins.album_policy(self.new.parent, old["album_artist"]),  # the album it goes into
+            contributors=album.contributors(),
         )
         opts.update({"album": old["album"], "album_artist": old["album_artist"], "track_override": old["track"]})
         if not opts.get("genre"):  # fall back to the album's own genre on the iPod

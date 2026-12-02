@@ -96,7 +96,13 @@ def _folder(job: Job, src: Path, work: Path, rules: JSONObject, totals: dict[str
             shutil.rmtree(work)
         files = TrackFiles()  # each song read once, for the checks, the cleaner and the write-back
         opts, _ = albumcheck.decide(
-            src, rules, cache_dir=config.CACHE, log=_quiet, store=files, policy=album.policy_lookup(src)
+            src,
+            rules,
+            cache_dir=config.CACHE,
+            log=_quiet,
+            store=files,
+            policy=album.policy_lookup(src),
+            contributors=album.contributors(),
         )
         rep = tagclean.clean_album(src, work, opts, files)
         entry["album"], entry["album_artist"] = rep["album"], rep["album_artist"]

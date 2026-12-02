@@ -13,13 +13,19 @@ reads as its default, and the problem is logged once."""
 from __future__ import annotations
 
 import dataclasses
+import functools
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from ..core.albumpolicy import GENERAL, AlbumPolicy
+from ..core.models import AlbumData, AlbumFindings, Contributor
 from .base import JobKind, Plugin, Setting, check_plugin
+
+if TYPE_CHECKING:
+    from ..cleanup.registry import CleanupTool
 
 log = logging.getLogger(__name__)
 
@@ -83,6 +89,12 @@ class Registry:
             taken_keys = set(config.DEFAULTS) | set(stored_keys())
             if len(set(stored)) != len(stored) or taken_keys & set(stored):
                 raise ValueError(f"plugin {plugin.id}: a setting's stored_as names another setting")
+        if plugin.cleanup_tools:
+            from ..cleanup import registry as cleanup
+
+            tools = {t.id for t in cleanup.tools()} | {t.id for p in self._plugins.values() for t in p.cleanup_tools}
+            if tools & {t.id for t in plugin.cleanup_tools}:
+                raise ValueError(f"plugin {plugin.id}: a cleanup tool of its own has another's id")
         if not aliases:
             return
         from ..jobs import model
@@ -310,3 +322,76 @@ def view(plugin: Plugin, c: Config) -> dict[str, object]:
         "off": REGISTRY.off(plugin.id),
         "settings": [{**s.view(), "value": c.settings[s.key]} for s in plugin.settings],
     }
+
+
+# ---- API 2: the hooks the app's own jobs ask (a send, a preview, a replace, filing), like album_policy -------------
+def _failed_here(plugin: Plugin, what: str, e: BaseException) -> str:
+    """A hook of the app's own jobs raised: a plugin's mistake switches it off (failed); one of Pomona's own plugins
+    stays on, as the app's own code would, and the failure is logged."""
+    if plugin.part_of_pomona:
+        log.warning("plugin %s: %s failed", plugin.id, what, exc_info=e)
+        return f"{what}: {type(e).__name__}: {e}"[:300]
+    return failed(plugin, what, e)
+
+
+def album_contributors() -> list[Contributor]:
+    """The album check contributors of the plugins switched on, in registry order (core/albumcheck.decide)."""
+    out = []
+    for p, c in enabled():
+        if type(p).album_checks is not Plugin.album_checks:
+            out.append(Contributor(p.id, p.name, functools.partial(_album_checks, p, c.settings)))
+    return out
+
+
+def _album_checks(plugin: Plugin, settings: dict[str, object], album: AlbumData) -> AlbumFindings | None:
+    try:
+        return plugin.album_checks(album, settings)
+    except Exception as e:
+        _failed_here(plugin, f"album_checks for {album['folder'].name}", e)
+        raise  # albumcheck notes it, and the album goes on without its findings
+
+
+def holds_folder(folder: Path, flagged: tuple[str, ...]) -> str:
+    """Why a plugin switched on holds a sent album's folder (the first that does, in registry order), or "". One
+    that raises holds it, saying it couldn't check it."""
+    for p, c in enabled():
+        try:
+            why = p.holds_folder(folder, flagged, c.settings)
+            if not isinstance(why, str):
+                raise TypeError(f"holds_folder returned {type(why).__name__}, not text")
+        except Exception as e:  # noqa: BLE001 - fail closed: a folder held can be filed later, one moved too early can't
+            _failed_here(p, f"holds_folder for {folder.name}", e)
+            return f"{p.name} couldn't check it ({type(e).__name__})"
+        if why:
+            return why[:300]
+    return ""
+
+
+def folder_moved(old: Path, new: Path) -> None:
+    """Tell each plugin switched on that a sent album's folder moved. One that raises is logged; the move stands."""
+    for p, c in enabled():
+        try:
+            p.folder_moved(old, new, c.settings)
+        except Exception as e:  # noqa: BLE001 - the move stands; the plugin's records are its own to find again
+            _failed_here(p, f"folder_moved for {new.name}", e)
+
+
+def program_folders(program: str) -> list[str]:
+    """The folders the plugins switched on name for a program (programs.py), in registry order; "" ones left out."""
+    out = []
+    for p, c in enabled():
+        try:
+            f = p.program_folder(program, c.settings)
+            if not isinstance(f, str):
+                raise TypeError(f"program_folder returned {type(f).__name__}, not text")
+        except Exception as e:  # noqa: BLE001 - a plugin's mistake: look elsewhere
+            _failed_here(p, f"program_folder for {program}", e)
+            continue
+        if f:
+            out.append(f)
+    return out
+
+
+def cleanup_tools() -> list[CleanupTool]:
+    """The Cleanup tools of the plugins switched on, in registry order."""
+    return [t for p, _c in enabled() for t in p.cleanup_tools]
