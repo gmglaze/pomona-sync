@@ -234,7 +234,10 @@ def first_start() -> list[str]:
     except (OSError, ValueError) as e:
         log.warning("plugins' first switches not decided: %s can't be read (%s)", config.SETTINGS.name, e)
         return []
-    plugs = stored.get("plugins") if isinstance(stored, dict) else None
+    if not isinstance(stored, dict):  # JSON, but not one {...} object: the settings can't be read either
+        log.warning("plugins' first switches not decided: %s isn't one object", config.SETTINGS.name)
+        return []
+    plugs = stored.get("plugins")
     plugs = plugs if isinstance(plugs, dict) else {}
     changes: dict[str, dict[str, object]] = {}
     said = []
