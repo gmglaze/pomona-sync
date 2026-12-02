@@ -194,6 +194,22 @@ def test_the_page_has_no_inline_script_or_event_handlers():
         assert "javascript:" not in text.lower(), name
 
 
+def test_the_window_scripts_of_pomonas_own_plugins_keep_the_same_rule():
+    """A plugin's window scripts run in the same page under the same CSP (loaded from /static/plugins/<id>/), so
+    they carry no on...= handlers or javascript: URLs either, though they live outside the UI folder."""
+    from pomona.plugins import BUILTIN, REGISTRY, registry
+
+    checked = []
+    for cls in BUILTIN:
+        pkg = registry.home(REGISTRY.get(cls.id) or cls())
+        for name in (*cls.ui_scripts, *cls.ui_styles):
+            text = (pkg / name).read_text(encoding="utf-8")
+            assert not re.findall(r"<[a-zA-Z][^<>]*\son[a-z]+\s*=", text), name
+            assert "javascript:" not in text.lower() and "eval(" not in text, name
+            checked.append(name)
+    assert "ui/explicit.js" in checked and "ui/flagged.js" in checked
+
+
 # ---- paths: the library roots, or what was picked, dropped or handed over this run (decision P1) ---------------
 
 
