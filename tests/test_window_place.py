@@ -177,6 +177,87 @@ def test_the_monitor_watch_runs_on_its_own_thread_until_stopped():
         w.stop.set()
 
 
+def test_a_move_that_never_returns_doesnt_stop_the_watch(caplog):
+    """2 Dec 2026: after its first move the watch saw no more changes. A Win32 call that blocks now costs that one
+    move: the watch carries on, says so, and moves again once the call has returned."""
+    import threading
+
+    release, moves = threading.Event(), []
+    layouts = [(1, 2), (1,), (1,), (1, 2), (1, 2), (3,), (3,), (3,)]
+
+    def move():
+        moves.append(1)
+        release.wait(5)  # the first one blocks until released
+
+    w = winplace.DisplayWatch(lambda: layouts.pop(0), move, slow=0.05)
+    assert [w.tick() for _ in range(5)] == [False, False, True, False, False]  # the second change: not while busy
+    assert any("hasn't returned after 0.05 s" in r.message for r in caplog.records)
+    assert any("still being moved from before" in r.message for r in caplog.records)
+    release.set()
+    w.busy.join(5)
+    assert [w.tick() for _ in range(3)] == [False, True, False] and len(moves) == 2
+
+
+def test_every_few_looks_the_watch_checks_for_a_window_out_of_reach():
+    checks, moved = [], []
+    w = winplace.DisplayWatch(lambda: (1,), lambda: moved.append(1), on_check=lambda: checks.append(1), check_every=3)
+    for _ in range(9):
+        w.tick()
+    assert len(checks) == 3 and moved == []
+
+
+def test_a_look_that_fails_never_ends_the_watch(monkeypatch, caplog):
+    import threading
+
+    done = threading.Event()
+    w = winplace.DisplayWatch(lambda: (1,), lambda: None, every=0.01)
+    calls = []
+
+    def tick():
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("boom")
+        done.set()
+        return False
+
+    monkeypatch.setattr(w, "tick", tick)
+    w.start()
+    try:
+        assert done.wait(5)
+    finally:
+        w.stop.set()
+    assert any("the watch carries on" in r.message for r in caplog.records)
+
+
+@pytest.mark.parametrize(
+    "where, out",
+    [
+        ({"x": 300, "y": 90, "width": 1320, "height": 860}, False),  # on the screen
+        ({"x": -1200, "y": 90, "width": 1320, "height": 860}, False),  # half off the left: its title bar in reach
+        ({"x": -2960, "y": 100, "width": 2744, "height": 1700}, True),  # on a monitor that went away
+        ({"x": 300, "y": 1170, "width": 1320, "height": 860}, True),  # below the bottom edge
+        ({"x": 300, "y": -40, "width": 1320, "height": 860}, True),  # its title bar above the top
+        ({"x": 1880, "y": 90, "width": 1320, "height": 860}, True),  # only 40 px of its title bar in reach
+    ],
+)
+def test_a_window_is_lost_when_its_title_bar_is_out_of_reach(where, out):
+    works = ((0, 0, 1920, 1160),)
+    assert winplace.lost(where, works) is out
+    assert winplace.lost(where, ()) is False  # no monitors read: never called lost
+
+
+def test_the_regular_look_moves_only_a_lost_window_shown_as_it_is(moves, monkeypatch):
+    done, shown = moves
+    monkeypatch.setattr(winplace, "layout", lambda: ((0, 0, 1920, 1160),))
+    shown(winplace.SW_SHOWNORMAL, normal={"x": -1200, "y": 90, "width": 1320, "height": 860})  # half off: in reach
+    assert winplace.keep_on_screen(42, lost_only=True) is False
+    shown(winplace.SW_SHOWMAXIMIZED)  # maximized: Windows shows it on a monitor anyway
+    assert winplace.keep_on_screen(42, lost_only=True) is False
+    shown(winplace.SW_SHOWNORMAL)  # GONE: beyond every monitor
+    assert winplace.keep_on_screen(42, lost_only=True) is True
+    assert done == [("pos", 42, spot(600, 100))]
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="on Windows the calls are real (the test below)")
 def test_off_windows_the_win32_calls_do_nothing():
     assert winplace.read(42) is None and winplace._monitor(spot(0, 0)) is None
