@@ -503,8 +503,28 @@ def test_a_failed_job_makes_its_plan_failed_and_go_again_starts_it_again(example
     assert prop.state == "failed" and "music folder" in prop.note
     (music / "own").mkdir()
     again = app.plugins.go("example", pid)
-    assert again.state == "approved" and len(again.jobs) == 1
+    assert again.state == "approved" and again.jobs[0]["kind"] == "example.file" and again.jobs[0]["id"] != job.id
+    assert [j["kind"] for j in again.jobs[1:]] in ([], ["send"])  # the send it queues may already be listed
     wait(app.jobs.get_job(again.jobs[0]["id"]))
+
+
+def test_a_plan_lists_its_job_before_it_runs_and_not_at_all_if_the_queue_refuses_it(example, places, monkeypatch):
+    _songs, downloads = places
+    app = _app()
+    pid = app.plugins.claim([DropItem(str(_zip(downloads / "EXAMPLE Release 1.zip")), "zip")], store.FAKE)[0][0][
+        "proposal"
+    ]["id"]
+    seen = []
+
+    def submit(job):
+        seen.append([j["id"] for j in app.plugins.store("example").get(pid).jobs])
+        raise ValueError("the queue is closed")
+
+    monkeypatch.setattr(app.jobs, "submit", submit)
+    with pytest.raises(ValueError, match="queue is closed"):
+        app.plugins.go("example", pid)
+    assert len(seen) == 1 and len(seen[0]) == 1  # already on the plan when it went to the queue
+    assert app.plugins.store("example").get(pid).jobs == []  # and gone again once the queue refused it
 
 
 class Slow(Plugin):
