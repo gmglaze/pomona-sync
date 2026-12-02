@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Explicit content as a plugin: Pomona docs</title>
+<style>
+/* Shared by every page in docs/ (tests/test_docs.py checks that the block is the same on each). */
+:root{--navy:#102A43;--navy2:#1B3A5C;--slate:#627D98;--slate2:#9FB3C8;--line:#D9E2EC;--tint:#F0F4F8;
+  --amber:#E8A33D;--amber2:#F7D9A8;--amber-ink:#8A5A0B;--green:#2E7D5B;--teal:#1B7F79;--red:#C0392B;--ink:#1F2A37}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:70px}
+body{margin:0;background:#fff;color:var(--ink);font:16.5px/1.6 Calibri,Carlito,"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif}
+h1,h2,h3,h4{font-family:Cambria,Caladea,Georgia,"Times New Roman",serif;color:var(--navy);line-height:1.25}
+a{color:var(--teal)} a:hover{color:var(--navy)}
+.wrap{max-width:1060px;margin:0 auto;padding:0 28px}
+/* top nav */
+.topnav{position:sticky;top:0;z-index:10;background:var(--navy);border-bottom:3px solid var(--amber)}
+.topnav .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-height:54px;padding-top:4px;padding-bottom:4px}
+.topnav .brand{color:#fff;text-decoration:none;font:700 19px Cambria,Caladea,Georgia,serif;margin-right:16px}
+.topnav .brand span{color:var(--amber)}
+.topnav .page{color:#C9D6E3;text-decoration:none;font-size:15px;padding:5px 10px;border-radius:6px}
+.topnav .page:hover{color:#fff;background:rgba(255,255,255,.10)}
+.topnav .page[aria-current="page"]{color:var(--navy);background:var(--amber);font-weight:700}
+/* page header */
+.hero{background:linear-gradient(180deg,var(--navy2),var(--navy));padding:34px 0 30px}
+.hero .eyebrow{margin:0 0 8px;color:var(--amber);font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.hero h1{margin:0 0 10px;color:#fff;font-size:38px}
+.hero .lede{margin:0;max-width:52em;color:#C9D6E3;font-size:18px}
+.hero .lede code{background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.18);color:#fff}
+main{padding:26px 28px 34px}
+h2{margin:44px 0 12px;padding-top:14px;border-top:1px solid var(--line);font-size:29px}
+h3{margin:28px 0 8px;font-size:21px}
+h4{margin:18px 0 6px;font-size:17px}
+p,li{max-width:58em}
+ul,ol{padding-left:24px}
+li{margin:4px 0}
+li>ul,li>ol{margin:4px 0}
+.muted{color:var(--slate)}
+.small{font-size:14.5px}
+/* code */
+code{font:.86em/1.4 Consolas,"Cascadia Mono",Menlo,"DejaVu Sans Mono",monospace;background:var(--tint);border:1px solid var(--line);
+  border-radius:4px;padding:1px 5px;color:var(--navy);overflow-wrap:anywhere}
+pre{margin:12px 0 16px;padding:14px 18px;overflow-x:auto;background:var(--navy);color:#E8EFF6;border-radius:10px;
+  font:13.5px/1.55 Consolas,"Cascadia Mono",Menlo,"DejaVu Sans Mono",monospace}
+pre code{background:none;border:0;padding:0;color:inherit;font:inherit;overflow-wrap:normal}
+pre .c{color:var(--slate2)}
+pre .k{color:var(--amber)}
+/* tables */
+.tablewrap{overflow-x:auto;margin:12px 0 18px}
+table{width:100%;border-collapse:collapse;font-size:15px;line-height:1.45}
+th{padding:8px 10px;background:var(--navy);color:#fff;text-align:left;font-weight:700;vertical-align:bottom}
+td{padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+tbody tr:nth-child(even) td{background:var(--tint)}
+td.n,th.n{width:2.6em;text-align:center;color:var(--slate);font-weight:700}
+td code,th code{font-size:.84em}
+table.kv td:first-child{white-space:nowrap;font-weight:700;color:var(--navy)}
+/* contents */
+.toc{margin:0 0 8px;padding:14px 22px 10px;background:var(--tint);border:1px solid var(--line);border-radius:12px}
+.toc h2{margin:0 0 4px;padding:0;border:0;font-size:17px;letter-spacing:.04em;text-transform:uppercase;color:var(--slate)}
+.toc ol{margin:6px 0 4px;padding-left:22px;columns:2;column-gap:40px}
+.toc li{margin:0 0 3px;break-inside:avoid}
+.toc a{text-decoration:none;color:var(--navy)} .toc a:hover{color:var(--teal);text-decoration:underline}
+/* cards and callouts */
+.card{margin:14px 0;padding:14px 20px;background:#fff;border:1px solid var(--line);border-radius:12px}
+.card>h3:first-child,.card>h4:first-child{margin-top:4px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px;margin:14px 0}
+.grid .card{margin:0}
+.grid .card h3{margin:2px 0 6px;font-size:19px}
+.grid .card p{margin:0}
+a.card{display:block;color:var(--ink);text-decoration:none}
+a.card:hover{color:var(--ink);border-color:var(--amber);box-shadow:0 4px 14px rgba(16,42,67,.10)}
+a.card h3{color:var(--navy)}
+.bar{border-left:5px solid var(--amber)}
+.callout{margin:16px 0;padding:11px 18px 12px;background:#fff;border:1px solid var(--line);border-left:5px solid var(--teal);border-radius:8px}
+.callout>:first-child{margin-top:0} .callout>:last-child{margin-bottom:0}
+.callout .label{display:block;margin-bottom:3px;font-size:12.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--teal)}
+.callout.invariant,.callout.warn{border-left-color:var(--red)}
+.callout.invariant .label,.callout.warn .label{color:var(--red)}
+.callout.decision{border-left-color:var(--amber)}
+.callout.decision .label{color:var(--amber-ink)}
+.callout.ok{border-left-color:var(--green)}
+.callout.ok .label{color:var(--green)}
+/* the invariants, as a numbered list of red-bar cards */
+ol.invariants{list-style:none;padding:0;counter-reset:inv}
+ol.invariants>li{position:relative;max-width:none;margin:10px 0;padding:10px 16px 10px 58px;background:#fff;border:1px solid var(--line);
+  border-left:5px solid var(--red);border-radius:8px;counter-increment:inv}
+ol.invariants>li::before{content:counter(inv);position:absolute;left:14px;top:10px;width:28px;height:28px;border-radius:50%;
+  background:var(--navy);color:var(--amber);font:700 14px/28px Calibri,Carlito,sans-serif;text-align:center}
+/* numbered steps */
+.step{position:relative;margin:12px 0;padding:10px 18px 10px 64px;background:#fff;border:1px solid var(--line);border-radius:12px}
+.step>.num{position:absolute;left:16px;top:12px;width:32px;height:32px;border-radius:50%;background:var(--navy);color:var(--amber);
+  font:700 16px/32px Calibri,Carlito,sans-serif;text-align:center}
+.step>h3{margin:4px 0 6px;font-size:19px}
+.step>ul{margin:6px 0}
+/* contracts */
+.contract{margin:16px 0;padding:12px 20px 12px;background:#fff;border:1px solid var(--line);border-left:5px solid var(--navy);border-radius:10px}
+.contract>h3{margin:4px 0 8px}
+.tag{display:inline-block;min-width:2.6em;margin-right:8px;padding:1px 8px;border-radius:12px;background:var(--navy);color:var(--amber);
+  font:700 14px/1.6 Calibri,Carlito,sans-serif;text-align:center;vertical-align:2px}
+.pill{display:inline-block;padding:0 8px;border-radius:10px;font-size:13px;font-weight:700;line-height:1.7}
+.pill.ok{background:#E3F1EA;color:var(--green)} .pill.warn{background:#F8E1DE;color:var(--red)}
+.pill.info{background:#E0F0EF;color:var(--teal)} .pill.amber{background:var(--amber2);color:var(--amber-ink)}
+/* diagrams */
+figure.diagram{margin:18px 0 22px;padding:14px 14px 10px;background:#fff;border:1px solid var(--line);border-radius:12px}
+figure.diagram svg{display:block;width:100%;height:auto}
+figure.diagram figcaption{margin-top:8px;color:var(--slate);font-size:14.5px}
+.dg text{font-family:Calibri,Carlito,"Segoe UI",Arial,sans-serif;font-size:13px;fill:var(--navy)}
+.dg .h{font-family:Cambria,Caladea,Georgia,serif;font-size:15px;font-weight:700}
+.dg .b{font-weight:700}
+.dg .s{font-size:11.5px;fill:var(--slate)}
+.dg .m{font-family:Consolas,"Cascadia Mono",Menlo,"DejaVu Sans Mono",monospace;font-size:11px}
+.dg .w{fill:#fff} .dg .wa{fill:var(--amber)} .dg .ws{fill:var(--slate2)}
+.dg .r{fill:var(--red)} .dg .g{fill:var(--green)} .dg .tl{fill:var(--teal)} .dg .am{fill:var(--amber-ink)}
+.dg .bx{fill:#fff;stroke:var(--slate2);stroke-width:1.2}
+.dg .bx.tint{fill:var(--tint)} .dg .bx.navy{fill:var(--navy);stroke:var(--navy)}
+.dg .bx.amber{fill:#FDF3E1;stroke:var(--amber)} .dg .bx.red{fill:#FBECEA;stroke:var(--red)}
+.dg .bx.green{fill:#E8F3EE;stroke:var(--green)} .dg .bx.teal{fill:#E5F2F1;stroke:var(--teal)}
+.dg .lane{fill:var(--tint);stroke:none} .dg .lane2{fill:#fff;stroke:var(--line)}
+.dg .ln{fill:none;stroke:var(--slate);stroke-width:1.5}
+.dg .ln.dash{stroke-dasharray:5 4} .dg .ln.thin{stroke-width:1}
+.dg .ln.navy{stroke:var(--navy);stroke-width:2} .dg .ln.amber{stroke:var(--amber);stroke-width:2.2}
+.dg .ln.red{stroke:var(--red)} .dg .ln.green{stroke:var(--green)} .dg .ln.teal{stroke:var(--teal)}
+.dg .life{stroke:var(--slate2);stroke-width:1.5;stroke-dasharray:4 4}
+.dg .dot{fill:var(--navy)} .dg .dot.amber{fill:var(--amber)}
+.dg .ah{fill:var(--slate)} .dg .ah.red{fill:var(--red)} .dg .ah.green{fill:var(--green)} .dg .ah.teal{fill:var(--teal)}
+.dg .ah.navy{fill:var(--navy)} .dg .ah.amber{fill:var(--amber)}
+/* details */
+details{margin:14px 0;padding:10px 18px;background:#fff;border:1px solid var(--line);border-radius:10px}
+details[open]{padding-bottom:14px}
+summary{cursor:pointer;color:var(--navy);font-weight:700}
+dl.defs{margin:10px 0}
+dl.defs dt{margin-top:10px;font-weight:700;color:var(--navy)}
+dl.defs dd{margin:2px 0 0 22px;max-width:56em}
+/* changelog */
+.sub{margin:20px 0 4px;font-weight:700;color:var(--navy)}
+ul.entries>li{margin:7px 0}
+/* footer */
+.foot{margin-top:20px;padding:18px 28px 30px;border-top:1px solid var(--line);color:var(--slate);font-size:14.5px}
+.foot p{margin:4px 0}
+@media (max-width:760px){.toc ol{columns:1} .hero h1{font-size:30px} main{padding:20px 18px}}
+@media print{
+  .topnav{display:none} .hero{background:none;padding:10px 0} .hero h1{color:var(--navy)} .hero .lede{color:var(--ink)}
+  pre{background:var(--tint);color:var(--navy);border:1px solid var(--line)} a{color:inherit}
+  h2,h3,.card,.callout,.step,figure.diagram,ol.invariants>li{break-inside:avoid}
+}
+</style>
+</head>
+<body>
+<nav class="topnav" aria-label="Pomona docs">
+<div class="wrap">
+<a class="brand" href="index.html">Pomona <span>docs</span></a>
+<a class="page" href="index.html">Home</a>
+<a class="page" href="architecture.html">Architecture</a>
+<a class="page" href="explicit-plugin-design.html" aria-current="page">Explicit plugin design</a>
+<a class="page" href="testing.html">Testing</a>
+<a class="page" href="releasing.html">Releasing</a>
+<a class="page" href="contributing.html">Contributing</a>
+<a class="page" href="privacy.html">Privacy</a>
+<a class="page" href="changelog.html">Changelog</a>
+<a class="page" href="third-party-notices.html">Third-party notices</a>
+</div>
+</nav>
+<header class="hero">
+<div class="wrap">
+<p class="eyebrow">Pomona design, 2 Dec 2026</p>
+<h1>Explicit content as a plugin: the design</h1>
+<p class="lede">Phase 1 of moving everything about explicit content out of the base app and into a bundled plugin: where the base app reaches it today, where the line should go, what the plugin API needs for it, how an existing install carries on, and the steps to get there with every test green.</p>
+</div>
+</header>
+<main class="wrap">
+<nav class="toc" aria-label="On this page">
+<h2>On this page</h2>
+<ol>
+<li><a href="#in-short">In short</a></li>
+<li><a href="#inventory">1. Inventory: where the base app reaches explicit content</a></li>
+<li><a href="#boundary">2. The boundary: what stays, what moves</a></li>
+<li><a href="#api">3. Plugin API additions (API 2)</a></li>
+<li><a href="#migration">4. Migration: an existing install keeps working</a></li>
+<li><a href="#plan">5. Implementation plan</a></li>
+<li><a href="#tests">6. Test plan</a></li>
+<li><a href="#risks">7. Risks</a></li>
+<li><a href="#questions">8. Open questions for the owner</a></li>
+</ol>
+</nav>
+<p>Written 2 Dec 2026 against <code>session/20261201-explicit-plugin</code>, which is <code>stage</code> at 691683b (1.8.0-rc.2) plus the handover file. This is a proposal to weigh: nothing here is decided until the owner says Go, and no code has changed. For the plugin framework as it is today see <a href="architecture.html#plugins">Architecture, Plugins</a>; for the explicit-content pipeline, <a href="architecture.html#explicit">Architecture, Explicit content</a>.</p>
+
+<h2 id="in-short">In short</h2>
+<div class="callout decision">
+<span class="label">The proposal</span>
+<ul>
+<li><strong>One bundled plugin, id <code>explicit</code></strong>, shipped inside Pomona and registered in <code>pomona/plugins/__init__.py</code> like <code>example.py</code>. It owns detection (Apple's explicit flags turned into marks and review items, the lyrics screen, the audio scan), the listening review, cleaning, Keep explicit, the filing gate, the worker setup and its job kinds.</li>
+<li><strong>The base app keeps the tag conventions</strong>: reading and writing the EXPLICIT and CLEAN markers and ITUNESADVISORY, the iPod's content-rating flag, the E and C badges, the clean versus explicit swap in the sync plan, and Apple's catalogue lookup itself. These are plain tag data that any album can carry, whoever marked it. I also suggest the base keeps <code>flag_explicit</code> (set the iPod's E flag from the titles), which differs from the handover's suggestion: see <a href="#q-flag">question 1</a>.</li>
+<li><strong>Plugin API 2 adds eight optional parts</strong>, each with a default that does nothing, so every API 1 plugin loads and behaves exactly as before: routes, a job lane and other job options, settings validators and legacy keys, album check contributors, a filing gate, Cleanup tools, window scripts with a few UI extension points, and shipped files with a self-check.</li>
+<li><strong>Nothing on disk changes</strong>: the setting keys stay at the top of <code>settings.json</code>, the records stay in <code>&lt;data&gt;/explicit</code>, the worker stays in <code>&lt;data&gt;/worker</code>, and the worker protocol and <code>tools/explicit_worker.py</code> are not touched. The plugin switches itself on once for an install that already uses the feature.</li>
+<li><strong>The code mostly stays where it is</strong>: <code>pomona/explicit</code> and <code>pomona/workersetup</code> become the plugin's private packages, and a new check in <code>tools/check_code.py</code> stops the base app importing them. Moving them under <code>pomona/plugins/</code> can be a later, pure rename (<a href="#q-move">question 6</a>).</li>
+</ul>
+</div>
+
+<h2 id="inventory">1. Inventory: where the base app reaches explicit content</h2>
+<p>Found by reading each module and by a search of <code>pomona/</code>, <code>tools/</code> and <code>tests/</code> for explicit, advisory, content_rating, lyrics, flagged, worker and the job kind names. Line numbers are from 691683b and only a guide. Each row says what the code does and where it lands under the <a href="#boundary">proposed boundary</a>: <span class="pill info">base</span> stays in the base app, <span class="pill amber">plugin</span> moves to (or is only reached through) the plugin, <span class="pill warn">split</span> is divided between them.</p>
+<div class="callout">
+<span class="label">One correction to the handover</span>
+<p>The handover calls <code>pomona/cleanup/</code> the clean-up techniques. It is the Cleanup view's tool registry (<code>registry.py</code>) with three tools: covers, duplicates and explicit. Only <code>cleanup/explicit.py</code> is about explicit content. The clean-up techniques (mute, reverse, repeat, donor and the others) are chosen in <code>pomona/explicit</code> (<code>policy.py</code>, <code>reconcile.py</code>, <code>pipeline.py</code>) and rendered by the worker (<code>tools/explicit_worker.py</code>, the <code>render</code> request).</p>
+</div>
+
+<h3 id="inv-packages">Whole packages and files</h3>
+<div class="tablewrap"><table class="kv">
+<thead><tr><th>Where</th><th>What it does</th><th>Lands</th></tr></thead>
+<tbody>
+<tr><td><code>pomona/explicit/</code></td><td>The pipeline, stages S1 to S9 as a state machine over one record per track: <code>policy</code> (the <code>explicit_pipeline</code> rules), <code>record</code> (records in <code>&lt;data&gt;/explicit/records/&lt;sha&gt;.json</code>, probes and work folders), <code>identify</code> and <code>reference</code> (Apple's flag, the masked lyric map from <code>core/lyricscheck.lines</code>), <code>align</code>, <code>reconcile</code>, <code>install</code> (the CLEAN copy, the original to <code>_to_delete</code>), <code>mark</code> (Keep explicit), <code>protocol</code> and <code>worker</code> (the worker's JSON protocol and the path validators), <code>pipeline</code>, and <code>service</code> (what the server, filing and Cleanup ask of it).</td><td><span class="pill amber">plugin</span></td></tr>
+<tr><td><code>pomona/workersetup/</code></td><td>Set up audio scan: the worker's Python, packages from <code>worker-lock.txt</code>, the script, ffmpeg, the models, the settings it points at them, removal, status, and <code>WORKER_JOBS</code>.</td><td><span class="pill amber">plugin</span></td></tr>
+<tr><td><code>pomona/cleanup/explicit.py</code></td><td>The Cleanup view's Explicit content tool: its switch, set-up state and badge (words waiting for a listen plus songs whose iPod flag doesn't match the title).</td><td><span class="pill amber">plugin</span></td></tr>
+<tr><td><code>pomona/jobs/kinds/explicit.py</code></td><td><code>scan</code>, <code>clean</code>, <code>mark</code> and <code>_hold_for_sends</code> (wait while a send or replace of the same folder runs).</td><td><span class="pill amber">plugin</span></td></tr>
+<tr><td><code>pomona/jobs/kinds/explicit_setup.py</code></td><td><code>run</code> and <code>remove</code>: the worker setup and removal as local jobs.</td><td><span class="pill amber">plugin</span></td></tr>
+<tr><td><code>pomona/jobs/kinds/flag_explicit.py</code></td><td><code>FlagExplicit</code>, a device job: sets each song's content rating on the iPod from its title (<code>plan.content_rating</code>).</td><td><span class="pill info">base</span> (<a href="#q-flag">question 1</a>)</td></tr>
+<tr><td><code>tools/explicit_worker.py</code></td><td>The audio worker itself, run in its own Python by the protocol. Not changed.</td><td><span class="pill amber">plugin</span></td></tr>
+<tr><td><code>tools/lock_worker.py</code></td><td>Refreshes <code>workersetup/worker-lock.txt</code>.</td><td><span class="pill amber">plugin</span> (path only)</td></tr>
+<tr><td><code>tools/build_exe.py</code> <code>DATA</code></td><td>Bundles <code>worker-lock.txt</code> and <code>explicit_worker.py</code> into the app.</td><td><span class="pill warn">split</span>: the list comes from the plugin's shipped files</td></tr>
+<tr><td><code>tools/pomona_inbox.py</code></td><td>Its help text names <code>flag_explicit</code>.</td><td><span class="pill info">base</span></td></tr>
+</tbody></table></div>
+
+<h3 id="inv-core">pomona/core: detection and tag conventions</h3>
+<div class="tablewrap"><table class="kv">
+<thead><tr><th>Where</th><th>What it does</th><th>Lands</th></tr></thead>
+<tbody>
+<tr><td><code>albumcheck.decide</code></td><td>Runs the catalogue, then the lyrics screen (when <code>lyrics_check.enabled</code> and the album policy's <code>lyrics</code>), then the genre; fills <code>AlbumChecks</code> <code>explicit</code>, <code>flags</code> and <code>lyrics</code>.</td><td><span class="pill warn">split</span>: the catalogue and genre stay, the two explicit steps become a contributor</td></tr>
+<tr><td><code>albumcheck._catalogue_titles_and_flags</code></td><td>Official titles (base), and the explicit policy: Apple sells only an explicit edition, so the track number goes in <code>f["explicit"]</code> and gets EXPLICIT; with a clean edition too, a download batch or a track by track match, a flag text asks for the detector.</td><td><span class="pill warn">split</span>: titles stay, the flag part moves</td></tr>
+<tr><td><code>albumcheck._lyrics_screen</code>, <code>_strong_lyrics</code>, <code>_log_explicit</code></td><td>Looks up each track's published lyrics (counts only), flags strong ones Apple doesn't mark, logs the explicit line.</td><td><span class="pill amber">plugin</span></td></tr>
+<tr><td><code>albumcheck._cleaner_options</code></td><td>Passes <code>explicit</code>, the marker style and <code>rename_marked</code> (with <code>explicit_filename.skip_album_artist_prefixes</code>) to the cleaner.</td><td><span class="pill info">base</span></td></tr>
+<tr><td><code>lyricscheck</code> (<code>scan</code>, <code>check</code>, <code>lines</code>)</td><td>lrclib.net lookups with a cache: counts for the screen, masked lines for the pipeline's S2.</td><td><span class="pill info">base</span> as a library, used only by the plugin (<a href="#q-lyrics">question 4</a>)</td></tr>
+<tr><td><code>catalog</code> (<code>_album_result</code>, <code>lookup_tracks</code>, <code>_sure_track</code>, <code>lookup_song</code>)</td><td>Apple's catalogue: titles, covers, genre, and per track <code>explicit_original</code> and the album's <code>editions</code>.</td><td><span class="pill info">base</span>: the lookup is data; deciding what it means moves</td></tr>
+<tr><td><code>tagclean</code> (<code>title_marker</code>, <code>_marker</code>, <code>advisory</code>, <code>_clean_track</code>, <code>_new_title</code>, <code>_set_advisory</code>)</td><td>Adds the marker to the tracks in <code>explicit</code>, keeps ITUNESADVISORY consistent with the title (1 for EXPLICIT, 2 for CLEAN, none otherwise) and puts the marker into the file name.</td><td><span class="pill info">base</span></td></tr>
+<tr><td><code>plan.content_rating</code>, <code>plan_inserts</code></td><td>The iPod's content rating from the title's marker (or the file name).</td><td><span class="pill info">base</span></td></tr>
+<tr><td><code>albumpolicy</code> (<code>AlbumPolicy</code>, <code>marker_text</code>)</td><td>A plugin's own marker (<code>" EXPLICIT"</code> or <code>" (Explicit)"</code> and <code>" (Clean)"</code>), <code>rename_marked</code>, and whether to run the catalogue and the lyrics screen.</td><td><span class="pill info">base</span></td></tr>
+<tr><td><code>models</code></td><td><code>CleanOptions.explicit</code>, <code>AlbumChecks</code> (<code>explicit</code>, <code>flags</code>, <code>lyrics</code>), <code>LyricsResult</code> and friends, <code>CatalogTrack.explicit_original</code>, <code>CatalogEditions</code>.</td><td><span class="pill info">base</span>, plus the contributor types</td></tr>
+<tr><td><code>tagwriteback</code> (<code>backup_move</code>, <code>rewrite</code>)</td><td>Safe single-file moves and tag rewrites with backups, used by the pipeline's install and mark so <code>pomona restore-tags</code> undoes them.</td><td><span class="pill info">base</span>: generic, the plugin calls them</td></tr>
+</tbody></table></div>
+
+<h3 id="inv-jobs">pomona/jobs</h3>
+<div class="tablewrap"><table class="kv">
+<thead><tr><th>Where</th><th>What it does</th><th>Lands</th></tr></thead>
+<tbody>
+<tr><td><code>model.py</code> <code>DEVICE_KINDS</code>, <code>LOCAL_KINDS</code>, <code>SLOW_LOCAL_KINDS</code></td><td>Lists <code>flag_explicit</code> (device) and the five <code>explicit_*</code> local kinds, the slow ones among them.</td><td><span class="pill warn">split</span>: <code>flag_explicit</code> stays, the rest become plugin kinds</td></tr>
+<tr><td><code>model._songs_in</code></td><td>Counts the songs of <code>explicit_scan</code>, <code>explicit_clean</code> and <code>explicit_mark</code> for Activity.</td><td><span class="pill amber">plugin</span> (a job option)</td></tr>
+<tr><td><code>manager.Manager.__init__</code>, <code>cancel</code>, <code>submit</code></td><td>The <code>slow</code> pool (one thread, named "explicit"), cancelling a running slow kind, and routing the slow kinds to it.</td><td><span class="pill warn">split</span>: lanes become generic</td></tr>
+<tr><td><code>kinds/__init__.py</code> <code>DEVICE</code>, <code>LOCAL</code></td><td>Maps each kind to its job class or function.</td><td><span class="pill warn">split</span></td></tr>
+<tr><td><code>album.check</code>, <code>Prepared.checks</code>, <code>review</code></td><td>Calls <code>albumcheck.decide</code> with the album's policy; the review carries the explicit findings and concerns.</td><td><span class="pill warn">split</span>: passes the contributors in</td></tr>
+<tr><td><code>album.ffmpeg_path</code>, <code>worker_tools</code></td><td>Finds ffmpeg for tempo detection, also from <code>explicit_ffmpeg</code> and the worker's own tools.</td><td><span class="pill warn">split</span>: base keeps its search, the plugin offers its ffmpeg as a hint</td></tr>
+<tr><td><code>concerns.py</code> (<code>_FLAGS</code>, <code>EXPLICIT_CODES</code>, <code>flag_concern</code>, <code>flagged_songs</code>)</td><td>Turns flag texts into concerns with codes <code>explicit</code> and <code>lyrics</code>, which stop a hands-off import, and lists the flagged songs for filing.</td><td><span class="pill warn">split</span>: generic structured flags in base, codes owned by the plugin</td></tr>
+<tr><td><code>kinds/send.py</code> <code>Send.after</code>, <code>_flagged</code>, <code>_update_op</code></td><td>Hands the songs the checks flagged to filing; writes <code>content_rating</code> to the iPod when it changes.</td><td><span class="pill warn">split</span>: the rating stays, the flagged songs go through the gate hook</td></tr>
+<tr><td><code>kinds/replace.py</code></td><td>Runs the catalogue and lyrics checks for a replacement file inside the session.</td><td><span class="pill info">base</span>, reaching the contributors like a send</td></tr>
+<tr><td><code>kinds/audit.py</code> <code>_rules</code></td><td>The audit's rules note explicit flags.</td><td><span class="pill info">base</span></td></tr>
+<tr><td><code>jobs/__init__.py</code></td><td>Its docstring lists the explicit kinds.</td><td><span class="pill info">base</span> (text only)</td></tr>
+</tbody></table></div>
+
+<h3 id="inv-app">The app layer</h3>
+<div class="tablewrap"><table class="kv">
+<thead><tr><th>Where</th><th>What it does</th><th>Lands</th></tr></thead>
+<tbody>
+<tr><td><code>server.py</code> imports</td><td><code>cleanup</code>, <code>workersetup</code>, <code>explicit.service</code>, <code>explicit.record.check_sha</code>.</td><td><span class="pill amber">plugin</span></td></tr>
+<tr><td><code>server._paths_in</code></td><td>The paths to check for <code>explicit_scan</code> and <code>explicit_songs</code> (folder, files) and <code>explicit_clean</code> (<code>explicit.clean_paths</code>).</td><td><span class="pill amber">plugin</span> (a route's or job's <code>paths</code>)</td></tr>
+<tr><td><code>App.submit</code></td><td>Builds the <code>flag_explicit</code>, <code>explicit_scan</code> and <code>explicit_clean</code> jobs with their titles.</td><td><span class="pill warn">split</span></td></tr>
+<tr><td><code>App.decide</code></td><td>POST <code>explicit_decide</code>: a listener's decision; Keep explicit queues <code>explicit_mark</code> after checking the record's file.</td><td><span class="pill amber">plugin</span></td></tr>
+<tr><td><code>App.explicit_songs</code></td><td>POST <code>explicit_songs</code>: where up to 500 flagged songs stand, with the scans running.</td><td><span class="pill amber">plugin</span></td></tr>
+<tr><td><code>App._worker_jobs</code>, <code>setup_view</code>, <code>_busy_worker</code>, <code>set_up_worker</code>, <code>remove_worker</code></td><td>GET <code>/api/explicit_setup</code>, POST <code>explicit_setup</code> and <code>explicit_remove_worker</code> (refused while a slow kind is active).</td><td><span class="pill amber">plugin</span></td></tr>
+<tr><td><code>GET_ROUTES</code>, <code>POST_ROUTES</code>, <code>API_JOB_KINDS</code>, <code>_api_get</code> (the probe)</td><td><code>/api/explicit</code> (the queue), <code>/api/explicit_setup</code>, <code>/api/cleanup</code>; POST <code>explicit_decide</code>, <code>explicit_songs</code>, <code>explicit_ping</code>, <code>explicit_setup</code>, <code>explicit_remove_worker</code>; the probe audio at <code>/api/explicit/probe/&lt;sha&gt;/&lt;name&gt;.mp3</code> with the token in <code>?t=</code>.</td><td><span class="pill warn">split</span>: <code>/api/cleanup</code> stays</td></tr>
+<tr><td><code>config.py</code> <code>DEFAULTS</code>, <code>_check_setting</code></td><td><code>explicit_scan</code> (bool) and <code>explicit_python</code>, <code>explicit_worker</code>, <code>explicit_models</code>, <code>explicit_ffmpeg</code>, checked by <code>explicit.worker.check_*</code>.</td><td><span class="pill amber">plugin</span> (settings with validators and legacy keys)</td></tr>
+<tr><td><code>config.rule_switches</code>, <code>save_rule_switches</code></td><td>The <code>lyrics</code> switch for <code>lyrics_check.enabled</code> in rules.json.</td><td><span class="pill info">base</span> (rules file), shown only by the plugin</td></tr>
+<tr><td><code>filing.blocker</code>, <code>_waiting_for_decision</code>, <code>_unsettled</code>, <code>_repoint</code>, <code>file_album</code></td><td>Holds a folder while its flagged songs are unsettled or wait for a decision; repoints records after a move.</td><td><span class="pill amber">plugin</span> (the gate hook)</td></tr>
+<tr><td><code>syncplan._is_clean</code>, <code>_track_action</code></td><td>A switch between CLEAN and not CLEAN is always new audio (replace).</td><td><span class="pill info">base</span></td></tr>
+<tr><td><code>library.build_snapshot</code></td><td>Each song's <code>explicit</code>, <code>clean</code> and <code>flag</code>; an album's <code>explicit</code>; the stats <code>explicit</code> and <code>flag_needed</code>.</td><td><span class="pill info">base</span></td></tr>
+<tr><td><code>cli._parser</code>, <code>_cmd_flag_explicit</code></td><td><code>pomona flag-explicit [--yes]</code>.</td><td><span class="pill info">base</span> (<a href="#q-flag">question 1</a>)</td></tr>
+<tr><td><code>cli._selfcheck</code></td><td>Imports <code>workersetup</code> and checks its shipped files (<code>layout.shipped_problems</code>) and <code>lyricscheck</code>.</td><td><span class="pill warn">split</span>: the plugin's self-check</td></tr>
+<tr><td><code>inbox.py</code></td><td>The automation inbox accepts <code>flag_explicit</code>, <code>explicit_scan</code>, <code>explicit_clean</code>.</td><td><span class="pill warn">split</span></td></tr>
+<tr><td><code>app._update_waits_for</code></td><td>An update waits while the worker is being set up or removed (<code>workersetup.WORKER_JOBS</code>).</td><td><span class="pill amber">plugin</span> (a job option)</td></tr>
+<tr><td><code>cleanup/__init__.py</code></td><td>Registers <code>explicit.TOOL</code> beside covers and duplicates.</td><td><span class="pill amber">plugin</span> (a contributed tool)</td></tr>
+<tr><td><code>housekeeping.py</code></td><td>Expires the catalogue and lyrics caches after 30 days.</td><td><span class="pill info">base</span></td></tr>
+<tr><td><code>updater.py</code></td><td>Its docstring mentions the worker.</td><td><span class="pill info">base</span> (text only)</td></tr>
+</tbody></table></div>
+
+<h3 id="inv-ui">The window (pomona/ui)</h3>
+<div class="tablewrap"><table class="kv">
+<thead><tr><th>Where</th><th>What it does</th><th>Lands</th></tr></thead>
+<tbody>
+<tr><td><code>explicit.js</code></td><td>The listening queue as the Cleanup tool <code>cleanupUI("explicit")</code>, the probe player (URL with <code>?t=</code>), the Explicit content settings (<code>explicitSettings</code>), Set up audio scan and <code>xsFinished</code>, and the button that queues <code>flag_explicit</code>.</td><td><span class="pill amber">plugin</span></td></tr>
+<tr><td><code>flagged.js</code></td><td><code>FX</code>, <code>fxFlagged</code> (concerns with codes <code>explicit</code> or <code>lyrics</code>), <code>fxBlock</code> and <code>fxMount</code>: the flagged songs in the review sheet and History, posting <code>explicit_songs</code> and starting a scan.</td><td><span class="pill amber">plugin</span></td></tr>
+<tr><td><code>app.js</code></td><td>The E and C badges (<code>badge</code>, album rows); <code>local</code> kinds by the <code>explicit_</code> prefix; Cancel for a running <code>explicit_</code> kind; <code>xsFinished</code> for the setup jobs; <code>fxBlock</code> and <code>fxMount</code> in the review sheet and History.</td><td><span class="pill warn">split</span>: badges stay, the special cases become extension points</td></tr>
+<tr><td><code>settings.js</code></td><td>The <code>explicit</code> group (the lyrics rule switch and <code>explicitSettings</code>); the catalogue switch's hint names explicit flags.</td><td><span class="pill amber">plugin</span>, the hint text in base</td></tr>
+<tr><td><code>index.html</code></td><td>Loads <code>explicit.js</code> and <code>flagged.js</code>; the drop hint names "explicit lyrics".</td><td><span class="pill warn">split</span></td></tr>
+<tr><td><code>app.css</code></td><td>The badges (base), the Explicit content tool and the flagged block (plugin).</td><td><span class="pill warn">split</span></td></tr>
+<tr><td><code>cleanup.js</code></td><td>The Cleanup view that draws each tool; nothing explicit of its own.</td><td><span class="pill info">base</span></td></tr>
+<tr><td><code>filing.js</code></td><td>Help text: an album stays when "a song waits for an explicit-content decision".</td><td><span class="pill info">base</span> (text made generic)</td></tr>
+</tbody></table></div>
+
+<h3 id="inv-data">Data on disk, rules and docs</h3>
+<div class="tablewrap"><table class="kv">
+<thead><tr><th>Where</th><th>What it is</th><th>Lands</th></tr></thead>
+<tbody>
+<tr><td><code>settings.json</code></td><td>Top-level <code>explicit_scan</code>, <code>explicit_python</code>, <code>explicit_worker</code>, <code>explicit_models</code>, <code>explicit_ffmpeg</code>.</td><td>Unchanged, owned by the plugin; a new <code>plugins.explicit</code> entry holds its switch</td></tr>
+<tr><td><code>rules.json</code> and <code>default_rules.json</code></td><td><code>catalog</code> (base), <code>lyrics_check</code>, <code>explicit_filename</code> (base, a naming rule) and the optional <code>explicit_pipeline</code>.</td><td>Unchanged</td></tr>
+<tr><td><code>&lt;data&gt;/explicit/</code></td><td>Records, probes and work folders, by the audio's SHA-256.</td><td>Unchanged</td></tr>
+<tr><td><code>&lt;data&gt;/worker/</code></td><td>The worker set up by Pomona (its Python, packages, script, ffmpeg, models).</td><td>Unchanged</td></tr>
+<tr><td><code>queue.json</code> and reports</td><td>Jobs with kinds <code>explicit_scan</code> and the others.</td><td>Read back through kind aliases</td></tr>
+<tr><td><code>docs/architecture.html</code></td><td>The sections Explicit content, Set up audio scan, Cleanup tools, Plugins, Settings groups and Filing.</td><td>Updated in phase 2</td></tr>
+</tbody></table></div>
+
+<h3 id="inv-tests">Tests</h3>
+<p>The tests that touch explicit content, with roughly how many lines name it: <code>test_explicit_review</code> (137), <code>test_albumcheck</code> (80), <code>test_worker_setup_job</code> and <code>test_worker_setup_api</code> (47 each), <code>test_cleanup</code> (46), <code>test_worker_setup_remove</code> (44), <code>test_explicit_api</code> (37), <code>test_explicit_pipeline</code> (36), <code>test_catalog</code> (33), <code>test_explicit_worker</code> (32), <code>test_album_policy</code> (26), <code>test_albumcheck_steps</code> (25), <code>test_worker_setup_steps</code> (21), <code>test_tagclean_edges</code> and <code>test_explicit_identify</code> (20 each), <code>test_device_jobs</code> (17), <code>test_explicit_techniques</code> (16), <code>test_tagwriteback_edges</code> and <code>test_catalog_steps</code> (15 each), <code>test_tagclean_steps</code> and <code>test_concerns</code> (12 each), <code>test_syncplan_rules</code> and <code>test_explicit_golden</code> (10 each), <code>test_filing</code> (9), <code>test_explicit_policy</code> (8), and <code>test_explicit_worker_audio</code>, <code>test_worker_setup_files</code>, <code>test_job_worker</code>, <code>test_tempo</code>, <code>test_imports</code>, <code>test_api_routes</code> (the exact route sets), <code>test_api_security</code>, <code>test_api_endpoints</code>, <code>test_drops</code>, <code>test_regressions</code>, <code>test_wifi_sync</code>, with <code>helpers_explicit.py</code>, <code>helpers_workersetup.py</code> and <code>tests/sim</code>.</p>
+
+<h2 id="boundary">2. The boundary: what stays, what moves</h2>
+<p>The test I used: the base app keeps whatever is plain data about a file or a song, true whoever wrote it, and anything another feature depends on; the plugin keeps every judgement about whether a song is explicit and everything that acts on that judgement. With the plugin off, a song already marked EXPLICIT or CLEAN still shows its badge, still syncs its flag, and still swaps audio correctly between a clean and an explicit copy, because those are facts about its tags.</p>
+
+<div class="grid">
+<div class="card bar">
+<h3>Stays in the base app</h3>
+<ul>
+<li>The marker conventions in <code>tagclean</code>: the marker added to the tracks a check names, ITUNESADVISORY kept consistent with the title, the marker in the file name, and <code>explicit_filename</code>.</li>
+<li><code>plan.content_rating</code>, the iPod's flag written by a send, the E and C badges and the library's counts.</li>
+<li><code>syncplan._is_clean</code>: a switch between clean and explicit is new audio. Without it a clean copy could sit on the iPod over explicit audio, whichever plugin is on.</li>
+<li>The marker style in <code>AlbumPolicy</code>, which another plugin may set.</li>
+<li>Apple's catalogue lookup, including <code>explicit_original</code> and <code>editions</code> as data; titles, covers and genre need it anyway.</li>
+<li><code>lyricscheck</code> as a library, and the caches' expiry.</li>
+<li>ffmpeg discovery for tempo detection.</li>
+<li><code>tagwriteback.backup_move</code> and <code>rewrite</code>.</li>
+<li>Suggested: <code>flag_explicit</code>, <code>pomona flag-explicit</code> and the inbox's <code>flag_explicit</code> (<a href="#q-flag">question 1</a>).</li>
+</ul>
+</div>
+<div class="card bar">
+<h3>Moves to the plugin</h3>
+<ul>
+<li>Detection: Apple's explicit-only edition turned into an EXPLICIT mark, the other catalogue cases turned into flags, and the lyrics screen.</li>
+<li>The concern codes <code>explicit</code> and <code>lyrics</code> that stop a hands-off import.</li>
+<li>The whole pipeline (<code>pomona/explicit</code>), the listening review, cleaning and Keep explicit.</li>
+<li>The filing gate and repointing records after a move.</li>
+<li>Set up audio scan (<code>pomona/workersetup</code>) and the worker.</li>
+<li>Its job kinds, routes, Cleanup tool, Settings group and window scripts.</li>
+<li>Its five settings, the inbox's <code>explicit_scan</code> and <code>explicit_clean</code>, its self-check and its shipped files.</li>
+</ul>
+</div>
+</div>
+
+<div class="callout warn">
+<span class="label">What changes for someone with the plugin off</span>
+<p>Today every install gets two explicit checks by default even with the audio scan off: an album Apple sells only as explicit gets EXPLICIT added to its titles, and the catalogue and lyrics flags stop a hands-off import for review. With the plugin off both stop: no marks are added, nothing is flagged, nothing is held. A song already marked keeps its marker and flag. This is what the goal asks for ("no explicit-content checks"), but it is a visible change for an existing install that never set up the audio scan; see <a href="#q-autoon">question 2</a>.</p>
+</div>
+
+<h2 id="api">3. Plugin API additions (API 2)</h2>
+<p>Everything below is optional: a new class attribute or hook on <code>Plugin</code> with a default that does nothing, a new optional field on <code>JobKind</code> or <code>Setting</code>, or a new method on <code>Host</code>. <code>base.API</code> becomes 2 and <code>external.API_VERSIONS</code> becomes <code>(1, 2)</code>. A plugin folder whose manifest says <code>"api": 1</code> loads and runs exactly as now; a folder plugin that uses an addition says <code>"api": 2</code>, so an older Pomona refuses it plainly instead of ignoring what it relies on. Nothing in API 1 changes shape, default or timing, and the API 1 tests (the example plugin and the plugin folder fixtures) stay as they are. Each addition below is written for any plugin; the explicit plugin is the first user.</p>
+
+<div class="contract" id="api-routes">
+<h3><span class="tag">A1</span>Routes of its own</h3>
+<p><code>Plugin.routes: tuple[Route, ...]</code>. <code>Route(name, method, run, paths=None, file=False)</code>: <code>method</code> is <code>"GET"</code> or <code>"POST"</code>; <code>run(host, body)</code> gets the parsed JSON (or the query for a GET) and returns a JSON object; <code>paths(body)</code> names every path in the request so the server checks them with <code>App.check_paths</code> before <code>run</code> sees them. Served at <code>/api/plugin/&lt;id&gt;/&lt;name&gt;</code> by the same <code>Handler</code>, so the host (421), origin (403), token (403), length (400 and 413), JSON and programs-only checks are the ones every route has, in the same order. A plugin that is not registered, is switched off, or is off for this run answers 404 with <code>{"error": "&lt;Name&gt; is switched off"}</code>; nothing of the plugin runs.</p>
+<p>A <code>file=True</code> GET route returns a <code>Path</code> instead of JSON (the probe audio). The server serves it only when it resolves inside one of the plugin's data folders (A8), with a content type from a short list (<code>audio/mpeg</code>, <code>image/jpeg</code>, <code>image/png</code>, <code>text/plain</code>) and the token accepted in <code>?t=</code>, as the probe route does today, because an <code>&lt;audio&gt;</code> element can't send a header. A route's name follows <code>NAME</code>, and a file route may take one extra path segment per declared part, each matched against a pattern the route declares (the probe's SHA-256 and file name), so no free path ever reaches the plugin.</p>
+<p>Explicit: <code>queue</code>, <code>setup</code> (GET), <code>decide</code>, <code>songs</code>, <code>ping</code>, <code>setup</code> and <code>remove_worker</code> (POST), and <code>probe</code> (file). I suggest the old <code>/api/explicit*</code> paths go rather than stay as aliases, since only the window calls them and the window's scripts move with the plugin (<a href="#q-routes">question 5</a>).</p>
+</div>
+
+<div class="contract" id="api-jobs">
+<h3><span class="tag">A2</span>Jobs: a lane, direct queueing and a few options</h3>
+<p>New optional fields on <code>JobKind</code>:</p>
+<ul>
+<li><code>lane: str = ""</code>: jobs of this plugin with the same lane run one at a time on a thread of their own, so a long scan doesn't hold up every other plugin's jobs on <code>plugin_pool</code>. Empty keeps today's shared plugin thread. Every plugin kind is already cancellable while it runs. This replaces <code>Manager.slow</code> and <code>SLOW_LOCAL_KINDS</code>; explicit puts all five of its kinds in the lane <code>audio</code>, so a scan never runs on a worker half set up and Keep explicit never renames a song a scan is reading, exactly as today.</li>
+<li><code>offered: bool = False</code>: the window (<code>POST /api/job</code>) and the automation inbox may start it directly, with <code>paths(params)</code> checked like every path from the window. Without it, a plugin kind starts only from the plugin's own code, as now.</li>
+<li><code>aliases: tuple[str, ...] = ()</code>: older names of this kind, accepted on submit, by the inbox and when <code>queue.json</code> is read back. Bundled plugins only, and never a base kind's name or another plugin's. Explicit: <code>explicit_scan</code> for <code>explicit.scan</code>, and so on.</li>
+<li><code>blocks_update: str = ""</code>: while one is queued or running, an app update waits, saying this ("the audio worker being set up"). Replaces <code>workersetup.WORKER_JOBS</code> in <code>app._update_waits_for</code>.</li>
+<li><code>songs(params) -&gt; int</code>: how many songs Activity says it covers. Replaces the explicit case in <code>model._songs_in</code>.</li>
+</ul>
+<p>New <code>Host.queue(kind, params, title="") -&gt; str</code>: queue one of the plugin's own kinds now and get its job id. Allowed from a route's <code>run</code> (the owner pressed something in the window) and from a running job (<code>JobContext.queue</code>), and refused with a ValueError from <code>watch</code>, <code>claim</code> and the other unattended hooks, so Plan, then Go still holds for anything a plugin finds on its own. Explicit uses it for Scan, Clean, Keep explicit (mark) and Set up audio scan, all owner actions today.</p>
+</div>
+
+<div class="contract" id="api-settings">
+<h3><span class="tag">A3</span>Settings with their own validators, and legacy keys</h3>
+<ul>
+<li><code>Setting.validate: Callable[[object], object] | None</code>: runs after the kind's own check, on save and on read-back; a ValueError refuses the change with its message, as <code>check</code> does. Explicit: <code>worker.check_python</code>, <code>check_script</code>, <code>check_models</code>, <code>check_ffmpeg</code>.</li>
+<li><code>Setting.stored_as: str = ""</code>: bundled plugins only (registering a folder plugin that sets it is refused). The setting lives at that top-level key of <code>settings.json</code> instead of under <code>plugins.&lt;id&gt;.settings</code>, so <code>explicit_scan</code> and the four paths stay exactly where they are and an older Pomona reading the same file still finds them. <code>config.save_settings</code> learns these keys from the registry instead of from <code>DEFAULTS</code>.</li>
+</ul>
+<p>A plugin can already register its own Settings group; explicit keeps the group id <code>explicit</code>, so <code>openSettings("explicit")</code> and <code>#settings/explicit</code> keep working.</p>
+</div>
+
+<div class="contract" id="api-checks">
+<h3><span class="tag">A4</span>Album check contributors (the hook after a send's checks)</h3>
+<p><code>Plugin.album_checks(host, album) -&gt; Findings | None</code>. Called once per album for a preview, a send and a replace, inside <code>albumcheck.decide</code>, after the catalogue and before the genre, in registry order. <code>album</code> is plain data: the folder, the tracks as read (number, title, artist, file, duration), the album policy, the catalogue's answer, the official titles chosen so far, the tracks already marked, the flags already raised, the cache folder and the log. <code>Findings</code> is plain data too: <code>mark</code> (track numbers to give the album's explicit marker), <code>flags</code> (each <code>{song, code, text, holds}</code>, where <code>holds</code> stops a hands-off import), <code>notes</code>, and <code>extra</code> (kept in the report under the plugin's id; explicit keeps its lyrics counts there).</p>
+<p>The engine never imports a plugin: <code>pomona/core</code> defines the two types and takes a list of callables; <code>jobs/album.check</code> builds the list from the plugins switched on. A contributor that raises is treated like any hook (logged, the album goes on without it).</p>
+<p>This is also the hook after a send's checks the handover asks for. What explicit needs from that moment is the list of songs it flagged, to hold the folder; with structured flags in the report and the gate hook (A5) receiving them, a separate after-checks notification isn't needed. I suggest not adding one until a plugin needs it (<a href="#q-after">question 7</a>).</p>
+<p>Flags become structured in the report (<code>checks["flag_items"]</code> beside the old text list); <code>concerns.py</code> turns them into concerns by their code and <code>holds</code>, generically. The text parser (<code>_FLAGS</code>) stays read-only for reports written before the change, so History still shows old reports as they were.</p>
+</div>
+
+<div class="contract" id="api-gate">
+<h3><span class="tag">A5</span>The filing gate</h3>
+<ul>
+<li><code>Plugin.holds_folder(host, folder, flagged) -&gt; str</code>: why this folder can't move to the done folder yet ("2 of its songs wait for an explicit-content decision"), or "" to let it go. <code>flagged</code> is the file names, as they are now, of the songs this plugin's own flags named in the send's checks. Asked by <code>filing.file_album</code> for every plugin switched on, after Pomona's own reasons. A gate that raises holds the folder ("Explicit content couldn't check it"), because a folder moved too early loses its records' paths while one held can be filed later.</li>
+<li><code>Plugin.folder_moved(host, old, new, names)</code>: told after a folder moved, so it can repoint what it keeps. Explicit repoints its records (today's <code>filing._repoint</code>).</li>
+</ul>
+</div>
+
+<div class="contract" id="api-cleanup">
+<h3><span class="tag">A6</span>Cleanup tools</h3>
+<p><code>Plugin.cleanup_tools: tuple[CleanupTool, ...]</code>: listed in the Cleanup view while the plugin is on, after Pomona's own. <code>CleanupTool</code> (<code>pomona/cleanup/registry.py</code>) is already generic; its <code>job_kinds</code> name plugin kinds. Explicit contributes its tool unchanged.</p>
+</div>
+
+<div class="contract" id="api-ui">
+<h3><span class="tag">A7</span>Window scripts and extension points</h3>
+<p><code>Plugin.ui_scripts</code> and <code>ui_styles</code>: file names inside the plugin's package (for a folder plugin, files counted in its trusted SHA-256), served at <code>/static/plugins/&lt;id&gt;/&lt;file&gt;</code>. <code>app.js</code> adds a <code>&lt;script&gt;</code> or <code>&lt;link&gt;</code> for each plugin switched on when the window starts and when a plugin is switched on, so the Content-Security-Policy's <code>script-src 'self'</code> still holds and a plugin switched off loads nothing. The scripts use the extension points <code>app.js</code> already has, plus three that replace today's special cases:</p>
+<ul>
+<li><code>cleanupUI(id, {icon, render})</code> and <code>settingsGroup(id, {...})</code>: as now.</li>
+<li><code>reviewBlock(id, {html(review), mount(el)})</code>: a block in the review sheet and on History's import that needs the owner. Replaces <code>fxBlock</code> and <code>fxMount</code>.</li>
+<li><code>jobFinished(kinds, fn)</code>: called when a job of those kinds finishes. Replaces <code>xsFinished</code>.</li>
+<li>Local and cancellable kinds are told by the <code>"."</code> of a plugin kind, which <code>app.js</code> already does; the <code>explicit_</code> prefix checks go.</li>
+</ul>
+<p>The handover's "view of its own (the Flagged review)" turns out to be a block inside the review sheet and History rather than a view, so <code>reviewBlock</code> is what it needs. Every plugin already has its page in the sidebar.</p>
+</div>
+
+<div class="contract" id="api-host">
+<h3><span class="tag">A8</span>Data folders, shipped files and self-check</h3>
+<ul>
+<li><code>Plugin.data_folders: tuple[str, ...]</code>: bundled plugins only; names under the data folder it owns besides <code>&lt;data&gt;/plugins/&lt;id&gt;</code>. Explicit: <code>explicit</code> and <code>worker</code>. <code>Host.data(name)</code> gives each, and file routes serve only inside these.</li>
+<li><code>Plugin.shipped: tuple[tuple[str, str], ...]</code>: data files the installed app must carry (source, place in the app). <code>tools/build_exe.py</code> bundles every bundled plugin's, replacing the two explicit lines of <code>DATA</code>.</li>
+<li><code>Plugin.selfcheck() -&gt; list[str]</code>: problems for <code>pomona selfcheck</code> to report, run for every bundled plugin whether switched on or not, so a release missing <code>worker-lock.txt</code> still fails its smoke test.</li>
+<li><code>Host.album_policy(folder, album_artist)</code>: the album's policy as the engine sees it, for Keep explicit's marker style; today <code>explicit/mark.py</code> asks <code>registry.album_policy</code> directly.</li>
+</ul>
+</div>
+
+<div class="callout">
+<span class="label">Not needed</span>
+<p>No device jobs for plugins (only <code>flag_explicit</code> would use one, and I suggest it stays in the base app), no CLI commands for plugins (explicit has none but <code>flag-explicit</code>), and no change to the worker protocol.</p>
+</div>
+
+<h2 id="migration">4. Migration: an existing install keeps working</h2>
+<div class="tablewrap"><table class="kv">
+<thead><tr><th>What</th><th>How</th></tr></thead>
+<tbody>
+<tr><td>Where it ships</td><td>A bundled plugin, <code>pomona/plugins/explicit_content/</code> (the id <code>explicit</code>; a different package name keeps it clear of <code>pomona/explicit</code>), registered in <code>BUILTIN</code>. No Trust step, no manifest.</td></tr>
+<tr><td>Switched on</td><td>Decided once, at start-up, when <code>settings.json</code> has no <code>plugins.explicit.enabled</code> yet: on if <code>explicit_scan</code> is true, or <code>&lt;data&gt;/worker</code> holds a worker Pomona set up, or <code>&lt;data&gt;/explicit/records</code> holds a record; off otherwise. The answer is written, with the reason logged, so it is never decided again and the owner's later switch stands. A new install has none of the three, so it starts off.</td></tr>
+<tr><td>Settings</td><td>The five keys stay at the top of <code>settings.json</code> (A3 <code>stored_as</code>) with their meanings. <code>explicit_scan</code> stays the audio scan's own switch inside the plugin: the plugin on with the scan off gives the catalogue flags, the lyrics screen, the review and the gate, as an install with the scan off has today.</td></tr>
+<tr><td>Data</td><td><code>&lt;data&gt;/explicit</code> and <code>&lt;data&gt;/worker</code> stay as they are (A8). The only new file is <code>&lt;data&gt;/plugins/explicit/proposals.json</code>, created empty when needed.</td></tr>
+<tr><td>Worker</td><td>The protocol, <code>tools/explicit_worker.py</code> and <code>worker-lock.txt</code> don't change, so the worker installed on the owner's PC keeps working with no new setup.</td></tr>
+<tr><td>Job kinds</td><td>Become <code>explicit.scan</code>, <code>explicit.clean</code>, <code>explicit.mark</code>, <code>explicit.setup</code> and <code>explicit.remove_worker</code>, with the old names as aliases (A2): a queued <code>explicit_scan</code> in <code>queue.json</code> is read back as <code>explicit.scan</code>, and an automation script that sends <code>explicit_scan</code> to the inbox keeps working. Old reports keep their old kind name in History.</td></tr>
+<tr><td>Routes</td><td><code>/api/plugin/explicit/...</code>; the window's scripts call the new paths.</td></tr>
+<tr><td>Settings group</td><td>Keeps the id <code>explicit</code> and its place in Settings while the plugin is on; gone while it is off.</td></tr>
+<tr><td>Rollback</td><td>Nothing on disk is converted, so the previous version reads the same files; it ignores <code>plugins.explicit</code>.</td></tr>
+</tbody></table></div>
+
+<h2 id="plan">5. Implementation plan</h2>
+<p>On a new branch from <code>stage</code> as it is then (<code>session/YYYYMMDD-explicit-plugin-code</code>). Each step is one or a few commits, and all the gates pass after each one. Behaviour doesn't change until step 7, and then only for an install with the plugin off.</p>
+
+<div class="step"><span class="num">1</span><h3>Fence the boundary</h3>
+<p>A new check in <code>tools/check_code.py</code>: nothing outside the allowed places imports <code>pomona.explicit</code>, <code>pomona.workersetup</code> or <code>pomona.cleanup.explicit</code>. It starts with today's importers listed as allowed (<code>server</code>, <code>config</code>, <code>filing</code>, <code>app</code>, <code>cli</code>, <code>cleanup</code>, <code>jobs/album</code>, <code>jobs/kinds</code>) and each later step removes its line, so the fence proves the move is complete. Test first: a test that a new importer is refused.</p></div>
+<div class="step"><span class="num">2</span><h3>Jobs: lanes and the other options (A2)</h3>
+<p>Lanes in <code>Manager</code>, <code>offered</code>, <code>aliases</code>, <code>blocks_update</code>, <code>songs</code> and <code>Host.queue</code>, tested with test plugins. The explicit kinds still run as base kinds.</p></div>
+<div class="step"><span class="num">3</span><h3>Settings: validate and stored_as (A3)</h3>
+<p>Registry and config changes, tested with a test plugin whose setting is stored at a top-level key; the explicit keys still live in <code>DEFAULTS</code>.</p></div>
+<div class="step"><span class="num">4</span><h3>Routes (A1)</h3>
+<p>The <code>/api/plugin/&lt;id&gt;/&lt;name&gt;</code> dispatch and file routes, with the security tests (host, origin, token, length, programs-only, paths, a file outside the data folders, a bad segment) for a test plugin, and <code>test_api_routes</code> knowing the prefix.</p></div>
+<div class="step"><span class="num">5</span><h3>Album check contributors (A4)</h3>
+<p>Move the catalogue flag logic and the lyrics screen out of <code>albumcheck.decide</code> into one contributor function, at first called by the base app itself, and structured flags into the report. A golden test compares <code>AlbumChecks</code>, the cleaner's options and the concerns for every album fixture before and after: they must be equal.</p></div>
+<div class="step"><span class="num">6</span><h3>Gate, Cleanup tools, window and shipped files (A5 to A8)</h3>
+<p>The hooks and their tests with test plugins; <code>reviewBlock</code> and <code>jobFinished</code> in <code>app.js</code>, with <code>flagged.js</code> and <code>explicit.js</code> moved onto them while still loaded by <code>index.html</code>.</p></div>
+<div class="step"><span class="num">7</span><h3>The explicit plugin</h3>
+<p>Create <code>pomona/plugins/explicit_content/</code> using A1 to A8, register it, add the start-up switch, and move each base reach-in behind it, one area per commit, each with its tests: routes, jobs (with aliases), settings, checks, the gate, the window. The existing explicit, worker setup and cleanup tests run with a fixture that switches the plugin on and pass unchanged apart from route paths and kind names. Each commit removes its line from the fence.</p></div>
+<div class="step"><span class="num">8</span><h3>The plugin off</h3>
+<p>The new tests in <a href="#tests">the test plan</a>, then the drop hint and help texts made generic.</p></div>
+<div class="step"><span class="num">9</span><h3>Build, self-check and docs</h3>
+<p><code>build_exe</code> from <code>Plugin.shipped</code>, <code>pomona selfcheck</code> through the plugin, <code>test_build_exe</code>; <code>docs/architecture.html</code> updated (Explicit content, Set up audio scan, Cleanup tools, Plugins with API 2, Settings groups, Filing). <code>docs/changelog.html</code> and the version left to the owner.</p></div>
+<div class="step"><span class="num">10</span><h3>All gates on 3.14 and 3.15</h3>
+<p>ruff, ruff format, mypy (the plugin package strict, like <code>pomona.explicit</code>, <code>pomona.workersetup</code> and <code>pomona.plugins</code> now), <code>check_code</code>, bandit, the privacy scan, pytest with coverage, <code>node --check</code> on every UI file touched.</p></div>
+
+<h2 id="tests">6. Test plan</h2>
+<div class="tablewrap"><table class="kv">
+<thead><tr><th>Area</th><th>What is tested</th></tr></thead>
+<tbody>
+<tr><td>Plugin on</td><td>Every existing explicit, worker setup, cleanup, tagclean, albumcheck, filing and API test, with the plugin switched on by a fixture, and the golden comparison of step 5.</td></tr>
+<tr><td>Plugin off</td><td>The routes answer 404 "switched off" (and run nothing); <code>/api/job</code> and the inbox refuse the explicit kinds; no Explicit content group or Cleanup tool; no scripts loaded; a send of an album Apple sells only as explicit adds no marker and flags nothing; a hands-off import goes through; filing moves the folder; <code>flag_explicit</code>, the badges and the clean versus explicit swap still work.</td></tr>
+<tr><td>Migration</td><td>Switched on by each of the three signs; off for a new install; a stored <code>false</code> stands; decided once; the five keys read and saved where they were; an old <code>queue.json</code> with <code>explicit_scan</code> read back; an old report's text flags still shown as concerns.</td></tr>
+<tr><td>API 1</td><td>The example plugin and the plugin folder fixtures with <code>"api": 1</code> load, claim, watch, propose, run jobs and set album policies exactly as before; <code>"api": 2</code> loads; <code>"api": 3</code> is refused; a folder plugin with <code>stored_as</code>, <code>aliases</code> or <code>data_folders</code> is refused.</td></tr>
+<tr><td>API 2 parts</td><td>Each addition with a small test plugin: a lane runs its jobs one at a time beside another plugin's; <code>Host.queue</code> works from a route and is refused from <code>watch</code>; a contributor's raise leaves the album on general rules; a gate's raise holds the folder; a validator's ValueError refuses the save.</td></tr>
+<tr><td>Security</td><td>Every plugin route through the host, origin and token checks; paths checked; a file route can't leave its data folders (<code>..</code>, links, another plugin's folder); the token in <code>?t=</code> only for file routes.</td></tr>
+<tr><td>Window</td><td>The static checks the suite already has for the UI files, extended to the plugin's scripts and the new extension points.</td></tr>
+</tbody></table></div>
+
+<h2 id="risks">7. Risks</h2>
+<div class="tablewrap"><table class="kv">
+<thead><tr><th>Risk</th><th>What keeps it small</th></tr></thead>
+<tbody>
+<tr><td>Behaviour drift in the checks</td><td>The lyrics screen reads the official titles and avoids flagging a song twice, so the order inside <code>decide</code> matters. The golden comparison of step 5 is written before the move.</td></tr>
+<tr><td>The private API 1 plugin</td><td>It can't be tested here. API 1 is not changed in shape or timing, and the API 1 tests are kept as they are; the owner's other session should run that plugin against the branch before merging.</td></tr>
+<tr><td>A plugin's hook failing at the wrong moment</td><td>A failing contributor leaves the album unchecked for explicit content (general rules), which for the owner means a song not flagged. It is logged and shown, and the gate fails closed.</td></tr>
+<tr><td>The start-up switch</td><td>Written once and only when the key is missing, before the window opens, so it can't race a save from the window.</td></tr>
+<tr><td>Renamed job kinds</td><td>Aliases on submit, in the inbox and in <code>queue.json</code>. A script that reads job kinds back from the API sees the new names.</td></tr>
+<tr><td>Window scripts loaded late</td><td>A plugin switched on while the window is open loads its scripts then; the window must not assume they are there at start. The extension points are checked with <code>typeof</code>, as today.</td></tr>
+<tr><td>Size of the change</td><td>About 40 places in <code>server.py</code> and a dozen modules move. The fence of step 1 shows what is left, and each area is its own commit.</td></tr>
+<tr><td>Only a real run can confirm</td><td>The worker with its real models and ffmpeg on Windows, Set up audio scan downloading for real, the probe audio playing in the real window, the installed app carrying the shipped files, and the owner's library and iPods with the plugin switched on automatically.</td></tr>
+</tbody></table></div>
+
+<h2 id="questions">8. Open questions for the owner</h2>
+<ol>
+<li id="q-flag"><strong>flag_explicit.</strong> I suggest it stays in the base app with <code>pomona flag-explicit</code> and the inbox's <code>flag_explicit</code>: it only copies the title's marker to the iPod's flag, which is tag data for any album, and plugins have no device jobs. Its button then needs a home with the plugin off: a small base Cleanup tool "Explicit flags on the iPod" shown only when songs need flagging. The other way is a device-job addition to the API so the plugin owns it, which is more API for one job. Which do you want?</li>
+<li id="q-autoon"><strong>Who gets the plugin switched on.</strong> The three signs (scan on, worker set up, records present) catch the owner's install. An existing install without them loses the catalogue's EXPLICIT marks and the lyrics flags it gets today by default. Keep the three signs, or also switch it on for any install that has imported an album before?</li>
+<li id="q-catalogue"><strong>Apple's explicit-only edition with the plugin off.</strong> I treat adding EXPLICIT from Apple's catalogue as detection, so it stops with the plugin off. It could instead stay in the base app as part of the catalogue's tag cleaning. Detection (plugin) or tag cleaning (base)?</li>
+<li id="q-lyrics"><strong>The lyrics screen's library.</strong> <code>core/lyricscheck.py</code> is only used for explicit content. Leave it in <code>pomona/core</code> as a library (my suggestion: it is pure and tested there), or move it into the plugin?</li>
+<li id="q-routes"><strong>The old route paths.</strong> Drop <code>/api/explicit*</code> (my suggestion, as only the window uses them), or keep them as aliases for a version?</li>
+<li id="q-move"><strong>Moving the packages.</strong> Leave <code>pomona/explicit</code> and <code>pomona/workersetup</code> where they are behind the fence (my suggestion for phase 2, less churn), or move them under <code>pomona/plugins/explicit_content/</code> as a separate pure rename afterwards?</li>
+<li id="q-after"><strong>A separate after-checks hook.</strong> The contributor (A4) and the gate (A5) cover what explicit needs, so I left out a separate notification after a send's checks. Add one anyway for other plugins?</li>
+<li id="q-name"><strong>The page's name.</strong> The handover names this page <code>docs/explicit-plugin-design.html</code>, so the date is on the page rather than in the file name. Rename it with the date if you prefer.</li>
+</ol>
+</main>
+<footer class="foot wrap">
+<p>Written 2 Dec 2026 for phase 1 of the explicit-content plugin, describing the code on <code>session/20261201-explicit-plugin</code> (stage at 691683b). These pages are plain HTML: open them in a browser (github.com shows .html files as source).</p>
+</footer>
+</body>
+</html>
