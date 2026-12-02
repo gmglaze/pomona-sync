@@ -32,13 +32,15 @@ def ffmpeg_tools(folder: str) -> dict[str, str]:
 
 def find_ffmpeg(
     folder: str = "",
-    which: Callable[[str], str | None] = shutil.which,
+    which: Callable[[str], str | None] | None = None,
     environ: Mapping[str, str] | None = None,
 ) -> Found | None:
     """Where ffmpeg and ffprobe are. folder: one a plugin names, which is then the only place looked (None when it
-    doesn't hold both, so a folder named by mistake is never passed over silently)."""
+    doesn't hold both, so a folder named by mistake is never passed over silently). which and environ: the PATH
+    search and the environment, read when called (shutil.which and os.environ unless given)."""
     if folder:
         return Found("folder", folder) if ffmpeg_tools(folder) else None
+    which = shutil.which if which is None else which
     if which("ffmpeg") and which("ffprobe"):
         return Found("path", "")
     env = os.environ if environ is None else environ
