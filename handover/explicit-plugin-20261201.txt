@@ -1,0 +1,51 @@
+HANDOVER: Pomona's Explicit content feature as its own plugin
+
+Repo: gmglaze/pomona-sync (public). Branch: session/20261201-explicit-plugin, made from stage at 691683b (1.8.0-rc.2); this file, handover/explicit-plugin-20261201.txt, is its only change. Work on that branch and push only to it. Leave this file where it is: it is removed before anything is merged. Do not merge into stage or main, open no release, push no tags: the owner's other session reviews, merges and releases.
+
+What Pomona is: a Windows desktop app (Python 3.14 and 3.15, pywebview window, frozen with PyInstaller by tools/build_exe.py) that replaces iTunes for loading mp3 albums onto iPods. docs/architecture.html explains the design (its Plugins section covers the plugin framework); read the parts you touch first.
+
+THE GOAL
+Everything about explicit content should become a proper plugin instead of being part of the base app. With the plugin off, Pomona has no explicit-content UI, jobs, checks or filing gate, and sends work as they do for anyone who never switched the feature on. With it on, the owner's setup works exactly as it does today.
+
+Do this in TWO PHASES. Stop after phase 1 and report; phase 2 starts only after the owner has read the design and said Go.
+
+PHASE 1: DESIGN (docs only, no code changes)
+Write docs/explicit-plugin-design.html (HTML, like the other docs) with:
+1. An inventory of every place the base app reaches explicit-content code or data, by file and function, with what each one does. Known so far (check them, and find the rest):
+   - pomona/explicit/ (pipeline, worker protocol, service, records in the data folder's "explicit" store, review and marking), pomona/cleanup/ (clean-up techniques), pomona/workersetup/ (Set up audio scan: the worker's Python, models, ffmpeg), tools/explicit_worker.py.
+   - Jobs: jobs/kinds/explicit.py, explicit_setup.py, flag_explicit.py; SLOW_LOCAL_KINDS in jobs/model.py and the "explicit" slow lane in jobs/manager.py.
+   - pomona/server.py (about 40 references: /api/explicit, /api/explicit_setup, the probe route, explicit_songs and others); pomona/config.py (explicit_scan, explicit_python, explicit_worker, explicit_models, explicit_ffmpeg and their checks); pomona/filing.py (the gate that holds a folder while flagged songs are unsettled, and repointing records after a move); jobs/kinds/send.py (songs a send's checks flagged); pomona/syncplan.py (clean version versus explicit original); pomona/library.py (explicit and clean badges and counts); pomona/cli.py (flag-explicit); pomona/inbox.py (flag_explicit, explicit_scan, explicit_clean).
+   - UI: ui/explicit.js, ui/flagged.js, ui/cleanup.js, the "Explicit content" group in ui/settings.js, and the explicit_ special cases in ui/app.js.
+   - The rules ("lyrics" screen, Apple catalogue explicit flags) and the tag conventions below.
+2. The proposed boundary: what stays in the base app and why, and what moves. A suggestion to weigh, not a decision: the base app keeps reading and showing the content-rating tag (the E and C badges are plain tag data); the plugin owns detection (catalogue flags turned into review items, the lyrics screen, the audio scan), the review, cleaning, marking, the filing gate, the worker setup and the CLI and inbox commands.
+3. The plugin API additions this needs. Today a plugin can declare settings, claim drops, watch folders, run its own jobs, propose plans and set an album policy (pomona/plugins/base.py, API 1). Explicit content also needs things like: a view of its own in the window (the Flagged review), HTTP routes of its own (with the same host, origin and token checks as every route), a filing gate hook ("why this folder can't move yet"), a hook after a send's checks, settings with their own validators (the worker's paths), a slow local job lane, and a setup job. Design each addition generically, so any plugin could use it. API 1 plugins must keep loading unchanged (the owner runs a private external plugin against API 1).
+4. Migration: how an existing install keeps working. Proposed defaults (the owner may change them before you start):
+   - A bundled plugin, shipped inside Pomona like pomona/plugins/example.py, not an external folder: it is generic and needs no Trust step.
+   - Switched on automatically for an install that already uses the feature (explicit_scan on, the worker set up, or explicit records present); off by default for a new install.
+   - Setting keys, the data folder's "explicit" store and the worker protocol keep their names, places and formats, so nothing on disk needs converting and the worker already installed on the owner's PC keeps working.
+5. A step-by-step implementation plan where every step keeps all tests green, a test plan, and the risks.
+
+PHASE 2: IMPLEMENTATION (only after the owner's Go)
+Branch again from stage as it is then, as session/YYYYMMDD-explicit-plugin-code (the day you start; the owner expects this after 1.8.0 is released, as 1.9.0 material). Follow the approved design, step by step. Requirements:
+- No change in behaviour for an install with the plugin on. The existing explicit, worker setup and clean-up tests (tests/test_explicit_*.py, test_worker_setup_*.py, test_cleanup.py, test_tagclean_*.py, test_job_worker.py and the helpers) move with the code and still pass.
+- New tests for the plugin off: no explicit routes (they answer 404 or a plain "switched off"), no explicit jobs, no filing gate, no Explicit content group in Settings, sends and filing as for any album.
+- The owner's tag rules, which must keep working with the plugin on: an explicit track has EXPLICIT at the end of its title tag and its file name and ITUNESADVISORY = 1 (a TXXX frame in mp3s); a cleaned version has CLEAN and ITUNESADVISORY = 2; other tracks carry neither. "Keep explicit" in the review marks a song that way. A plugin's album policy may mark explicit tracks its own way (pomona/core/albumpolicy.py); keep that working.
+- Do not change the worker protocol (pomona/explicit/protocol.py and tools/explicit_worker.py) unless the design says why; if it must change, the old worker must keep working.
+
+WHAT YOU CAN'T CHECK
+You have no access to the owner's PC: the audio worker with its real models, the iPods and his library. Test with the fakes and the simulator the repo already has (tests/sim, tests/helpers_explicit.py, tests/helpers_workersetup.py). Say in your report what only a real run can confirm.
+
+RULES OF THIS REPO
+- Gates, all must pass: ruff check; ruff format --check; python -m mypy; python tools/check_code.py; bandit -q -r pomona -c pyproject.toml; python tools/privacy_scan.py; python -m pytest -q -p no:cacheprovider --timeout 60 --cov=pomona (85% coverage gate; it is about 95%). node --check on every UI file you touch. Use Python 3.15 and 3.14 if you can (CI checks both). Install with pip install -r requirements-dev.txt.
+- mypy: pomona.explicit, pomona.cleanup, pomona.workersetup and pomona.plugins are strict (pyproject.toml); keep them strict wherever the code ends up.
+- Privacy: the repo is public. No personal names, personal folder paths (no drive letters or user folders in defaults: folder settings default to empty), and no names of branded fitness programs or their releases anywhere (code, tests, docs, commit messages). The owner's private word list can't be given to you; his other session runs it before merging, so keep everything generic ("Some Artist", "Release 12").
+- Security: every new route gets the local API's host, origin and token checks (tests/test_api_routes.py and test_api_security.py list them); paths from the window are validated like the existing ones.
+- Style: no em dash characters anywhere (code, UI text, docs, commit messages); short plain UI text; docs are HTML.
+- pomona/core imports nothing from the app layers.
+- Tests: thorough and offline; patterns in tests/conftest.py. No network in tests.
+- Do not edit docs/changelog.html or pomona/__init__.py's version.
+- Commit messages end with your usual attribution lines.
+
+WHEN DONE
+Phase 1: push the design doc and report the inventory, the boundary, the API additions and the open questions for the owner.
+Phase 2: push the branch and report the commits, every change to pomona/plugins/base.py and runtime.py, how an existing install is switched over, test counts, and what only a real run on the owner's PC can confirm.
