@@ -42,6 +42,8 @@ from pathlib import Path
 log = logging.getLogger(__name__)
 
 RATE = 8000  # what ffmpeg decodes to: enough for kicks, snares and hats
+# Pomona has no console, so on Windows each ffmpeg would open a console window of its own: one per song (1 Dec 2026)
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 FRAMES = 100  # onset envelope frames a second
 ANALYSE_SECONDS = 120.0
 LOW_HZ = 200.0  # the low band's edge
@@ -103,7 +105,10 @@ def decode(
     cmd = [exe, "-nostdin", "-v", "error", "-i", str(p), "-t", f"{seconds:.1f}", "-ac", "1", "-ar", str(RATE)]
     cmd += ["-f", "s16le", "-"]
     try:
-        out = subprocess.run(cmd, capture_output=True, timeout=DECODE_TIMEOUT, check=False)  # an argument list
+        out = subprocess.run(  # an argument list
+            cmd, capture_output=True, timeout=DECODE_TIMEOUT, check=False, stdin=subprocess.DEVNULL,
+            creationflags=NO_WINDOW,
+        )  # fmt: skip
     except subprocess.TimeoutExpired as e:
         raise OSError(f"ffmpeg took over {DECODE_TIMEOUT:.0f} s to decode {p.name}") from e
     if out.returncode != 0:
