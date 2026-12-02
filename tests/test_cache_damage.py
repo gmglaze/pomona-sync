@@ -43,6 +43,7 @@ def cut_off(f):
         json.loads(f.read_text(encoding="utf-8"))
 
 
+@pytest.mark.explicit_off  # no settings.json beside the cache it reads
 def test_a_cut_off_catalogue_entry_is_looked_up_again_and_rewritten(tmp_path, monkeypatch, caplog, writes):
     http = FakeHTTP(lambda url: {"resultCount": 1, "results": [{"n": len(http.calls)}]})
     monkeypatch.setattr(catalog.urllib.request, "urlopen", http)
