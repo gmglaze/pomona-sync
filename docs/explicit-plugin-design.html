@@ -180,12 +180,16 @@ ul.entries>li{margin:7px 0}
 <li><a href="#plan">5. Implementation plan</a></li>
 <li><a href="#tests">6. Test plan</a></li>
 <li><a href="#risks">7. Risks</a></li>
-<li><a href="#questions">8. Open questions for the owner</a></li>
+<li><a href="#questions">8. Open questions and the owner's answers</a></li>
 </ol>
 </nav>
 <p>Written 2 Dec 2026 against <code>session/20261201-explicit-plugin</code>, which is <code>stage</code> at 691683b (1.8.0-rc.2) plus the handover file. This is a proposal to weigh: nothing here is decided until the owner says Go, and no code has changed. For the plugin framework as it is today see <a href="architecture.html#plugins">Architecture, Plugins</a>; for the explicit-content pipeline, <a href="architecture.html#explicit">Architecture, Explicit content</a>.</p>
 
 <h2 id="in-short">In short</h2>
+<div class="callout ok">
+<span class="label">Answered 2 Dec 2026</span>
+<p>The owner answered every open question and said Go for phase 2. Where an answer in <a href="#answers">section 8</a> differs from a suggestion in the sections before it, the answer wins.</p>
+</div>
 <div class="callout decision">
 <span class="label">The proposal</span>
 <ul>
@@ -491,7 +495,8 @@ ul.entries>li{margin:7px 0}
 <tr><td>Only a real run can confirm</td><td>The worker with its real models and ffmpeg on Windows, Set up audio scan downloading for real, the probe audio playing in the real window, the installed app carrying the shipped files, and the owner's library and iPods with the plugin switched on automatically.</td></tr>
 </tbody></table></div>
 
-<h2 id="questions">8. Open questions for the owner</h2>
+<h2 id="questions">8. Open questions and the owner's answers</h2>
+<p>The questions as they were asked, then the owner's answers of 2 Dec 2026.</p>
 <ol>
 <li id="q-flag"><strong>flag_explicit.</strong> I suggest it stays in the base app with <code>pomona flag-explicit</code> and the inbox's <code>flag_explicit</code>: it only copies the title's marker to the iPod's flag, which is tag data for any album, and plugins have no device jobs. Its button then needs a home with the plugin off: a small base Cleanup tool "Explicit flags on the iPod" shown only when songs need flagging. The other way is a device-job addition to the API so the plugin owns it, which is more API for one job. Which do you want?</li>
 <li id="q-autoon"><strong>Who gets the plugin switched on.</strong> The three signs (scan on, worker set up, records present) catch the owner's install. An existing install without them loses the catalogue's EXPLICIT marks and the lyrics flags it gets today by default. Keep the three signs, or also switch it on for any install that has imported an album before?</li>
@@ -502,6 +507,20 @@ ul.entries>li{margin:7px 0}
 <li id="q-after"><strong>A separate after-checks hook.</strong> The contributor (A4) and the gate (A5) cover what explicit needs, so I left out a separate notification after a send's checks. Add one anyway for other plugins?</li>
 <li id="q-name"><strong>The page's name.</strong> The handover names this page <code>docs/explicit-plugin-design.html</code>, so the date is on the page rather than in the file name. Rename it with the date if you prefer.</li>
 </ol>
+<h3 id="answers">The answers (decided 2 Dec 2026)</h3>
+<div class="callout decision">
+<span class="label">Decided by the owner</span>
+<ul>
+<li><strong>Question 1: flag_explicit stays in the base app</strong>, with <code>pomona flag-explicit</code> and the inbox's <code>flag_explicit</code>, and a small base Cleanup tool for the iPod's explicit flags.</li>
+<li><strong>Question 2: Switched on automatically</strong> for any existing install that has imported an album before, as well as for the three signs (the audio scan on, the worker set up, explicit records present). New installs start off.</li>
+<li><strong>Question 3: Tag cleaning, so the base app</strong>: adding EXPLICIT for an album Apple sells only as explicit stays in the base and works with the plugin off. The flags for albums Apple sells in both versions (and for download batches and track by track matches), the lyrics screen and the audio scan stay in the plugin.</li>
+<li><strong>Questions 4 and 6: Leave the packages where they are</strong> for the main work: <code>pomona/explicit</code>, <code>pomona/workersetup</code> and <code>core/lyricscheck.py</code>. As the last step of phase 2, all three move into the plugin's package in a separate commit that only moves files and changes no logic.</li>
+<li><strong>Question 5: Drop the old <code>/api/explicit*</code> routes now.</strong> The old job kind names stay as aliases, as planned.</li>
+<li><strong>Question 7: No separate after-checks hook</strong> for now.</li>
+<li><strong>Question 8: This page keeps its name</strong>, <code>docs/explicit-plugin-design.html</code>.</li>
+</ul>
+<p>Go for phase 2 on a new branch from <code>stage</code>; nothing merges until 1.8.0 is released.</p>
+</div>
 </main>
 <footer class="foot wrap">
 <p>Written 2 Dec 2026 for phase 1 of the explicit-content plugin, describing the code on <code>session/20261201-explicit-plugin</code> (stage at 691683b). These pages are plain HTML: open them in a browser (github.com shows .html files as source).</p>
