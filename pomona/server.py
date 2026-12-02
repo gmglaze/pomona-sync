@@ -545,6 +545,17 @@ def _static_file(rel: str) -> Reply:
     return Reply(404, NOT_FOUND)
 
 
+def _plugin_static(rel: str) -> Reply:
+    """A window file of a plugin switched on (Plugin.ui_scripts, ui_styles: /static/plugins/<id>/<name>), and only a
+    name it declares, inside its package."""
+    pid, _slash, name = unquote(rel).partition("/")
+    f = plugin_registry.ui_file(pid, name)
+    if f is None:
+        return Reply(404, NOT_FOUND)
+    kind = "text/javascript; charset=utf-8" if f.suffix == ".js" else "text/css; charset=utf-8"
+    return Reply(200, f.read_bytes(), kind, gz=True)
+
+
 # GET /api/...: each route gets the app and the query string, and returns a Reply.
 GET_ROUTES = {
     "/api/status": lambda app, q: Reply(200, app.status()),
@@ -782,7 +793,7 @@ class Handler(BaseHTTPRequestHandler):
     is called:
 
     GET   1. Host is this server by its own name (127.0.0.1:<port> or localhost:<port>), else 421
-          2. the page and /static/ files need nothing more
+          2. the page and /static/ files need nothing more (a plugin's window files only while it is on)
           3. any other path outside /api/ is 404
           4. the token (X-Token, or ?t= for images, probe excerpts and a plugin's file routes), else 403
           5. the route (GET_ROUTES, covers, job details, import details, probes, a plugin's own under /api/plugin/,
@@ -876,6 +887,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(421, {"error": "wrong host"})
         if u.path in ("/", "/index.html"):
             return self._send(*_page())
+        if u.path.startswith("/static/plugins/"):
+            return self._send(*_plugin_static(u.path[len("/static/plugins/") :]))
         if u.path.startswith("/static/"):
             return self._send(*_static_file(u.path[len("/static/") :]))
         if not u.path.startswith("/api/"):

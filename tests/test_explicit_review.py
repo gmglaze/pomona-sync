@@ -744,7 +744,8 @@ def test_the_window_has_the_review_workflow(api):
     assert 'api("explicit_songs"' in fx and 'api("explicit_scan"' in fx and "Open the listening queue" in fx
     assert 'data-fx-act="settings"' in fx and "The audio scan is off in Settings." in fx
     app_js = req("/static/app.js")[2]
-    assert app_js.count("fxBlock(") == 2 and app_js.count("fxMount(") == 2
+    assert app_js.count("reviewBlocks(") == 3 and app_js.count("mountReviewBlocks(") == 3  # the sheet and History
+    assert 'reviewBlock("explicit", {html: fxBlock, mount: fxMount});' in fx
     assert "The folder stayed where it is: ${esc(d.filed.why)}" in app_js  # History says why, in its words
     xp = req("/static/explicit.js")[2]
     assert '"keep_explicit"' in xp and '"undo_keep"' in xp and "Keep explicit" in xp and 'kept: ["Kept explicit"' in xp

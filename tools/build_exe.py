@@ -4,7 +4,9 @@ the CI build check, so a packaging mistake shows up on every push, not first on 
 Every module in pomona/core is passed as a hidden import by listing the folder (some are imported inside
 functions, which PyInstaller's analysis can miss), rather than by a hand-kept list a new module can be missing from.
 Set up audio scan's data goes in beside pomona/workersetup: the worker's hash-pinned lock, and the worker script
-from tools/, which setup copies into the worker folder (DATA lists them).
+from tools/, which setup copies into the worker folder (DATA lists them). The plugins every Pomona has add their window
+files and the files they ship (Plugin.ui_scripts, ui_styles and shipped), and a plugin that is a package is bundled
+with all its modules.
 
   python tools/build_exe.py            (Windows, from the repo root, with pyinstaller installed)
 """
@@ -37,7 +39,7 @@ def args() -> list:
         "pomona/ui/pomona.ico",
         "--add-data",
         f"pomona/ui{sep}pomona/ui",
-        *(x for src, dst in DATA for x in ("--add-data", f"{src}{sep}{dst}")),
+        *(x for src, dst in DATA + plugin_data() for x in ("--add-data", f"{src}{sep}{dst}")),
         "--collect-all",
         "pymobiledevice3",
         "--collect-all",
@@ -49,6 +51,8 @@ def args() -> list:
         a += ["--hidden-import", f"pomona.core.{m}"]
     for m in sorted(p.stem for p in PLUGINS.glob("*.py") if p.stem != "__init__"):
         a += ["--hidden-import", f"pomona.plugins.{m}"]
+    for m in sorted(p.parent.name for p in PLUGINS.glob("*/__init__.py")):
+        a += ["--collect-submodules", f"pomona.plugins.{m}"]  # a plugin of Pomona's own that is a package
     b = for_plugins()
     for m in b.STDLIB_MODULES:
         a += ["--hidden-import", m]
@@ -62,6 +66,16 @@ def args() -> list:
         a += ["--add-binary", f"{t}{sep}."]
     a += ["--hidden-import", "pomona._build", "Pomona.pyw"]
     return a
+
+
+def plugin_data() -> list:
+    """The window files and shipped files of the plugins every Pomona has (pomona.plugins.shipped; importing pomona
+    here needs its requirements, which the build installs anyway)."""
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from pomona import plugins
+
+    return plugins.shipped()
 
 
 def for_plugins():

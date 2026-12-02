@@ -252,10 +252,8 @@ def test_ffmpeg_and_python_help_come_from_the_server():
 
 def test_the_window_follows_a_setup_job_and_says_how_it_ended():
     app_js, xp = _ui("app.js"), _ui("explicit.js")
-    assert (
-        'if (["explicit_setup", "explicit_remove_worker"].includes(full.kind) && typeof xsFinished === "function") '
-        "return xsFinished(full);"
-    ) in app_js
+    assert "const fin = PLUGIN_UI.finished.find(f => f.kinds.has(full.kind));" in app_js  # jobFinished
+    assert 'jobFinished(["explicit_setup", XS_REMOVE], xsFinished);' in xp
     assert "The audio scan is set up and ready." in xp and "${what} stopped: ${xsPlain(j.error)}" in xp
     assert 'const what = j.kind === XS_REMOVE ? "Removing" : "Setup";' in xp
     # Activity's Cancel works on it as on the scans, and it never says "keep the iPod plugged in"

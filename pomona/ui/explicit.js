@@ -324,7 +324,7 @@ function xsBind(m) {
   }, 2000);
   xsLoad(m);
 }
-/* app.js's finished() hands a watched setup or removal here when it ends */
+/* A watched setup or removal that ends (app.js's jobFinished) */
 function xsFinished(j) {
   XP.data = null;
   const what = j.kind === XS_REMOVE ? "Removing" : "Setup";
@@ -371,3 +371,4 @@ const explicitSettings = {
     xsBind(m);
   },
 };
+jobFinished(["explicit_setup", XS_REMOVE], xsFinished);

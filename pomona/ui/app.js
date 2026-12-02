@@ -67,12 +67,53 @@ function coverHtml(tok, label, extra = "") {
   return `<div class="cover">${ph}${tok ? `<img loading="lazy" src="${artUrl(tok)}" data-optional alt="">` : ""}${extra}</div>`;
 }
 
+/* ---------- what scripts add: Pomona's own modules, and the window scripts of the plugins switched on ----------
+   A plugin's scripts and styles (Plugin.ui_scripts, ui_styles) are loaded from /static/plugins/<id>/ once the status
+   poll says it is on, so the Content-Security-Policy's script-src 'self' holds and a plugin switched off loads nothing
+   (its styles go when it is switched off; its scripts stay until the window is opened again, but what they added is
+   used only while it is on). Besides cleanupUI (cleanup.js) and settingsGroup (settings.js), a script may add:
+     reviewBlock(id, {html(review), mount(el)})  a block in the review sheet and in History's import that needs the
+                                                 owner: html draws it from the review, mount fills it once on screen
+     jobFinished(kinds, fn)                      fn(job) when a watched job of one of those kinds ends */
+const PLUGIN_UI = {blocks: new Map(), finished: [], files: new Set()};
+const scriptPlugin = () => (document.currentScript && document.currentScript.dataset.plugin) || "";   // "" for Pomona's own
+const pluginOn = id => !id || !!(S.status && (S.status.plugins || []).some(p => p.id === id));
+function reviewBlock(id, b) { PLUGIN_UI.blocks.set(id, {...b, plugin: scriptPlugin()}); }
+function jobFinished(kinds, fn) { PLUGIN_UI.finished.push({kinds: new Set(kinds), fn}); }
+function shownBlocks() { return [...PLUGIN_UI.blocks.values()].filter(b => pluginOn(b.plugin)); }
+function reviewBlocks(r) {
+  return shownBlocks().map(b => { try { return b.html(r) || ""; } catch (e) { console.warn(e); return ""; } }).join("");
+}
+function mountReviewBlocks(el) { for (const b of shownBlocks()) if (b.mount) try { b.mount(el); } catch (e) { console.warn(e); } }
+function pluginFiles(list) {
+  const on = new Set();
+  for (const p of list || []) {
+    for (const src of p.styles || []) {
+      on.add(src);
+      if (PLUGIN_UI.files.has(src)) continue;
+      const l = document.createElement("link"); l.rel = "stylesheet"; l.href = src; l.dataset.plugin = p.id;
+      document.head.appendChild(l); PLUGIN_UI.files.add(src);
+    }
+    for (const src of p.scripts || []) {
+      if (PLUGIN_UI.files.has(src)) continue;
+      const sc = document.createElement("script"); sc.src = src; sc.dataset.plugin = p.id; sc.async = false;
+      sc.onload = () => render();   // what it added (a Cleanup tool, a Settings group) shows at once
+      document.body.appendChild(sc); PLUGIN_UI.files.add(src);
+    }
+  }
+  for (const l of $$("link[data-plugin]")) {   // a plugin switched off: its styles go
+    const href = l.getAttribute("href");
+    if (!on.has(href)) { l.parentNode.removeChild(l); PLUGIN_UI.files.delete(href); }
+  }
+}
+
 /* ---------- status / device ---------- */
 async function poll() {
   try {
     const st = await api("status"); S.status = st; renderDevice(); renderActBadge(st.active || []); renderUpdate(st.update);
     if (typeof renderDevices === "function") renderDevices();
     if (typeof renderPluginNav === "function") renderPluginNav(st.plugins);   // plugins.js
+    pluginFiles(st.plugins);
     impStatus(st);
     const ver = $("#ver"); if (ver && st.version && ver.textContent !== "v" + st.version) ver.textContent = "v" + st.version;
     if (st.pending_paths && st.pending_paths.length) handlePaths(st.pending_paths);
@@ -369,7 +410,8 @@ async function finished(j) {
     if (full.state === "done") openSheet(full.result); else toast(`Check failed: ${full.error}`, "bad");
     return;
   }
-  if (["explicit_setup", "explicit_remove_worker"].includes(full.kind) && typeof xsFinished === "function") return xsFinished(full);   // explicit.js
+  const fin = PLUGIN_UI.finished.find(f => f.kinds.has(full.kind));
+  if (fin) return fin.fn(full);
   if (full.kind === "unzip") return unzipFinished(full);
   toast(`${full.title}: ${full.state === "failed" ? full.error : full.verdict}`, full.state === "failed" || full.verdict === "CHECK" ? "bad" : "ok");
   await loadLibrary();
@@ -405,7 +447,7 @@ function openSheet(r) {
         <div class="sum">${chips}</div><div class="dim small" style="margin-top:6px;word-break:break-all">${part ? `${r.files.length} selected song${r.files.length > 1 ? "s" : ""} from ` : ""}${esc(r.folder)}</div></div></div>
     <div class="sh-body">
       ${(r.concerns || []).length ? `<div class="note amber"><b>Worth a look before sending:</b><ul class="why-list">${r.concerns.map(c => `<li>${esc(c.reason)}</li>`).join("")}</ul></div>` : ""}
-      ${typeof fxBlock === "function" ? fxBlock(r) : ""}
+      ${reviewBlocks(r)}
       ${p.renamed_from ? `<div class="note">On the iPod as ${esc(p.renamed_from.album)}. Sending renames it there, keeping dates and plays.</div>` : ""}
       ${!isNew && p.split_on_ipod ? `<div class="note amber">This album is split into several albums on the iPod (an old iTunes first pass). Sending rebuilds it as one album in one go, keeping dates and plays.</div>` : ""}
       ${(checks.flags || []).map(f => `<div class="note amber">${esc(f)}</div>`).join("")}
@@ -422,7 +464,7 @@ function openSheet(r) {
     </div>
     <div class="sh-foot"><span class="grow" id="sh-why"></span><button id="sh-x">Close</button><button class="primary" id="sh-go"><i data-i="device"></i>${isNew ? "Send to iPod" : "Update the iPod"}</button></div>`;
   icons($("#sheet"));
-  if (typeof fxMount === "function") fxMount($("#sheet"));   // flagged.js: where the maybe-explicit songs stand
+  mountReviewBlocks($("#sheet"));
   const go = $("#sh-go"), why = $("#sh-why");
   const nothing = !isNew && !visible.filter(a => a.action !== "keep").length;
   const refresh = () => {
@@ -589,7 +631,7 @@ function impDetail(d) {
     ${d.problems.length ? `<div class="note amber">${esc(d.problems.join("; "))}</div>` : ""}
     ${d.filed && d.filed.why ? `<div class="note">The folder stayed where it is: ${esc(d.filed.why)}.</div>` : ""}
     ${!sent && d.outcome !== "waiting" && d.outcome !== "running" ? '<div class="dim small">Nothing was sent to the iPod.</div>' : ""}
-    ${d.outcome === "review" && d.review && typeof fxBlock === "function" ? fxBlock(d.review) : ""}
+    ${d.outcome === "review" && d.review ? reviewBlocks(d.review) : ""}
     ${songs ? `<div class="plan">${songs}</div>` : ""}
     ${d.tag_backup ? `<div class="dim small foot">Old tags saved in <span class="path">${esc(d.tag_backup)}</span>. To put them back: <code>${esc(d.restore)}</code></div>` : ""}
     ${d.log.length ? `<details><summary>Log</summary><pre>${esc(d.log.join("\n"))}</pre></details>` : ""}`;
@@ -615,7 +657,7 @@ function renderImports(el) {
   el.innerHTML = IMP.list.length ? `<div class="imps">${IMP.list.map(impRow).join("")}</div>`
     : `<div class="empty"><i data-i="inbox" style="width:44px;height:44px"></i><b>No imports yet</b><span>Drag album folders or songs onto the window, or use Import. Each one shows here with what it changed.</span></div>`;
   icons(el);
-  if (typeof fxMount === "function") fxMount(el);
+  mountReviewBlocks(el);
   $$(".imp-row", el).forEach(row => {
     const uid = row.dataset.uid, e = IMP.list.find(x => x.uid === uid);
     $(".hd", row).onclick = () => impToggle(uid);

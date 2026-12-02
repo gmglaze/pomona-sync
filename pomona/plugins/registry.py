@@ -15,6 +15,7 @@ from __future__ import annotations
 import dataclasses
 import functools
 import logging
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,7 +23,7 @@ from typing import TYPE_CHECKING
 
 from ..core.albumpolicy import GENERAL, AlbumPolicy
 from ..core.models import AlbumData, AlbumFindings, Contributor
-from .base import JobKind, Plugin, Setting, check_plugin
+from .base import API, MAX_TEXT, JobKind, Plugin, Setting, check_plugin
 
 if TYPE_CHECKING:
     from ..cleanup.registry import CleanupTool
@@ -57,9 +58,11 @@ class Registry:
     def __init__(self) -> None:
         self._plugins: dict[str, Plugin] = {}
         self._source: dict[str, str] = {}
+        self._api: dict[str, int] = {}
         self._off: dict[str, str] = {}
 
-    def register(self, plugin: Plugin, source: str = "") -> Plugin:
+    def register(self, plugin: Plugin, source: str = "", api: int = API) -> Plugin:
+        """api: the plugin API version it was written for (a plugin folder's manifest says; Pomona's own: this one)."""
         if not isinstance(plugin, Plugin):
             raise ValueError(f"a plugin must be a Plugin, not {type(plugin).__name__}")
         check_plugin(type(plugin))
@@ -68,6 +71,7 @@ class Registry:
         self._check_own_only(plugin, source)
         self._plugins[plugin.id] = plugin
         self._source[plugin.id] = source
+        self._api[plugin.id] = api
         self._off.pop(plugin.id, None)
         return plugin
 
@@ -75,9 +79,9 @@ class Registry:
         """The parts of API 2 only Pomona's own plugins may use, and aliases that name no other kind."""
         aliases = [a for k in plugin.jobs for a in k.aliases]
         stored = [s.stored_as for s in plugin.settings if s.stored_as]
-        if source and (aliases or stored or plugin.data_folders or plugin.part_of_pomona):
+        if source and (aliases or stored or plugin.data_folders or plugin.part_of_pomona or plugin.shipped):
             raise ValueError(
-                f"plugin {plugin.id}: only Pomona's own plugins may use aliases, stored_as, data_folders or "
+                f"plugin {plugin.id}: only Pomona's own plugins may use aliases, stored_as, data_folders, shipped or "
                 "part_of_pomona"
             )
         theirs = {d for p in self._plugins.values() for d in p.data_folders}
@@ -119,7 +123,12 @@ class Registry:
     def unregister(self, plugin_id: str) -> None:
         self._plugins.pop(plugin_id, None)
         self._source.pop(plugin_id, None)
+        self._api.pop(plugin_id, None)
         self._off.pop(plugin_id, None)
+
+    def api(self, plugin_id: str) -> int:
+        """The plugin API version a registered plugin was written for."""
+        return self._api.get(plugin_id, API)
 
     def source(self, plugin_id: str) -> str:
         """The plugin folder it was loaded from; "" for one of Pomona's own."""
@@ -395,3 +404,44 @@ def program_folders(program: str) -> list[str]:
 def cleanup_tools() -> list[CleanupTool]:
     """The Cleanup tools of the plugins switched on, in registry order."""
     return [t for p, _c in enabled() for t in p.cleanup_tools]
+
+
+# ---- window files (Plugin.ui_scripts, ui_styles) and what the installed app carries (Plugin.shipped, selfcheck) ----
+def home(plugin: Plugin) -> Path:
+    """The folder of one of Pomona's own plugins' package (where its window files are)."""
+    f = sys.modules[type(plugin).__module__].__file__
+    if not f:
+        raise ValueError(f"plugin {plugin.id}: its module has no file")
+    return Path(f).resolve().parent
+
+
+def ui_file(plugin_id: str, name: str) -> Path | None:
+    """A window file a plugin switched on names, for /static/plugins/<id>/<name>: only a name it declares, inside its
+    package (a plugin from a folder: still the files the owner trusted). None for anything else."""
+    p = REGISTRY.get(plugin_id)
+    if p is None or name not in (*p.ui_scripts, *p.ui_styles) or not config_of(p).enabled or REGISTRY.off(p.id):
+        return None
+    if REGISTRY.source(p.id):
+        from . import external
+
+        return external.ui_file(p.id, name)
+    pkg = home(p)
+    f = (pkg / name).resolve()
+    return f if pkg in f.parents and f.is_file() else None
+
+
+def selfcheck(plugins: list[Plugin]) -> list[str]:
+    """What the installed app is missing for these of Pomona's own plugins, switched on or not: their window files,
+    and what each one's own selfcheck finds (a selfcheck that raises is a problem too)."""
+    problems = []
+    for p in plugins:
+        try:
+            pkg = home(p)
+            problems += [f"{p.id}: {n}" for n in (*p.ui_scripts, *p.ui_styles) if not (pkg / n).is_file()]
+            found = p.selfcheck()
+            if not isinstance(found, list) or not all(isinstance(x, str) for x in found):
+                raise TypeError(f"selfcheck returned {type(found).__name__}, not a list of text")
+            problems += [f"{p.id}: {x}"[:MAX_TEXT] for x in found]
+        except Exception as e:  # noqa: BLE001 - the selfcheck lists every problem, whatever it raises
+            problems.append(f"{p.id}: its selfcheck failed ({type(e).__name__}: {e})"[:MAX_TEXT])
+    return problems

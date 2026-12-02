@@ -38,6 +38,7 @@ from typing import TYPE_CHECKING, Any
 
 from .. import config, jobs
 from ..core import fsutil
+from ..core.albumpolicy import AlbumPolicy
 from ..core.models import JobView
 from . import external, registry
 from .base import (
@@ -214,6 +215,11 @@ class Host:
         if name not in self.plugin.data_folders:
             raise ValueError(f"{self.plugin.name} has no data folder {name!r}")
         return config.DATA / name
+
+    def album_policy(self, folder: str | Path, album_artist: str | None) -> AlbumPolicy:
+        """(API 2) An album's policy as a send sees it (the first plugin switched on that owns it, else Pomona's general
+        rules): the marker style and lyrics screen it asks for."""
+        return registry.album_policy(folder, album_artist)
 
     def queue(self, kind: str, params: Mapping[str, object], title: str = "") -> JobView:
         """(API 2) Queue one of its own kinds of job now, by its short name, and get the job's view. Only for something
@@ -690,7 +696,9 @@ class Runtime:
 
     # ---- (c) its jobs ----
     def queue(self, plugin: Plugin, name: str, params: Mapping[str, object], title: str = "") -> JobView:
-        """Host.queue: one of the plugin's own kinds, queued now (the plugin must be on)."""
+        """Host.queue: one of the plugin's own kinds, queued now (the plugin must be on, and written for API 2)."""
+        if registry.REGISTRY.api(plugin.id) < 2:
+            raise ValueError(f'{plugin.name} queues jobs, which is plugin API 2: its manifest must say "api": 2')
         p = self._enabled(plugin.id)
         kind = next((k for k in p.jobs if k.name == name), None)
         if kind is None:
@@ -787,19 +795,22 @@ class Runtime:
 
     def status(self) -> list[dict[str, object]]:
         """For the window's status poll (kept quick: no plugin code runs): each plugin that is on, with how many plans
-        wait for Go, how many are under way, and whether a hook failed."""
+        wait for Go, how many are under way, whether a hook failed, and the addresses of its window files (API 2:
+        app.js loads them once it is on)."""
         out = []
         for p, _c in registry.enabled():
             items = self.store(p.id).all()
-            out.append(
-                {
-                    "id": p.id,
-                    "name": p.name,
-                    "waiting": sum(1 for x in items if x.state == WAITING),
-                    "busy": sum(1 for x in items if x.state == APPROVED),
-                    "problem": bool(self._problems.get(p.id)),
-                }
-            )
+            v: dict[str, object] = {
+                "id": p.id,
+                "name": p.name,
+                "waiting": sum(1 for x in items if x.state == WAITING),
+                "busy": sum(1 for x in items if x.state == APPROVED),
+                "problem": bool(self._problems.get(p.id)),
+            }
+            if p.ui_scripts or p.ui_styles:  # API 2 only, so a plugin written for API 1 is shown as it was
+                at = f"/static/plugins/{p.id}/"
+                v |= {"scripts": [at + n for n in p.ui_scripts], "styles": [at + n for n in p.ui_styles]}
+            out.append(v)
         return out
 
     def view(self) -> list[dict[str, object]]:

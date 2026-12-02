@@ -483,7 +483,8 @@ SELFCHECK_HANG_AFTER = 120.0  # seconds; the build's smoke test waits 300
 
 def _selfcheck(out: str | None = None) -> int:
     """Import every module the app loads when it talks to a device, and find the files Set up audio scan copies
-    from the app, so a build that left one out fails before release."""
+    from the app and what Pomona's own plugins need (their window files and their own selfcheck), so a build that
+    left one out fails before release."""
     import faulthandler
     import importlib
     import traceback
@@ -539,10 +540,12 @@ def _selfcheck(out: str | None = None) -> int:
         except Exception:  # broad on purpose: the selfcheck lists every import that fails, whatever it raises
             bad.append(f"{n}: {traceback.format_exc(limit=1).strip().splitlines()[-1]}")
             log.debug("selfcheck: %s did not import", n, exc_info=True)
+    from . import plugins
     from .updater import current_version
     from .workersetup import layout
 
-    missing = layout.shipped_problems()
+    plugins.register_builtin()
+    missing = layout.shipped_problems() + plugins.selfcheck()  # each of Pomona's own plugins, on or not
     text = f"Pomona {current_version()} selfcheck: {len(names) - len(bad)}/{len(names)} modules ok" + "".join(
         [f"\nFAIL {b}" for b in bad] + [f"\nFAIL missing from the build: {m}" for m in missing]
     )

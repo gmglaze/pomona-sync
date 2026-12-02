@@ -20,11 +20,15 @@ The hooks (docs/architecture.html, Plugins):
   (e) send          JobContext.send: a dropped plan's album to the iPod shown, a found one's to the main iPod only
   (f) status        what it is watching, doing and what needs the owner; the window adds its plans with Go and Skip
 API 2 adds (base.py): routes of its own, job lanes and other job options, settings kept where they were, album
-check contributors (album_checks), the filing gate (holds_folder, folder_moved), Cleanup tools and a program folder.
+check contributors (album_checks), the filing gate (holds_folder, folder_moved), Cleanup tools, a program folder,
+window scripts and styles (ui_scripts, ui_styles), and what the installed app carries (shipped, selfcheck). A plugin
+folder says which API it was written for: one written for API 1 loads and runs as it did, and one that uses a part of
+API 2 must say "api": 2 (so an older Pomona refuses it plainly instead of ignoring what it relies on).
 What a plugin finds or is dropped becomes a plan (Proposal) that waits for the owner's Go, unless its hands-off
 setting (found) or drop setting (dropped) says it goes straight through."""
 
 import os
+from pathlib import Path
 
 from .base import API, Drop, DropItem, JobKind, Plugin, Proposal, Setting, Status, Step
 from .registry import (
@@ -40,6 +44,8 @@ from .registry import (
     holds_folder,
     program_folders,
 )
+from .registry import home as _home
+from .registry import selfcheck as _selfcheck
 
 BUILTIN: tuple[type[Plugin], ...] = ()  # the plugins every Pomona has (each off until switched on)
 
@@ -56,6 +62,26 @@ def register_builtin() -> None:
 
 
 register_builtin()
+
+
+def selfcheck() -> list[str]:
+    """`pomona selfcheck`: what the installed app is missing for the plugins every Pomona has, on or not."""
+    return _selfcheck([REGISTRY.get(cls.id) or cls() for cls in BUILTIN])
+
+
+def shipped() -> list[tuple[str, str]]:
+    """What tools/build_exe.py bundles for the plugins every Pomona has: each one's window files (from its package,
+    to the same place in the app) and the files it ships, as (source from the repository's root, folder in the app)."""
+    root = Path(__file__).resolve().parent.parent.parent
+    out = []
+    for cls in BUILTIN:
+        pkg = _home(REGISTRY.get(cls.id) or cls())
+        for n in (*cls.ui_scripts, *cls.ui_styles):
+            f = pkg / n
+            out.append((f.relative_to(root).as_posix(), f.parent.relative_to(root).as_posix()))
+        out += list(cls.shipped)
+    return out
+
 
 __all__ = [
     "API",
@@ -80,4 +106,6 @@ __all__ = [
     "holds_folder",
     "program_folders",
     "register_builtin",
+    "selfcheck",
+    "shipped",
 ]

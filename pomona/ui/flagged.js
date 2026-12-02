@@ -89,3 +89,4 @@ document.addEventListener("click", async e => {
 });
 /* While a block is on screen it follows the scan and the listening queue's decisions */
 setInterval(() => { if (T) $$(".fx[data-fx]").forEach(el => fxAsk(el.dataset.fx)); }, 4000);
+reviewBlock("explicit", {html: fxBlock, mount: fxMount});   // app.js draws it in the review sheet and History
