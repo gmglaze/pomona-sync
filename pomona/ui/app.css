@@ -312,20 +312,30 @@ label.opt{display:flex;gap:9px;align-items:flex-start;padding:9px 0;color:var(--
 
 /* ---------- a plugin's page (plugins.js): its status, and its plans with Go and Skip ---------- */
 .pl-top{display:flex;align-items:center;gap:10px;margin-bottom:10px}
-.pl-prop{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:12px 16px;margin-bottom:12px}
+.pl-page{overflow-anchor:none}
+.pl-chev{width:16px;height:16px;flex:none;color:var(--muted);transition:transform .15s}
+.pl-group.open>.pl-gh .pl-chev,.pl-prop.open>.hd .pl-chev{transform:rotate(90deg)}
+.pl-gh{display:flex;align-items:center;gap:6px;cursor:pointer;user-select:none}
+.pl-gh:hover{color:var(--text)}
+.pl-prop{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:10px 14px;margin-bottom:8px}
 .pl-prop.att{border-color:color-mix(in srgb,var(--accent) 60%,transparent)}
-.pl-prop .hd{display:flex;align-items:center;gap:12px;min-width:0}
-.pl-prop .what{min-width:0;flex:1} .pl-prop .what b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pl-prop .what small{display:block;color:var(--muted);font-size:12px}
-.pl-prop .when{flex:none;text-align:right}
-.pl-prop .btns{display:flex;gap:8px;margin-top:10px}
-.pl-plan summary{cursor:pointer;color:var(--muted);font-size:12.5px;margin-top:8px}
-.pl-plan ol{margin:8px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px;counter-reset:step}
-.pl-plan li{display:grid;grid-template-columns:24px 74px minmax(0,1fr);gap:8px;align-items:baseline;counter-increment:step;font-size:13px}
-.pl-plan li::before{content:counter(step);color:var(--dim);text-align:right;font-variant-numeric:tabular-nums}
+.pl-prop .hd{display:flex;align-items:center;gap:12px;min-width:0;cursor:pointer}
+.pl-prop .hd:focus-visible,.pl-gh:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+.pl-prop .what{min-width:0;flex:1;display:flex;flex-direction:column;gap:1px}
+.pl-prop .what b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pl-prop .what small{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pl-prop.open .what small{white-space:normal}
+.pl-prop .what .small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pl-prop .chip{flex:none}
+.pl-prop .btns{display:flex;gap:8px;flex:none}
+.pl-prop>.note{margin:8px 0 0}
+.pl-body{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.pl-steps{margin:8px 0 0;padding:0 6px 0 0;list-style:none;display:flex;flex-direction:column;gap:6px;counter-reset:step;max-height:340px;overflow:auto}
+.pl-steps li{display:grid;grid-template-columns:24px 74px minmax(0,1fr);gap:8px;align-items:baseline;counter-increment:step;font-size:13px}
+.pl-steps li::before{content:counter(step);color:var(--dim);text-align:right;font-variant-numeric:tabular-nums}
 .pl-act{font-weight:600;color:var(--accentl);font-size:12px;text-transform:uppercase;letter-spacing:.05em}
 .pl-where{font:12px Consolas,"Cascadia Mono",monospace;color:var(--codetext);margin-top:2px;word-break:break-all}
-.pl-jobs{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.pl-jobs{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px;max-height:150px;overflow:auto}
 /* Settings, Plugins: a plugin switched off for this run, and the Trust sheet for a plugin folder */
 .set-row small.pl-off{color:var(--red)}
 .pl-man{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:10px 14px;margin:8px 0}
