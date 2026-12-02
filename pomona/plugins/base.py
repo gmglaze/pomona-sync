@@ -368,6 +368,13 @@ class Plugin:
         ffprobe), or "" (programs.py then looks on PATH and where winget put it)."""
         return ""
 
+    def starts_on(self) -> str:
+        """(API 2, Pomona's own plugins only) Asked once, at the first start that finds no switch stored for it (a
+        feature of the app made a plugin, on an install that used it before): why it starts switched on here, or ""
+        to start off, as every plugin does. The answer is stored, so from then on the owner's switch decides. Must be
+        quick, and must not need the network."""
+        return ""
+
     def selfcheck(self) -> list[str]:
         """(API 2) Problems with what the installed app carries for it (`pomona selfcheck`, run for every one of
         Pomona's own plugins, switched on or not, so a release that left a file out fails its smoke test). Plain text,
@@ -396,9 +403,9 @@ def check_plugin(p: type[Plugin]) -> None:
         raise ValueError(f"plugin {p.id}: its job kinds need unique short lower-case names")
     for j in p.jobs:
         _check_kind(p, j)
-    names = [r.name for r in p.routes]
-    if len(set(names)) != len(names):
-        raise ValueError(f"plugin {p.id}: its routes need unique names")
+    routes = [(r.name, r.method) for r in p.routes]
+    if len(set(routes)) != len(routes):
+        raise ValueError(f"plugin {p.id}: its routes need unique names (a GET and a POST may share one)")
     for r in p.routes:
         _check_route(p, r)
     if not isinstance(p.data_folders, tuple) or not all(

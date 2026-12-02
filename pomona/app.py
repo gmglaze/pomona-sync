@@ -202,16 +202,12 @@ def _install_waiting_update(fake: bool) -> None:
 
 
 def _update_waits_for(app: App) -> str:
-    """What an update must wait for ("" when nothing): a device job running, or the audio worker being set up or
-    removed, queued too (it runs on its own thread, and quitting for the installer would cut it short)."""
-    from . import workersetup
-
+    """What an update must wait for ("" when nothing): a device job running, or a plugin's job that says an update
+    waits for it, queued too (such as the audio worker being set up or removed: quitting for the installer would cut
+    it short)."""
     running = app.jobs.list_jobs()
     if any(j.device and j.state == "running" for j in running):
         return "the current sync"
-    worker = next((j for j in running if j.kind in workersetup.WORKER_JOBS and j.state in jobs.ACTIVE), None)
-    if worker:
-        return workersetup.WORKER_JOBS[worker.kind]
     for j in running:  # a plugin's kind that says an update waits for it (JobKind.blocks_update)
         found = jobs.plugin_kind(j.kind) if j.state in jobs.ACTIVE and not j.device else None
         if found and found[1].blocks_update:
@@ -220,8 +216,8 @@ def _update_waits_for(app: App) -> str:
 
 
 def _attach_updater(app: App, fake: bool) -> None:
-    """The app's updater: it waits while a device job runs or the audio worker is being set up or removed, and quits
-    the app (queue saved) to install."""
+    """The app's updater: it waits while a device job runs or a plugin's job that blocks updates is waiting or running,
+    and quits the app (queue saved) to install."""
     from .updater import Updater
 
     app.updater = Updater(

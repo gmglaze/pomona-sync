@@ -9,14 +9,14 @@ directly in file_from, and runs once its session has closed (Send.after). The fo
   - the send ended PASS: everything planned is on the iPod, read back and checked, and the anchor held;
   - the cleaned tags were written back to the folder without a failure (when write-back is on);
   - no other job waits for or works on that folder;
-  - no gate holds it: explicit content's (explicit/gate.py: a song waiting for an explicit-content decision, or one
-    the send's checks flagged as maybe explicit without a settled outcome), then each plugin switched on
-    (Plugin.holds_folder). The flagged songs are the send's own (Send.after names them as they are in the folder after
-    the write-back; jobs.concerns.flagged_songs). A gate that raises holds the folder: one held can be filed later;
+  - no gate holds it: each plugin switched on has one (Plugin.holds_folder), such as Explicit content's (a song
+    waiting for an explicit-content decision, or one the send's checks flagged as maybe explicit without a settled
+    outcome). The flagged songs are the send's own (Send.after names them as they are in the folder after the
+    write-back; jobs.concerns.flagged_songs). A gate that raises holds the folder: one held can be filed later;
   - nothing of that name is in file_to already.
 
 Otherwise it stays, and Activity (and History, on the import's line) says why. Once moved, the gates are told
-(explicit content repoints the records of its songs, Plugin.folder_moved). Nothing is copied over anything: the move
+(Plugin.folder_moved: Explicit content repoints the records of its songs). Nothing is copied over anything: the move
 is a rename on the same drive (a copy, then the old folder removed, across drives), and a folder of the same name in
 file_to stops it."""
 
@@ -99,28 +99,17 @@ def blocker(
 
 
 def gates(folder: Path, flagged: Sequence[str]) -> str:
-    """Why a gate holds the folder: explicit content's, then each plugin switched on's ("" when none does). One that
+    """Why a gate holds the folder: the first plugin switched on whose gate does ("" when none does). One that
     raises holds it."""
     from . import plugins
-    from .explicit import gate
 
-    try:
-        why = gate.holds(folder, flagged)
-    except Exception as e:  # broad on purpose: fail closed, a folder held can be filed later
-        log.warning("explicit content couldn't check %s", folder.name, exc_info=True)
-        return f"Explicit content couldn't check it ({type(e).__name__})"
-    return why or plugins.holds_folder(folder, tuple(flagged))
+    return plugins.holds_folder(folder, tuple(flagged))
 
 
 def moved(old: Path, new: Path) -> None:
-    """Tell the gates the folder moved: explicit content repoints its records, then each plugin switched on."""
+    """Tell the gates the folder moved: each plugin switched on (Explicit content repoints its records)."""
     from . import plugins
-    from .explicit import gate
 
-    try:
-        gate.moved(old, new)
-    except (OSError, ValueError) as e:  # the move stands; a record left pointing at the old place is found again
-        log.warning("explicit-content records not repointed after filing %s: %s", new.name, e)
     plugins.folder_moved(old, new)
 
 

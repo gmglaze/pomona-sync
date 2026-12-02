@@ -11,13 +11,16 @@ from pathlib import Path
 
 import pytest
 
-from pomona import cleanup, config, inbox, jobs, server
-from pomona.cleanup import covers, duplicates
-from pomona.cleanup import explicit as explicit_tool
+from pomona import cleanup, config, inbox, jobs, plugins, server
+from pomona.cleanup import covers, duplicates, flags
 from pomona.cleanup.registry import CleanupTool, Context, Registry
 from pomona.explicit import record, service
+from pomona.plugins import registry as plugin_registry
+from pomona.plugins.explicit_content import cleanup as explicit_tool
+from pomona.plugins.explicit_content import routes as explicit_routes
 
 UI = Path(server.UI)
+OWN_UI = Path(plugins.__file__).parent / "explicit_content" / "ui"  # the Explicit content plugin's window files
 SWITCHED_OFF = "audio scan not set up: it is switched off in Settings"
 
 
@@ -172,16 +175,23 @@ LIBRARY = {
 }
 
 
-def test_the_tools_are_explicit_content_covers_and_duplicates_in_that_order():
-    assert [t.id for t in cleanup.tools()] == ["explicit", "covers", "duplicates"]
-    assert [t.title for t in cleanup.tools()] == ["Explicit content", "Covers", "Duplicates"]
-    assert cleanup.get("explicit") is explicit_tool.TOOL and cleanup.get("covers") is covers.TOOL
-    assert explicit_tool.TOOL.job_kinds == ("explicit_scan", "explicit_clean", "flag_explicit")
+def test_the_tools_are_explicit_flags_covers_and_duplicates_then_the_plugins():
+    assert [t.id for t in cleanup.tools()] == ["flags", "covers", "duplicates"]
+    assert [t.title for t in cleanup.tools()] == ["Explicit flags", "Covers", "Duplicates"]
+    assert cleanup.get("flags") is flags.TOOL and cleanup.get("covers") is covers.TOOL
+    assert flags.TOOL.job_kinds == ("flag_explicit",)  # the iPod's flags are the base app's, plugin or not
+    assert explicit_tool.TOOL.job_kinds == ("explicit.scan", "explicit.clean", "explicit.mark")
     assert covers.TOOL.job_kinds == ("fix_covers",)
     assert duplicates.TOOL.job_kinds == ()  # its fix is the ordinary remove job, which every view uses
     with pytest.raises(ValueError, match="already registered"):
-        cleanup.register(explicit_tool.TOOL)  # importing the package again can't register a tool twice either
+        cleanup.register(flags.TOOL)  # importing the package again can't register a tool twice either
     assert len(cleanup.tools()) == 3
+    assert [t.id for t in cleanup.shown()] == ["flags", "covers", "duplicates", "explicit"]  # the plugin is on here
+
+
+@pytest.mark.explicit_off
+def test_the_explicit_content_tool_shows_only_while_its_plugin_is_on():
+    assert [t.id for t in cleanup.shown()] == ["flags", "covers", "duplicates"]
 
 
 def test_every_tool_names_real_jobs_settings_and_a_ui_module_the_window_loads():
@@ -194,6 +204,12 @@ def test_every_tool_names_real_jobs_settings_and_a_ui_module_the_window_loads():
         js = (UI / f"{t.ui}.js").read_text(encoding="utf-8")
         assert f'cleanupUI("{t.ui}", ' in js, t.ui  # it registers itself under its ui id
         assert scripts.index(t.ui) > scripts.index("cleanup") > scripts.index("app"), scripts  # after cleanup.js
+    # the plugin's tool: its own kinds and settings, and a window script of its own (loaded after Pomona's)
+    p = plugin_registry.REGISTRY.get("explicit")
+    t = explicit_tool.TOOL
+    assert p is not None and t in p.cleanup_tools
+    assert set(t.job_kinds) <= jobs.plugin_kinds() and set(t.settings_keys) <= set(plugin_registry.stored_keys())
+    assert f"ui/{t.ui}.js" in p.ui_scripts and f'cleanupUI("{t.ui}", ' in (OWN_UI / f"{t.ui}.js").read_text("utf-8")
 
 
 def test_the_explicit_tool_counts_the_words_waiting_for_a_listen():
@@ -211,10 +227,13 @@ def test_the_explicit_tool_counts_the_words_waiting_for_a_listen():
     assert badge() == 3
 
 
-def test_the_explicit_tool_also_counts_the_songs_whose_flag_the_ipod_needs():
-    assert explicit_tool.state(Context(library=LIBRARY))["badge"] == 2  # s1 and s2, as the flags card lists them
+def test_the_flags_tool_counts_the_songs_whose_flag_the_ipod_needs_and_the_explicit_tool_does_not():
+    assert flags.state(Context(library=LIBRARY))["badge"] == 2  # s1 and s2, as the flags card lists them
+    assert flags.state(Context()) == {"on": True, "ready": False, "note": flags.NOT_READ, "badge": 0}
+    assert explicit_tool.state(Context(library=LIBRARY))["badge"] == 0
     _record("ab" * 32, _candidate("c1"))
-    assert explicit_tool.state(Context(library=LIBRARY))["badge"] == 3
+    assert explicit_tool.state(Context(library=LIBRARY))["badge"] == 1
+    assert flags.state(Context(library=LIBRARY))["badge"] == 2
 
 
 def test_the_explicit_tool_reports_the_audio_scan_as_the_listening_queue_does(tmp_path):
@@ -262,24 +281,25 @@ def test_the_api_lists_the_tools_with_their_state_and_badge(api):
     code, headers, text = req("/api/cleanup", headers={"X-Token": app.token})
     assert code == 200 and headers["Content-Type"] == "application/json"
     got = json.loads(text)
-    assert got[0] == {
+    assert [(t["id"], t["ui"], t["jobs"], t["badge"]) for t in got[:3]] == [
+        ("flags", "flags", ["flag_explicit"], 2),  # two songs to flag
+        ("covers", "covers", ["fix_covers"], 2),
+        ("duplicates", "duplicates", [], 3),
+    ]
+    assert got[3] == {
         "id": "explicit",
         "title": "Explicit content",
         "summary": explicit_tool.TOOL.summary,
         "ui": "explicit",
-        "jobs": ["explicit_scan", "explicit_clean", "flag_explicit"],
+        "jobs": ["explicit.scan", "explicit.clean", "explicit.mark"],
         "state": {"on": False, "ready": False, "note": SWITCHED_OFF},
-        "badge": 4,  # two words to listen to, two songs to flag
+        "badge": 2,  # two words to listen to
     }
-    assert [(t["id"], t["ui"], t["jobs"], t["badge"]) for t in got[1:]] == [
-        ("covers", "covers", ["fix_covers"], 2),
-        ("duplicates", "duplicates", [], 3),
-    ]
     assert sum(t["badge"] for t in got) == 9  # the sidebar's one badge
     assert "f***" not in text and "Glass Heart" not in text and "Glass Album" not in text  # counts only
     app.jobs.snapshot = None
     got = json.loads(req("/api/cleanup", headers={"X-Token": app.token})[2])
-    assert [t["badge"] for t in got] == [2, 0, 0] and got[1]["state"]["note"] == covers.NOT_READ
+    assert [t["badge"] for t in got] == [0, 0, 0, 2] and got[1]["state"]["note"] == covers.NOT_READ
 
 
 def test_the_api_needs_the_token_and_its_own_host(api):
@@ -291,10 +311,20 @@ def test_the_api_needs_the_token_and_its_own_host(api):
     assert server._api_get(app, "/api/cleanup/explicit", {}) is None  # one route, no per-tool paths
 
 
-def test_the_existing_explicit_routes_are_unchanged():
-    assert "/api/explicit" in server.GET_ROUTES and server.PROBE.pattern.startswith("/api/explicit/probe/")
-    assert {"explicit_scan", "explicit_clean", "flag_explicit"} <= set(server.API_JOB_KINDS)
-    assert {"explicit_decide", "explicit_ping"} <= set(server.POST_ROUTES)
+def test_the_explicit_routes_are_the_plugins_now():
+    assert not any(r.startswith("/api/explicit") for r in server.GET_ROUTES) and not hasattr(server, "PROBE")
+    assert not any(k.startswith("explicit_") for k in (*server.API_JOB_KINDS, *server.POST_ROUTES, *inbox.JOB_KINDS))
+    assert "flag_explicit" in server.API_JOB_KINDS and "flag_explicit" in inbox.JOB_KINDS  # the base app's
+    assert [(r.name, r.method) for r in explicit_routes.ROUTES] == [
+        ("queue", "GET"),
+        ("setup", "GET"),
+        ("probe", "GET"),
+        ("decide", "POST"),
+        ("songs", "POST"),
+        ("ping", "POST"),
+        ("setup", "POST"),
+        ("remove_worker", "POST"),
+    ]
 
 
 # ---- the window -------------------------------------------------------------------------------------------------
@@ -309,7 +339,11 @@ def _ui(*names: str) -> str:
     return "".join((UI / n).read_text(encoding="utf-8") for n in names)
 
 
-TOOL_JS = ("cleanup.js", "explicit.js", "covers.js", "duplicates.js")
+def _own(*names: str) -> str:
+    return "".join((OWN_UI / n).read_text(encoding="utf-8") for n in names)
+
+
+TOOL_JS = ("cleanup.js", "flags.js", "covers.js", "duplicates.js")
 
 
 def test_the_sidebar_always_shows_cleanup_with_one_badge_for_every_tool():
@@ -327,7 +361,7 @@ def test_the_sidebar_always_shows_cleanup_with_one_badge_for_every_tool():
     badge = '<span class="cnt warn" id="c-cleanup"></span>'
     assert nav["cleanup"] == f'<a data-view="cleanup"><i data-i="broom"></i>Cleanup{badge}</a>'
     assert "hidden" not in nav["cleanup"]  # shown whether or not the audio scan is switched on
-    js = _ui("app.js", *TOOL_JS)
+    js = _ui("app.js", *TOOL_JS) + _own("explicit.js")
     assert "c-exp" not in js and "c-att" not in js and js.count("#c-cleanup") == 1  # only cleanup.js writes the sum
     assert not re.search(r"#c-cleanup.{0,80}(hidden|display)", js)
     assert "cleanupRefresh()" in _ui("app.js")  # a library read again refreshes the badges (covers, duplicates, flags)
@@ -339,20 +373,22 @@ def test_the_cleanup_view_has_its_title_a_tab_per_tool_and_mounts_their_modules(
     assert 'if (v === "cleanup" && typeof renderCleanup === "function") return renderCleanup(el);' in app_js
     assert 'api("cleanup")' in cl and "function cleanupUI(id, mod)" in cl and "function cleanupBody(id)" in cl
     assert 'class="cl-tab' in cl and 'role="tab"' in cl and "mod.render(body)" in cl
-    assert 'cleanupUI("explicit", {icon: "ear", render: renderExplicit});' in _ui("explicit.js")
+    assert 'cleanupUI("explicit", {icon: "ear", render: renderExplicit});' in _own("explicit.js")
+    assert 'cleanupUI("flags", {icon: "check", render: renderFlags});' in _ui("flags.js")
     assert 'cleanupUI("covers", {icon: "album", render: renderCovers});' in _ui("covers.js")
     assert 'cleanupUI("duplicates", {icon: "copy", render: renderDuplicates});' in _ui("duplicates.js")
-    xp = _ui("explicit.js")
+    xp = _own("explicit.js")
     assert 'S.view === "explicit"' not in xp and 'S.view !== "explicit"' not in xp
 
 
 def test_needs_attention_is_gone_and_its_cards_live_in_the_cleanup_tools():
-    js = _ui("app.js", *TOOL_JS)
+    js = _ui("app.js", *TOOL_JS) + _own("explicit.js")
     assert "renderAttention" not in js and '"attention"' not in js and "Needs Attention" not in js
     assert "Needs Attention" not in (UI / "index.html").read_text(encoding="utf-8")
-    xp, cov, dup, cl = _ui("explicit.js"), _ui("covers.js"), _ui("duplicates.js"), _ui("cleanup.js")
-    # Explicit content: the iPod's flags, with the same job
-    assert "Explicit flags on the iPod" in xp and 'api("flag_explicit", {})' in xp and "s.flag" in xp
+    fl, cov, dup, cl = _ui("flags.js"), _ui("covers.js"), _ui("duplicates.js"), _ui("cleanup.js")
+    # Explicit flags: the iPod's flags, with the same job (the base app's, with or without Explicit content)
+    assert "Explicit flags on the iPod" in fl and 'api("flag_explicit", {})' in fl and "s.flag" in fl
+    assert "flag_explicit" not in _own("explicit.js")
     # Covers: the same fix, and Activity opens on it as before
     assert "Songs without a cover" in cov and 'api("fix_covers", {})' in cov and 'setView("activity")' in cov
     # Duplicates: extra copies removed through the usual confirmation; track numbers are guidance only

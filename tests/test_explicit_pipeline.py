@@ -399,19 +399,19 @@ def test_a_running_explicit_job_can_be_cancelled(tmp_path, monkeypatch, album):
 
 
 def test_explicit_jobs_run_one_at_a_time_on_their_own_thread(monkeypatch):
+    from pomona.plugins.explicit_content import jobs as kind
+
     m = jobs.Manager()
     seen = []
-    monkeypatch.setitem(
-        jobs.kinds.LOCAL,
-        "explicit_clean",
-        lambda mgr, job: seen.append(__import__("threading").current_thread().name) or {},
+    monkeypatch.setattr(
+        kind, "clean", lambda mgr, job: seen.append(__import__("threading").current_thread().name) or {}
     )
-    j = m.submit(jobs.Job("explicit_clean", "Clean", {}, device=False))
+    j = m.submit(jobs.Job("explicit_clean", "Clean", {}, device=False))  # its old name still queues it
     end = time.time() + 5
     while j.state != "done" and time.time() < end:
         time.sleep(0.05)
-    assert seen and seen[0].startswith("explicit")
-    assert jobs._songs_in("explicit_clean", {"tracks": ["a", "b"]}) == 2
+    assert j.kind == "explicit.clean" and seen and seen[0].startswith("plugin-explicit.audio")  # the plugin's lane
+    assert jobs._songs_in("explicit.clean", {"tracks": ["a", "b"]}) == 2
 
 
 # ---- refusals and failures along the way ----------------------------------------------------------------------------
@@ -483,7 +483,7 @@ def test_a_cancelled_job_stops_before_the_next_song(tmp_path, monkeypatch, album
     install_fake_worker(tmp_path, monkeypatch)
     j = jobs.Job("explicit_scan", "Scan", {"folder": str(album.parent)}, device=False)
     j.cancelled = True
-    from pomona.jobs.kinds import explicit as kind
+    from pomona.plugins.explicit_content import jobs as kind
 
     assert kind.scan(None, j)["tracks"] == [] and j.log[-1].endswith("cancelled")
     rec = record.new("ab" * 32, album)

@@ -1,5 +1,5 @@
 """The explicit-content review workflow: the songs an import's checks flagged as maybe explicit, where each one stands
-(POST /api/explicit_songs, from the records) and a scan of just those songs from the review; filing waiting for them
+(the plugin route POST songs, from the records) and a scan of just those songs from the review; filing waiting for them
 while the audio scan is on and set up; and EXPLICIT on a song confirmed explicit (Keep explicit, and the original of a
 clean version), written with tag backups that restore-tags undoes, and carried to the iPod by the next send. Made-up
 songs and masked tokens only."""
@@ -19,7 +19,7 @@ from pomona import config, filing, imports, jobs
 from pomona.core import tagclean, tagwriteback
 from pomona.explicit import gate, install, mark, pipeline, record, service, worker
 from pomona.jobs import concerns
-from pomona.jobs.kinds import explicit as explicit_kind
+from pomona.plugins.explicit_content import jobs as explicit_kind
 from sim import album_folder
 
 NOT_FOUND = {"found": False, "instrumental": False, "strong": 0, "mild": 0, "labels": [], "match": None}
@@ -325,7 +325,8 @@ def test_the_queue_lists_a_kept_track_with_the_done_ones(tmp_path):
     rec_for(song(tmp_path / "Album", "03 x.mp3", repeat=3))
     q = service.queue()
     assert [t["state"] for t in q["tracks"]] == ["review", "kept"] and q["tracks"][1]["kept"]["marked"] == 2.0
-    from pomona.cleanup import Context, explicit
+    from pomona.cleanup import Context
+    from pomona.plugins.explicit_content import cleanup as explicit
 
     assert explicit.state(Context(library=None))["badge"] == 1  # the kept track's word waits for nobody
 
@@ -415,9 +416,10 @@ def test_the_mark_job_waits_while_a_send_of_the_same_folder_runs(tmp_path, monke
     assert explicit_kind._folder_of({}) == ""
 
 
-def test_the_mark_job_is_a_slow_local_kind():
-    assert "explicit_mark" in jobs.LOCAL_KINDS and "explicit_mark" in jobs.SLOW_LOCAL_KINDS
-    assert jobs._songs_in("explicit_mark", {"tracks": ["a", "b"]}) == 2
+def test_the_mark_job_is_the_plugins_and_keeps_its_old_name():
+    assert "explicit.mark" in jobs.plugin_kinds() and jobs.canonical("explicit_mark") == "explicit.mark"
+    assert jobs.Job("explicit_mark", "Mark", {}, device=False).kind == "explicit.mark"
+    assert jobs._songs_in("explicit.mark", {"tracks": ["a", "b"]}) == 2
 
 
 # ---- the API: Keep explicit and the flagged songs --------------------------------------------------------------------
@@ -437,14 +439,14 @@ def test_keep_explicit_through_the_api_queues_the_mark_job(api, tmp_path, monkey
     roots(tmp_path)
     f = song(tmp_path / "Music" / "Album One")
     sha = rec_for(f)["sha"]
-    code, view = _post(req, app, "/api/explicit_decide", {"sha": sha, "action": "keep_explicit"})
-    assert code == 200 and view["state"] == "kept" and view["job"]["kind"] == "explicit_mark"
+    code, view = _post(req, app, "/api/plugin/explicit/decide", {"sha": sha, "action": "keep_explicit"})
+    assert code == 200 and view["state"] == "kept" and view["job"]["kind"] == "explicit.mark"
     [j] = queued
     assert j.title == f"Mark {f.name} EXPLICIT" and j.params == {"tracks": [sha]} and not j.device
-    code, view = _post(req, app, "/api/explicit_decide", {"sha": sha, "action": "undo_keep"})
+    code, view = _post(req, app, "/api/plugin/explicit/decide", {"sha": sha, "action": "undo_keep"})
     assert code == 200 and view["state"] == "review" and "job" not in view and len(queued) == 1
     outside = rec_for(song(tmp_path / "Elsewhere", repeat=3))
-    code, got = _post(req, app, "/api/explicit_decide", {"sha": outside["sha"], "action": "keep_explicit"})
+    code, got = _post(req, app, "/api/plugin/explicit/decide", {"sha": outside["sha"], "action": "keep_explicit"})
     assert code == 403 and "outside your music folders" in got["error"]
     assert service.store().load(outside["sha"])["state"] == "review" and len(queued) == 1
 
@@ -481,7 +483,7 @@ def test_where_each_flagged_song_stands(api, tmp_path, monkeypatch):
     renamed.rename(renamed.with_name("21 Kept EXPLICIT.mp3"))  # marked since the review was made
     asked = [*names.values(), clean.name, "21 Kept.mp3", "30 Gone.mp3", "31 Gone CLEAN.mp3"]
     asked += [named_clean.name, flagged_clean.name]
-    code, got = _post(req, app, "/api/explicit_songs", {"folder": str(album), "files": asked})
+    code, got = _post(req, app, "/api/plugin/explicit/songs", {"folder": str(album), "files": asked})
     assert code == 200 and got["setup"] == {
         "on": False,
         "ready": False,
@@ -509,7 +511,7 @@ def test_where_each_flagged_song_stands(api, tmp_path, monkeypatch):
     queued = jobs.Job("explicit_scan", "Scan", {"folder": str(album), "files": [names["not_scanned"]]}, device=False)
     monkeypatch.setattr(app.jobs, "list_jobs", lambda: [queued])
     _, got = _post(
-        req, app, "/api/explicit_songs", {"folder": str(album), "files": [names["not_scanned"], names["listen"]]}
+        req, app, "/api/plugin/explicit/songs", {"folder": str(album), "files": [names["not_scanned"], names["listen"]]}
     )
     assert [s["status"] for s in got["songs"]] == ["scanning", "listen"]
 
@@ -519,13 +521,13 @@ def test_the_flagged_songs_route_checks_what_it_is_given(api, tmp_path):
     roots(tmp_path)
     album = tmp_path / "Music" / "Album One"
     song(album)
-    assert _post(req, app, "/api/explicit_songs", {"folder": str(album), "files": []})[0] == 400
-    assert _post(req, app, "/api/explicit_songs", {"folder": str(album), "files": ["../x.mp3"]})[0] == 400
-    assert _post(req, app, "/api/explicit_songs", {"folder": str(album)})[0] == 400
+    assert _post(req, app, "/api/plugin/explicit/songs", {"folder": str(album), "files": []})[0] == 400
+    assert _post(req, app, "/api/plugin/explicit/songs", {"folder": str(album), "files": ["../x.mp3"]})[0] == 400
+    assert _post(req, app, "/api/plugin/explicit/songs", {"folder": str(album)})[0] == 400
     outside = tmp_path / "Elsewhere"
     song(outside)
     code, got = _post(
-        req, app, "/api/explicit_songs", {"folder": str(outside), "files": ["02 Some Artist - Loud Song.mp3"]}
+        req, app, "/api/plugin/explicit/songs", {"folder": str(outside), "files": ["02 Some Artist - Loud Song.mp3"]}
     )
     assert code == 403 and "outside your music folders" in got["error"]
 
@@ -736,19 +738,22 @@ def test_the_next_send_puts_the_clean_version_on_the_ipod(incoming, sim_ipod, tm
 
 
 def test_the_window_has_the_review_workflow(api):
-    _app, _port, req = api
+    app, _port, req = api
     page = req("/")[2]
-    assert '<script src="/static/flagged.js"></script>' in page
-    assert page.index("/static/explicit.js") < page.index("/static/flagged.js")  # built on its helpers
-    fx = req("/static/flagged.js")[2]
-    assert 'api("explicit_songs"' in fx and 'api("explicit_scan"' in fx and "Open the listening queue" in fx
+    assert "flagged.js" not in page and "explicit.js" not in page  # the plugin's, loaded once the window knows it is on
+    [own] = [p for p in app.status()["plugins"] if p["id"] == "explicit"]
+    assert own["scripts"] == ["/static/plugins/explicit/ui/explicit.js", "/static/plugins/explicit/ui/flagged.js"]
+    assert own["styles"] == ["/static/plugins/explicit/ui/explicit.css"]
+    fx = req("/static/plugins/explicit/ui/flagged.js")[2]
+    assert 'api("plugin/explicit/songs"' in fx and '{kind: "explicit.scan"' in fx and "Open the listening queue" in fx
     assert 'data-fx-act="settings"' in fx and "The audio scan is off in Settings." in fx
     app_js = req("/static/app.js")[2]
     assert app_js.count("reviewBlocks(") == 3 and app_js.count("mountReviewBlocks(") == 3  # the sheet and History
     assert 'reviewBlock("explicit", {html: fxBlock, mount: fxMount});' in fx
     assert "The folder stayed where it is: ${esc(d.filed.why)}" in app_js  # History says why, in its words
-    xp = req("/static/explicit.js")[2]
+    xp = req("/static/plugins/explicit/ui/explicit.js")[2]
     assert '"keep_explicit"' in xp and '"undo_keep"' in xp and "Keep explicit" in xp and 'kept: ["Kept explicit"' in xp
-    for name in ("flagged.js", "explicit.js", "app.js", "app.css"):
-        text = (Path(__file__).resolve().parent.parent / "pomona" / "ui" / name).read_text(encoding="utf-8")
+    ui = Path(__file__).resolve().parent.parent / "pomona" / "ui"
+    for path in (ui / "app.js", ui / "app.css", *(ui.parent / "plugins" / "explicit_content" / "ui").iterdir()):
+        text, name = path.read_text(encoding="utf-8"), path.name
         assert chr(0x2014) not in text and chr(0x2013) not in text, name

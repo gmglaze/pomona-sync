@@ -22,6 +22,9 @@ from pomona.plugins import API, REGISTRY, external, registry
 from pomona.plugins.base import DropItem
 from sim import album_folder
 
+# The plugin framework's own tests: Pomona's own Explicit content plugin is registered but stays off
+pytestmark = pytest.mark.explicit_off
+
 SAMPLE = Path(__file__).resolve().parent / "plugin_folders" / "sample"
 
 

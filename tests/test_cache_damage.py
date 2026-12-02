@@ -83,6 +83,7 @@ def test_an_entry_of_the_wrong_shape_counts_as_damaged_too(tmp_path, monkeypatch
     assert len(http.calls) == 4 and json.loads(f.read_text(encoding="utf-8"))["found"] is False
 
 
+@pytest.mark.explicit_off  # no settings.json beside the cache it reads
 def test_a_catalogue_entry_of_the_wrong_shape_is_asked_again(tmp_path, monkeypatch):
     http = FakeHTTP(lambda url: {"resultCount": 0, "results": []})
     monkeypatch.setattr(catalog.urllib.request, "urlopen", http)

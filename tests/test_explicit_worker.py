@@ -342,7 +342,7 @@ def test_setup_says_when_the_ffmpeg_folder_lacks_ffmpeg(tmp_path):
 def test_the_ffmpeg_folder_setting_is_checked_like_the_other_paths(tmp_path):
     from pomona import config
 
-    assert config._check_setting("explicit_ffmpeg", "") == ""
-    assert config._check_setting("explicit_ffmpeg", str(tmp_path)) == str(tmp_path)
+    assert config.save_settings({"explicit_ffmpeg": ""})["explicit_ffmpeg"] == ""  # the plugin's, kept at the top
+    assert config.save_settings({"explicit_ffmpeg": str(tmp_path)})["explicit_ffmpeg"] == str(tmp_path)
     with pytest.raises(ValueError, match="ffmpeg folder must be the full path"):
-        config._check_setting("explicit_ffmpeg", "relative\\ffmpeg")
+        config.save_settings({"explicit_ffmpeg": "relative\\ffmpeg"})

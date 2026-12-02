@@ -43,10 +43,11 @@ version = {attr = "pomona.__version__"}
 include = ["pomona*"]
 
 [tool.setuptools.package-data]
-pomona = ["default_rules.json", "ui/*", "workersetup/worker-lock.txt", "workersetup/worker-requirements.in"]
+pomona = ["default_rules.json", "ui/*", "plugins/explicit_content/ui/*", "workersetup/worker-lock.txt", "workersetup/worker-requirements.in"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["explicit_off: start with nothing stored in settings.json, so the Explicit content plugin is off"]
 
 [tool.coverage.run]
 branch = true

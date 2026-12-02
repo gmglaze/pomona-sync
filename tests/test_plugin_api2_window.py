@@ -19,6 +19,9 @@ from pomona.plugins import BUILTIN, REGISTRY, JobKind, Plugin, Setting, base, ex
 from pomona.plugins.base import Route
 from pomona.plugins.runtime import Host
 
+# The plugin framework's own tests: Pomona's own Explicit content plugin is registered but stays off
+pytestmark = pytest.mark.explicit_off
+
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLE = ROOT / "tests" / "plugin_folders" / "sample"
 
@@ -186,8 +189,9 @@ def test_the_window_loads_a_plugins_files_and_offers_review_blocks_and_job_ends(
     assert "function reviewBlock(id, b)" in js and "function jobFinished(kinds, fn)" in js
     assert "const pluginOn = id => !id ||" in js  # a block from a plugin switched off isn't drawn
     assert "fxBlock" not in js and "fxMount" not in js and "xsFinished" not in js  # no special cases left
-    for f in ("app.js", "flagged.js", "explicit.js"):
-        text = (ROOT / "pomona" / "ui" / f).read_text(encoding="utf-8")
+    ui, own = ROOT / "pomona" / "ui", ROOT / "pomona" / "plugins" / "explicit_content" / "ui"
+    for f in (ui / "app.js", ui / "flags.js", own / "flagged.js", own / "explicit.js", own / "explicit.css"):
+        text = f.read_text(encoding="utf-8")
         assert chr(0x2014) not in text and chr(0x2013) not in text, f
 
 

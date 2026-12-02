@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import json
 import logging
 import sys
 from collections.abc import Mapping
@@ -79,10 +80,11 @@ class Registry:
         """The parts of API 2 only Pomona's own plugins may use, and aliases that name no other kind."""
         aliases = [a for k in plugin.jobs for a in k.aliases]
         stored = [s.stored_as for s in plugin.settings if s.stored_as]
-        if source and (aliases or stored or plugin.data_folders or plugin.part_of_pomona or plugin.shipped):
+        starts = type(plugin).starts_on is not Plugin.starts_on
+        if source and (aliases or stored or plugin.data_folders or plugin.part_of_pomona or plugin.shipped or starts):
             raise ValueError(
-                f"plugin {plugin.id}: only Pomona's own plugins may use aliases, stored_as, data_folders, shipped or "
-                "part_of_pomona"
+                f"plugin {plugin.id}: only Pomona's own plugins may use aliases, stored_as, data_folders, shipped, "
+                "starts_on or part_of_pomona"
             )
         theirs = {d for p in self._plugins.values() for d in p.data_folders}
         if set(plugin.data_folders) & (theirs | POMONAS_FOLDERS):
@@ -216,6 +218,44 @@ def config_of(plugin: Plugin, stored: Mapping[str, object] | None = None) -> Con
         drop_go=entry["drop_go"] if isinstance(entry.get("drop_go"), bool) else plugin.drop_go_default,
         settings=values,
     )
+
+
+def first_start() -> list[str]:
+    """At start-up, before anything reads the switches: each of Pomona's own plugins that has a say in its first
+    switch (Plugin.starts_on) and has no switch stored yet gets one, decided once and saved, so the owner's switch
+    decides from then on. Nothing is decided while settings.json can't be read (it would be written over). Returns
+    what was decided, as logged."""
+    from .. import config
+
+    try:
+        stored = json.loads(config.SETTINGS.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        stored = {}
+    except (OSError, ValueError) as e:
+        log.warning("plugins' first switches not decided: %s can't be read (%s)", config.SETTINGS.name, e)
+        return []
+    plugs = stored.get("plugins") if isinstance(stored, dict) else None
+    plugs = plugs if isinstance(plugs, dict) else {}
+    changes: dict[str, dict[str, object]] = {}
+    said = []
+    for p in REGISTRY.plugins():
+        entry = plugs.get(p.id)
+        if REGISTRY.source(p.id) or type(p).starts_on is Plugin.starts_on:
+            continue
+        if isinstance(entry, dict) and isinstance(entry.get("enabled"), bool):
+            continue
+        try:
+            why = p.starts_on()
+        except Exception:  # broad on purpose: asked again at the next start rather than decided wrongly
+            log.warning("plugin %s: its first switch wasn't decided", p.id, exc_info=True)
+            continue
+        changes[p.id] = {"enabled": bool(why)}
+        said.append(f"{p.name} starts switched {'on: ' + str(why) if why else 'off'}"[:MAX_TEXT])
+    if changes:
+        config.save_settings({"plugins": changes})
+        for line in said:
+            log.info("%s", line)
+    return said
 
 
 def enabled() -> list[tuple[Plugin, Config]]:

@@ -16,6 +16,9 @@ from pomona.jobs import album as album_job
 from pomona.plugins import REGISTRY, JobKind, Plugin, base, registry
 from test_albumcheck import album
 
+# The plugin framework's own tests: Pomona's own Explicit content plugin is registered but stays off
+pytestmark = pytest.mark.explicit_off
+
 RULES = copy.deepcopy(config.default_rules())
 RULES["catalog"]["enabled"] = False
 RULES.setdefault("lyrics_check", {})["enabled"] = False
@@ -142,9 +145,11 @@ def test_a_contributor_that_raises_a_mistake_is_switched_off_unless_its_part_of_
     assert checks["notes"] == [] and len(SEEN) == 2
 
 
-def test_a_send_asks_the_plugins_after_explicit_content(hooked):
+def test_a_send_asks_the_plugins_switched_on_in_order(hooked):
     names = [c.id for c in album_job.contributors()]
-    assert names == ["explicit", "hooked"]
+    assert names == ["hooked"]  # Explicit content is off here; switched on, it is one of them (test_explicit_plugin)
+    config.save_settings({"plugins": {"explicit": {"enabled": True}}})
+    assert [c.id for c in album_job.contributors()] == ["explicit", "hooked"]
 
 
 # ---- the filing gate ----------------------------------------------------------------------------------------------
@@ -153,7 +158,7 @@ def test_the_first_plugin_that_holds_the_folder_says_why(hooked, tmp_path):
     hooked.gate = "1 song waits for a look (Hooked)"
     assert registry.holds_folder(tmp_path, ("a.mp3",)) == "1 song waits for a look (Hooked)"
     assert SEEN[-1] == ("holds_folder", tmp_path.name, ("a.mp3",))
-    assert filing.gates(tmp_path, ["a.mp3"]) == "1 song waits for a look (Hooked)"  # after explicit content's
+    assert filing.gates(tmp_path, ["a.mp3"]) == "1 song waits for a look (Hooked)"
     config.save_settings({"plugins": {"hooked": {"enabled": False}}})
     assert registry.holds_folder(tmp_path, ()) == ""
 

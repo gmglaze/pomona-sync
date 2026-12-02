@@ -1,7 +1,7 @@
-"""What the Settings section shows before anything runs (GET /api/explicit_setup): where setup puts the worker, whose
-worker Settings name, whether ffmpeg and the Python install manager are there, and whether Pomona's own worker has
-this version's packages and script. Quick: file checks and PATH lookups only, nothing is run. With size (the
-?size=1 of the Remove confirm) it also counts what the folder takes, which walks it."""
+"""What the Settings section shows before anything runs (the Explicit content plugin's GET setup): where setup puts
+the worker, whose worker Settings name, whether ffmpeg and the Python install manager are there, and whether Pomona's
+own worker has this version's packages and script. Quick: file checks and PATH lookups only, nothing is run. With
+size (the ?size=1 of the Remove confirm) it also counts what the folder takes, which walks it."""
 
 from collections.abc import Mapping
 

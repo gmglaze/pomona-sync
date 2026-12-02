@@ -6,12 +6,13 @@ A request is a file <data folder>/automation/inbox/<anything>.json:
     {"token": "<this run's token, from app.port>", "id": "<a plain name>", "kind": "<what to do>",
      "body": {<what the API would get>}, "created": <unix time>}
 
-kind is a job the API offers (preview, send, import, replace, remove, refresh, flag_explicit, fix_covers, wifi, keep,
-explicit_scan, explicit_clean), "status", or
-"cancel" (body {"job": <id>}, for a job started from the inbox). Each request is checked as the API checks one, and
-then some: this run's token (it changes at every start, so a file left from an earlier run is refused), created in
-the last 10 minutes, at most 1 MB, paths only inside the music folders or ones chosen in the window this run, and at
-most 20 inbox jobs waiting at once. Settings, updates, dialogs and handing over paths are not offered here.
+kind is a job the API offers (preview, send, import, replace, remove, refresh, flag_explicit, fix_covers, wifi, keep),
+a plugin's kind it offers while the plugin is on (explicit.scan and explicit.clean, or their older names explicit_scan
+and explicit_clean), "status", or "cancel" (body {"job": <id>}, for a job started from the inbox). Each request is
+checked as the API checks one, and then some: this run's token (it changes at every start, so a file left from an
+earlier run is refused), created in the last 10 minutes, at most 1 MB, paths only inside the music folders or ones
+chosen in the window this run, and at most 20 inbox jobs waiting at once. Settings, updates, dialogs and handing over
+paths are not offered here.
 
 An import is what a drop on the window does: with "Import without review" on, a send that goes straight onto the
 iPod unless something needs the owner (then it waits for them, verdict REVIEW); with it off, a preview.
@@ -51,8 +52,6 @@ JOB_KINDS = (
     "refresh",
     "flag_explicit",
     "fix_covers",
-    "explicit_scan",
-    "explicit_clean",
     "wifi",
     "keep",
 )

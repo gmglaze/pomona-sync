@@ -19,12 +19,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import cleanup, config, drops, imports, incoming, jobs, library, workersetup
+from . import cleanup, config, drops, imports, incoming, jobs, library
 from .core.models import JobView, JSONObject
 from .devices import main as main_device
 from .devices import rules, store
-from .explicit import service as explicit
-from .explicit.record import check_sha
 from .plugins import external as plugin_folders
 from .plugins import registry as plugin_registry
 from .plugins.base import API as PLUGIN_API
@@ -78,7 +76,7 @@ def _plain_name(n) -> bool:
 
 def _paths_in(kind: str, body: dict) -> list:
     """The paths on disk a request names; each is checked (App.check_paths) before anything is queued or opened."""
-    if kind in ("preview", "send", "import", "explicit_scan", "explicit_songs"):
+    if kind in ("preview", "send", "import"):
         folder, files = body.get("folder"), body.get("files")
         if not isinstance(folder, str):
             raise ValueError("folder must be a path")
@@ -101,8 +99,6 @@ def _paths_in(kind: str, body: dict) -> list:
         if not isinstance(paths, list) or not paths or len(paths) > MAX_DROP:
             raise ValueError(f"paths must be a list of 1 to {MAX_DROP} paths")
         return paths
-    if kind == "explicit_clean":  # every original it changes, and the _to_delete folder each one moves to
-        return explicit.clean_paths(body)
     return []
 
 
@@ -143,8 +139,8 @@ class App:
         self.fake = fake
         self._chosen: set[str] = set()  # real paths chosen this run (picked, dropped, handed over): see allowed()
         self._lock = threading.Lock()
-        self._setup_lock = threading.Lock()  # one setup job at a time, even for two requests at once
         plugin_folders.load_all()  # the plugin folders the owner trusted, while their files are the ones trusted
+        plugin_registry.first_start()  # Pomona's own plugins' first switches, once (Plugin.starts_on)
         self.plugins = Runtime(self.jobs)  # the plugins at work (pomona/plugins): their drops, looks, plans and jobs
         if watch:
             self.jobs.watch()
@@ -261,16 +257,6 @@ class App:
         elif kind == "wifi":
             turn = body.get("turn")
             j = J("wifi", f"Turn Wi-Fi sync {turn} and try it" if turn in ("on", "off") else "Check Wi-Fi sync", body)
-        elif kind == "explicit_scan":
-            j = J("explicit_scan", f"Scan {what} for explicit words", body, device=False)
-        elif kind == "explicit_clean":
-            n = len(body["tracks"]) if isinstance(body.get("tracks"), list) else 0
-            j = J(
-                "explicit_clean",
-                f"Make clean versions of {_count(n, 'song') if n else 'the approved songs'}",
-                body,
-                device=False,
-            )
         else:
             raise ValueError(kind)
         self._aim(j, body, source)
@@ -308,69 +294,6 @@ class App:
         udid = self.jobs.target(body.get("device"))
         self.jobs.show(udid)
         return {"shown": udid, "devices": self.jobs.known_devices()}
-
-    # ---- the explicit-content pipeline's decisions and flagged songs (pomona/explicit) -------------------------
-    def decide(self, body: JSONObject) -> JSONObject:
-        """POST /api/explicit_decide: a listener's decision (explicit.decide). Keep explicit also queues the job that
-        marks the song EXPLICIT (explicit_mark), once the song's file is checked as every path the API writes is."""
-        keeping = body.get("action") == "keep_explicit"
-        if keeping and (rec := explicit.store().load(check_sha(body.get("sha")))) is not None:
-            self.check_paths([rec["file"]])
-        view = explicit.decide(body)
-        kept = view.get("kept")
-        if keeping and isinstance(kept, dict) and not kept.get("marked"):
-            j = jobs.Job("explicit_mark", f"Mark {view['name']} EXPLICIT", {"tracks": [view["sha"]]}, device=False)
-            view["job"] = dict(self.jobs.submit(j).view())
-        return view
-
-    def explicit_songs(self, body: JSONObject) -> JSONObject:
-        """POST /api/explicit_songs {"folder", "files"}: where each of these songs stands in the explicit-content
-        pipeline (the songs an import's checks flagged, in the review sheet and History), and whether the audio scan
-        is set up. Its paths are checked first, as for a scan."""
-        files = body.get("files")
-        if not isinstance(files, list) or not files or len(files) > 500:
-            raise ValueError("files must name the songs (at most 500)")
-        scans = [j.params for j in self.jobs.list_jobs() if j.kind == "explicit_scan" and j.state in jobs.ACTIVE]
-        return explicit.songs(Path(str(body["folder"])), [str(f) for f in files], explicit.scanning_in(scans))
-
-    # ---- Set up audio scan and Remove (pomona/workersetup) -----------------------------------------------------
-    def _worker_jobs(self) -> list[jobs.Job]:
-        return [j for j in self.jobs.list_jobs() if j.kind in workersetup.WORKER_JOBS]
-
-    def setup_view(self, size: bool = False) -> JSONObject:
-        """GET /api/explicit_setup: what the Settings section shows, and the last setup or removal (Activity has its
-        log). ?size=1 also counts what the worker folder takes, for the Remove confirm."""
-        made = self._worker_jobs()
-        return {**workersetup.view(config.settings(), size=size), "job": dict(made[-1].view()) if made else None}
-
-    def _busy_worker(self) -> str | None:
-        """What stops the worker being made or removed now: a setup or removal waiting or running."""
-        j = next((j for j in self._worker_jobs() if j.state in jobs.ACTIVE), None)
-        if j is None:
-            return None
-        return "set up" if j.kind == "explicit_setup" else "removed"
-
-    def set_up_worker(self, body: JSONObject) -> JobView:
-        """POST /api/explicit_setup: queue the setup job (refused while a setup or removal is waiting or running, and
-        when Settings name the user's own worker and the request doesn't say to replace them)."""
-        params = workersetup.params(body, config.settings())
-        with self._setup_lock:
-            if busy := self._busy_worker():
-                raise ValueError(f"the audio worker is already being {busy}: Activity shows how far it has got")
-            return self.jobs.submit(jobs.Job("explicit_setup", "Set up the audio scan", params, device=False)).view()
-
-    def remove_worker(self, body: JSONObject) -> JobView:
-        """POST /api/explicit_remove_worker: queue the removal of the worker folder setup made (only a folder with
-        Pomona's mark), refused while a scan, a clean, a setup or another removal is waiting or running."""
-        params = workersetup.remove_params(body)
-        with self._setup_lock:
-            if any(j.kind in jobs.SLOW_LOCAL_KINDS and j.state in jobs.ACTIVE for j in self.jobs.list_jobs()):
-                raise ValueError(
-                    "the audio worker can't be removed while a scan, a clean or a setup is waiting or running: "
-                    "wait for it to end, or cancel it in Activity"
-                )
-            job = jobs.Job("explicit_remove_worker", "Remove the audio worker", params, device=False)
-            return self.jobs.submit(job).view()
 
     # ---- drops, and the plugins' plans (pomona/drops.py, pomona/plugins) ----------------------------------------
     def drop(self, body: JSONObject) -> dict[str, object]:
@@ -567,12 +490,8 @@ GET_ROUTES = {
     "/api/imports": lambda app, q: Reply(200, imports.entries(app.jobs), gz=True),  # the History view
     # the Cleanup view's tools, their state and badges, read with the library as the window has it
     "/api/cleanup": lambda app, q: Reply(200, cleanup.view(cleanup.Context(library=app.jobs.snapshot))),
-    "/api/explicit": lambda app, q: Reply(200, explicit.queue(), gz=True),  # the listening queue
-    "/api/explicit_setup": lambda app, q: Reply(200, app.setup_view(bool(q.get("size")))),  # Set up audio scan
     "/api/plugins": lambda app, q: Reply(200, app.plugins_view(), gz=True),  # the plugins and their plans
 }
-# An explicit-content probe excerpt: /api/explicit/probe/<track sha>/<file>, from <data>/explicit/probes/<sha>/
-PROBE = re.compile(r"/api/explicit/probe/([0-9a-f]{64})/([A-Za-z0-9][A-Za-z0-9_.-]{0,80}\.mp3)")
 
 
 def _api_get(app: App, path: str, q: dict) -> Reply | None:
@@ -591,10 +510,6 @@ def _api_get(app: App, path: str, q: dict) -> Reply | None:
     if m:
         d = imports.detail(app.jobs, m.group(1))
         return Reply(200, d, gz=True) if d else Reply(404, {"error": "no such import"})
-    m = PROBE.fullmatch(path)
-    if m:  # played by an <audio> element, so the token comes as ?t= (as for covers)
-        f = explicit.store().probe_file(m.group(1), m.group(2))
-        return Reply(200, f.read_bytes(), "audio/mpeg") if f else Reply(404, {"error": "no such probe"})
     return None
 
 
@@ -688,8 +603,6 @@ API_JOB_KINDS = (
     "refresh",
     "flag_explicit",
     "fix_covers",
-    "explicit_scan",
-    "explicit_clean",
     "wifi",
     "keep",
 )
@@ -748,13 +661,6 @@ POST_ROUTES = {
     "open": _post_open,
     "reveal": _post_reveal,
     "dismiss": lambda app, body: Reply(200, {"ok": imports.dismiss(app.jobs, body.get("uid"))}),
-    "explicit_decide": lambda app, body: Reply(200, app.decide(body)),  # a decision: on a word, or Keep explicit
-    "explicit_songs": lambda app, body: Reply(200, app.explicit_songs(body)),  # where flagged songs stand
-    "explicit_ping": lambda app, body: Reply(200, explicit.ping()),  # Settings' Test worker
-    # Settings' Set up audio scan and Remove: jobs, but not API_JOB_KINDS, since they change Settings, which the
-    # automation inbox never offers
-    "explicit_setup": lambda app, body: Reply(200, app.set_up_worker(body)),
-    "explicit_remove_worker": lambda app, body: Reply(200, app.remove_worker(body)),  # Settings' Remove
     "drop": lambda app, body: Reply(200, app.drop(body)),  # paths dropped, handed over or imported
     # a plugin's plans: Go, Skip (or bring one back), and Look now
     "plugin_go": lambda app, body: Reply(
@@ -795,8 +701,8 @@ class Handler(BaseHTTPRequestHandler):
     GET   1. Host is this server by its own name (127.0.0.1:<port> or localhost:<port>), else 421
           2. the page and /static/ files need nothing more (a plugin's window files only while it is on)
           3. any other path outside /api/ is 404
-          4. the token (X-Token, or ?t= for images, probe excerpts and a plugin's file routes), else 403
-          5. the route (GET_ROUTES, covers, job details, import details, probes, a plugin's own under /api/plugin/,
+          4. the token (X-Token, or ?t= for images and a plugin's file routes, such as audio excerpts), else 403
+          5. the route (GET_ROUTES, covers, job details, import details, a plugin's own under /api/plugin/,
              whose JSON routes take the token in X-Token only); an unknown path is 404 (and a plugin switched off
              says so), an error in a route 500
     POST  1. Host as above, else 421

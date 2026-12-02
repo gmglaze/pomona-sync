@@ -3,8 +3,8 @@ Unused imports and similar tidiness warnings are reported but don't fail the bui
 
 Two fences fail it too (fence_problems):
   - pomona/core imports nothing from the app layers (only pomona.core itself, the standard library and libraries);
-  - the explicit-content code (FENCED) is imported only by its plugin (ALLOWED) and by itself, so the base app
-    reaches it only through the plugin API (docs/explicit-plugin-design.html).
+  - the explicit-content code (FENCED) is imported only by itself and by the line that registers its plugin
+    (ALLOWED), so the base app reaches it only through the plugin API (docs/explicit-plugin-design.html).
 
   python tools/check_code.py
 """
@@ -25,25 +25,15 @@ SERIOUS = (
     messages.ContinueOutsideLoop,
     messages.BreakOutsideLoop,
 )
-# The explicit-content packages, and the modules (by their exact names) allowed to import them besides themselves
+# The explicit-content packages, and the modules (by their exact names) allowed to import them besides themselves:
+# only the plugins package, which registers the plugin (BUILTIN)
 FENCED = (
     "pomona.explicit",
     "pomona.workersetup",
-    "pomona.cleanup.explicit",
     "pomona.core.lyricscheck",
     "pomona.plugins.explicit_content",
 )
-ALLOWED = (
-    "pomona.app",
-    "pomona.cleanup",
-    "pomona.cli",
-    "pomona.config",
-    "pomona.filing",
-    "pomona.jobs.album",
-    "pomona.jobs.kinds.explicit",
-    "pomona.jobs.kinds.explicit_setup",
-    "pomona.server",
-)
+ALLOWED = ("pomona.plugins",)
 
 
 class Collect(reporter.Reporter):

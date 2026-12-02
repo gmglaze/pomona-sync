@@ -1,9 +1,9 @@
-/* Pomona UI: the songs an import's checks flagged as maybe explicit (Apple's catalogue or the lyrics screen), in the
-   review sheet and on History's import that needs you. Where each one stands in the explicit-content pipeline (POST
-   /api/explicit_songs reads it from the records), a scan of just those songs (explicit_scan with their files), and
-   the way to the listening queue (Cleanup, Explicit content). When the audio scan is off or not set up it says so and
-   points to Settings instead of starting a scan that would stop short. Loaded after app.js, cleanup.js and
-   explicit.js, and built on their helpers (api, esc, $, $$, icons, toast, poll, setView, openSettings, S, CL, XP,
+/* Explicit content plugin, window script: the songs an import's checks flagged as maybe explicit (Apple's catalogue
+   or the lyrics screen), in the review sheet and on History's import that needs you. Where each one stands in the
+   explicit-content pipeline (POST /api/plugin/explicit/songs reads it from the records), a scan of just those songs
+   (explicit.scan with their files), and the way to the listening queue (Cleanup, Explicit content). When the audio
+   scan is off or not set up it says so and points to Settings instead of starting a scan that would stop short.
+   Loaded after Pomona's own scripts and the plugin's explicit.js, and built on their helpers (api, esc, $, $$, icons, toast, poll, setView, openSettings, S, CL, XP,
    xpSentence). Words are never shown here. No inline handlers: the Content-Security-Policy allows none. */
 "use strict";
 
@@ -60,7 +60,7 @@ async function fxAsk(key, force) {
   if (!w || FX.asking.has(key) || (!force && got && Date.now() - got.at < FX_STALE)) return;
   FX.asking.add(key);
   try {
-    const d = await api("explicit_songs", {folder: w.folder, files: w.songs.map(s => s.file)});
+    const d = await api("plugin/explicit/songs", {folder: w.folder, files: w.songs.map(s => s.file)});
     FX.got.set(key, {at: Date.now(), d});
     fxDraw(key);
   } catch (e) { console.warn(e); FX.got.set(key, {at: Date.now(), d: got ? got.d : null}); } finally { FX.asking.delete(key); }
@@ -82,7 +82,7 @@ document.addEventListener("click", async e => {
   const files = got.d.songs.filter(x => FX_SCAN.has(x.status)).map(x => x.now || x.file);
   b.disabled = true;
   try {
-    const j = await api("explicit_scan", {folder: w.folder, files});
+    const j = await api("plugin_job", {kind: "explicit.scan", folder: w.folder, files});
     S.watching.add(j.id); toast(`${j.title}…`); poll();
     setTimeout(() => fxAsk(key, true), 600);
   } catch (err) { b.disabled = false; toast(err.message, "bad"); }

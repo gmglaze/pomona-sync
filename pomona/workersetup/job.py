@@ -1,4 +1,4 @@
-"""The explicit_setup job's work: the six steps in order, each one skipped when it is already done, so running it again
+"""The explicit.setup job's work: the six steps in order, each one skipped when it is already done, so running it again
 repairs what is missing and takes what an update of Pomona changed, and nothing else.
 
   1 Python      pythons.py     a 64-bit Python 3.14 to make the environment from

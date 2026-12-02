@@ -1,6 +1,7 @@
-/* Pomona UI: the Explicit content tool of the Cleanup view (the explicit-content pipeline's listening queue, and the
-   iPod's explicit flags) and its Settings section. Loaded after app.js and cleanup.js and built on their helpers (api, esc, $, $$, icons, toast,
-   modal, pick, setView, S, T; cleanupUI, cleanupBody, cleanupRefresh). Words are shown only masked ("f***"); the
+/* Explicit content plugin, window script: its Cleanup tool (the listening queue) and its Settings group. Loaded from
+   /static/plugins/explicit/ while the plugin is on, after Pomona's own scripts, and built on their helpers (api, esc, $,
+   $$, icons, toast, modal, pick, setView, S, T; cleanupUI, cleanupBody, cleanupRefresh; settingsGroup, setTog,
+   setRules; jobFinished). Its routes are /api/plugin/explicit/<name>. Words are shown only masked ("f***"); the
    lyrics and the transcript are never in anything the API sends. No inline handlers: the Content-Security-Policy
    allows none. */
 "use strict";
@@ -23,10 +24,10 @@ const XP_TECH_TITLE = {mute: "The vocal muted over the window", repeat_prev: "Th
 const xpTime = t => { t = +t || 0; const m = Math.floor(t / 60); return `${m}:${(t - 60 * m).toFixed(2).padStart(5, "0")}`; };
 const xpSentence = s => { s = String(s || "").trim(); return s ? s.charAt(0).toUpperCase() + s.slice(1) + (/[.!?]$/.test(s) ? "" : ".") : ""; };
 const xpOffset = ms => ms ? `${ms > 0 ? "+" : ""}${ms} ms` : "as found";
-const xpProbeUrl = (sha, file) => `/api/explicit/probe/${encodeURIComponent(sha)}/${encodeURIComponent(file)}?t=${encodeURIComponent(T)}`;
+const xpProbeUrl = (sha, file) => `/api/plugin/explicit/probe/${encodeURIComponent(sha)}/${encodeURIComponent(file)}?t=${encodeURIComponent(T)}`;
 
 async function xpLoad() {
-  const d = await api("explicit");
+  const d = await api("plugin/explicit/queue");
   const sig = JSON.stringify(d);
   const changed = sig !== XP.sig;
   XP.data = d; XP.sig = sig;
@@ -52,19 +53,10 @@ function renderExplicit(el) {
       <button class="primary" id="xp-clean" ${approved && setup.ready ? "" : "disabled"}><i data-i="check"></i>Make clean versions${approved ? ` (${approved})` : ""}</button>
     </div>
     ${setup.ready ? "" : `<div class="note amber xp-setup">${esc(xpSentence(setup.note || "the audio scan isn't set up"))} Without it a scan checks Apple's flag and the lyrics only. <a href="#" id="xp-setup">Open Settings</a></div>`}
-    ${xpFlags()}
     ${d.tracks.length ? groups.map(([title, f]) => { const ts = d.tracks.filter(f); return ts.length ? `<h3 class="xp-group">${esc(title)} <span class="dim small">${ts.length}</span></h3>${ts.map(xpTrack).join("")}` : ""; }).join("")
       : `<div class="empty"><i data-i="ear" style="width:44px;height:44px"></i><b>Nothing scanned yet</b><span>Scan an album folder to check its songs for explicit words.</span></div>`}`;
   icons(el);
   xpMarkPlaying(el);
-}
-/* The iPod's side, from the library the window has: songs whose title says EXPLICIT or CLEAN while the iPod's own
-   flag doesn't, and the flag_explicit job that sets it */
-function xpFlags() {
-  if (!S.lib.albums.length) return "";
-  const n = S.lib.songs.filter(s => s.flag).length;
-  return `<div class="xp-flags${n ? "" : " quiet"}"><div class="xp-intro"><b>Explicit flags on the iPod</b><span class="muted">${n ? `${n} song${n > 1 ? "s say" : " says"} EXPLICIT or CLEAN in the title but the iPod's own flag isn't set, so the Music app shows no E.` : "Every EXPLICIT / CLEAN song is flagged on the iPod."}</span></div>
-    ${n ? `<button class="primary" id="xp-flag" ${canSend() ? "" : "disabled"}>Flag them on the iPod</button>` : ""}</div>`;
 }
 function xpTrack(t) {
   const [st, col] = XP_STATE[t.state] || [t.state, ""];
@@ -110,7 +102,7 @@ function xpTechName(x, c) {
   const name = x === "donor" && c.donor ? `Donor splice from ${xpTime(c.donor.t0)}` : (XP_TECH[x] || x);
   return x === c.technique ? `${name} (suggested)` : name;
 }
-/* Keep explicit, the decision on the whole song: no clean version; the explicit_mark job marks it EXPLICIT (title,
+/* Keep explicit, the decision on the whole song: no clean version; the mark job marks it EXPLICIT (title,
    file name, ITUNESADVISORY 1). Undo is there until it is marked. */
 const xpCanKeep = t => !["installed", "kept", "referenced"].includes(t.state) && !(t.song && t.song.marker === "CLEAN");
 function xpKept(t) {
@@ -129,7 +121,7 @@ function xpConfirmKeep(t) {
 }
 async function xpKeep(sha, action) {
   try {
-    const view = await api("explicit_decide", {sha, action});
+    const view = await api("plugin/explicit/decide", {sha, action});
     if (view.job) { S.watching.add(view.job.id); poll(); }
     const i = XP.data.tracks.findIndex(t => t.sha === sha);
     if (i >= 0) XP.data.tracks[i] = view;
@@ -165,7 +157,7 @@ async function xpDecide(sha, id, action, row) {
     body.offset_ms = +$('[data-pick="offset"]', row).value;
   }
   try {
-    const view = await api("explicit_decide", body);
+    const view = await api("plugin/explicit/decide", body);
     const i = XP.data.tracks.findIndex(t => t.sha === sha);
     if (i >= 0) XP.data.tracks[i] = view;
     const at = cleanupBody("explicit"); if (at) renderExplicit(at);
@@ -178,17 +170,13 @@ document.addEventListener("click", async e => {
   if (b.id === "xp-setup") { e.preventDefault(); return openSettings("explicit"); }
   if (b.id === "xp-scan") {
     const folder = await pick("folder"); if (!folder) return;
-    try { const j = await api("explicit_scan", {folder}); S.watching.add(j.id); toast(`${j.title}…`); poll(); } catch (err) { toast(err.message, "bad"); }
+    try { const j = await api("plugin_job", {kind: "explicit.scan", folder}); S.watching.add(j.id); toast(`${j.title}…`); poll(); } catch (err) { toast(err.message, "bad"); }
     return;
   }
   if (b.id === "xp-clean") return xpConfirmClean();
   const card = b.closest(".xp-track");
   if (card && b.dataset.act === "keep") { const t = XP.data.tracks.find(x => x.sha === card.dataset.sha); return t && (t.kept ? xpKeep(t.sha, "keep_explicit") : xpConfirmKeep(t)); }
   if (card && b.dataset.act === "undo_keep") return xpKeep(card.dataset.sha, "undo_keep");
-  if (b.id === "xp-flag") {
-    try { const j = await api("flag_explicit", {}); S.watching.add(j.id); toast(j.title + "…"); poll(); } catch (err) { toast(err.message, "bad"); }
-    return;
-  }
   const row = b.closest(".xp-word"), track = b.closest(".xp-track"); if (!row || !track) return;
   const sha = track.dataset.sha, id = row.dataset.id;
   if (b.dataset.act === "play") {
@@ -206,14 +194,14 @@ function xpConfirmClean() {
     <div class="btns"><button id="mc">Cancel</button><button class="primary" id="mo">Make clean versions</button></div>`, m => {
     $("#mc", m).onclick = closeModal;
     $("#mo", m).onclick = async () => { closeModal();
-      try { const j = await api("explicit_clean", {}); S.watching.add(j.id); toast(`${j.title}…`); setView("activity"); poll(); } catch (e) { toast(e.message, "bad"); } };
+      try { const j = await api("plugin_job", {kind: "explicit.clean"}); S.watching.add(j.id); toast(`${j.title}…`); setView("activity"); poll(); } catch (e) { toast(e.message, "bad"); } };
   });
 }
 /* While the tool is open it follows the scan: re-drawn only when something changed and nothing is being picked.
    Elsewhere its data is kept fresh while an explicit job runs (cleanup.js keeps the sidebar's count). */
 setInterval(async () => {
   const open = !!cleanupBody("explicit");
-  const running = ((S.status || {}).active || []).some(j => String(j.kind).startsWith("explicit_"));
+  const running = ((S.status || {}).active || []).some(j => String(j.kind).startsWith("explicit."));
   if (XP.busy || !T || !(open || running)) return;
   XP.busy = true;
   try {
@@ -224,14 +212,14 @@ setInterval(async () => {
 if (T) xpLoad().catch(() => {});
 cleanupUI("explicit", {icon: "ear", render: renderExplicit});
 
-/* ---------- Settings: Set up audio scan and Remove (the explicit_setup and explicit_remove_worker jobs) ---------- */
-/* GET /api/explicit_setup says where setup puts the worker, whose worker Settings name ("empty", "ours" or "theirs"),
+/* ---------- Settings: Set up audio scan and Remove (the explicit.setup and explicit.remove_worker jobs) ---------- */
+/* GET /api/plugin/explicit/setup says where setup puts the worker, whose worker Settings name ("empty", "ours" or "theirs"),
    whether ffmpeg and the Python install manager are there, the models and their pages, and the last setup or removal.
    A first setup and a removal are confirmed inline first; Settings that name the user's own worker are only switched
    to Pomona's after the user says so (the server refuses it otherwise). Links open in the user's browser
    (target=_blank: pywebview hands them to it), never in the window. */
 const XS = {s: null, timer: null, confirm: null, size: "", watch: null};   // watch: the job whose end refreshes the fields
-const XS_REMOVE = "explicit_remove_worker";
+const XS_SETUP = "explicit.setup", XS_REMOVE = "explicit.remove_worker";
 const xsBusy = s => !!(s && s.job && ["queued", "waiting", "running"].includes(s.job.state));
 const xsRemoving = s => xsBusy(s) && s.job.kind === XS_REMOVE;
 const xsPlain = e => String(e || "").replace(/^[A-Za-z]+Error: /, "");
@@ -283,7 +271,7 @@ function xsRender(m) {
   on("xs-copy", () => navigator.clipboard.writeText(s.ffmpeg_command).then(() => toast("Copied."), () => toast("Select the command and copy it.", "bad")));
 }
 async function xsLoad(m) {
-  try { XS.s = await api("explicit_setup"); } catch (e) { const l = $("#xs-line", m); if (l) l.textContent = e.message; return; }
+  try { XS.s = await api("plugin/explicit/setup"); } catch (e) { const l = $("#xs-line", m); if (l) l.textContent = e.message; return; }
   const j = XS.s.job;
   if (xsBusy(XS.s)) XS.watch = j.id;
   else if (j && j.id === XS.watch) { XS.watch = null; await xsRefreshFields(m); }   // it ended, however quickly
@@ -308,13 +296,13 @@ function xsStart(m, replace) {
   const body = {}, py = $("#xs-py", m);
   if (py && py.value.trim()) body.python = py.value.trim();
   if (replace) body.replace = true;
-  return xsSubmit(m, "explicit_setup", body, "Setting up the audio scan… Activity shows each step.");
+  return xsSubmit(m, "plugin/explicit/setup", body, "Setting up the audio scan… Activity shows each step.");
 }
-const xsRemove = m => xsSubmit(m, XS_REMOVE, {}, "Removing the audio worker… Activity shows each step.");
+const xsRemove = m => xsSubmit(m, "plugin/explicit/remove_worker", {}, "Removing the audio worker… Activity shows each step.");
 function xsBind(m) {
   $("#xs-go", m).onclick = () => { if (XS.s && XS.s.settings !== "ours") { XS.confirm = "setup"; xsRender(m); } else xsStart(m, false); };
   $("#xs-rm", m).onclick = async () => {
-    try { XS.size = (await api("explicit_setup?size=1")).size_text; XS.confirm = "remove"; xsRender(m); } catch (e) { toast(e.message, "bad"); }
+    try { XS.size = (await api("plugin/explicit/setup?size=1")).size_text; XS.confirm = "remove"; xsRender(m); } catch (e) { toast(e.message, "bad"); }
   };
   clearInterval(XS.timer);
   XS.timer = setInterval(() => {   // while Settings is open, a running setup's or removal's line follows it
@@ -334,7 +322,8 @@ function xsFinished(j) {
   toast(j.verdict === "PASS" ? "The audio scan is set up and ready." : "Setup is done, with something left to do: Activity says what.", j.verdict === "PASS" ? "ok" : "warn");
 }
 
-/* ---------- Settings, Explicit content: the audio scan (settings.js draws it in that group) ---------- */
+/* ---------- Settings, Explicit content: the lyrics screen and the audio scan (its own group, in place of the one
+   settings.js would draw from its declared settings) ---------- */
 const explicitSettings = {
   html(st) {
     const path = (id, label, help, value, ph) => `<div class="set-row xp-path"><span>${label}<small>${help}</small><input type="text" id="${id}" value="${esc(value || "")}" placeholder="${esc(ph)}" spellcheck="false"></span></div>`;
@@ -360,7 +349,7 @@ const explicitSettings = {
       const line = $("#xp-test-line", m), b = $("#xp-test", m);
       line.textContent = "Starting the worker…"; b.disabled = true;
       try {
-        const r = await api("explicit_ping", {});
+        const r = await api("plugin/explicit/ping", {});
         if (!r.ok) line.textContent = r.error;
         else {
           const pk = Object.entries(r.packages || {}).map(([k, v]) => `${k} ${v || "missing"}`).join(", ");
@@ -371,4 +360,11 @@ const explicitSettings = {
     xsBind(m);
   },
 };
-jobFinished(["explicit_setup", XS_REMOVE], xsFinished);
+settingsGroup("explicit", {
+  label: "Explicit content", section: "Plugins",
+  html: ({settings: st, rules: ru}) => `<h2>Explicit content</h2>
+    ${setTog(ru, "lyrics", "Screen published lyrics for explicit words", "Counts only; lyrics are never stored or shown.")}
+    ${explicitSettings.html(st)}`,
+  bind(el) { setRules(el); explicitSettings.bind(el); },
+});
+jobFinished([XS_SETUP, XS_REMOVE], xsFinished);

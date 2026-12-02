@@ -31,6 +31,7 @@ import os
 from pathlib import Path
 
 from .base import API, Drop, DropItem, JobKind, Plugin, Proposal, Setting, Status, Step
+from .explicit_content import ExplicitContent
 from .registry import (
     REGISTRY,
     Config,
@@ -40,6 +41,7 @@ from .registry import (
     cleanup_tools,
     config_of,
     enabled,
+    first_start,
     folder_moved,
     holds_folder,
     program_folders,
@@ -47,7 +49,7 @@ from .registry import (
 from .registry import home as _home
 from .registry import selfcheck as _selfcheck
 
-BUILTIN: tuple[type[Plugin], ...] = ()  # the plugins every Pomona has (each off until switched on)
+BUILTIN: tuple[type[Plugin], ...] = (ExplicitContent,)  # the plugins every Pomona has (each off until switched on)
 
 
 def register_builtin() -> None:
@@ -102,6 +104,7 @@ __all__ = [
     "cleanup_tools",
     "config_of",
     "enabled",
+    "first_start",
     "folder_moved",
     "holds_folder",
     "program_folders",

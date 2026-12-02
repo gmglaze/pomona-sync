@@ -3,10 +3,9 @@ the CI build check, so a packaging mistake shows up on every push, not first on 
 
 Every module in pomona/core is passed as a hidden import by listing the folder (some are imported inside
 functions, which PyInstaller's analysis can miss), rather than by a hand-kept list a new module can be missing from.
-Set up audio scan's data goes in beside pomona/workersetup: the worker's hash-pinned lock, and the worker script
-from tools/, which setup copies into the worker folder (DATA lists them). The plugins every Pomona has add their window
-files and the files they ship (Plugin.ui_scripts, ui_styles and shipped), and a plugin that is a package is bundled
-with all its modules.
+The plugins every Pomona has add their window files and the files they ship (Plugin.ui_scripts, ui_styles and
+shipped: Explicit content's worker lock and worker script, which Set up audio scan copies into the worker folder), and
+a plugin that is a package is bundled with all its modules.
 
   python tools/build_exe.py            (Windows, from the repo root, with pyinstaller installed)
 """
@@ -23,8 +22,6 @@ EXCLUDE = ["av", "IPython", "jedi", "parso", "matplotlib", "tkinter"]  # never l
 # Data files outside pomona/ui: (source, where in the app)
 DATA = [
     ("pomona/default_rules.json", "pomona"),
-    ("pomona/workersetup/worker-lock.txt", "pomona/workersetup"),
-    ("tools/explicit_worker.py", "pomona/workersetup"),
 ]
 
 

@@ -7,7 +7,7 @@ Everything belongs to the user's data folder, %LOCALAPPDATA%\\Pomona (or POMONA_
   backups\\        iPod database backups taken before every write (about 40 MB each, newest kept)
   reports\\        one JSON report per job, and the old tags of every file written back
   work\\, cache\\, art\\, snapshot\\   working copies, catalogue cache, cover cache, the latest library snapshot
-  worker\\        the explicit-content audio worker, when Set up audio scan made it (pomona/workersetup)
+  worker\\        the Explicit content plugin's audio worker, when Set up audio scan made it
   unzipped\\      zips dropped while no incoming folder is set, extracted (pomona/zips.py)
   plugins\\       each plugin's own files: its plans waiting for Go, its state (pomona/plugins)
 """
@@ -133,12 +133,6 @@ DEFAULTS: JSONObject = {  # settings.json without the user's changes
     "update_minutes": 0,  # 0: 5 minutes on staging, 4 hours on production
     "automation_inbox": False,  # requests as files (pomona/inbox.py): off until switched on
     "import_without_review": True,  # a drop or Import is sent unless something needs the owner (jobs/concerns.py)
-    # The explicit-content audio scan (pomona/explicit): off until switched on, with the worker the user installs.
-    "explicit_scan": False,
-    "explicit_python": "",  # the worker's python.exe
-    "explicit_worker": "",  # tools/explicit_worker.py, wherever the user keeps it
-    "explicit_models": "",  # the folder with the faster-whisper and Demucs models
-    "explicit_ffmpeg": "",  # the folder with ffmpeg and ffprobe; empty: the ones on PATH
     "main_device": "",  # the main iPod's UDID: the only iPod Pomona reads or writes (devices/main.py)
     "main_device_name": "",  # its name, for the window
     "shown_device": "",  # the iPod the window showed last: it opens on it again (devices/main.py last_shown)
@@ -215,7 +209,7 @@ def _check_setting(k: str, v: object) -> object:
         if v not in THEMES:
             raise ValueError(f"must be one of {', '.join(THEMES)}")
         return v
-    if k in ("show_plays", "automation_inbox", "import_without_review", "explicit_scan", "wifi_sync", "file_done"):
+    if k in ("show_plays", "automation_inbox", "import_without_review", "wifi_sync", "file_done"):
         if not isinstance(v, bool):
             raise ValueError("must be true or false")
         return v
@@ -240,14 +234,6 @@ def _check_setting(k: str, v: object) -> object:
         return {"k": v["k"], "dir": v["dir"]}
     if k in ("file_from", "file_to"):
         return check_music_folder(v)
-    if k in ("explicit_python", "explicit_worker", "explicit_models", "explicit_ffmpeg"):
-        from .explicit import worker
-
-        return {
-            "explicit_python": worker.check_python,
-            "explicit_worker": worker.check_script,
-            "explicit_ffmpeg": worker.check_ffmpeg,
-        }.get(k, worker.check_models)(v)
     raise ValueError("unknown setting")
 
 

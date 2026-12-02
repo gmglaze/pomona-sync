@@ -156,7 +156,7 @@ function renderDevice() {
   $("#snapinfo").textContent = snap.taken ? `Library read ${new Date(snap.taken).toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"})}` : "Library not read yet";
 }
 function unplugLine(st, d) {     // the shown iPod: is a job working on it, and is it safe to unplug
-  const local = k => ["preview", "audit", "keep", "unzip"].includes(k) || String(k).startsWith("explicit_") || String(k).includes(".");   // jobs that never touch the iPod (a plugin's are "<id>.<name>")
+  const local = k => ["preview", "audit", "keep", "unzip"].includes(k) || String(k).includes(".");   // jobs that never touch the iPod (a plugin's are "<id>.<name>")
   const mine = j => !j.ipod || !st.shown || j.ipod === st.shown;   // this iPod's jobs (another iPod's are its own)
   const act = (st.active || []).filter(mine), running = act.some(j => j.state === "running" && !local(j.kind)), held = act.filter(j => j.state === "waiting").length;
   const wifi = d.via === "Wi-Fi";
@@ -315,7 +315,7 @@ function renderActivity() {
   el.innerHTML = jobs.length ? jobs.map(j => `<div class="job"><div class="hd">${j.state === "running" ? '<span class="spin"></span>' : ""}
       <b>${esc(j.title)}</b>${j.ipod_name && ((S.status || {}).devices || []).length > 1 ? `<span class="dim small">${esc(j.ipod_name)}</span>` : ""}${j.tracks ? `<span class="dim small">${j.tracks} song${j.tracks > 1 ? "s" : ""}</span>` : ""}<span class="chip ${j.state === "failed" ? "red" : j.verdict === "PASS" ? "green" : j.verdict === "CHECK" || j.state === "waiting" ? "amber" : j.state === "cancelled" ? "" : "teal"}">${esc(j.verdict || j.state)}</span>
       <span class="dim small" style="margin-left:auto">${new Date(j.created * 1000).toLocaleTimeString()}</span>
-      ${["queued", "waiting"].includes(j.state) || (j.state === "running" && String(j.kind).startsWith("explicit_")) || (j.state === "running" && String(j.kind).includes(".")) ? `<button class="rowbtn cancel" data-id="${j.id}" style="opacity:1">Cancel</button>` : ""}</div>
+      ${["queued", "waiting"].includes(j.state) || (j.state === "running" && String(j.kind).includes(".")) ? `<button class="rowbtn cancel" data-id="${j.id}" style="opacity:1">Cancel</button>` : ""}</div>
       ${j.error ? `<div class="note red">${esc(j.error)}</div>` : ""}${(j.log || []).length ? `<pre>${esc(j.log.join("\n"))}</pre>` : `<div class="dim small" style="padding:2px 2px 4px">Waiting its turn.</div>`}</div>`).join("")
     : `<div class="empty"><b>Nothing yet</b><span>Jobs you start appear here with their full log.</span></div>`;
   $$("pre", el).forEach(p => p.scrollTop = p.scrollHeight);

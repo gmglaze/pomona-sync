@@ -389,6 +389,7 @@ def test_a_rate_limit_answer_backs_off_and_retries(tmp_path, itunes, clock, code
     assert [s for s in clock.sleeps if s != catalog.MIN_GAP] == [5, 15]
 
 
+@pytest.mark.explicit_off  # no settings.json beside the cache it looks in
 def test_gives_up_after_the_last_back_off(tmp_path, itunes, clock):
     http = itunes(answer=lambda url: http_error(url, 429))
     with pytest.raises(urllib.error.HTTPError):

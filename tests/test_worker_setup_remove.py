@@ -1,4 +1,4 @@
-"""Remove (pomona/workersetup/remove.py and the explicit_remove_worker job): the worker folder Set up audio scan made
+"""Remove (pomona/workersetup/remove.py and the explicit.remove_worker job): the worker folder Set up audio scan made
 is deleted (only one with Pomona's mark, never anything else), its size shown first, the worker settings that point
 into it cleared and the audio scan switched off, the ffmpeg folder left alone; refused while a scan, a clean or a
 setup waits or runs; a cancel or a file in use leaves the mark so it can be finished later. Through the API too."""
@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from pomona import config, inbox, jobs, server, workersetup
+from pomona import config, inbox, jobs, server
 from pomona.workersetup import Ctx, Seams, SetupError, layout, remove, request, settings
 
 
@@ -204,7 +204,7 @@ def test_a_remove_request_takes_no_fields_and_needs_pomonas_folder():
 
 def _post(req, app, path, body, **headers):
     code, _, text = req(
-        f"/api/{path}",
+        f"/api/plugin/explicit/{path}",  # the Explicit content plugin's routes
         data=json.dumps(body).encode(),
         headers={"X-Token": app.token, "Content-Type": "application/json", **headers},
     )
@@ -227,57 +227,63 @@ def _hold(app, kind, state="running"):
 
 def test_remove_is_a_local_job_for_pomonas_folder_only(queued, made):
     app, req = queued
-    code, job = _post(req, app, "explicit_remove_worker", {})
-    assert code == 200 and job["kind"] == "explicit_remove_worker" and job["title"] == "Remove the audio worker"
+    code, job = _post(req, app, "remove_worker", {})
+    assert code == 200 and job["kind"] == "explicit.remove_worker" and job["title"] == "Remove the audio worker"
     assert app.jobs.get_job(job["id"]).device is False
-    v = json.loads(req("/api/explicit_setup", headers={"X-Token": app.token})[2])
-    assert v["job"]["kind"] == "explicit_remove_worker" and v["made"] is True and "size" not in v
+    v = json.loads(req("/api/plugin/explicit/setup", headers={"X-Token": app.token})[2])
+    assert v["job"]["kind"] == "explicit.remove_worker" and v["made"] is True and "size" not in v
 
 
 def test_remove_is_refused_while_a_scan_a_clean_or_a_setup_waits_or_runs(queued, made):
     app, req = queued
     for kind, state in (("explicit_scan", "running"), ("explicit_clean", "queued"), ("explicit_setup", "running")):
         held = _hold(app, kind, state)
-        code, got = _post(req, app, "explicit_remove_worker", {})
+        code, got = _post(req, app, "remove_worker", {})
         assert code == 400 and "can't be removed while a scan, a clean or a setup" in got["error"], kind
         held.state = "done"
-    held = _hold(app, "explicit_remove_worker")
-    assert _post(req, app, "explicit_remove_worker", {})[0] == 400
-    code, got = _post(req, app, "explicit_setup", {})  # nor set up while it is being removed
+    held = _hold(app, "explicit_remove_worker")  # its old name, as a job queued before the update has
+    assert _post(req, app, "remove_worker", {})[0] == 400
+    code, got = _post(req, app, "setup", {})  # nor set up while it is being removed
     assert code == 400 and "already being removed" in got["error"]
     held.state = "done"
-    assert _post(req, app, "explicit_remove_worker", {})[0] == 200
+    assert _post(req, app, "remove_worker", {})[0] == 200
 
 
 def test_remove_requests_it_cannot_take_are_a_400_or_403(queued, tmp_path):
     app, req = queued
-    code, got = _post(req, app, "explicit_remove_worker", {})
+    code, got = _post(req, app, "remove_worker", {})
     assert code == 400 and "there is no audio worker" in got["error"]
     lay = layout.default()
     lay.root.mkdir(parents=True)
     (lay.root / "notes.txt").write_text("theirs", encoding="utf-8")
-    code, got = _post(req, app, "explicit_remove_worker", {})
+    code, got = _post(req, app, "remove_worker", {})
     assert code == 400 and "isn't a folder Pomona made" in got["error"]
     lay.mark.write_text('{"made_by": "Pomona"}', encoding="utf-8")
-    assert _post(req, app, "explicit_remove_worker", {"all": True})[0] == 400
-    assert _post(req, app, "explicit_remove_worker", {}, Origin="https://evil.example")[0] == 403
-    assert req("/api/explicit_remove_worker", data=b"{}", headers={"X-Token": "not it"})[0] == 403
+    assert _post(req, app, "remove_worker", {"all": True})[0] == 400
+    assert _post(req, app, "remove_worker", {}, Origin="https://evil.example")[0] == 403
+    assert req("/api/plugin/explicit/remove_worker", data=b"{}", headers={"X-Token": "not it"})[0] == 403
     assert app.jobs.list_jobs() == [] and (lay.root / "notes.txt").exists()
 
 
 def test_the_confirm_gets_the_folders_size(api, made):
     app, _port, req = api
-    v = json.loads(req("/api/explicit_setup?size=1", headers={"X-Token": app.token})[2])
+    v = json.loads(req("/api/plugin/explicit/setup?size=1", headers={"X-Token": app.token})[2])
     assert (
         v["size"] == 9000 + 8 + 8 + made.mark.stat().st_size and v["size_text"] == "9 KB"
     )  # a 9 KB folder, not "1 MB"
 
 
-def test_remove_is_not_an_inbox_kind_and_the_tables_hold_it():
-    assert "explicit_remove_worker" in server.POST_ROUTES
+def test_remove_is_not_an_inbox_kind_and_the_plugin_holds_it():
+    from pomona.plugins import registry
+
+    assert "explicit_remove_worker" not in server.POST_ROUTES  # the plugin's route now
     assert "explicit_remove_worker" not in server.API_JOB_KINDS and "explicit_remove_worker" not in inbox.JOB_KINDS
-    assert {"explicit_setup", "explicit_remove_worker"} <= jobs.SLOW_LOCAL_KINDS
-    assert set(workersetup.WORKER_JOBS) == {"explicit_setup", "explicit_remove_worker"}
+    assert {"explicit.setup", "explicit.remove_worker"} <= jobs.plugin_kinds()
+    p = registry.REGISTRY.get("explicit")
+    assert p is not None
+    held = {k.name: k.blocks_update for k in p.jobs if k.blocks_update}  # what an update waits for
+    assert held == {"setup": "the audio scan setup", "remove_worker": "the audio worker's removal"}
+    assert not any(k.offered for k in p.jobs if k.blocks_update)
 
 
 def test_the_remove_job_runs_on_the_manager(made):

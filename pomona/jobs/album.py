@@ -165,21 +165,19 @@ def missing_bpms(src: Path, detect: BpmDetect, files: TrackFiles, log: Log) -> d
 
 
 def ffmpeg_path() -> str | None:
-    """The ffmpeg Pomona uses: in the folder Settings name (explicit content's ffmpeg folder, and any a plugin
-    switched on names), on PATH, or where winget put it (programs)."""
+    """The ffmpeg Pomona uses: in a folder a plugin switched on names (such as Explicit content's ffmpeg folder), on
+    PATH, or where winget put it (programs)."""
     from .. import plugins
 
-    named = str(config.settings().get("explicit_ffmpeg") or "")
-    return programs.ffmpeg([named, *plugins.program_folders("ffmpeg")])
+    return programs.ffmpeg(plugins.program_folders("ffmpeg"))
 
 
 def contributors() -> list[Contributor]:
-    """The album check contributors for a send, a preview, a replace and an audit: explicit content's (Apple's flags
-    it doesn't mark and the lyrics screen; pomona/explicit/albumchecks.py), then those of the plugins switched on."""
+    """The album check contributors for a send, a preview, a replace and an audit: those of the plugins switched on
+    (such as Explicit content's: Apple's flags it doesn't mark and the lyrics screen)."""
     from .. import plugins
-    from ..explicit import albumchecks
 
-    return [Contributor("explicit", "Explicit content", albumchecks.check), *plugins.album_contributors()]
+    return plugins.album_contributors()
 
 
 def policy_lookup(folder: Path) -> albumcheck.PolicyLookup:

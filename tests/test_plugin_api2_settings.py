@@ -8,6 +8,9 @@ import pytest
 from pomona import config
 from pomona.plugins import REGISTRY, Plugin, Setting, base, registry
 
+# The plugin framework's own tests: Pomona's own Explicit content plugin is registered but stays off
+pytestmark = pytest.mark.explicit_off
+
 
 def _tool(v):
     if v == "":

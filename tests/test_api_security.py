@@ -227,15 +227,16 @@ def _path_requests(folder: Path):
         ("/api/replace", {"id": "5", "file": str(song)}),
         ("/api/fix_covers", {"images": {"5": str(image), "6": str(image)}}),
         ("/api/reveal", {"path": str(song)}),
-        ("/api/explicit_scan", {"folder": str(folder)}),
-        ("/api/explicit_scan", {"folder": str(folder), "files": [song.name]}),
+        ("/api/plugin_job", {"kind": "explicit.scan", "folder": str(folder)}),  # a plugin's kind names its paths
+        ("/api/plugin_job", {"kind": "explicit_scan", "folder": str(folder), "files": [song.name]}),  # its old name
+        ("/api/plugin/explicit/songs", {"folder": str(folder), "files": [song.name]}),  # a plugin's route, too
         ("/api/plugin_folder", {"action": "look", "folder": str(folder)}),  # Settings, Add a plugin folder
     ]
 
 
 def _quiet(app):
     app.jobs.previews.submit = lambda *a, **k: None  # checks are accepted but never run
-    app.jobs.slow.submit = lambda *a, **k: None
+    app.jobs._pool_for = lambda kind: types.SimpleNamespace(submit=lambda *a, **k: None)  # nor do plugin jobs
 
 
 def test_paths_outside_the_library_roots_are_refused(api, places):

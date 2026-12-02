@@ -49,7 +49,6 @@ class Manager:
         self.wait_for_device, self.keep_queue = wait_for_device, keep_queue
         self._qlock = threading.Lock()
         self.previews = ThreadPoolExecutor(2, thread_name_prefix="preview")
-        self.slow = ThreadPoolExecutor(1, thread_name_prefix="explicit")  # jobs.SLOW_LOCAL_KINDS, one at a time
         self.plugin_pool = ThreadPoolExecutor(1, thread_name_prefix="plugin")  # the plugins' own jobs, one at a time
         self._lanes: dict[str, ThreadPoolExecutor] = {}  # "<plugin id>.<lane>" -> its own thread (JobKind.lane)
         self._lanes_lock = threading.Lock()
@@ -173,7 +172,7 @@ class Manager:
 
     def cancel(self, job_id: int) -> bool:
         j = self.get_job(job_id)
-        stoppable = j is not None and (j.kind in jobs.SLOW_LOCAL_KINDS or j.kind in jobs.plugin_kinds())
+        stoppable = j is not None and j.kind in jobs.plugin_kinds()
         if j and j.state == "running" and stoppable and not j.cancelled:
             j.cancelled = True  # the job stops its worker and ends after the track it is on
             j.say("cancelling")
@@ -257,7 +256,7 @@ class Manager:
         elif plugin:
             self._pool_for(job.kind).submit(self._run, job)
         else:
-            (self.slow if job.kind in jobs.SLOW_LOCAL_KINDS else self.previews).submit(self._run, job)
+            self.previews.submit(self._run, job)
         return job
 
     def _pool_for(self, kind: str) -> ThreadPoolExecutor:
@@ -354,7 +353,7 @@ class Manager:
                             self.art.reset()
             else:
                 job.result = fn()
-            job.state = "cancelled" if job.cancelled and not job.device else "done"  # a slow local job stopped part-way
+            job.state = "cancelled" if job.cancelled and not job.device else "done"  # a plugin's job stopped part-way
         except Exception as e:  # broad on purpose: whatever a job raises ends that job, as failed, and nothing else
             job.state, job.error = "failed", f"{type(e).__name__}: {e}"
             job.say(f"STOPPED: {job.error}")

@@ -1,4 +1,5 @@
-"""POST /api/explicit_setup and /api/explicit_remove_worker: what the window may ask, checked before a job is queued.
+"""The Explicit content plugin's POST setup and POST remove_worker: what the window may ask, checked before a job is
+queued.
 
   {"python"?: the python.exe of a Python 3.14 to start from (checked as Settings check the worker's Python),
    "replace"?: true to switch Settings from the user's own worker to Pomona's once it is made}

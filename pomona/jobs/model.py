@@ -19,32 +19,13 @@ log = logging.getLogger(__name__)
 # Every kind of job there is (contract C4): the device queue takes DEVICE_KINDS, previews take LOCAL_KINDS,
 # and anything else is refused on submit and skipped when an old queue.json is read back.
 DEVICE_KINDS = frozenset({"refresh", "send", "replace", "remove", "renumber", "fix_covers", "flag_explicit", "wifi"})
-LOCAL_KINDS = frozenset(
-    {
-        "preview",
-        "audit",
-        "explicit_scan",
-        "explicit_clean",
-        "explicit_mark",
-        "explicit_setup",
-        "explicit_remove_worker",
-        "keep",
-        "unzip",
-    }
-)
-# Local kinds that can run for minutes (the explicit-content pipeline's audio work, and setting its worker up or
-# removing it): one at a time on a thread of their own, so previews never wait behind them and a scan never runs on a
-# worker half made, and cancellable while they run. explicit_mark is quick, but it renames songs a scan or a clean
-# may be working on, so it takes its turn with them.
-SLOW_LOCAL_KINDS = frozenset(
-    {"explicit_scan", "explicit_clean", "explicit_mark", "explicit_setup", "explicit_remove_worker"}
-)
+LOCAL_KINDS = frozenset({"preview", "audit", "keep", "unzip"})
 KEEP_FINISHED = 200  # finished jobs kept in memory (their reports stay on disk)
 
 
 def plugin_kinds() -> frozenset[str]:
-    """The plugins' own local kinds of job, "<plugin id>.<name>" (pomona/plugins): run one at a time on the plugins'
-    own thread, cancellable while they run, like the slow local kinds."""
+    """The plugins' own local kinds of job, "<plugin id>.<name>" (pomona/plugins): each runs on its plugin's lane, one
+    at a time, and can be cancelled while it runs."""
     from ..plugins import registry
 
     return frozenset(f"{p.id}.{k.name}" for p in registry.REGISTRY.plugins() for k in p.jobs)
@@ -99,10 +80,8 @@ def _songs_in(kind: str, params: JSONObject | None) -> int:
         found = plugin_kind(kind) if "." in kind else None
         if found and found[1].songs is not None:
             return _plugin_songs(found[1].songs, p)
-        if kind in ("preview", "send", "explicit_scan"):
+        if kind in ("preview", "send"):
             return len(p["files"]) if p.get("files") else len(list(Path(p["folder"]).glob("*.mp3")))
-        if kind in ("explicit_clean", "explicit_mark"):
-            return len(p.get("tracks") or [])
         if kind == "remove":
             return len(p.get("ids") or [])
         if kind == "replace":

@@ -1,7 +1,8 @@
 """Set up audio scan: the explicit-content audio worker (tools/explicit_worker.py, pomona/explicit/worker.py) set up
 for the user by one button in Settings, in a folder Pomona owns: %LOCALAPPDATA%\\Pomona\\worker. It runs as the
-explicit_setup job (jobs/kinds/explicit_setup.py), a local job on the explicit thread that Activity shows step by
-step and that can be cancelled; every step is skipped when it is already done, so it is safe to run again.
+Explicit content plugin's explicit.setup job (plugins/explicit_content/setup.py), on the plugin's audio lane, that
+Activity shows step by step and that can be cancelled; every step is skipped when it is already done, so it is safe
+to run again.
 
   layout.py    where everything goes, the files the app ships for it (the lock, the worker script) and the mark that
                makes the folder Pomona's (nothing in a folder without it is ever changed)
@@ -19,7 +20,7 @@ step and that can be cancelled; every step is skipped when it is already done, s
   job.py       the steps in order, Test worker on what was made, the job's result
   remove.py    Remove: the folder setup made deleted (only one with the mark), and its settings cleared
   status.py    what the Settings section shows before anything runs
-  request.py   what POST /api/explicit_setup and /api/explicit_remove_worker may ask
+  request.py   what the plugin's POST setup and POST remove_worker routes may ask
 
 Nothing downloaded is run, except the wheels pip installs into the worker's own environment, each one checked against
 the lock's hashes."""
@@ -39,7 +40,6 @@ from .seams import Seams
 from .status import view
 
 __all__ = [
-    "WORKER_JOBS",
     "Cancelled",
     "Ctx",
     "Outcome",
@@ -53,9 +53,6 @@ __all__ = [
     "run",
     "view",
 ]
-
-# The jobs that make or remove the worker, and what the updater says it waits for while one is queued or running
-WORKER_JOBS = {"explicit_setup": "the audio scan setup", "explicit_remove_worker": "the audio worker's removal"}
 
 
 def context(

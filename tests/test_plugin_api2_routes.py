@@ -15,6 +15,9 @@ from pomona.plugins import REGISTRY, JobKind, Plugin, base
 from pomona.plugins.base import Route
 from pomona.plugins.runtime import Host
 
+# The plugin framework's own tests: Pomona's own Explicit content plugin is registered but stays off
+pytestmark = pytest.mark.explicit_off
+
 CALLS: list[tuple[str, dict]] = []
 SHA = "0123abcd"
 
@@ -270,12 +273,16 @@ class _Bad(Plugin):
         ((Route("x", "POST", _info, file=True),), "only a GET route"),
         ((Route("x", "GET", _info, parts=("a",) * 5),), "at most 4"),
         ((Route("x", "GET", _info, parts=("(",)),), "doesn't compile"),
-        ((Route("x", "GET", _info), Route("x", "POST", _info)), "unique names"),
+        ((Route("x", "GET", _info), Route("x", "GET", _info)), "unique names"),
     ],
 )
 def test_a_route_that_doesnt_describe_itself_properly_is_refused(routes, why):
     with pytest.raises(ValueError, match=why):
         base.check_plugin(type("B", (_Bad,), {"routes": routes}))
+
+
+def test_a_get_and_a_post_may_share_a_name():
+    base.check_plugin(type("B", (_Bad,), {"routes": (Route("x", "GET", _info), Route("x", "POST", _info))}))
 
 
 def test_data_folders_are_pomonas_own_plugins_and_never_another_folder(routed):

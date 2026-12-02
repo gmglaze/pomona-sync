@@ -40,6 +40,9 @@ log = logging.getLogger(__name__)  # nothing configures logging here: warnings a
 
 
 def _mgr() -> jobs.Manager:
+    from . import plugins
+
+    plugins.first_start()  # an install that used Explicit content before keeps it on, as the app would decide
     return jobs.Manager(art=None, fake_device=bool(os.environ.get("POMONA_FAKE")))
 
 
@@ -503,7 +506,6 @@ def _selfcheck(out: str | None = None) -> int:
         "pomona.library",
         "pomona.syncplan",
         "pomona.updater",
-        "pomona.workersetup",
         *(
             f"pomona.core.{m}"
             for m in (
@@ -517,7 +519,6 @@ def _selfcheck(out: str | None = None) -> int:
                 "albumcheck",
                 "catalog",
                 "cover",
-                "lyricscheck",
                 "mp3info",
             )
         ),
@@ -542,10 +543,9 @@ def _selfcheck(out: str | None = None) -> int:
             log.debug("selfcheck: %s did not import", n, exc_info=True)
     from . import plugins
     from .updater import current_version
-    from .workersetup import layout
 
     plugins.register_builtin()
-    missing = layout.shipped_problems() + plugins.selfcheck()  # each of Pomona's own plugins, on or not
+    missing = plugins.selfcheck()  # each of Pomona's own plugins, on or not (their modules and shipped files)
     text = f"Pomona {current_version()} selfcheck: {len(names) - len(bad)}/{len(names)} modules ok" + "".join(
         [f"\nFAIL {b}" for b in bad] + [f"\nFAIL missing from the build: {m}" for m in missing]
     )

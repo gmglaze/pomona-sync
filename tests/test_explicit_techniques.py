@@ -425,7 +425,7 @@ def test_a_worker_too_old_for_a_technique_is_told_how_to_update():
 
 
 def test_the_listening_queue_names_every_technique():
-    js = (ROOT / "pomona" / "ui" / "explicit.js").read_text(encoding="utf-8")
+    js = (ROOT / "pomona" / "plugins" / "explicit_content" / "ui" / "explicit.js").read_text(encoding="utf-8")
     names = re.search(r"const XP_TECH = \{(.*?)\};", js, re.S)
     titles = re.search(r"const XP_TECH_TITLE = \{(.*?)\};", js, re.S)
     assert names and titles

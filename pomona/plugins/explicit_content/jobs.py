@@ -1,18 +1,18 @@
-"""explicit_scan and explicit_clean: the explicit-content pipeline (pomona/explicit) as local jobs, one at a time on
-their own thread beside the previews (an audio scan can take minutes a song).
+"""Explicit content's scan, clean and mark jobs (explicit.scan, explicit.clean, explicit.mark; once explicit_scan,
+explicit_clean and explicit_mark): the explicit-content pipeline (pomona/explicit) on the plugin's audio lane, one at
+a time beside the previews (an audio scan can take minutes a song).
 
-explicit_scan params {"folder", "files"?, "rescan"?}: S1 to S7 for each MP3 of the folder (or the files named in it),
-writing each track's record. Without the audio worker each track stops after S2 ("audio scan not set up"). A track
-already scanned is left as it is unless rescan is set (decisions carry over to the same words).
+scan params {"folder", "files"?, "rescan"?}: S1 to S7 for each MP3 of the folder (or the files named in it), writing
+each track's record. Without the audio worker each track stops after S2 ("audio scan not set up"). A track already
+scanned is left as it is unless rescan is set (decisions carry over to the same words).
 
-explicit_clean params {"tracks"?: [sha, ...]}: S8 and S9 for the tracks named, or every approved one: the clean copy
-rendered, checked, tagged (" CLEAN", ITUNESADVISORY 2) and installed beside the original, which is marked EXPLICIT and
-moves into _to_delete with its tags backed up in this job's tag backup folder (so `pomona restore-tags <uid>` puts it
-back).
+clean params {"tracks"?: [sha, ...]}: S8 and S9 for the tracks named, or every approved one: the clean copy rendered,
+checked, tagged (" CLEAN", ITUNESADVISORY 2) and installed beside the original, which is marked EXPLICIT and moves
+into _to_delete with its tags backed up in this job's tag backup folder (so `pomona restore-tags <uid>` puts it back).
 
-explicit_mark params {"tracks": [sha, ...]}: each track kept explicit (Keep explicit in the listening queue, which
-queues this job) marked EXPLICIT where it is: title, file name and ITUNESADVISORY 1, its old tags backed up in this
-job's tag backup folder. No worker needed.
+mark params {"tracks": [sha, ...]}: each track kept explicit (Keep explicit in the listening queue, which queues this
+job) marked EXPLICIT where it is: title, file name and ITUNESADVISORY 1, its old tags backed up in this job's tag
+backup folder. No worker needed.
 
 All three can be cancelled while they run: the worker is stopped and the job ends after the track it was on. Clean
 and mark wait while a send of the track's folder runs, since its write-back rewrites the same files."""
@@ -21,23 +21,23 @@ import logging
 import os
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from ... import jobs
 from ...core.atcsync import SyncError
 from ...explicit import install, pipeline, service
 from ...explicit.record import TrackRecord, needs_decision, waiting
 from ...explicit.worker import WorkerCancelled, WorkerError
-from ..model import Job
+from ...jobs.model import Job
 
 if TYPE_CHECKING:
-    from ..manager import Manager
+    from ...jobs.manager import Manager
 
 log = logging.getLogger(__name__)
 HOLD_POLL = 2.0  # seconds between looks at a send of the same folder
 
 
-def _files(params: dict) -> list[Path]:
+def _files(params: dict[str, Any]) -> list[Path]:
     folder = Path(params["folder"])
     if not folder.is_dir():
         raise SyncError(f"not a folder: {folder}")
@@ -90,7 +90,7 @@ def _hold_for_sends(manager: Manager | None, job: Job, folder: Path) -> None:
         time.sleep(HOLD_POLL)
 
 
-def _folder_of(params: dict) -> str:
+def _folder_of(params: dict[str, Any]) -> str:
     """The album folder a send (its folder) or a replace (its file's folder) writes to."""
     if params.get("folder"):
         return str(params["folder"])
