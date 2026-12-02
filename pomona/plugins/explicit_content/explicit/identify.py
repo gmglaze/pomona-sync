@@ -14,7 +14,7 @@ import re
 from pathlib import Path
 from typing import TypedDict
 
-from ..core import catalog, mp3info, tagclean
+from ....core import catalog, mp3info, tagclean
 from .record import Song
 
 KINDS = ("remix", "flip", "edit", "bootleg", "mix", "rework", "vip")

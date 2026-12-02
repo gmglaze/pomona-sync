@@ -34,14 +34,17 @@ def test_a_new_importer_of_explicit_content_is_refused(check, tmp_path):
         tmp_path,
         {
             "pomona/__init__.py": "",
-            "pomona/library.py": "from .explicit import service\n",
-            "pomona/server.py": "from .explicit import service\n",
-            "pomona/explicit/__init__.py": "from . import service\n",
-            "pomona/explicit/service.py": "from .. import config\n",
+            "pomona/library.py": "from .plugins.explicit_content.explicit import service\n",
+            "pomona/server.py": "from .plugins.explicit_content.explicit import service\n",
+            "pomona/plugins/explicit_content/explicit/__init__.py": "from . import service\n",
+            "pomona/plugins/explicit_content/explicit/service.py": "from .. import config\n",
         },
     )
     got = check.fence_problems(base, allowed=("pomona.server",))
-    assert got == ["pomona.library imports pomona.explicit: explicit content is reached only through its plugin"]
+    assert got == [
+        "pomona.library imports pomona.plugins.explicit_content.explicit: "
+        "explicit content is reached only through its plugin"
+    ]
 
 
 def test_an_import_inside_a_function_counts_too(check, tmp_path):
@@ -50,11 +53,13 @@ def test_an_import_inside_a_function_counts_too(check, tmp_path):
         {
             "pomona/__init__.py": "",
             "pomona/jobs/__init__.py": "",
-            "pomona/jobs/album.py": "def f():\n    from ..workersetup import ffmpeg\n    return ffmpeg\n",
+            "pomona/jobs/album.py": (
+                "def f():\n    from ..plugins.explicit_content.workersetup import ffmpeg\n    return ffmpeg\n"
+            ),
         },
     )
     got = check.fence_problems(base, allowed=())
-    assert got and got[0].startswith("pomona.jobs.album imports pomona.workersetup")
+    assert got and got[0].startswith("pomona.jobs.album imports pomona.plugins.explicit_content.workersetup")
 
 
 def test_core_importing_an_app_layer_is_refused(check, tmp_path):
@@ -72,6 +77,8 @@ def test_core_importing_an_app_layer_is_refused(check, tmp_path):
 
 
 def test_main_fails_on_a_fence(check, tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(check, "fence_problems", lambda root: ["pomona.x imports pomona.explicit: no"])
+    monkeypatch.setattr(
+        check, "fence_problems", lambda root: ["pomona.x imports pomona.plugins.explicit_content.explicit: no"]
+    )
     assert check.main() == 1
-    assert "FAIL pomona.x imports pomona.explicit: no" in capsys.readouterr().out
+    assert "FAIL pomona.x imports pomona.plugins.explicit_content.explicit: no" in capsys.readouterr().out

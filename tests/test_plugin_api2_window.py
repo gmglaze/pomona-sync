@@ -102,7 +102,7 @@ def test_well_named_window_files_and_shipped_files_pass():
                 "description": "A test plugin.",
                 "ui_scripts": ("w.js", "ui/w-2.js", "ui/a/b.min.js"),
                 "ui_styles": ("w.css",),
-                "shipped": (("tools/explicit_worker.py", "pomona/workersetup"),),
+                "shipped": (("tools/explicit_worker.py", "pomona/plugins/explicit_content/workersetup"),),
             },
         )
     )

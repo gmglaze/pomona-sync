@@ -13,7 +13,7 @@ from conftest import jpeg, make_track
 from helpers_explicit import POL, SALT, WORDS, full_pass, install_fake_worker, sing, window_reads
 from pomona import config, jobs
 from pomona.core import tagclean, tagwriteback
-from pomona.explicit import install, pipeline, policy, record, service, worker
+from pomona.plugins.explicit_content.explicit import install, pipeline, policy, record, service, worker
 
 LINES = ["alba brio cello dune", "ember fable gleam harbor", "isle jade f*** lumen", "mosaic nimbus opal prism"]
 DUR = 31.346
@@ -302,7 +302,8 @@ def _roots(tmp_path):
 def test_the_scan_job_without_the_worker_reports_s2_for_every_song(tmp_path, monkeypatch, album):
     _roots(tmp_path)
     monkeypatch.setattr(
-        "pomona.core.lyricscheck.lines", lambda *a, **k: {"found": False, "instrumental": False, "lines": []}
+        "pomona.plugins.explicit_content.lyricscheck.lines",
+        lambda *a, **k: {"found": False, "instrumental": False, "lines": []},
     )
     original(album.parent, "04. Nova Bright - Second Song.mp3", "Second Song")
     j = jobs.Manager().run_now(jobs.Job("explicit_scan", "Scan", {"folder": str(album.parent)}, device=False))
@@ -316,7 +317,8 @@ def test_the_scan_job_with_the_worker_leaves_words_to_listen_to(tmp_path, monkey
     fake(tmp_path, monkeypatch)
     monkeypatch.setattr(service.pipeline.secrets, "token_hex", lambda n: SALT)
     monkeypatch.setattr(
-        "pomona.core.lyricscheck.lines", lambda *a, **k: {"found": True, "instrumental": False, "lines": LINES}
+        "pomona.plugins.explicit_content.lyricscheck.lines",
+        lambda *a, **k: {"found": True, "instrumental": False, "lines": LINES},
     )
     j = jobs.Manager().run_now(
         jobs.Job("explicit_scan", "Scan", {"folder": str(album.parent), "files": [album.name]}, device=False)
@@ -384,7 +386,8 @@ def test_a_render_that_fails_its_checks_installs_nothing(tmp_path, monkeypatch, 
 def test_a_running_explicit_job_can_be_cancelled(tmp_path, monkeypatch, album):
     install_fake_worker(tmp_path, monkeypatch, mode="slow")
     monkeypatch.setattr(
-        "pomona.core.lyricscheck.lines", lambda *a, **k: {"found": False, "instrumental": False, "lines": []}
+        "pomona.plugins.explicit_content.lyricscheck.lines",
+        lambda *a, **k: {"found": False, "instrumental": False, "lines": []},
     )
     m = jobs.Manager()
     j = m.submit(jobs.Job("explicit_scan", "Scan", {"folder": str(album.parent)}, device=False))

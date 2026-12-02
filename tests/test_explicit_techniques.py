@@ -12,7 +12,7 @@ import pytest
 
 from helpers_explicit import POL, full_pass, word
 from pomona import config, jobs
-from pomona.explicit import pipeline, policy, reconcile, record, service, worker
+from pomona.plugins.explicit_content.explicit import pipeline, policy, reconcile, record, service, worker
 from test_explicit_pipeline import ctx_for, fake, original, requests
 
 ALL = list(POL.technique_order)

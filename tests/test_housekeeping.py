@@ -7,7 +7,8 @@ import threading
 import time
 
 from pomona import config, housekeeping
-from pomona.core import catalog, lyricscheck
+from pomona.core import catalog
+from pomona.plugins.explicit_content import lyricscheck
 
 DAY = 86400
 

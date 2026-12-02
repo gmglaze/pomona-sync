@@ -25,8 +25,9 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..core import lyricscheck, tagwriteback
-from ..core.models import JSONObject
+from ....core import tagwriteback
+from ....core.models import JSONObject
+from .. import lyricscheck
 from . import align, identify, install, reconcile, reference, worker
 from .policy import TECHNIQUES, Policy
 from .protocol import Edit, LocateItem, Op, ProbeItem, Read

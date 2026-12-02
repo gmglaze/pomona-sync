@@ -1,7 +1,7 @@
-"""Stand-ins for Set up audio scan's seams (pomona/workersetup/seams.py), so its tests run no installer, reach no
-network and download nothing: FakeRun answers for the programs setup runs (a Python's probe, venv, pip, the Python
-install manager) and does to disk what they would; FakeNet serves made-up files by URL, with ranges, cut-offs and
-errors on request; tiny_pins() makes a models table of small made-up files."""
+"""Stand-ins for Set up audio scan's seams (pomona/plugins/explicit_content/workersetup/seams.py), so its tests run no
+installer, reach no network and download nothing: FakeRun answers for the programs setup runs (a Python's probe, venv,
+pip, the Python install manager) and does to disk what they would; FakeNet serves made-up files by URL, with ranges,
+cut-offs and errors on request; tiny_pins() makes a models table of small made-up files."""
 
 import hashlib
 import io
@@ -10,7 +10,7 @@ import urllib.error
 from email.message import Message
 from pathlib import Path
 
-from pomona.workersetup import layout, models, seams
+from pomona.plugins.explicit_content.workersetup import layout, models, seams
 
 PY314 = {"version": [3, 14, 10], "bits": 64, "machine": "AMD64", "free_threaded": False}
 READY = {

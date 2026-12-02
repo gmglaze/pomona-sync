@@ -8,7 +8,8 @@ import threading
 
 import pytest
 
-from pomona.core import catalog, lyricscheck, pacing
+from pomona.core import catalog, pacing
+from pomona.plugins.explicit_content import lyricscheck
 
 
 class MeetingClock:

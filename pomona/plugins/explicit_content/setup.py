@@ -1,5 +1,5 @@
 """Explicit content's setup and remove_worker jobs (explicit.setup, explicit.remove_worker; once explicit_setup and
-explicit_remove_worker): Set up audio scan and Remove (pomona/workersetup), on the plugin's audio lane like the scans
+explicit_remove_worker): Set up audio scan and Remove (workersetup/), on the plugin's audio lane like the scans
 (so a scan never runs against a worker half made or half removed), cancellable while they run.
 
 setup params {"python": a Python 3.14 to start from, or "", "replace": switch Settings from the user's own worker to
@@ -12,9 +12,9 @@ cleared; PASS when it is gone."""
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from ... import workersetup
 from ...core.atcsync import SyncError
 from ...jobs.model import Job
+from . import workersetup
 
 if TYPE_CHECKING:
     from ...jobs.manager import Manager

@@ -10,7 +10,7 @@ folder Pomona made (remove.check)."""
 
 from collections.abc import Mapping
 
-from ..core.models import JSONObject
+from ....core.models import JSONObject
 from ..explicit import worker
 from . import layout, remove, settings
 

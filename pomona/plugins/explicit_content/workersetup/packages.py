@@ -10,7 +10,7 @@ runs again skips this step until an update of Pomona ships a different lock."""
 import json
 from pathlib import Path
 
-from ..core import fsutil
+from ....core import fsutil
 from . import layout, lockfile
 from .context import Ctx
 from .errors import SetupError

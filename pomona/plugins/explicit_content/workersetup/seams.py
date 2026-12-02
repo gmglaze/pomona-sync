@@ -19,7 +19,7 @@ from types import TracebackType
 from typing import IO, Protocol, Self, cast
 from urllib.parse import urlsplit
 
-from ..core.models import JSONObject
+from ....core.models import JSONObject
 from ..explicit import worker
 from .errors import Cancelled, SetupError
 

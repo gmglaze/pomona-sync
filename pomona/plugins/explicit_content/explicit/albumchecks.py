@@ -12,9 +12,9 @@ The lyrics counts per track are kept in the report (extra "lyrics"). No lyric te
 
 import re
 
-from ..core import lyricscheck
-from ..core.albumcheck import first_artist, matched_album, nn
-from ..core.models import AlbumData, AlbumFindings, LocalTrack, LyricsResult
+from ....core.albumcheck import first_artist, matched_album, nn
+from ....core.models import AlbumData, AlbumFindings, LocalTrack, LyricsResult
+from .. import lyricscheck
 
 
 def check(album: AlbumData) -> AlbumFindings:

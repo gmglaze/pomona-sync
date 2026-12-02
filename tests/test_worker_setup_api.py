@@ -13,9 +13,10 @@ import pytest
 
 from conftest import ROOT
 from helpers_workersetup import ffmpeg_folder
-from pomona import cli, config, inbox, server, workersetup
-from pomona.explicit import service
-from pomona.workersetup import Seams, layout, request, status
+from pomona import cli, config, inbox, server
+from pomona.plugins.explicit_content import workersetup
+from pomona.plugins.explicit_content.explicit import service
+from pomona.plugins.explicit_content.workersetup import Seams, layout, request, status
 
 UI = Path(server.UI)
 OWN_UI = ROOT / "pomona" / "plugins" / "explicit_content" / "ui"  # the plugin's window files
@@ -191,18 +192,24 @@ def test_the_build_ships_the_workers_lock_and_script_beside_workersetup(monkeypa
     a = b.args()
     data = [a[i + 1] for i, x in enumerate(a) if x == "--add-data"]
     sep = ";" if b.sys.platform == "win32" else ":"
-    assert f"pomona/workersetup/worker-lock.txt{sep}pomona/workersetup" in data
-    assert f"tools/explicit_worker.py{sep}pomona/workersetup" in data
+    assert (
+        f"pomona/plugins/explicit_content/workersetup/worker-lock.txt{sep}pomona/plugins/explicit_content/workersetup"
+        in data
+    )
+    assert f"tools/explicit_worker.py{sep}pomona/plugins/explicit_content/workersetup" in data
     assert f"pomona/default_rules.json{sep}pomona" in data and f"pomona/ui{sep}pomona/ui" in data
     for src in (d.split(sep)[0] for d in data):
         assert (ROOT / src).exists(), src
-    # the frozen app finds them where the build puts them: beside pomona/workersetup's modules
+    # the frozen app finds them where the build puts them: beside pomona/plugins/explicit_content/workersetup's modules
     assert layout.LOCK.parent == layout.SCRIPTS[0].parent == Path(workersetup.__file__).parent
 
 
 def test_the_package_data_ships_the_lock_for_a_source_install():
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert '"workersetup/worker-lock.txt"' in text and '"pomona.workersetup", "pomona.workersetup.*"' in text
+    assert (
+        '"plugins/explicit_content/workersetup/worker-lock.txt"' in text
+        and '"pomona.plugins", "pomona.plugins.*"' in text
+    )
 
 
 def test_the_selfcheck_fails_a_build_without_the_workers_files(monkeypatch, tmp_path, capsys):
@@ -274,7 +281,7 @@ def test_the_window_follows_a_setup_job_and_says_how_it_ended():
 
 
 def test_the_not_set_up_note_points_at_the_button():
-    from pomona.explicit import worker
+    from pomona.plugins.explicit_content.explicit import worker
 
     assert "press Set up audio scan in Settings" in worker.NOT_SET_UP
 
@@ -319,7 +326,7 @@ def test_the_models_terms_line_links_their_pages_in_the_browser():
 
 
 def test_the_view_lists_the_models_with_their_pages():
-    from pomona.workersetup import models
+    from pomona.plugins.explicit_content.workersetup import models
 
     v = status.view({}, Seams(which=lambda n: None, environ={}))
     assert [m["repo"] for m in v["models"]] == [m.repo for m in models.PINS]

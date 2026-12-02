@@ -20,8 +20,8 @@ import time
 from pathlib import Path
 from typing import TypedDict
 
-from ..core import tagclean, tagwriteback
-from ..core.albumpolicy import AlbumPolicy
+from ....core import tagclean, tagwriteback
+from ....core.albumpolicy import AlbumPolicy
 from . import install
 from .record import Store, TrackRecord
 
@@ -33,7 +33,7 @@ class Marked(TypedDict):
 
 def _policy(src: Path, data: bytes) -> AlbumPolicy:
     """The album policy of the song's album: its folder and its album artist (pomona/plugins)."""
-    from .. import plugins
+    from .... import plugins
 
     t = install._tags(data)
     return plugins.album_policy(src.parent, tagclean._txt(t, "TPE2") or tagclean._txt(t, "TPE1"))

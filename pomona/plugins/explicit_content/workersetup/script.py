@@ -7,7 +7,7 @@ import logging
 from collections.abc import Mapping
 from pathlib import Path
 
-from ..core import fsutil
+from ....core import fsutil
 from . import layout
 from .context import Ctx
 from .errors import SetupError

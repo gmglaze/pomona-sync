@@ -1,6 +1,6 @@
-"""Set up audio scan: the explicit-content audio worker (tools/explicit_worker.py, pomona/explicit/worker.py) set up
+"""Set up audio scan: the explicit-content audio worker (tools/explicit_worker.py, ../explicit/worker.py) set up
 for the user by one button in Settings, in a folder Pomona owns: %LOCALAPPDATA%\\Pomona\\worker. It runs as the
-Explicit content plugin's explicit.setup job (plugins/explicit_content/setup.py), on the plugin's audio lane, that
+Explicit content plugin's explicit.setup job (../setup.py), on the plugin's audio lane, that
 Activity shows step by step and that can be cancelled; every step is skipped when it is already done, so it is safe
 to run again.
 
@@ -27,8 +27,8 @@ the lock's hashes."""
 
 from collections.abc import Callable
 
-from .. import config
-from ..core.models import JSONObject
+from .... import config
+from ....core.models import JSONObject
 from . import layout
 from .context import Ctx
 from .errors import Cancelled, SetupError

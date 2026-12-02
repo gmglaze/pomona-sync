@@ -14,7 +14,7 @@ import os
 from collections.abc import Mapping
 from typing import Literal
 
-from .. import config
+from .... import config
 from ..explicit import worker
 from .ffmpeg import Found as FfmpegFound
 from .layout import Layout

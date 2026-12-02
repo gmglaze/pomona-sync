@@ -172,7 +172,7 @@ def test_blockers_about_the_folders_other_jobs_and_decisions(tmp_path):
 
 # ---- the explicit-content records follow the songs ------------------------------------------------------------------
 def _record(sha, file, decided):
-    from pomona.explicit import service
+    from pomona.plugins.explicit_content.explicit import service
 
     rec = {
         "version": 1,
@@ -200,7 +200,7 @@ def test_songs_waiting_for_an_explicit_decision_keep_the_album_in_new(library, s
 
 
 def test_the_explicit_records_of_a_filed_album_point_at_its_new_place(library, sim_ipod):
-    from pomona.explicit import service
+    from pomona.plugins.explicit_content.explicit import service
 
     src = album_folder(library / "new" / "Album One", ["First Song"])
     song = next(src.glob("*.mp3"))

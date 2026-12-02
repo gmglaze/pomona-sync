@@ -1,8 +1,8 @@
 """Explicit content, one of Pomona's own plugins (id "explicit"): everything that decides whether a song is explicit
 and acts on it, reached by the base app only through the plugin API (docs/explicit-plugin-design.html).
 
-  jobs.py      scan, clean and mark (the explicit-content pipeline, pomona/explicit)
-  setup.py     setup and remove_worker (Set up audio scan, pomona/workersetup)
+  jobs.py      scan, clean and mark (the explicit-content pipeline, explicit/)
+  setup.py     setup and remove_worker (Set up audio scan, workersetup/)
   routes.py    its routes at /api/plugin/explicit/... (the listening queue, decisions, flagged songs, the worker)
   cleanup.py   its Cleanup tool
   ui/          its window scripts and styles: the Cleanup tool, the Settings group, the flagged songs in the review
@@ -42,7 +42,7 @@ def _check(name: str) -> Callable[[object], object]:
     """A setting's validator from explicit/worker.py (check_python and the others), imported when it is used."""
 
     def check(v: object) -> object:
-        from ...explicit import worker
+        from .explicit import worker
 
         fn: Callable[[object], object] = getattr(worker, name)
         return fn(v)
@@ -105,7 +105,7 @@ def _tracks(params: Params) -> int:
 
 def _clean_paths(params: Params) -> list[object]:
     """Every original a clean job changes, and the _to_delete folder each one moves to."""
-    from ...explicit import service
+    from .explicit import service
 
     return list(service.clean_paths(params))
 
@@ -120,7 +120,7 @@ def _signs() -> str:
     album (a send's report, or a tag backup, which is never deleted), the audio scan is switched on, a worker Pomona
     set up is there, or the pipeline has records."""
     from ... import config
-    from ...workersetup import layout
+    from .workersetup import layout
 
     reports = config.REPORTS
     if config.settings().get("explicit_scan") is True:
@@ -239,26 +239,27 @@ class ExplicitContent(Plugin):
     ui_scripts = ("ui/explicit.js", "ui/flagged.js")
     ui_styles = ("ui/explicit.css",)
     shipped = (
-        ("pomona/workersetup/worker-lock.txt", "pomona/workersetup"),
-        ("tools/explicit_worker.py", "pomona/workersetup"),  # beside the setup code in the app, which copies it
+        ("pomona/plugins/explicit_content/workersetup/worker-lock.txt", "pomona/plugins/explicit_content/workersetup"),
+        # beside the setup code in the app, which copies it
+        ("tools/explicit_worker.py", "pomona/plugins/explicit_content/workersetup"),
     )
 
     def album_checks(self, album: AlbumData, settings: Mapping[str, object]) -> AlbumFindings | None:
         """Apple's flags it doesn't mark and the lyrics screen (explicit/albumchecks.py)."""
-        from ...explicit import albumchecks
+        from .explicit import albumchecks
 
         return albumchecks.check(album)
 
     def holds_folder(self, folder: Path, flagged: tuple[str, ...], settings: Mapping[str, object]) -> str:
         """A song waiting for a decision, or a flagged one not settled while the audio scan is set up
         (explicit/gate.py)."""
-        from ...explicit import gate
+        from .explicit import gate
 
         return gate.holds(folder, flagged)
 
     def folder_moved(self, old: Path, new: Path, settings: Mapping[str, object]) -> None:
         """Its records repointed to the folder's new place."""
-        from ...explicit import gate
+        from .explicit import gate
 
         gate.moved(old, new)
 
@@ -274,11 +275,15 @@ class ExplicitContent(Plugin):
         import importlib
 
         out = []
-        for m in ("pomona.workersetup", "pomona.core.lyricscheck", "pomona.explicit.service"):
+        for m in (
+            "pomona.plugins.explicit_content.workersetup",
+            "pomona.plugins.explicit_content.lyricscheck",
+            "pomona.plugins.explicit_content.explicit.service",
+        ):
             try:
                 importlib.import_module(m)
             except Exception as e:  # noqa: BLE001 - every import that fails is listed, whatever it raises
                 out.append(f"{m} ({type(e).__name__}: {e})")
-        from ...workersetup import layout
+        from .workersetup import layout
 
         return out + layout.shipped_problems()

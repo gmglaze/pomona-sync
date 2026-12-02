@@ -10,7 +10,7 @@ import pytest
 
 from conftest import make_track
 from pomona import config, inbox
-from pomona.explicit import record, service
+from pomona.plugins.explicit_content.explicit import record, service
 
 SHA = "cd" * 32
 OWN = "/api/plugin/explicit"  # the plugin's routes

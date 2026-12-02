@@ -7,7 +7,7 @@ the folder itself, if nothing else appeared in it. A removal cut short leaves th
 Pomona's and Remove (or Set up again) can finish it. Once the folder is gone, the worker settings that pointed
 inside it are cleared and the audio scan is switched off (settings.clear); the ffmpeg folder is left alone."""
 
-from .. import config
+from .... import config
 from . import layout, settings
 from .context import Ctx
 from .errors import Cancelled, SetupError

@@ -8,7 +8,7 @@ import pytest
 from pomona import config
 from pomona.core import albumcheck
 from pomona.core.albumpolicy import GENERAL
-from pomona.explicit import albumchecks
+from pomona.plugins.explicit_content.explicit import albumchecks
 
 RULES = config.default_rules()
 

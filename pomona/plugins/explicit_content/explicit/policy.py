@@ -45,7 +45,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Literal, TypedDict, cast
 
-from ..core.models import JSONObject
+from ....core.models import JSONObject
 from .protocol import Tech
 
 Cls = Literal["strong", "mild_clean", "mild_keep"]

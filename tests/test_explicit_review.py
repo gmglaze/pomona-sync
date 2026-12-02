@@ -17,9 +17,9 @@ from conftest import jpeg, make_track
 from helpers_explicit import POL, install_fake_worker
 from pomona import config, filing, imports, jobs
 from pomona.core import tagclean, tagwriteback
-from pomona.explicit import gate, install, mark, pipeline, record, service, worker
 from pomona.jobs import concerns
 from pomona.plugins.explicit_content import jobs as explicit_kind
+from pomona.plugins.explicit_content.explicit import gate, install, mark, pipeline, record, service, worker
 from sim import album_folder
 
 NOT_FOUND = {"found": False, "instrumental": False, "strong": 0, "mild": 0, "labels": [], "match": None}
@@ -641,7 +641,7 @@ def test_a_gate_that_raises_holds_the_folder(tmp_path, monkeypatch):
 def incoming(tmp_path, monkeypatch):
     """Filing on (new and done in the music folder), the lyrics screen on and answering from a stub (strong words in
     "Loud Song"), the catalogue off: an album of two songs with audio of their own, the second one flagged."""
-    from pomona.core import lyricscheck
+    from pomona.plugins.explicit_content import lyricscheck
 
     root = tmp_path / "Music"
     (root / "new").mkdir(parents=True)

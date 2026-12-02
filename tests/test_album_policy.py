@@ -12,9 +12,9 @@ from conftest import jpeg, make_track
 from pomona import config, jobs
 from pomona.core import albumcheck, albumpolicy, tagclean
 from pomona.core.albumpolicy import GENERAL, AlbumPolicy
-from pomona.explicit import albumchecks
 from pomona.jobs import album
 from pomona.plugins.example import POLICY
+from pomona.plugins.explicit_content.explicit import albumchecks
 
 ART = jpeg((600, 600))
 
@@ -149,7 +149,7 @@ def test_a_send_of_its_album_asks_for_the_policy_by_folder_and_album_artist(exam
 
 def test_keep_explicit_marks_its_songs_its_way(example, places):
     from pomona.core import tagwriteback
-    from pomona.explicit import mark, record, service
+    from pomona.plugins.explicit_content.explicit import mark, record, service
 
     music, _ = places
     f = lm_song(music / "own" / "EXAMPLE Release 1", "01 Squats.mp3", "BP137_01 Squats", "01")

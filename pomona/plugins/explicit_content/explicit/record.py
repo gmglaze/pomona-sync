@@ -23,8 +23,8 @@ import time
 from pathlib import Path
 from typing import Literal, NotRequired, TypedDict, cast
 
-from ..core import fsutil
-from ..core.models import CatalogSong, JSONObject
+from ....core import fsutil
+from ....core.models import CatalogSong, JSONObject
 
 log = logging.getLogger(__name__)
 

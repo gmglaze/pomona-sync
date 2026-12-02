@@ -1,8 +1,8 @@
-"""Set up audio scan as a whole (pomona/workersetup/job.py and the explicit.setup job): the six steps in order with the
-lines Activity shows, a second run that skips everything done, ffmpeg missing, the user's own worker settings left
-alone unless they agreed, a cancel that keeps what was done, a step that stops the job, and the job on the
-manager's explicit thread with its verdict, its report and its cancel. Fake seams throughout: nothing is installed
-or downloaded."""
+"""Set up audio scan as a whole (pomona/plugins/explicit_content/workersetup/job.py and the explicit.setup job): the six
+steps in order with the lines Activity shows, a second run that skips everything done, ffmpeg missing, the user's own
+worker settings left alone unless they agreed, a cancel that keeps what was done, a step that stops the job, and the job
+on the manager's explicit thread with its verdict, its report and its cancel. Fake seams throughout: nothing is
+installed or downloaded."""
 
 import json
 import os
@@ -12,9 +12,10 @@ import time
 import pytest
 
 from helpers_workersetup import READY, FakeNet, FakeRun, ffmpeg_folder, tiny_pins
-from pomona import config, jobs, workersetup
-from pomona.explicit import worker
-from pomona.workersetup import Ctx, Seams, SetupError, layout, lockfile, models
+from pomona import config, jobs
+from pomona.plugins.explicit_content import workersetup
+from pomona.plugins.explicit_content.explicit import worker
+from pomona.plugins.explicit_content.workersetup import Ctx, Seams, SetupError, layout, lockfile, models
 
 
 @pytest.fixture

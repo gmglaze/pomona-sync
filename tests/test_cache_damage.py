@@ -10,7 +10,8 @@ import logging
 import pytest
 
 from helpers_logic import FakeClock, FakeHTTP, fixture_json
-from pomona.core import catalog, fsutil, lyricscheck, pacing
+from pomona.core import catalog, fsutil, pacing
+from pomona.plugins.explicit_content import lyricscheck
 
 
 @pytest.fixture(autouse=True)

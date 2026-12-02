@@ -11,8 +11,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from .. import __version__
-from ..core import fsutil
+from .... import __version__
+from ....core import fsutil
 from . import download
 from .context import Ctx
 

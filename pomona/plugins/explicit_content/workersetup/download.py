@@ -10,7 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..core import fsutil
+from ....core import fsutil
 from .errors import Cancelled, SetupError
 from .layout import sha256
 from .seams import Seams

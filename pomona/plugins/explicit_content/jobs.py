@@ -1,5 +1,5 @@
 """Explicit content's scan, clean and mark jobs (explicit.scan, explicit.clean, explicit.mark; once explicit_scan,
-explicit_clean and explicit_mark): the explicit-content pipeline (pomona/explicit) on the plugin's audio lane, one at
+explicit_clean and explicit_mark): the explicit-content pipeline (explicit/) on the plugin's audio lane, one at
 a time beside the previews (an audio scan can take minutes a song).
 
 scan params {"folder", "files"?, "rescan"?}: S1 to S7 for each MP3 of the folder (or the files named in it), writing
@@ -25,10 +25,10 @@ from typing import TYPE_CHECKING, Any
 
 from ... import jobs
 from ...core.atcsync import SyncError
-from ...explicit import install, pipeline, service
-from ...explicit.record import TrackRecord, needs_decision, waiting
-from ...explicit.worker import WorkerCancelled, WorkerError
 from ...jobs.model import Job
+from .explicit import install, pipeline, service
+from .explicit.record import TrackRecord, needs_decision, waiting
+from .explicit.worker import WorkerCancelled, WorkerError
 
 if TYPE_CHECKING:
     from ...jobs.manager import Manager

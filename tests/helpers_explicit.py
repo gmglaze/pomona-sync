@@ -8,7 +8,7 @@
   al = align.align(ref.tokens, reads, POL, SALT)
 """
 
-from pomona.explicit import align, policy, reconcile, reference
+from pomona.plugins.explicit_content.explicit import align, policy, reconcile, reference
 
 SALT = "test-salt"
 POL = policy.load({})

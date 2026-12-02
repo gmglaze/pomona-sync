@@ -17,9 +17,9 @@ import urllib.request
 from pathlib import Path
 from typing import Any, cast
 
-from . import fsutil
-from .models import JSONObject, LyricLines, LyricsCounts, LyricsResult
-from .pacing import Spacing
+from ...core import fsutil
+from ...core.models import JSONObject, LyricLines, LyricsCounts, LyricsResult
+from ...core.pacing import Spacing
 
 log = logging.getLogger(__name__)  # what went wrong, never the lyrics
 
@@ -162,7 +162,7 @@ def _find(artist: str, title: str, album: str | None, duration: float | None) ->
 
 
 def lines(artist: str, title: str, album: str | None = None, duration: float | None = None) -> LyricLines:
-    """The published lyrics' lines, for the explicit pipeline (pomona.explicit.reference), which turns them at once into
+    """The published lyrics' lines, for the explicit pipeline (explicit/reference.py), which turns them at once into
     masked counts and alignment keys and lets them go. Never cached here, and never stored, shown or logged by the
     caller either. A failure is an error, as in check()."""
     out: LyricLines = {"found": False, "instrumental": False, "lines": []}

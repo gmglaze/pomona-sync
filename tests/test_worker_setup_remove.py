@@ -1,7 +1,8 @@
-"""Remove (pomona/workersetup/remove.py and the explicit.remove_worker job): the worker folder Set up audio scan made
-is deleted (only one with Pomona's mark, never anything else), its size shown first, the worker settings that point
-into it cleared and the audio scan switched off, the ffmpeg folder left alone; refused while a scan, a clean or a
-setup waits or runs; a cancel or a file in use leaves the mark so it can be finished later. Through the API too."""
+"""Remove (pomona/plugins/explicit_content/workersetup/remove.py and the explicit.remove_worker job): the worker folder
+Set up audio scan made is deleted (only one with Pomona's mark, never anything else), its size shown first, the worker
+settings that point into it cleared and the audio scan switched off, the ffmpeg folder left alone; refused while a scan,
+a clean or a setup waits or runs; a cancel or a file in use leaves the mark so it can be finished later. Through the API
+too."""
 
 import contextlib
 import json
@@ -12,7 +13,7 @@ import time
 import pytest
 
 from pomona import config, inbox, jobs, server
-from pomona.workersetup import Ctx, Seams, SetupError, layout, remove, request, settings
+from pomona.plugins.explicit_content.workersetup import Ctx, Seams, SetupError, layout, remove, request, settings
 
 
 @pytest.fixture

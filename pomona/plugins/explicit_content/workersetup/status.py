@@ -5,7 +5,7 @@ size (the ?size=1 of the Remove confirm) it also counts what the folder takes, w
 
 from collections.abc import Mapping
 
-from ..core.models import JSONObject
+from ....core.models import JSONObject
 from . import ffmpeg, layout, models, packages, pythons, script, settings
 from .seams import Seams
 

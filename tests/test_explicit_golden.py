@@ -5,7 +5,7 @@ the real tracks did. Each case checks what S4 (alignment) and S5 (the rule table
 import pytest
 
 from helpers_explicit import POL, SALT, WORDS, full_pass, lyrics, run, sing, time_of, window_reads, word
-from pomona.explicit import align, policy, reconcile, reference
+from pomona.plugins.explicit_content.explicit import align, policy, reconcile, reference
 
 DUR = 120.0
 HOOK = ["alba brio cello dune", "takka takka takka ember", "fable f*** gleam harbor", ""]

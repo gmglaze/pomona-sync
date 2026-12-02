@@ -28,9 +28,9 @@ SERIOUS = (
 # The explicit-content packages, and the modules (by their exact names) allowed to import them besides themselves:
 # only the plugins package, which registers the plugin (BUILTIN)
 FENCED = (
-    "pomona.explicit",
-    "pomona.workersetup",
-    "pomona.core.lyricscheck",
+    "pomona.plugins.explicit_content.explicit",
+    "pomona.plugins.explicit_content.workersetup",
+    "pomona.plugins.explicit_content.lyricscheck",
     "pomona.plugins.explicit_content",
 )
 ALLOWED = ("pomona.plugins",)

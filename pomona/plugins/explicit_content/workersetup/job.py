@@ -15,8 +15,8 @@ done stay done, a download keeps its .part file, and the next run carries on fro
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 
-from .. import config
-from ..core.models import JSONObject
+from .... import config
+from ....core.models import JSONObject
 from ..explicit import worker
 from . import ffmpeg, layout, models, packages, pythons, script, settings
 from .context import Ctx

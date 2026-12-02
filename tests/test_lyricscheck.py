@@ -11,7 +11,8 @@ import urllib.parse
 import pytest
 
 from helpers_logic import FakeClock, FakeHTTP, fixture_json, http_error
-from pomona.core import lyricscheck, pacing
+from pomona.core import pacing
+from pomona.plugins.explicit_content import lyricscheck
 
 
 @pytest.fixture

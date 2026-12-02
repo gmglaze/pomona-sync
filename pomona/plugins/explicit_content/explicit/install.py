@@ -26,9 +26,9 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict
 
-from ..core import fsutil, mp3info, tagclean, tagwriteback
-from ..core.albumpolicy import marker_text
-from ..core.tagwriteback import _reads_back
+from ....core import fsutil, mp3info, tagclean, tagwriteback
+from ....core.albumpolicy import marker_text
+from ....core.tagwriteback import _reads_back
 
 if TYPE_CHECKING:
     from mutagen.id3 import ID3

@@ -1,6 +1,6 @@
 """The boundary to the audio worker: S3 (ASR), S6 (stems, vocal share, onset refinement), S7 (probe excerpts) and S8
 (the final render and its checks) run in a separate Python named in Settings, with the worker script
-(tools/explicit_worker.py): the one Set up audio scan makes (pomona/workersetup), or one the user installs.
+(tools/explicit_worker.py): the one Set up audio scan makes (the plugin's workersetup), or one the user installs.
 protocol.py describes the protocol.
 
 Pomona never imports torch, faster-whisper or Demucs, and works exactly as before when no worker is set up: the scan
@@ -23,8 +23,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, TypeGuard, cast
 
-from .. import programs
-from ..core.models import JSONObject
+from .... import programs
+from ....core.models import JSONObject
 from .protocol import OPS, PROTOCOL, DonorHit, Located, Op, ProbeOut, Read, Word
 from .record import PROBE_NAME
 

@@ -26,8 +26,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from .. import config
-from ..core import fsutil
+from .... import config
+from ....core import fsutil
 from .errors import SetupError
 
 log = logging.getLogger(__name__)
@@ -35,7 +35,7 @@ log = logging.getLogger(__name__)
 PKG = Path(__file__).resolve().parent
 LOCK = PKG / "worker-lock.txt"
 # The worker script: beside this module in the frozen app (tools/build_exe.py puts it there), in tools/ from source.
-SCRIPTS = (PKG / "explicit_worker.py", PKG.parents[1] / "tools" / "explicit_worker.py")
+SCRIPTS = (PKG / "explicit_worker.py", PKG.parents[3] / "tools" / "explicit_worker.py")
 MARK = "pomona-worker.json"
 
 

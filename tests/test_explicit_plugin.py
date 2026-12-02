@@ -15,10 +15,10 @@ from helpers_explicit import install_fake_worker
 from pomona import cleanup, config, filing, inbox, jobs, plugins, server
 from pomona.cleanup import Context
 from pomona.core import albumcheck, tagclean
-from pomona.explicit import gate, record, service
 from pomona.jobs import album as album_job
 from pomona.plugins import registry
-from pomona.workersetup import layout
+from pomona.plugins.explicit_content.explicit import gate, record, service
+from pomona.plugins.explicit_content.workersetup import layout
 from test_albumcheck import album, apple_album, run, stubs  # noqa: F401 - stubs is a fixture
 
 # Most of these start as a new install does: nothing stored, so the plugin is off
@@ -266,7 +266,7 @@ def test_the_ipods_explicit_flags_are_set_without_it(sim_ipod):
 def incoming(tmp_path, monkeypatch):
     """Filing on, the lyrics screen on in the rules (it would flag "Loud Song"), the catalogue off; the audio scan
     switched on and a worker set up: everything that would hold the album while the plugin is on."""
-    from pomona.core import lyricscheck
+    from pomona.plugins.explicit_content import lyricscheck
     from sim import album_folder
     from test_explicit_review import NOT_FOUND, STRONG, roots
 

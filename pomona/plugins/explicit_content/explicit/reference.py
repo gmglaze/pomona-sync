@@ -17,8 +17,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TypedDict
 
-from ..core import lyricscheck
-from ..core.models import LyricLines
+from ....core.models import LyricLines
+from .. import lyricscheck
 from .policy import Cls, Policy, mask, norm, token_key
 from .record import LyricEntry, Lyrics, Song
 

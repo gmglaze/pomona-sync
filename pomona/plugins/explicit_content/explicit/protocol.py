@@ -42,7 +42,7 @@ original around the donor, its excerpt given as ctx).
 A worker script older than these techniques answers a probes request for one with "unknown render", but would render
 one as a repeat at no distance (the word left in place): so a render's verify lists the techniques it made
 ("techniques"), and worker.rendered refuses a render that used one the worker did not list. Pomona's own copy of the
-script is refreshed before each run (pomona/workersetup/script.py)."""
+script is refreshed before each run (the plugin's workersetup/script.py)."""
 
 from typing import Literal, NotRequired, TypedDict
 

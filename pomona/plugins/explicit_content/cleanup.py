@@ -1,4 +1,4 @@
-"""Explicit content's Cleanup tool (Plugin.cleanup_tools): the explicit-content pipeline (pomona/explicit) described to
+"""Explicit content's Cleanup tool (Plugin.cleanup_tools): the explicit-content pipeline (explicit/) described to
 the Cleanup view while the plugin is on. The pipeline keeps its own modules, job kinds and routes; this only reports
 their state. The iPod's explicit flags are the base app's own tool (pomona/cleanup/flags.py)."""
 
@@ -9,8 +9,8 @@ from ...cleanup.registry import CleanupTool, Context, ToolState
 def state(ctx: Context) -> ToolState:
     """The audio scan's switch and set-up (as the listening queue reports them); the badge is the words waiting for a
     listen."""
-    from ...explicit import service
-    from ...explicit.record import waiting
+    from .explicit import service
+    from .explicit.record import waiting
 
     w, why = service.worker_setup()
     return {

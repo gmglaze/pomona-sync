@@ -55,7 +55,7 @@ def _jobs(host: Host) -> list[Any]:
 
 # ---- the listening queue and its decisions ----------------------------------------------------------------------
 def queue(host: Host, body: dict[str, Any]) -> JSONObject:
-    from ...explicit import service
+    from .explicit import service
 
     return service.queue()
 
@@ -63,7 +63,7 @@ def queue(host: Host, body: dict[str, Any]) -> JSONObject:
 def probe(host: Host, body: dict[str, Any]) -> Path | None:
     """A probe excerpt by the track's SHA-256 and its plain file name (the route's segments already matched them);
     None (404) for no such file."""
-    from ...explicit import service
+    from .explicit import service
 
     sha, name = body["parts"]
     return service.store().probe_file(sha, name)
@@ -73,8 +73,8 @@ def decide_paths(body: Params) -> list[object]:
     """Keep explicit writes to the song's file: that path, checked as every path the API writes is."""
     if body.get("action") != "keep_explicit":
         return []
-    from ...explicit import service
-    from ...explicit.record import check_sha
+    from .explicit import service
+    from .explicit.record import check_sha
 
     rec = service.store().load(check_sha(body.get("sha")))
     return [rec["file"]] if rec is not None else []
@@ -82,7 +82,7 @@ def decide_paths(body: Params) -> list[object]:
 
 def decide(host: Host, body: dict[str, Any]) -> JSONObject:
     """A listener's decision (service.decide). Keep explicit also queues the job that marks the song EXPLICIT."""
-    from ...explicit import service
+    from .explicit import service
 
     view = service.decide(body)
     kept = view.get("kept")
@@ -95,7 +95,7 @@ def songs(host: Host, body: dict[str, Any]) -> JSONObject:
     """Where each of these songs stands in the pipeline (the songs an import's checks flagged), and whether the audio
     scan is set up. Its paths are checked first, as for a scan."""
     from ... import jobs
-    from ...explicit import service
+    from .explicit import service
 
     files = body.get("files")
     if not isinstance(files, list) or not files or len(files) > MAX_SONGS:
@@ -105,19 +105,20 @@ def songs(host: Host, body: dict[str, Any]) -> JSONObject:
 
 
 def ping(host: Host, body: dict[str, Any]) -> JSONObject:
-    from ...explicit import service
+    from .explicit import service
 
     return service.ping()
 
 
-# ---- Set up audio scan and Remove (pomona/workersetup) ----------------------------------------------------------
+# ---- Set up audio scan and Remove (workersetup/) ---------------------------------------------------------------------
 def _worker_jobs(host: Host) -> list[Any]:
     return [j for j in _jobs(host) if j.kind in SETUP_JOBS]
 
 
 def setup_view(host: Host, body: dict[str, Any]) -> JSONObject:
     """What the Settings section shows, and the last setup or removal (Activity has its log)."""
-    from ... import config, workersetup
+    from ... import config
+    from . import workersetup
 
     made = _worker_jobs(host)
     view = workersetup.view(config.settings(), size=bool(body.get("size")))
@@ -135,7 +136,8 @@ def _busy(host: Host) -> str | None:
 def set_up(host: Host, body: dict[str, Any]) -> JSONObject:
     """Queue the setup job (refused while a setup or removal is waiting or running, and when Settings name the user's
     own worker and the request doesn't say to replace them)."""
-    from ... import config, workersetup
+    from ... import config
+    from . import workersetup
 
     params = workersetup.params(body, config.settings())
     with _setup_lock:
@@ -147,7 +149,8 @@ def set_up(host: Host, body: dict[str, Any]) -> JSONObject:
 def remove_worker(host: Host, body: dict[str, Any]) -> JSONObject:
     """Queue the removal of the worker folder setup made (only a folder with Pomona's mark), refused while a scan, a
     clean, a setup or another removal is waiting or running."""
-    from ... import jobs, workersetup
+    from ... import jobs
+    from . import workersetup
 
     params = workersetup.remove_params(body)
     with _setup_lock:

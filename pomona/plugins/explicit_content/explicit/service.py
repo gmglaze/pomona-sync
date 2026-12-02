@@ -10,9 +10,9 @@ import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 
-from .. import config
-from ..core import tagclean, tagwriteback
-from ..core.models import JSONObject
+from .... import config
+from ....core import tagclean, tagwriteback
+from ....core.models import JSONObject
 from ..workersetup import script as worker_script
 from . import install, mark, pipeline, worker
 from . import policy as policy_mod

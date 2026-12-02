@@ -5,7 +5,7 @@ get them: the winget command below, or a folder named in Settings."""
 
 from collections.abc import Mapping
 
-from .. import programs
+from .... import programs
 from .context import Ctx
 from .seams import Seams
 

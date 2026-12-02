@@ -14,10 +14,10 @@ import pytest
 from pomona import cleanup, config, inbox, jobs, plugins, server
 from pomona.cleanup import covers, duplicates, flags
 from pomona.cleanup.registry import CleanupTool, Context, Registry
-from pomona.explicit import record, service
 from pomona.plugins import registry as plugin_registry
 from pomona.plugins.explicit_content import cleanup as explicit_tool
 from pomona.plugins.explicit_content import routes as explicit_routes
+from pomona.plugins.explicit_content.explicit import record, service
 
 UI = Path(server.UI)
 OWN_UI = Path(plugins.__file__).parent / "explicit_content" / "ui"  # the Explicit content plugin's window files
