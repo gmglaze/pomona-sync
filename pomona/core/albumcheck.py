@@ -471,9 +471,11 @@ BPM_RANGE = (60.0, 200.0)  # where the general rules look for a missing BPM
 
 def bpm_detect(rules: JSONObject, album_artist: str | None, pol: AlbumPolicy = GENERAL) -> BpmDetect | None:
     """Whether a missing BPM is detected for this album, and where to look: the album policy's range, else the
-    rules' tag_policy.bpm_detect (album artists, or album artist prefixes, in any case), else None."""
+    rules' tag_policy.bpm_detect (album artists, or album artist prefixes, in any case), else None. The policy's
+    hints come along either way: its bpm_hint, and its bpm_hints by track number."""
+    hints = dict(pol.bpm_hints)
     if pol.bpm_range:
-        return {"lo": float(pol.bpm_range[0]), "hi": float(pol.bpm_range[1]), "hint": pol.bpm_hint}
+        return {"lo": float(pol.bpm_range[0]), "hi": float(pol.bpm_range[1]), "hint": pol.bpm_hint, "hints": hints}
     bd = (rules.get("tag_policy") or {}).get("bpm_detect") or {}
     aa = (album_artist or "").casefold()
     if not aa:
@@ -481,5 +483,5 @@ def bpm_detect(rules: JSONObject, album_artist: str | None, pol: AlbumPolicy = G
     names = {str(x).casefold() for x in bd.get("album_artists") or []}
     prefixes = [str(x).casefold() for x in bd.get("album_artist_prefixes") or [] if x]
     if aa in names or any(aa.startswith(x) for x in prefixes):
-        return {"lo": BPM_RANGE[0], "hi": BPM_RANGE[1], "hint": pol.bpm_hint}
+        return {"lo": BPM_RANGE[0], "hi": BPM_RANGE[1], "hint": pol.bpm_hint, "hints": hints}
     return None

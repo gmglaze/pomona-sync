@@ -6,6 +6,7 @@ the write-back of the cleaned tags."""
 import base64
 import functools
 import logging
+import re
 import shutil
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -13,7 +14,7 @@ from pathlib import Path
 from typing import cast
 
 from .. import config, jobs, library, syncplan
-from ..core import albumcheck, plan, tagclean, tagwriteback, tempo
+from ..core import albumcheck, albumpolicy, plan, tagclean, tagwriteback, tempo
 from ..core.atcsync import SyncError
 from ..core.models import (
     AlbumChecks,
@@ -139,27 +140,43 @@ _bpm_seen: dict[tuple[str, int, int, float, float, float | None], tuple[float, f
 def missing_bpms(src: Path, detect: BpmDetect, files: TrackFiles, log: Log) -> dict[str, int]:
     """The BPM detected for each song in src that has none (core/tempo.py), for the cleaner to set in its copy:
     the review shows it with the other tag changes, and it reaches the file only with the write-back after a
-    send that passed. A song with a BPM is never looked at. Without ffmpeg, nothing is detected, and that is said."""
-    songs = [(f, files.id3(f).get("TBPM")) for f in sorted(src.glob("*.mp3"))]
-    todo = [(f, str(b.text[0]).strip() if b is not None and b.text else None) for f, b in songs]
+    send that passed. A song with a BPM is never looked at. Without ffmpeg, nothing is detected, and that is said.
+    Each song is detected with its own track number's hint when the album policy gives one (detect["hints"]), else
+    the album's (detect["hint"])."""
+    tags = {f: files.id3(f) for f in sorted(src.glob("*.mp3"))}
+    todo = [(f, _text(t.get("TBPM"))) for f, t in tags.items()]
     if not any(not b or b == "0" for _, b in todo):
         return {}
     exe = ffmpeg_path()
     if exe is None:
         log("BPM not detected: ffmpeg not found (name its folder in Settings, or put it on PATH)")
         return {}
-    lo, hi, hint = detect["lo"], detect["hi"], detect["hint"]
+    lo, hi, hint, hints = detect["lo"], detect["hi"], detect["hint"], detect.get("hints") or {}
 
     def run(f: Path) -> tuple[float, float]:
+        h = albumpolicy.track_hint(hints, hint, track_of(f, tags[f].get("TRCK")))
         st = f.stat()
-        key = (str(f), st.st_size, st.st_mtime_ns, lo, hi, hint)
+        key = (str(f), st.st_size, st.st_mtime_ns, lo, hi, h)
         if key not in _bpm_seen:
-            _bpm_seen[key] = tempo.detect_bpm(f, lo, hi, hint, exe)
+            _bpm_seen[key] = tempo.detect_bpm(f, lo, hi, h, exe)
         return _bpm_seen[key]
 
     return tempo.fill_missing(
         [(f, int(b) if b and b.isdigit() else None) for f, b in todo], lo, hi, hint, exe, log, detect=run
     )
+
+
+def _text(frame: object) -> str | None:
+    """A text frame's first value, stripped (None: no frame, or an empty one)."""
+    got = getattr(frame, "text", None)
+    return str(got[0]).strip() if got else None
+
+
+def track_of(f: Path, trck: object) -> int | None:
+    """A song's track number: the digits its TRCK frame starts with ("03", "3/12"), else those its file name starts
+    with ("03 Song.mp3", as the cleaner reads a song without one)."""
+    m = re.match(r"\s*(\d+)", _text(trck) or "")
+    return int(m.group(1)) if m else tagclean.from_filename(f.stem).get("track")
 
 
 def ffmpeg_path() -> str | None:
