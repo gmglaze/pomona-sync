@@ -51,6 +51,8 @@ class Manager:
         self.previews = ThreadPoolExecutor(2, thread_name_prefix="preview")
         self.slow = ThreadPoolExecutor(1, thread_name_prefix="explicit")  # jobs.SLOW_LOCAL_KINDS, one at a time
         self.plugin_pool = ThreadPoolExecutor(1, thread_name_prefix="plugin")  # the plugins' own jobs, one at a time
+        self._lanes: dict[str, ThreadPoolExecutor] = {}  # "<plugin id>.<lane>" -> its own thread (JobKind.lane)
+        self._lanes_lock = threading.Lock()
         self.plugins: Any = None  # the plugins' runtime (pomona/plugins/runtime.py), which runs their jobs
         self.watchers: list[Callable[[], object]] = []  # called at the end of every look by the watcher (plugins)
         udid = store.FAKE if fake_device else main_device.main()[0]
@@ -253,10 +255,22 @@ class Manager:
                 self._cv.notify()
             self._save_queue()
         elif plugin:
-            self.plugin_pool.submit(self._run, job)
+            self._pool_for(job.kind).submit(self._run, job)
         else:
             (self.slow if job.kind in jobs.SLOW_LOCAL_KINDS else self.previews).submit(self._run, job)
         return job
+
+    def _pool_for(self, kind: str) -> ThreadPoolExecutor:
+        """A plugin job's thread: its lane's own (one job at a time across that plugin's kinds in the lane), else the
+        plugins' shared one."""
+        found = jobs.plugin_kind(kind)
+        if found is None or not found[1].lane:
+            return self.plugin_pool
+        key = f"{found[0].id}.{found[1].lane}"
+        with self._lanes_lock:
+            if key not in self._lanes:
+                self._lanes[key] = ThreadPoolExecutor(1, thread_name_prefix=f"plugin-{key}")
+            return self._lanes[key]
 
     def run_now(self, job: Job) -> Job:
         """For the command line: run in this thread."""
@@ -374,7 +388,12 @@ class Manager:
             return lambda: pipeline.run(self, job, kinds.DEVICE[job.kind])
         if job.kind in kinds.LOCAL:
             return lambda: kinds.LOCAL[job.kind](self, job)
-        if job.kind in jobs.plugin_kinds() and self.plugins is not None:
+        found = jobs.plugin_kind(job.kind) if job.kind in jobs.plugin_kinds() else None
+        if found is not None and self.plugins is None and found[0].part_of_pomona:
+            from ..plugins.runtime import Runtime
+
+            Runtime(self)  # a manager made without the app (the command line, a script) still runs the app's features
+        if found is not None and self.plugins is not None:
             return lambda: self.plugins.run_job(job)
         raise ValueError(f"unknown job kind: {job.kind!r}")
 

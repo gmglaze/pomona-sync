@@ -203,17 +203,33 @@ class Inbox:
                 raise Refused("only a job started from the inbox can be cancelled here")
             self._write(rid, {"state": "done", "kind": "cancel", "cancelled": self.app.jobs.cancel(jid)})
             return
-        if kind not in JOB_KINDS:
+        plugin = kind not in JOB_KINDS and self._offered(kind)
+        if kind not in JOB_KINDS and not plugin:
             raise Refused(f"kind must be one of {', '.join((*JOB_KINDS, 'status', 'cancel'))}, not {kind!r}")
         with self._lock:
             if len(self.open) >= MAX_OPEN:
                 raise Refused(f"{MAX_OPEN} inbox jobs are already waiting; try again later")
-        self.app.check_paths(_paths_in(kind, body))  # before anything is queued or opened
-        view = self.app.submit(kind, body, source="automation")
+        if plugin:  # a plugin's kind the inbox may start (JobKind.offered), by its name or an older one
+            self.app.check_paths(self.app.plugins.offered_paths(kind, body))
+            view = self.app.plugins.start(kind, body, source="automation")
+        else:
+            self.app.check_paths(_paths_in(kind, body))  # before anything is queued or opened
+            view = self.app.submit(kind, body, source="automation")
         with self._lock:
             self.open[view["id"]] = rid
         log.info("automation inbox: request %s accepted as job %s (%s)", rid, view["id"], kind)
         self._write(rid, {"state": "accepted", "kind": kind, "job": view})
+
+    def _offered(self, kind: object) -> bool:
+        """Whether kind names a plugin's kind the inbox may start; Refused, saying why, for one of a plugin switched
+        off or not offered."""
+        try:
+            self.app.plugins.offered(kind)
+            return True
+        except ValueError as e:
+            if jobs.plugin_kind(kind) is None:
+                return False
+            raise Refused(str(e)) from None
 
     def _refuse(self, rid: str, why: str) -> None:
         log.info("automation inbox: request %s refused: %s", rid, why)

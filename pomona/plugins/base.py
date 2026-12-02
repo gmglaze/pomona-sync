@@ -205,14 +205,37 @@ class Status:
 JobRun = Callable[["JobContext"], dict[str, object]]
 
 
+Params = Mapping[str, object]
+
+
 @dataclass(frozen=True)
 class JobKind:
     """One of a plugin's own kinds of job: run on Pomona's job queue (the plugins' own thread, one job at a time) with
-    Activity's log and a report like every other. Its kind is "<plugin id>.<name>"."""
+    Activity's log and a report like every other. Its kind is "<plugin id>.<name>".
+
+    API 2 adds these, each optional:
+      lane           jobs of this plugin with the same lane run one at a time on a thread of their own, so a long one
+                     doesn't hold up other plugins' jobs ("" keeps the plugins' shared thread)
+      offered        the window (POST /api/plugin_job) and the automation inbox may start it directly; it must then
+                     name every path its params hold (paths), which are checked like every path from the window
+      paths          the paths on disk a job's params name (an offered kind's are checked before it is queued)
+      describe       Activity's title for a job with these params (an offered kind or Host.queue without a title)
+      songs          how many songs a job with these params covers, for Activity before it has read anything
+      blocks_update  while one is queued or running, an update of the app waits, saying this ("the audio worker
+                     being set up")
+      aliases        older names of the kind, accepted wherever a kind is named (Pomona's own plugins only: a kind
+                     that was once one of the app's own)"""
 
     name: str
     title: str  # Activity's title when the job gives none: "Unpack" -> "Example: Unpack"
     run: JobRun
+    lane: str = ""
+    offered: bool = False
+    paths: Callable[[Params], list[object]] | None = None
+    describe: Callable[[Params], str] | None = None
+    songs: Callable[[Params], int] | None = None
+    blocks_update: str = ""
+    aliases: tuple[str, ...] = ()
 
 
 class Plugin:
@@ -235,6 +258,9 @@ class Plugin:
     watch_every: ClassVar[float] = 0.0
     claims_drops: ClassVar[bool] = False
     drop_go_default: ClassVar[bool] = False
+    # API 2, Pomona's own plugins only: a feature of the app made a plugin. Its jobs run on any job manager, as the
+    # app's own kinds do, and one that raises fails that job only (the plugin stays on, as the app's own would).
+    part_of_pomona: ClassVar[bool] = False
 
     # ---- hooks: each does nothing until a plugin fills it in ----------------------------------------------------
     def claim(self, host: Host, drop: Drop) -> list[tuple[DropItem, Proposal | None]]:
@@ -277,5 +303,22 @@ def check_plugin(p: type[Plugin]) -> None:
     names = [j.name for j in p.jobs]
     if len(set(names)) != len(names) or not all(NAME.fullmatch(n) for n in names):
         raise ValueError(f"plugin {p.id}: its job kinds need unique short lower-case names")
+    for j in p.jobs:
+        _check_kind(p, j)
     if p.watch_every and p.watch_every < 5:
         raise ValueError(f"plugin {p.id}: watch_every must be 0 or at least 5 seconds")
+
+
+def _check_kind(p: type[Plugin], j: JobKind) -> None:
+    where = f"plugin {p.id}: job kind {j.name}"
+    if not isinstance(j.lane, str) or (j.lane and not NAME.fullmatch(j.lane)):
+        raise ValueError(f"{where}: its lane must be a short lower-case name")
+    if not isinstance(j.blocks_update, str) or len(j.blocks_update) > MAX_TEXT:
+        raise ValueError(f"{where}: blocks_update must be text")
+    for what in ("paths", "describe", "songs"):
+        if getattr(j, what) is not None and not callable(getattr(j, what)):
+            raise ValueError(f"{where}: {what} must be a function")
+    if j.offered and j.paths is None:
+        raise ValueError(f"{where}: a kind the window may start must name the paths its params hold (paths)")
+    if not isinstance(j.aliases, tuple) or not all(isinstance(a, str) and NAME.fullmatch(a) for a in j.aliases):
+        raise ValueError(f"{where}: its aliases must be short lower-case names")

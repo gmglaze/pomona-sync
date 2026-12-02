@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..core.albumpolicy import GENERAL, AlbumPolicy
-from .base import Plugin, check_plugin
+from .base import JobKind, Plugin, check_plugin
 
 log = logging.getLogger(__name__)
 
@@ -55,10 +55,37 @@ class Registry:
         check_plugin(type(plugin))
         if plugin.id in self._plugins:
             raise ValueError(f"a plugin named {plugin.id} is already registered")
+        self._check_own_only(plugin, source)
         self._plugins[plugin.id] = plugin
         self._source[plugin.id] = source
         self._off.pop(plugin.id, None)
         return plugin
+
+    def _check_own_only(self, plugin: Plugin, source: str) -> None:
+        """The parts of API 2 only Pomona's own plugins may use, and aliases that name no other kind."""
+        aliases = [a for k in plugin.jobs for a in k.aliases]
+        if source and (aliases or plugin.part_of_pomona):
+            raise ValueError(f"plugin {plugin.id}: only Pomona's own plugins may use aliases or part_of_pomona")
+        if not aliases:
+            return
+        from ..jobs import model
+
+        taken = set(model.DEVICE_KINDS | model.LOCAL_KINDS)
+        for p in self._plugins.values():
+            taken |= {f"{p.id}.{k.name}" for k in p.jobs} | {a for k in p.jobs for a in k.aliases}
+        if len(set(aliases)) != len(aliases) or taken & set(aliases):
+            raise ValueError(f"plugin {plugin.id}: an alias of its job kinds names another kind")
+
+    def kind(self, name: object) -> tuple[Plugin, JobKind] | None:
+        """A plugin's kind of job by its name ("<plugin id>.<name>") or one of its aliases; None for any other."""
+        if not isinstance(name, str):
+            return None
+        pid, dot, short = name.partition(".")
+        for p in self.plugins():
+            for k in p.jobs:
+                if (dot and p.id == pid and k.name == short) or name in k.aliases:
+                    return p, k
+        return None
 
     def unregister(self, plugin_id: str) -> None:
         self._plugins.pop(plugin_id, None)

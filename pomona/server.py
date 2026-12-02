@@ -672,6 +672,8 @@ POST_ROUTES = {
         200, app.plugins.proposal_view(app.plugins.skip(body.get("plugin"), body.get("id"), body.get("undo") is True))
     ),
     "plugin_look": lambda app, body: Reply(200, {"found": app.plugins.look(body.get("plugin"))}),
+    # a plugin's kind of job the window may start (JobKind.offered): {"kind": "<id>.<name>" or an alias, ...params}
+    "plugin_job": lambda app, body: Reply(200, app.plugins.start(body.get("kind"), body)),
     "plugin_folder": lambda app, body: Reply(200, app.plugin_folder(body)),  # Settings: Add a plugin folder, Trust
 }
 # Routes only another program may call: a second launch of Pomona sends no Origin. Any request carrying one (a web
@@ -824,6 +826,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = _json_object(self.rfile.read(n))
             kind = u.path[len("/api/") :] if u.path.startswith("/api/") else None  # anything else: 404
+            if kind == "plugin_job":  # a plugin's kind names its own paths (JobKind.paths)
+                self.app.check_paths(self.app.plugins.offered_paths(body.get("kind"), body))
             self.app.check_paths(_paths_in(kind, body))  # before anything is queued or opened
             route = POST_ROUTES.get(kind)
             if route is not None:

@@ -50,6 +50,22 @@ def plugin_kinds() -> frozenset[str]:
     return frozenset(f"{p.id}.{k.name}" for p in registry.REGISTRY.plugins() for k in p.jobs)
 
 
+def plugin_kind(kind: object):  # -> tuple[Plugin, JobKind] | None
+    """The plugin and its JobKind for a plugin kind named by its full name or one of its aliases (API 2)."""
+    from ..plugins import registry
+
+    return registry.REGISTRY.kind(kind)
+
+
+def canonical(kind: str) -> str:
+    """A job kind's name as the queue knows it: an alias of a plugin's kind (its name before it was a plugin's, as
+    explicit_scan for explicit.scan) becomes the kind's full name; any other name is as given."""
+    if kind in DEVICE_KINDS or kind in LOCAL_KINDS:
+        return kind
+    found = plugin_kind(kind)
+    return f"{found[0].id}.{found[1].name}" if found else kind
+
+
 PENDING = ("queued", "waiting")
 ACTIVE = ("queued", "waiting", "running")
 CARRY_KINDS = (
@@ -80,6 +96,9 @@ def _songs_in(kind: str, params: JSONObject | None) -> int:
     """A first count of the songs a job covers, before it has read anything."""
     p = params or {}
     try:
+        found = plugin_kind(kind) if "." in kind else None
+        if found and found[1].songs is not None:
+            return _plugin_songs(found[1].songs, p)
         if kind in ("preview", "send", "explicit_scan"):
             return len(p["files"]) if p.get("files") else len(list(Path(p["folder"]).glob("*.mp3")))
         if kind in ("explicit_clean", "explicit_mark"):
@@ -97,6 +116,15 @@ def _songs_in(kind: str, params: JSONObject | None) -> int:
     return 0
 
 
+def _plugin_songs(count: Callable[[JSONObject], int], params: JSONObject) -> int:
+    try:
+        n = count(params)
+        return n if isinstance(n, int) and not isinstance(n, bool) and n >= 0 else 0
+    except Exception as e:  # noqa: BLE001 - a plugin's count is only a first guess: none rather than no job
+        log.debug("a plugin's first song count failed: %s: %s", type(e).__name__, e)
+        return 0
+
+
 class Job:
     # what a job holds besides its id, kind, title and params (set in __init__ and as it runs)
     state: str  # queued, waiting, running, done, failed, cancelled
@@ -110,6 +138,7 @@ class Job:
     temp_paths: list[Path]
 
     def __init__(self, kind: str, title: str, params: JSONObject, device: bool = True, udid: str = "") -> None:
+        kind = canonical(kind)  # an older name of a plugin's kind (an inbox request, a test) is its new name
         self.id, self.kind, self.title, self.params, self.device = next(jobs._ids), kind, title, params, device
         self.udid = udid  # a device job's iPod: set when it is made, or when it starts (the default iPod then)
         self.state, self.verdict, self.error, self.result = "queued", None, None, None

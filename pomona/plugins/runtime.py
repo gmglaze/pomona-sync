@@ -31,13 +31,14 @@ import re
 import secrets
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .. import config, jobs
 from ..core import fsutil
+from ..core.models import JobView
 from . import external, registry
 from .base import ACTIONS, MAX_PENDING, MAX_STEPS, MAX_TEXT, Drop, DropItem, JobKind, Plugin, Proposal, Status, Step
 
@@ -136,8 +137,10 @@ class FolderWatch:
 class Host:
     """A plugin hook's view of the app."""
 
-    def __init__(self, runtime: Runtime, plugin: Plugin) -> None:
-        self.runtime, self.plugin = runtime, plugin
+    def __init__(self, runtime: Runtime, plugin: Plugin, owner: bool = False) -> None:
+        """owner: the hook runs for something the owner did (a route of its own) or inside its own job, so it may
+        queue jobs (queue); the unattended hooks (watch, claim, submitted work) get a Host that may not."""
+        self.runtime, self.plugin, self.owner = runtime, plugin, owner
 
     @property
     def config(self) -> registry.Config:
@@ -188,13 +191,24 @@ class Host:
         """The keys of its submitted work still waiting or running."""
         return self.runtime.pending(self.plugin.id)
 
+    def queue(self, kind: str, params: Mapping[str, object], title: str = "") -> JobView:
+        """(API 2) Queue one of its own kinds of job now, by its short name, and get the job's view. Only for something
+        the owner did (a route of its own) or from inside its own job: what a plugin finds on its own is a plan that
+        waits for Go (Plan, then Go), so the unattended hooks are refused (ValueError)."""
+        if not self.owner:
+            raise ValueError(
+                "a plugin queues a job only for something the owner did or from its own job; what it finds on its own "
+                "is a plan that waits for Go"
+            )
+        return self.runtime.queue(self.plugin, kind, params, title)
+
 
 class JobContext:
     """A plugin job's view: say a line in Activity, check for Cancel, read its proposal, send an album."""
 
     def __init__(self, runtime: Runtime, plugin: Plugin, job: jobs.Job) -> None:
         self.runtime, self.plugin, self.job = runtime, plugin, job
-        self.host = Host(runtime, plugin)
+        self.host = Host(runtime, plugin, owner=True)
         pid = job.params.get("proposal")
         self.proposal = runtime.store(plugin.id).get(pid) if isinstance(pid, str) else None
 
@@ -217,6 +231,10 @@ class JobContext:
         """Raise Cancelled when the owner pressed Cancel: call it between steps."""
         if self.job.cancelled:
             raise Cancelled("cancelled")
+
+    def queue(self, kind: str, params: Mapping[str, object], title: str = "") -> JobView:
+        """(API 2) Queue another of its own kinds of job (Host.queue)."""
+        return self.host.queue(kind, params, title)
 
     def send(self, folder: str | Path, files: list[str] | None = None, title: str = "") -> dict[str, object]:
         """(e) An album folder to an iPod, as a hands-off import (it stops for the owner only when something needs
@@ -356,8 +374,8 @@ class Runtime:
                 self._stores[plugin_id] = Store(plugin_id)
             return self._stores[plugin_id]
 
-    def host(self, plugin: Plugin) -> Host:
-        return Host(self, plugin)
+    def host(self, plugin: Plugin, owner: bool = False) -> Host:
+        return Host(self, plugin, owner)
 
     def _watch(self, pid: str, name: str, folder: str | Path, patterns: tuple[str, ...]) -> FolderWatch:
         with self._lock:
@@ -616,6 +634,52 @@ class Runtime:
             st.save()
 
     # ---- (c) its jobs ----
+    def queue(self, plugin: Plugin, name: str, params: Mapping[str, object], title: str = "") -> JobView:
+        """Host.queue: one of the plugin's own kinds, queued now (the plugin must be on)."""
+        p = self._enabled(plugin.id)
+        kind = next((k for k in p.jobs if k.name == name), None)
+        if kind is None:
+            raise ValueError(f"{p.name} has no kind of job {name!r}")
+        return self.manager.submit(self._job(p, kind, params, title)).view()
+
+    def _job(self, p: Plugin, kind: JobKind, params: Mapping[str, object], title: str = "") -> jobs.Job:
+        if not isinstance(params, Mapping):
+            raise ValueError("a job's params must be an object")
+        params = dict(params)
+        try:
+            json.dumps(params)
+        except (TypeError, ValueError) as e:
+            raise ValueError(f"a job's params must be JSON: {e}") from None
+        if not title and kind.describe is not None:
+            title = self._hook(p, f"describe of {kind.name}", functools.partial(kind.describe, params), "")
+        title = str(title or f"{p.name}: {kind.title}")[:MAX_TEXT]
+        return jobs.Job(f"{p.id}.{kind.name}", title, params, device=False)
+
+    def offered(self, name: object) -> tuple[Plugin, JobKind]:
+        """A kind the window and the automation inbox may start (JobKind.offered), by its full name or an alias,
+        of a plugin switched on; ValueError for any other."""
+        found = registry.REGISTRY.kind(name)
+        if found is None or not found[1].offered:
+            raise ValueError(f"no kind of job {name!r} can be started this way")
+        return self._enabled(found[0].id), found[1]
+
+    def offered_paths(self, name: object, params: Mapping[str, object]) -> list[object]:
+        """The paths an offered kind's params name, for the API's path checks before anything is queued."""
+        _p, kind = self.offered(name)
+        assert kind.paths is not None  # check_plugin: an offered kind names its paths
+        paths = kind.paths(params)
+        if not isinstance(paths, list):
+            raise ValueError("the job's paths aren't a list")
+        return paths
+
+    def start(self, name: object, params: Mapping[str, object], source: str | None = None) -> JobView:
+        """POST /api/plugin_job and the automation inbox: an offered kind queued (its paths already checked)."""
+        p, kind = self.offered(name)
+        job = self._job(p, kind, {k: v for k, v in params.items() if k != "kind"})
+        if source:
+            job.title = f"{job.title} ({source})"[: MAX_TEXT + 20]
+        return self.manager.submit(job).view()
+
     def run_job(self, job: jobs.Job) -> dict[str, object]:
         """A plugin job's run (the manager calls it on the plugins' thread)."""
         pid, _, name = job.kind.partition(".")
@@ -630,7 +694,8 @@ class Runtime:
             job.say("cancelled")
             return {"cancelled": True}
         except Exception as e:
-            registry.failed(p, f"its job {kind.name}", e)  # switched off for this run unless it said it can't
+            if not p.part_of_pomona:  # one of the app's own features fails that job only, as the app's own kinds do
+                registry.failed(p, f"its job {kind.name}", e)  # switched off for this run unless it said it can't
             raise
         if not isinstance(out, dict):
             out = {}

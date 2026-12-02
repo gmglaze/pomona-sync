@@ -210,7 +210,13 @@ def _update_waits_for(app: App) -> str:
     if any(j.device and j.state == "running" for j in running):
         return "the current sync"
     worker = next((j for j in running if j.kind in workersetup.WORKER_JOBS and j.state in jobs.ACTIVE), None)
-    return workersetup.WORKER_JOBS[worker.kind] if worker else ""
+    if worker:
+        return workersetup.WORKER_JOBS[worker.kind]
+    for j in running:  # a plugin's kind that says an update waits for it (JobKind.blocks_update)
+        found = jobs.plugin_kind(j.kind) if j.state in jobs.ACTIVE and not j.device else None
+        if found and found[1].blocks_update:
+            return found[1].blocks_update
+    return ""
 
 
 def _attach_updater(app: App, fake: bool) -> None:
