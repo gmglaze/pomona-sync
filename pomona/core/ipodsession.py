@@ -4,13 +4,14 @@ signed sync sessions that never move the anchor."""
 
 import asyncio
 import contextlib
+import inspect
 import os
 import shutil
 import socket
 import struct
 import tempfile
 from pathlib import Path
-from typing import Any, Self
+from typing import Any, Self, cast
 
 from . import afcread, plan
 from .atcsync import TRUST_HINT, AtcSession, DeviceGone, NotTrusted, SyncError, itunescdb_info, library_id_from_prefs
@@ -25,6 +26,35 @@ FILES = [
     "iTunes_Control/iTunes/iTunesPrefs.plist",
     "iTunes_Control/Artwork/ArtworkDB",
 ]
+
+
+CALL_LIMIT = 120.0  # seconds any one call to the iPod's file service may take: a read, a piece of an upload, a rename
+
+
+class TimedAfc:
+    """The iPod's file service with a time limit on every call (CALL_LIMIT, read when the call is made). An iPod on
+    Wi-Fi that goes to sleep mid-session can leave a connection that neither answers nor closes: on 3 Dec 2026 a
+    send to one hung after its last upload for over half an hour, holding every other job and the update behind it.
+    A call past the limit raises TimeoutError, which a session counts as the connection lost (_connection_lost)."""
+
+    def __init__(self, afc: Any, limit: float | None = None) -> None:
+        self._afc, self._limit = afc, limit
+
+    def __getattr__(self, name: str) -> Any:
+        attr = getattr(self._afc, name)
+        if not inspect.iscoroutinefunction(attr):
+            return attr
+
+        async def timed(*a: Any, **k: Any) -> Any:
+            limit = CALL_LIMIT if self._limit is None else self._limit
+            try:
+                return await asyncio.wait_for(attr(*a, **k), limit)
+            except TimeoutError:
+                raise TimeoutError(
+                    f"the iPod didn't answer ({name}) within {limit:g} s; an iPod on Wi-Fi may have gone to sleep"
+                ) from None
+
+        return timed
 
 
 async def pull(afc: Afc, d: Path) -> None:
@@ -134,7 +164,9 @@ class Ipod:
         gone = _connection_lost()
         opening: tuple[type[BaseException], ...] = (*gone, OSError)
         try:
-            self.ld = await create_using_usbmux(serial=serial, autopair=False, connection_type=kind)
+            self.ld = await asyncio.wait_for(
+                create_using_usbmux(serial=serial, autopair=False, connection_type=kind), CALL_LIMIT
+            )
         except opening as e:  # gone again between the listing and the connection
             raise DeviceGone(f"the iPod went away as the session opened ({type(e).__name__}: {e})") from e
         if getattr(self.ld, "paired", True) is False:  # listed and opened, but no trust to start a session with
@@ -157,7 +189,7 @@ class Ipod:
         """Inside the session's exit stack: the file service, the backup of the database, and the checks on it."""
         from pymobiledevice3.services.afc import AfcService
 
-        self.afc = await self._stack.enter_async_context(AfcService(self.ld))
+        self.afc = cast(Afc, TimedAfc(await self._stack.enter_async_context(AfcService(self.ld))))
         await pull(self.afc, self.bdir)
         self.log(f"backup saved to {self.bdir.name}")
         self.db = plan.read_db(self.bdir)

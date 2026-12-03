@@ -440,7 +440,7 @@ class Manager:
                 return await pipeline.db_stamp(afc)
 
         try:
-            now = asyncio.run(probe())
+            now = asyncio.run(asyncio.wait_for(probe(), 60))  # an iPod asleep mid-look: given up, not waited on
         except NotTrusted:
             self.untrusted[udid] = time.time()
             self._shown_view()
@@ -480,7 +480,7 @@ class Manager:
                     await close()
 
         try:
-            ok = asyncio.run(probe())
+            ok = asyncio.run(asyncio.wait_for(probe(), 30))
         except Exception as e:  # noqa: BLE001 - the device service fails in many ways; looked at again next time
             log.debug("trust check: %s: %s", type(e).__name__, e)
             ok = False

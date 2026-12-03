@@ -13,8 +13,10 @@ import re
 import shutil
 import threading
 from pathlib import Path
+from typing import Any
 
 from .core import afcread, plan
+from .core.ipodsession import TimedAfc
 from .core.models import LibrarySnapshot
 from .devices import main as main_device
 from .devices import store
@@ -191,7 +193,7 @@ class ArtFetcher:
     def __init__(self) -> None:
         self.loop = asyncio.new_event_loop()
         threading.Thread(target=self.loop.run_forever, daemon=True, name="art").start()
-        self.afc = None
+        self.afc: Any = None  # the cover reader's file service (TimedAfc), opened on first use
         self.udid = ""  # the iPod the connection is to
         self.base = None
         self.missing: set[tuple[str, str]] = set()  # (udid, token): covers the iPod has no file for
@@ -224,7 +226,7 @@ class ArtFetcher:
         ld = await create_using_usbmux(serial=udid, autopair=False, connection_type=str(dev.connection_type))
         afc = AfcService(ld)
         await afc.__aenter__()
-        self.afc, self.udid, self.base = afc, udid, None
+        self.afc, self.udid, self.base = TimedAfc(afc, 30.0), udid, None  # a cover read never holds the lock for good
 
     async def _fetch(self, token, rel, udid):
         async with self.lock:
