@@ -382,7 +382,9 @@ def ui_file(plugin_id: str, name: str) -> Path | None:
         rec = _folders.get(_norm(src)) if src else None
     if rec is None or rec.state != "loaded" or not rec.package or not verify(plugin_id):
         return None
-    return _ui_file(Path(rec.folder), rec.package, name)
+    p = REGISTRY.get(plugin_id)
+    own = next((n for n in (*p.ui_scripts, *p.ui_styles) if n == name), None) if p else None  # its own copy
+    return _ui_file(Path(rec.folder), rec.package, own) if own else None
 
 
 def _load(rec: Folder) -> Folder:

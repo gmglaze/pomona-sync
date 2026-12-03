@@ -462,14 +462,18 @@ def ui_file(plugin_id: str, name: str) -> Path | None:
     """A window file a plugin switched on names, for /static/plugins/<id>/<name>: only a name it declares, inside its
     package (a plugin from a folder: still the files the owner trusted). None for anything else."""
     p = REGISTRY.get(plugin_id)
-    if p is None or name not in (*p.ui_scripts, *p.ui_styles) or not config_of(p).enabled or REGISTRY.off(p.id):
+    if p is None or not config_of(p).enabled or REGISTRY.off(p.id):
+        return None
+    # the path is made from the plugin's own copy of the name, never the request's: only a name it declares
+    own = next((n for n in (*p.ui_scripts, *p.ui_styles) if n == name), None)
+    if own is None:
         return None
     if REGISTRY.source(p.id):
         from . import external
 
-        return external.ui_file(p.id, name)
+        return external.ui_file(p.id, own)
     pkg = home(p)
-    f = (pkg / name).resolve()
+    f = (pkg / own).resolve()
     return f if pkg in f.parents and f.is_file() else None
 
 
