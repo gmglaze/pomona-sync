@@ -103,6 +103,7 @@ function renderDevice() {
   const name = (d.connected && d.name) || dev.DeviceName || d.name || "iPod";
   let warn = "";
   if (st.itunes_running) warn = `<div class="warnline"><i data-i="alert"></i>iTunes is open: quit it before sending.</div>`;
+  else if (d.trust) warn = `<div class="warnline"><i data-i="alert"></i>${esc(d.trust)}</div>`;   // plugged in, Trust not answered yet
   else if (d.error) warn = `<div class="warnline"><i data-i="alert"></i>${esc(d.error)}</div>`;
   if (st.rules_problem) warn += `<div class="warnline"><i data-i="alert"></i>Your tag rules aren't being used: ${esc(st.rules_problem)}. Fix the file, or delete it to go back to the defaults.</div>`;
   const used = sp.total ? Math.round(100 * (sp.total - sp.free) / sp.total) : null;

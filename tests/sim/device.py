@@ -52,6 +52,7 @@ class FakeLockdown:
         }
         self.udid = self.identifier = device.serial
         self.closed = False
+        self.paired = device.trusted  # pymobiledevice3's: False when no trust could start a session (autopair off)
 
     async def get_value(self, domain=None, key=None):
         if (domain, key) == (WIFI_DOMAIN, "EnableWifiConnections"):
@@ -104,6 +105,7 @@ class SimDevice:
         for f in FOLDERS:
             self.tree.makedirs(f)
         self.plugged, self.afc_opened, self.afc_closed = True, 0, 0
+        self.trusted = True  # False: plugged in, its Trust prompt not answered (lockdown opens, but unpaired)
         self.others: list = []  # serials of other iPods plugged in beside this one: listed, never openable
         self.opened: list = []  # every serial Pomona asked lockdown to open, in order
         self.via: list = []  # and the connection type asked for each ("USB", "Network" or None)

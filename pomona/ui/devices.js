@@ -23,7 +23,7 @@ function renderDevices() {
   }
   el.classList.toggle("open", PICK.open);
   if (!many || !PICK.open) { el.innerHTML = PICK.html = ""; return; }
-  const how = d => d.connected ? (d.via === "Wi-Fi" ? "Wi-Fi" : "USB") : "not connected";
+  const how = d => d.connected ? (d.trusted === false ? "USB, waiting for Trust" : d.via === "Wi-Fi" ? "Wi-Fi" : "USB") : "not connected";
   const html = list.map(d => `<button class="dev-row${d.shown ? " on" : ""}" role="option" aria-selected="${d.shown}" data-u="${esc(d.udid)}" title="${esc(d.name)}${d.ios ? ` · iOS ${esc(d.ios)}` : ""}">
       <span class="dot ${d.connected ? "on" : ""}"></span><span class="nm">${esc(d.name)}</span>${d.main ? '<span class="chip sm">main</span>' : ""}
       <small>${how(d)}${d.songs != null ? ` · ${Number(d.songs).toLocaleString()} songs` : ""}</small></button>`).join("");

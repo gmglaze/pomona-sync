@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Self
 
 from . import afcread, plan
-from .atcsync import AtcSession, DeviceGone, SyncError, itunescdb_info, library_id_from_prefs
+from .atcsync import TRUST_HINT, AtcSession, DeviceGone, NotTrusted, SyncError, itunescdb_info, library_id_from_prefs
 from .models import Afc, Asset, IpodDb, Lockdown, Log, Operation, SyncSummary
 
 FILES = [
@@ -137,6 +137,8 @@ class Ipod:
             self.ld = await create_using_usbmux(serial=serial, autopair=False, connection_type=kind)
         except opening as e:  # gone again between the listing and the connection
             raise DeviceGone(f"the iPod went away as the session opened ({type(e).__name__}: {e})") from e
+        if getattr(self.ld, "paired", True) is False:  # listed and opened, but no trust to start a session with
+            raise NotTrusted(f"the iPod {TRUST_HINT}")
         self.device = {k: self.ld.all_values.get(k) for k in ("DeviceName", "ProductType", "ProductVersion")}
         self._opened(serial)
         self._stack = contextlib.AsyncExitStack()

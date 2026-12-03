@@ -45,6 +45,18 @@ class DeviceGone(SyncError):
     may be tried once more when it is back (jobs.Manager does)."""
 
 
+TRUST_HINT = (
+    "hasn't trusted this computer yet: unlock it and tap Trust "
+    "(if Pomona still can't open it after that, unplug it and plug it back in)"
+)
+
+
+class NotTrusted(DeviceGone):
+    """The iPod is on the cable but hasn't trusted this computer: its Trust prompt not answered yet, or the trust
+    gone from the iPod or from Apple's device service. Pomona never asks for the trust itself; it waits for it
+    (2 Dec 2026: after a Trust, Apple's service may only use it once the iPod is plugged in again)."""
+
+
 MAX_MESSAGE = 16 * 1024 * 1024  # the most a single message from the iPod may claim to be (they are a few KB)
 
 
