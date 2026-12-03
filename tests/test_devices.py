@@ -152,12 +152,13 @@ def test_the_ipod_list_is_never_saved_over_from_a_read_that_failed(monkeypatch, 
     def refused(path, *a, **k):
         raise PermissionError(13, "Permission denied", str(path))
 
+    real = fsutil.read_text
     monkeypatch.setattr(fsutil, "read_text", refused)
     assert registry.all_devices() == {} and "can't be read" in caplog.text
     with pytest.raises(OSError, match="left as it is"):
         registry.seen(B, "iPod B renamed")
     assert f.read_bytes() == before
-    monkeypatch.undo()
+    monkeypatch.setattr(fsutil, "read_text", real)  # not undo(): that would also undo the test's own data folder
     assert {A, B} <= set(registry.all_devices()) and registry.name_of(B) == "iPod B"
 
 
