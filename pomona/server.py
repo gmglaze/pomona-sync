@@ -19,9 +19,16 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 from urllib.parse import parse_qs, urlparse
 
-from . import cleanup, config, imports, jobs, library, workersetup
+from . import cleanup, config, drops, imports, incoming, jobs, library, workersetup
 from .core.models import JobView, JSONObject
+from .devices import health, rules, store
+from .devices import main as main_device
 from .explicit import service as explicit
+from .explicit.record import check_sha
+from .plugins import external as plugin_folders
+from .plugins import registry as plugin_registry
+from .plugins.base import API as PLUGIN_API
+from .plugins.runtime import Runtime
 
 if TYPE_CHECKING:
     from .updater import Updater
@@ -30,6 +37,7 @@ log = logging.getLogger(__name__)
 
 UI = Path(__file__).resolve().parent / "ui"
 MAX_BODY = 1 << 20  # 1 MB: the largest request the window ever sends is a list of paths
+MAX_DROP = 500  # paths in one drop
 DRAIN_MAX = 64 << 10  # a refused POST's body is read and dropped first when it is this small
 DRAIN_TIMEOUT = 1.0  # seconds that read may take: a refused caller can't hold a thread longer
 # Sent with every response (contract C6). Scripts only from the app's own files: no inline script, no on...=
@@ -68,7 +76,7 @@ def _plain_name(n) -> bool:
 
 def _paths_in(kind: str, body: dict) -> list:
     """The paths on disk a request names; each is checked (App.check_paths) before anything is queued or opened."""
-    if kind in ("preview", "send", "import", "explicit_scan"):
+    if kind in ("preview", "send", "import", "explicit_scan", "explicit_songs"):
         folder, files = body.get("folder"), body.get("files")
         if not isinstance(folder, str):
             raise ValueError("folder must be a path")
@@ -86,6 +94,11 @@ def _paths_in(kind: str, body: dict) -> list:
         return list(images.values())
     if kind == "reveal":
         return [body.get("path")]
+    if kind == "drop":
+        paths = body.get("paths")
+        if not isinstance(paths, list) or not paths or len(paths) > MAX_DROP:
+            raise ValueError(f"paths must be a list of 1 to {MAX_DROP} paths")
+        return paths
     if kind == "explicit_clean":  # every original it changes, and the _to_delete folder each one moves to
         return explicit.clean_paths(body)
     return []
@@ -129,6 +142,8 @@ class App:
         self._chosen: set[str] = set()  # real paths chosen this run (picked, dropped, handed over): see allowed()
         self._lock = threading.Lock()
         self._setup_lock = threading.Lock()  # one setup job at a time, even for two requests at once
+        plugin_folders.load_all()  # the plugin folders the owner trusted, while their files are the ones trusted
+        self.plugins = Runtime(self.jobs)  # the plugins at work (pomona/plugins): their drops, looks, plans and jobs
         if watch:
             self.jobs.watch()
 
@@ -146,6 +161,8 @@ class App:
         return {
             "version": current_version(),
             "device": self.jobs.device,
+            "devices": self.jobs.known_devices(),
+            "shown": self.jobs.shown,
             "itunes_running": jobs.itunes_running(),
             "rules_problem": config.rules_problem(),
             "snapshot": {k: s.get(k) for k in ("taken", "stats", "device", "space", "anchor")} if s else None,
@@ -154,7 +171,84 @@ class App:
             "fake": self.fake,
             "update": self.updater.view() if self.updater else None,
             "attention": imports.attention(self.jobs),
+            "plugins": self.plugins.status(),
+            "health": health.summary(self.jobs.shown, s.get("songs") or []) if self.jobs.shown and s else None,
         }
+
+    # ---- an iPod's health (devices/health.py) ------------------------------------------------------------------
+    def health_view(self, q: dict) -> dict[str, object]:
+        """GET /api/health: the shown iPod's (or ?device=) songs that can't play, by album, each lost album with the
+        folder it can be sent again from when Pomona knows it, and whether Pomona puts them right by itself."""
+        udid = self.jobs.target((q.get("device") or [""])[0])
+        songs = (self.jobs.library_of(udid) or {}).get("songs") or []
+        found = health.problems(udid, songs)
+        folders = imports.folders(self.jobs) if any(g["kind"] == "lost" for g in found) else {}
+        for g in found:
+            g["folder"] = folders.get(g["key"]) if g["kind"] == "lost" else None
+        h = health.load(udid)
+        return {
+            "device": udid,
+            "name": main_device.label(udid),
+            "checked": h.get("checked"),
+            "spare": int(h.get("spare") or 0),
+            "problems": found,
+            "auto": bool(config.settings().get("import_without_review")),
+        }
+
+    def health_act(self, body: JSONObject) -> dict[str, object]:
+        """POST /api/health: put an album right (send its folder again), remove its songs from the iPod, keep a store
+        album as it is, or check the iPod again (a library read, which lists its music folders)."""
+        udid = self.jobs.target(body.get("device"))
+        action, key = body.get("action"), str(body.get("key") or "")
+        songs = (self.jobs.library_of(udid) or {}).get("songs") or []
+        group = next((g for g in health.problems(udid, songs) if g["key"] == key), None)
+        if action == "check":
+            return {"job": self.submit("refresh", {"device": udid})}
+        if group is None:
+            raise ValueError("that album has nothing wrong on this iPod any more")
+        if action == "keep" and (group["kind"] == "cloud" or not group["synced"]):
+            health.keep(udid, key)
+            return {"ok": True}
+        if action in ("remove", "fix") and not group["synced"]:
+            raise ValueError(
+                "these songs weren't put on the iPod by a computer, so no sync can change them: delete them on the "
+                "iPod, and hide them in your Apple account's purchases so they don't come back"
+            )
+        if action == "remove":
+            return {"job": self.submit("remove", {"device": udid, "ids": [s["id"] for s in group["songs"]]})}
+        if action == "fix" and group["kind"] == "lost":
+            folder = imports.folders(self.jobs).get(key)  # Pomona's own record of where it sent the album from
+            if not folder:
+                folder = str(body.get("folder") or "")  # one the owner chose: only from the music folders
+                if not folder:
+                    raise ValueError("Pomona doesn't know this album's folder: choose it, or remove the songs")
+                self.check_paths([folder])
+            return {"job": self.submit("send", {"device": udid, "folder": folder})}
+        raise ValueError(f"can't {action} that album")
+
+    def incoming(self) -> dict[str, object]:
+        """GET /api/incoming, the New view: the album folders waiting in the incoming folder (Settings' file_from),
+        newest first, each with on_ipod (the main iPod has it already) and sending (a job for it is queued, waiting
+        or running)."""
+        root = str(config.settings().get("file_from") or "")
+        udid = main_device.main()[0]
+        out: dict[str, object] = {"folder": root, "albums": [], "loose": 0}
+        if root and Path(root).is_dir():
+            out = incoming.waiting(Path(root), self.jobs.library_of(udid) if udid else None)
+        busy = {
+            os.path.normcase(str(j.params.get("folder") or "")): j.state
+            for j in self.jobs.list_jobs()
+            if j.kind in ("send", "preview") and j.state in jobs.ACTIVE
+        }
+        albums: list[dict[str, object]] = out["albums"]  # type: ignore[assignment]  # incoming.waiting's list
+        for a in albums:
+            a["sending"] = busy.get(os.path.normcase(str(a["path"])))
+        unzipping = {os.path.normcase(str(j.params.get("zip"))) for j in self.jobs.list_jobs() if j.kind == "unzip"}
+        zs: list[dict[str, object]] = out.get("zips") or []  # type: ignore[assignment]  # incoming.waiting's list
+        for z in zs:
+            z["unzipping"] = os.path.normcase(str(z["path"])) in unzipping
+        out.update(ipod=udid, ipod_name=main_device.label(udid) if udid else "", set=bool(root))
+        return out
 
     def library(self) -> dict[str, object]:
         s = self.jobs.snapshot or {"songs": [], "albums": []}
@@ -163,17 +257,21 @@ class App:
     def art_file(self, token, size=0):
         """Cover for an artwork token (360 px, cached); size 40..120 gives a small square thumbnail for list rows."""
         safe = re.sub(r"[^0-9A-Za-z_-]", "", token)
+        udid = self.jobs.shown
+        if not udid:
+            return None
+        art = store.dirs(udid).art  # the shown iPod's covers
         if size:
             size = max(40, min(120, int(size)))
-            small = config.ART / f"{safe}_s{size}.jpg"
+            small = art / f"{safe}_s{size}.jpg"
             if small.exists():
                 return small
-        cached = config.ART / f"{safe}.jpg"
+        cached = art / f"{safe}.jpg"
         if not cached.exists():
-            if not self.fetcher or not self.jobs.device.get("connected"):
+            if not self.fetcher or udid not in self.jobs.devices:
                 return None
             rel = ((self.jobs.snapshot or {}).get("art_paths") or {}).get(token)
-            got = self.fetcher.get(token, rel)
+            got = self.fetcher.get(token, rel, udid)
             if not got:
                 return None
             cached = got
@@ -192,12 +290,9 @@ class App:
         something needs the owner (params auto, jobs/concerns.py); with it off, a preview for the review sheet."""
         J = jobs.Job
         what = _what(body)
-        if kind == "import" and config.import_without_review():
-            # a whole folder is the album: songs gone from it leave the iPod too (the owner's call, 27 Nov: "sometimes
-            # removal is the point"); a selection of files never removes anything
-            mirror = body.get("remove_missing", not body.get("files"))
-            j = J("send", f"Import {what}", {**body, "auto": True, "remove_missing": bool(mirror)})
-        elif kind in ("preview", "import"):
+        if kind == "import":  # a hands-off send, or a preview for the review sheet (drops.import_job)
+            j = drops.import_job(body, what)
+        elif kind == "preview":
             j = J("preview", f"Check {what}", body, device=False)
         elif kind == "send":
             j = J("send", f"Send {what}", body)
@@ -211,6 +306,8 @@ class App:
             j = J("flag_explicit", "Flag explicit and clean songs on the iPod", body)
         elif kind == "fix_covers":
             j = J("fix_covers", _fix_covers_title(body), body)
+        elif kind == "keep":
+            j = J("keep", "Check what the iPod keeps", body, device=False)
         elif kind == "wifi":
             turn = body.get("turn")
             j = J("wifi", f"Turn Wi-Fi sync {turn} and try it" if turn in ("on", "off") else "Check Wi-Fi sync", body)
@@ -226,9 +323,65 @@ class App:
             )
         else:
             raise ValueError(kind)
+        self._aim(j, body, source)
         if source:
             j.title = f"{j.title} ({source})"
         return self.jobs.submit(j).view()
+
+    def rules(self) -> dict[str, object]:
+        """GET /api/rules: each iPod Pomona knows, with what it keeps (devices/rules.py)."""
+        return {
+            str(d["udid"]): {"name": d["name"], "main": d["main"], **rules.load(str(d["udid"])).view()}
+            for d in self.jobs.known_devices()
+            if d["udid"] != store.FAKE
+        }
+
+    def set_rules(self, body: JSONObject) -> dict[str, object]:
+        """POST /api/rules {device, keep: [folders], auto}: settle what an iPod keeps."""
+        udid = self.jobs.target(body.get("device"))
+        if not udid:
+            raise ValueError("which iPod? (device)")
+        return {"device": udid, **rules.save(udid, body.get("keep", []), body.get("auto", True)).view()}
+
+    def _aim(self, j: jobs.Job, body: JSONObject, source: str | None) -> None:
+        """A job's iPod (body "device": a UDID): the one named, else the one shown in the window, or for scripts
+        (automation) the main iPod. Local jobs that work for an iPod (preview, keep) get one too."""
+        if not (j.device or j.kind in ("preview", "keep")):
+            return
+        wanted = body.get("device") or (main_device.main()[0] if source == "automation" else "")
+        j.udid = self.jobs.target(wanted)
+        if not source:  # the owner is using the shown iPod: a new iPod doesn't take the window over now
+            self.jobs.shown_at = time.time()
+
+    def show(self, body: JSONObject) -> dict[str, object]:
+        """POST /api/show: the window shows this iPod (body "device": its UDID)."""
+        udid = self.jobs.target(body.get("device"))
+        self.jobs.show(udid)
+        return {"shown": udid, "devices": self.jobs.known_devices()}
+
+    # ---- the explicit-content pipeline's decisions and flagged songs (pomona/explicit) -------------------------
+    def decide(self, body: JSONObject) -> JSONObject:
+        """POST /api/explicit_decide: a listener's decision (explicit.decide). Keep explicit also queues the job that
+        marks the song EXPLICIT (explicit_mark), once the song's file is checked as every path the API writes is."""
+        keeping = body.get("action") == "keep_explicit"
+        if keeping and (rec := explicit.store().load(check_sha(body.get("sha")))) is not None:
+            self.check_paths([rec["file"]])
+        view = explicit.decide(body)
+        kept = view.get("kept")
+        if keeping and isinstance(kept, dict) and not kept.get("marked"):
+            j = jobs.Job("explicit_mark", f"Mark {view['name']} EXPLICIT", {"tracks": [view["sha"]]}, device=False)
+            view["job"] = dict(self.jobs.submit(j).view())
+        return view
+
+    def explicit_songs(self, body: JSONObject) -> JSONObject:
+        """POST /api/explicit_songs {"folder", "files"}: where each of these songs stands in the explicit-content
+        pipeline (the songs an import's checks flagged, in the review sheet and History), and whether the audio scan
+        is set up. Its paths are checked first, as for a scan."""
+        files = body.get("files")
+        if not isinstance(files, list) or not files or len(files) > 500:
+            raise ValueError("files must name the songs (at most 500)")
+        scans = [j.params for j in self.jobs.list_jobs() if j.kind == "explicit_scan" and j.state in jobs.ACTIVE]
+        return explicit.songs(Path(str(body["folder"])), [str(f) for f in files], explicit.scanning_in(scans))
 
     # ---- Set up audio scan and Remove (pomona/workersetup) -----------------------------------------------------
     def _worker_jobs(self) -> list[jobs.Job]:
@@ -269,6 +422,52 @@ class App:
             job = jobs.Job("explicit_remove_worker", "Remove the audio worker", params, device=False)
             return self.jobs.submit(job).view()
 
+    # ---- drops, and the plugins' plans (pomona/drops.py, pomona/plugins) ----------------------------------------
+    def drop(self, body: JSONObject) -> dict[str, object]:
+        """POST /api/drop {"paths", "device"?, "row"?}: paths dropped on the window (or handed over, or an Import),
+        each classified by the file system (drops.classify), offered to the plugins first, then imported: a folder
+        (or each album folder under it), the songs of each folder, each zip extracted then imported. row: the drop
+        landed on a song's row, so one song alone is a replace for the window to confirm ({"replace": path}).
+        Answers the jobs queued, what the plugins took (with their plans) and what was skipped, with why."""
+        items = [drops.classify(p) for p in body["paths"]]
+        if body.get("row") and len(items) == 1 and items[0].kind == "mp3":
+            return {"replace": items[0].path, "jobs": [], "claimed": [], "skipped": []}
+        udid = self.jobs.target(body.get("device"))
+        claimed, rest = self.plugins.claim(items, udid)
+        planned = drops.plan(rest)
+        aim = {"device": body["device"]} if body.get("device") else {}  # else App._aim: the iPod shown
+        views: list[JobView] = [self.submit("import", {**b, **aim}) for b in planned.imports]
+        for z in planned.zips:
+            j = jobs.Job("unzip", f"Unzip {Path(z).name}", {"zip": z, "udid": udid}, device=False)
+            views.append(self.jobs.submit(j).view())
+        self.jobs.shown_at = time.time()  # the owner is using the shown iPod
+        return {"jobs": views, "claimed": claimed, "skipped": planned.skipped}
+
+    def plugin_folder(self, body: JSONObject) -> dict[str, object]:
+        """POST /api/plugin_folder {"action", "folder", "sha256"?}: Settings, Plugins, Add a plugin folder.
+        look: the folder's manifest, every file Pomona would load and the SHA-256 over them (nothing is imported);
+        trust: the owner's Trust of exactly that SHA-256, kept and loaded now (off until switched on); forget: no
+        longer trusted. The folder must be one picked this run (or inside the music folders), or one trusted already
+        (looked at again after a change)."""
+        action, folder = body.get("action"), body.get("folder")
+        if action not in ("look", "trust", "forget"):
+            raise ValueError("action must be look, trust or forget")
+        if not isinstance(folder, str) or not folder or len(folder) > 1024 or "\x00" in folder:
+            raise ValueError("folder must be the path of a plugin folder")
+        if action == "forget":
+            plugin_folders.forget(folder)
+            return {"folders": plugin_folders.folders()}
+        if not plugin_folders.is_trusted_folder(folder):
+            self.check_paths([folder])
+        if action == "look":
+            return plugin_folders.look(folder).view()
+        rec = plugin_folders.trust(folder, body.get("sha256"))
+        return {"folder": rec.view(), "folders": plugin_folders.folders()}
+
+    def plugins_view(self) -> dict[str, object]:
+        """GET /api/plugins: every plugin, its settings, and for one that is on its status and its plans."""
+        return {"plugins": self.plugins.view()}
+
     # ---- paths the API may use (review decision P1) ----------------------------------------------------------
     def allow(self, paths: Iterable[object] | None) -> list[str]:
         """Remember paths the user chose this run (picked in a dialog, dropped on the window, given at start-up or by
@@ -288,7 +487,8 @@ class App:
     def _tops(self) -> list[str]:
         with self._lock:
             tops = list(self._chosen)
-        return tops + [_real(str(r)) for r in config.library_roots()]
+        # the library roots, and Pomona's own unzipped folder (only what it extracted from zips the owner dropped)
+        return tops + [_real(str(r)) for r in config.library_roots()] + [_real(str(config.UNZIPPED))]
 
     def allowed(self, path: object, tops: list[str] | None = None) -> bool:
         """True if path is inside a library root or inside something chosen this run (after following links)."""
@@ -368,7 +568,16 @@ NOT_FOUND = {"error": "not found"}
 
 
 def _settings_view() -> dict:
-    return {"settings": config.settings(), "rules": config.rule_switches()}
+    """GET /api/settings: the settings, the rule switches, and each plugin with its settings (Settings' groups)."""
+    plugs = [plugin_registry.view(p, plugin_registry.config_of(p)) for p in plugin_registry.REGISTRY.plugins()]
+    return {
+        "settings": config.settings(),
+        "rules": config.rule_switches(),
+        "plugins": plugs,
+        "plugin_folders": plugin_folders.folders(),  # the trusted plugin folders, each with what became of it
+        "plugin_api": PLUGIN_API,
+        "data_folder": str(config.DATA),  # About
+    }
 
 
 def _page() -> Reply:
@@ -387,16 +596,34 @@ def _static_file(rel: str) -> Reply:
 
 
 # GET /api/...: each route gets the app and the query string, and returns a Reply.
+def _plugin_art(app: App, q: dict) -> Reply:
+    """GET /api/plugin_art?plugin=<id>&id=<plan id>: the picture a plugin gives for one of its plans, or 404."""
+    try:
+        got = app.plugins.art((q.get("plugin") or [""])[0], (q.get("id") or [""])[0])
+    except ValueError:  # a plugin that is off, or a plan that isn't there
+        got = None
+    return Reply(200, got[0], got[1], cache=True) if got else Reply(404, {"error": "no picture"})
+
+
 GET_ROUTES = {
     "/api/status": lambda app, q: Reply(200, app.status()),
     "/api/library": lambda app, q: Reply(200, app.library(), gz=True),
+    "/api/incoming": lambda app, q: Reply(200, app.incoming(), gz=True),  # the New view
+    "/api/rules": lambda app, q: Reply(200, app.rules()),  # what each iPod keeps
     "/api/settings": lambda app, q: Reply(200, _settings_view()),
     "/api/jobs": lambda app, q: Reply(200, [j.view() for j in reversed(app.jobs.list_jobs())][:50]),
     "/api/imports": lambda app, q: Reply(200, imports.entries(app.jobs), gz=True),  # the History view
     # the Cleanup view's tools, their state and badges, read with the library as the window has it
-    "/api/cleanup": lambda app, q: Reply(200, cleanup.view(cleanup.Context(library=app.jobs.snapshot))),
+    "/api/cleanup": lambda app, q: Reply(
+        200, cleanup.view(cleanup.Context(library=app.jobs.snapshot, udid=app.jobs.shown))
+    ),
     "/api/explicit": lambda app, q: Reply(200, explicit.queue(), gz=True),  # the listening queue
     "/api/explicit_setup": lambda app, q: Reply(200, app.setup_view(bool(q.get("size")))),  # Set up audio scan
+    "/api/plugins": lambda app, q: Reply(200, app.plugins_view(), gz=True),  # the plugins and their plans
+    "/api/plugin_art": _plugin_art,
+    "/api/health": lambda app, q: Reply(
+        200, app.health_view(q)
+    ),  # the shown iPod's songs that can't play  # a plan's picture (an <img>, so the token comes as ?t=)
 }
 # An explicit-content probe excerpt: /api/explicit/probe/<track sha>/<file>, from <data>/explicit/probes/<sha>/
 PROBE = re.compile(r"/api/explicit/probe/([0-9a-f]{64})/([A-Za-z0-9][A-Za-z0-9_.-]{0,80}\.mp3)")
@@ -439,6 +666,7 @@ API_JOB_KINDS = (
     "explicit_scan",
     "explicit_clean",
     "wifi",
+    "keep",
 )
 
 
@@ -487,18 +715,32 @@ POST_ROUTES = {
     "settings": _post_settings,
     **{kind: functools.partial(_post_job, kind=kind) for kind in API_JOB_KINDS},
     "cancel": lambda app, body: Reply(200, {"ok": app.jobs.cancel(int(body["id"]))}),
+    "show": lambda app, body: Reply(200, app.show(body)),
+    "rules": lambda app, body: Reply(200, app.set_rules(body)),
     "update": _post_update,
     "resolve": lambda app, body: Reply(200, app.resolve(body.get("names", []))),
     "pick": lambda app, body: Reply(200, {"path": app.pick(body.get("kind", "folder"))}),
     "open": _post_open,
     "reveal": _post_reveal,
     "dismiss": lambda app, body: Reply(200, {"ok": imports.dismiss(app.jobs, body.get("uid"))}),
-    "explicit_decide": lambda app, body: Reply(200, explicit.decide(body)),  # a listener's decision on one word
+    "health": lambda app, body: Reply(200, app.health_act(body)),  # put right, remove, keep, or check again
+    "explicit_decide": lambda app, body: Reply(200, app.decide(body)),  # a decision: on a word, or Keep explicit
+    "explicit_songs": lambda app, body: Reply(200, app.explicit_songs(body)),  # where flagged songs stand
     "explicit_ping": lambda app, body: Reply(200, explicit.ping()),  # Settings' Test worker
     # Settings' Set up audio scan and Remove: jobs, but not API_JOB_KINDS, since they change Settings, which the
     # automation inbox never offers
     "explicit_setup": lambda app, body: Reply(200, app.set_up_worker(body)),
     "explicit_remove_worker": lambda app, body: Reply(200, app.remove_worker(body)),  # Settings' Remove
+    "drop": lambda app, body: Reply(200, app.drop(body)),  # paths dropped, handed over or imported
+    # a plugin's plans: Go, Skip (or bring one back), and Look now
+    "plugin_go": lambda app, body: Reply(
+        200, app.plugins.proposal_view(app.plugins.go(body.get("plugin"), body.get("id")))
+    ),
+    "plugin_skip": lambda app, body: Reply(
+        200, app.plugins.proposal_view(app.plugins.skip(body.get("plugin"), body.get("id"), body.get("undo") is True))
+    ),
+    "plugin_look": lambda app, body: Reply(200, {"found": app.plugins.look(body.get("plugin"))}),
+    "plugin_folder": lambda app, body: Reply(200, app.plugin_folder(body)),  # Settings: Add a plugin folder, Trust
 }
 # Routes only another program may call: a second launch of Pomona sends no Origin. Any request carrying one (a web
 # page, even the window itself) is refused.

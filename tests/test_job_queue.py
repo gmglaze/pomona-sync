@@ -8,7 +8,9 @@ from pomona import config, jobs
 
 def manager(monkeypatch, ready):
     monkeypatch.setattr(
-        jobs.Manager, "_device_ready", lambda self: (ready["ok"], None if ready["ok"] else "the iPod isn't plugged in")
+        jobs.Manager,
+        "_device_ready",
+        lambda self, job, poll=True: (ready["ok"], None if ready["ok"] else "the iPod isn't plugged in"),
     )
     return jobs.Manager(wait_for_device=True, keep_queue=True)
 
@@ -50,7 +52,7 @@ def test_queue_comes_back_after_a_restart(monkeypatch):
 
 
 def test_command_line_does_not_wait(monkeypatch):
-    monkeypatch.setattr(jobs.Manager, "_device_ready", lambda self: (False, "the iPod isn't plugged in"))
+    monkeypatch.setattr(jobs.Manager, "_device_ready", lambda *a, **k: (False, "the iPod isn't plugged in"))
     m = jobs.Manager()
     j = jobs.Job("renumber", "x", {"numbers": {"1": 2}})
     m.run_now(j)

@@ -18,9 +18,17 @@ Rules (preferences, 26 Nov 2026):
   album artist ("Nova; Guest Star" on an album by "Nova"), the title gets " (feat. Guest Star)" unless
   it already credits them; a per-track override map (Apple's official titles) can set any title outright
 - a guest credited in the title comes out of the artist field
+- an underscore standing for an apostrophe in a title's English contraction or possessive becomes one
+  ("We_ll Be Ok" -> "We'll Be Ok", "Don_t", "Mama_s"; 1 Dec 2026); every other underscore stays
 - EXPLICIT / CLEAN stays at the end of the title; tracks listed in defaults["explicit"] get EXPLICIT at the
   end of the title AND the filename
 - a missing cover can be supplied (defaults["cover_jpeg"], Apple's 600x600 cover)
+
+An album a plugin owns may come with its own album policy (core/albumpolicy.py), in the options: keep_titles (no
+official title, contraction fix or featured-artist credit), keep_track_numbers (TRCK as the file has it), keep_frames
+(frames kept beyond the allowlist, such as TIT3 or the iTunes COMM:iTunNORM) and marker_style "bracket" (" (Explicit)"
+ending the title in place of " EXPLICIT"); rename_marked off leaves file names alone. Without those keys every rule
+above applies as written.
 """
 
 import collections
@@ -32,6 +40,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict
 
+from .albumpolicy import frame_kept, marker_text
 from .models import CleanedFile, CleanOptions, CleanReport, TagPlan
 from .trackfiles import TrackFiles
 
@@ -47,6 +56,9 @@ CORE_FRAMES = {"TIT2", "TPE1", "TPE2", "TALB", "TRCK", "TYER", "TDRC", "TCON", "
 OPTIONAL_FRAMES = {"lyrics": {"USLT"}, "composer": {"TCOM"}, "sort": {"TSOP", "TSOA", "TSO2", "TSOT", "TSOC"}}
 DEFAULT_OPTIONAL = ("lyrics", "composer", "sort")
 KEEP_TXXX = {"ITUNESADVISORY"}
+# An underscore where a file-name-safe spelling dropped an apostrophe: a word of letters (not glued to the word before
+# by another underscore), then one of the English endings, ending the word ("We_ll", "Don_t", "Mama_s", "I_m").
+CONTRACTION = re.compile(r"(?<![\w'])([^\W\d_]+)_(ll|s|t|re|ve|d|m)(?![\w'])", re.I)
 
 
 class _FromName(TypedDict, total=False):
@@ -64,11 +76,32 @@ def allowed_frames(optional: Iterable[str] | None = DEFAULT_OPTIONAL) -> set[str
     return keep
 
 
-def frame_allowed(key: str, keep: set[str]) -> bool:
+def frame_allowed(key: str, keep: set[str], extra: tuple[str, ...] | list[str] = ()) -> bool:
+    """Whether a frame stays: its id is in keep (a TXXX only by the names in KEEP_TXXX), or an album policy's
+    keep_frames names it (extra)."""
     fid = key.split(":")[0][:4]
+    if extra and frame_kept(key, extra):
+        return True
     if fid == "TXXX":
         return key.split(":", 1)[1].upper() in KEEP_TXXX if ":" in key else False
     return fid in keep
+
+
+def fix_contractions(text: str | None) -> str | None:
+    """'We_ll Be Ok' -> "We'll Be Ok": an underscore for an apostrophe in an English contraction or possessive ('ll,
+    's, 're, 've, 'd; 't only after an n, as in "Don_t"; 'm only after I). The ending is in the word's case
+    ("WE_LL", "We_ll"; "I_m" too), so "Mix_D" stays, as does a name whose underscores are its spaces
+    ("we_ll_be_ok") and every other underscore."""
+    if not text or "_" not in text:
+        return text
+
+    def apostrophe(m: re.Match[str]) -> str:
+        word, end = m.group(1), m.group(2)
+        same_case = end.islower() or (end.isupper() and word.isupper())
+        fits = {"t": word[-1:].lower() == "n", "m": word.lower() == "i"}.get(end.lower(), True)
+        return f"{word}'{end}" if same_case and fits else m.group(0)
+
+    return CONTRACTION.sub(apostrophe, text)
 
 
 def from_filename(stem: str) -> _FromName:
@@ -359,7 +392,7 @@ def _clean_track(
     before = _frames_shown(t)
     changes = _filled_note(getattr(t, "_pomona_filled", []))
     allowed = allowed_frames(opts.get("keep_optional", DEFAULT_OPTIONAL))
-    changes += _drop_unlisted(t, allowed)
+    changes += _drop_unlisted(t, allowed, opts.get("keep_frames") or ())
     changes += _set_album_values(t, p)
     changes += _set_year(t, p["year"])
     trk, n = _track_number(t, f.name, opts, len(p["files"]))
@@ -367,9 +400,10 @@ def _clean_track(
     changes += _set_advisory(t, marker)
     changes += _set_title(t, old_title, new_title)
     changes += _set_artist(t, new_title, p["album_artist"], opts)
-    changes += _set_track(t, trk, str(n).zfill(p["width"]))
+    changes += _set_track(t, trk, trk if opts.get("keep_track_numbers") and trk else str(n).zfill(p["width"]))
     changes += _drop_unshared_sort(t, p)
     changes += _set_cover(t, opts, album_cover)
+    changes += _set_bpm(t, (opts.get("bpm") or {}).get(f.name))
     _save_v23(t, copy, allowed)
     changes += _strip_ape_and_v1(copy, src, dst.name)
     out = copy.getvalue()
@@ -392,6 +426,16 @@ def _clean_track(
     }
 
 
+def _set_bpm(t: ID3, detected: int | None) -> list[str]:
+    """A BPM detected for a song (core/tempo.py), only where it has none: a BPM already set is never changed."""
+    from mutagen.id3 import TBPM
+
+    if not detected or _txt(t, "TBPM") not in (None, "0"):
+        return []
+    t.setall("TBPM", [TBPM(encoding=3, text=[str(int(detected))])])
+    return [f"TBPM: None -> '{int(detected)}' (detected)"]
+
+
 def _frames_shown(t: ID3) -> dict[str, str]:
     """Every frame as the report shows it: text cut to 80 characters, a picture as its type and size."""
     return {k: (str(v)[:80] if not k.startswith("APIC") else f"{v.mime} {len(v.data)} bytes") for k, v in t.items()}
@@ -405,11 +449,12 @@ def _filled_note(filled: list[str]) -> list[str]:
     return [("no tag in file; " if "no tag" in filled else "") + "from the filename: " + ", ".join(named)]
 
 
-def _drop_unlisted(t: ID3, allowed: set[str]) -> list[str]:
-    """Remove every frame the allowlist doesn't keep; hidden and binary frames are named without their content."""
+def _drop_unlisted(t: ID3, allowed: set[str], extra: tuple[str, ...] | list[str] = ()) -> list[str]:
+    """Remove every frame the allowlist doesn't keep (nor an album policy's keep_frames, extra); hidden and binary
+    frames are named without their content."""
     changes: list[str] = []
     for k in list(t.keys()):
-        if frame_allowed(k, allowed):
+        if frame_allowed(k, allowed, extra):
             continue
         fid = k.split(":")[0]
         label = k if fid in ("TXXX", "COMM", "PRIV", "GEOB", "WXXX") and ":" in k else fid
@@ -462,19 +507,24 @@ def _new_title(
     t: ID3, n: int, marker: str | None, album_artist: str | None, opts: CleanOptions
 ) -> tuple[str | None, str | None]:
     """(the title now, the title it gets): the official title if one is given, the guest credit, then the
-    EXPLICIT / CLEAN marker at the end."""
+    EXPLICIT / CLEAN marker at the end. An album policy's keep_titles keeps the title as it is but for the marker;
+    its marker_style "bracket" ends the title " (Explicit)" (a bare " EXPLICIT" becomes that)."""
     old_title = _txt(t, "TIT2")
+    bracket = opts.get("marker_style") == "bracket"
     mk = re.search(r"\s+(EXPLICIT|CLEAN)\s*$", old_title or "")
     base_title = (old_title or "")[: mk.start()] if mk else old_title  # a match means a title
-    titles = opts.get("titles", {})
-    base_title = titles.get(n) or titles.get(str(n)) or base_title
-    new_title = (
-        feat_title(base_title, _txt(t, "TPE1"), album_artist, tuple(opts.get("feat_separators", [";"])))
-        if opts.get("feat_in_title", True)
-        else base_title
-    )
+    if opts.get("keep_titles"):
+        new_title = base_title
+    else:
+        titles = opts.get("titles", {})
+        base_title = titles.get(n) or titles.get(str(n)) or fix_contractions(base_title)
+        new_title = (
+            feat_title(base_title, _txt(t, "TPE1"), album_artist, tuple(opts.get("feat_separators", [";"])))
+            if opts.get("feat_in_title", True)
+            else base_title
+        )
     if marker and not title_marker(new_title):
-        new_title = f"{new_title} {marker}"
+        new_title = f"{new_title} {marker_text(marker, 'bracket' if bracket else 'word')}"
     return old_title, new_title
 
 

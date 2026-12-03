@@ -30,9 +30,10 @@ class ToolState(TypedDict):
 @dataclass(frozen=True)
 class Context:
     """What a tool's state may read besides its own data: the iPod's library as the window has it (the manager's
-    snapshot, in memory; None before the first read)."""
+    snapshot, in memory; None before the first read), and that iPod's UDID."""
 
     library: LibrarySnapshot | None = None
+    udid: str | None = None
 
     def albums(self) -> list[dict[str, object]]:
         return list(self.library.get("albums") or []) if self.library else []

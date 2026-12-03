@@ -10,10 +10,10 @@ def _post(req, app, path, body):
     return req(path, data=json.dumps(body).encode(), headers={"X-Token": app.token, "Content-Type": "application/json"})
 
 
-def test_status_and_library(api):
+def test_status_and_library(api, ipod_dirs):
     app, _port, req = api
-    library.save_snapshot({"taken": "t", "songs": [{"id": "1"}], "albums": [], "stats": {"songs": 1}})
-    app.jobs.snapshot = library.load_snapshot()
+    library.save_snapshot({"taken": "t", "songs": [{"id": "1"}], "albums": [], "stats": {"songs": 1}}, ipod_dirs)
+    app.jobs.snapshot = library.load_snapshot(ipod_dirs)
     code, _, body = req("/api/status", headers={"X-Token": app.token})
     s = json.loads(body)
     assert code == 200 and s["fake"] is True and s["snapshot"]["stats"] == {"songs": 1} and s["active"] == []
@@ -43,7 +43,7 @@ def test_settings_round_trip(api):
 
 def test_jobs_list_detail_and_cancel(api, monkeypatch):
     app, _port, req = api
-    monkeypatch.setattr(jobs.Manager, "_device_ready", lambda self: (False, "the iPod isn't plugged in"))
+    monkeypatch.setattr(jobs.Manager, "_device_ready", lambda *a, **k: (False, "the iPod isn't plugged in"))
     code, _, body = _post(req, app, "/api/remove", {"ids": ["5", "6"]})
     j = json.loads(body)
     assert code == 200 and j["kind"] == "remove" and j["title"] == "Remove 2 tracks"

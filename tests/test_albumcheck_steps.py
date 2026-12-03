@@ -62,24 +62,62 @@ def test_a_batch_is_asked_track_by_track_without_its_remixes(monkeypatch):
     assert len(lookups) == 3
 
 
-def test_an_album_is_asked_as_an_album_unless_it_has_no_name(monkeypatch):
-    calls, lines = [], []
+def ask_album_stubs(monkeypatch, album_answer, tracks_answer=None):
+    """lookup_album answers album_answer, lookup_album_tracks tracks_answer; -> the calls made, in order."""
+    calls = []
     monkeypatch.setattr(
         albumcheck.catalog,
         "lookup_album",
-        lambda aa, name, ts, cache, country: (
-            calls.append(("album", aa, name, len(ts), country)) or {"ok": False, "reason": "x"}
-        ),
+        lambda aa, name, ts, cache, country: calls.append(("album", aa, name, len(ts), country)) or dict(album_answer),
+    )
+    monkeypatch.setattr(
+        albumcheck.catalog,
+        "lookup_album_tracks",
+        lambda aa, name, ts, cache, country: calls.append(("album_tracks", aa, name, len(ts))) or dict(tracks_answer),
     )
     monkeypatch.setattr(
         albumcheck.catalog, "lookup_tracks", lambda ts, cache, country: calls.append(("tracks",)) or {"ok": True}
     )
+    return calls
+
+
+def test_an_album_is_asked_as_an_album_unless_it_has_no_name(monkeypatch):
+    lines = []
+    calls = ask_album_stubs(monkeypatch, {"ok": True, "reason": None})
     tracks = local((1, "One (Remix)"))
     cat, lookups = albumcheck._ask_catalogue(PLAN, tracks, {}, False, "cache", lines.append)
     assert calls == [("album", "Example Artist", "Album One", 1, "us")] and lookups == []  # the album: every track
-    assert lines == ["Apple catalogue: x; carrying on with the local rules"] and cat["ok"] is False
+    assert lines == [] and cat["ok"] is True
     albumcheck._ask_catalogue({**PLAN, "album": None}, tracks, {}, False, "cache", lines.append)
     assert calls[-1] == ("tracks",)
+
+
+def test_an_album_not_found_is_asked_track_by_track(monkeypatch):
+    lines = []
+    one_by_one = {"ok": True, "reason": None, "mode": "album_tracks", "tracks": {}, "unmatched": []}
+    calls = ask_album_stubs(monkeypatch, {"ok": False, "reason": "x"}, one_by_one)
+    cat, _ = albumcheck._ask_catalogue(PLAN, local((1, "One"), (2, "Two")), {}, False, "cache", lines.append)
+    assert calls == [
+        ("album", "Example Artist", "Album One", 2, "us"),
+        ("album_tracks", "Example Artist", "Album One", 2),
+    ]
+    assert lines == ["Apple catalogue: x; looking up its tracks one by one"]
+    assert cat["mode"] == "album_tracks" and cat["album_reason"] == "x"
+
+
+@pytest.mark.parametrize(
+    "reason, cr",
+    [
+        ("catalogue lookup unavailable (URLError: offline)", {}),
+        ("album not found in Apple's catalogue", {"track_fallback": False}),
+    ],
+)
+def test_no_track_by_track_lookup_when_offline_or_switched_off(monkeypatch, reason, cr):
+    lines = []
+    calls = ask_album_stubs(monkeypatch, {"ok": False, "reason": reason})
+    cat, _ = albumcheck._ask_catalogue(PLAN, local((1, "One")), cr, False, "cache", lines.append)
+    assert [c[0] for c in calls] == ["album"] and cat == {"ok": False, "reason": reason}
+    assert lines == [f"Apple catalogue: {reason}; carrying on with the local rules"]
 
 
 # ---- the explicit policy, track by track -------------------------------------------------------------------------

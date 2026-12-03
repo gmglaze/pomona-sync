@@ -17,21 +17,24 @@ from functools import partial
 from pathlib import Path
 from typing import cast
 
-from ... import config, filing, jobs, syncplan
+from ... import config, filing, incoming, jobs, syncplan
 from ...core import cover, plan
 from ...core.atcsync import SyncError
 from ...core.models import (
     AlbumPlan,
     Asset,
+    Carry,
     Concern,
     IpodDb,
     IpodRow,
     Operation,
     PlanAction,
+    RenamedFrom,
     SendTrack,
     WriteBackResult,
 )
 from ...core.trackfiles import TrackFiles
+from ...devices import main, rules, store
 from ...devices.session import Ipod
 from .. import album, concerns
 from ..pipeline import Check, DeviceJob, Ops, snapshot
@@ -78,6 +81,16 @@ class Send(DeviceJob):
                 raise
             self.prep = None  # checked again in the session, with the genre from its fresh backup
 
+    async def _lost(self, ip: Ipod) -> set[int]:
+        """Sync ids of the album's songs on the iPod with no audio file: none recorded (an interrupted sync, a store
+        purchase never downloaded), or one recorded that the iPod doesn't have."""
+        out = set()
+        for r in self.ip_rows:
+            p = r.get("path") or ""
+            if not p.strip("/") or p.endswith("/") or not await ip.afc.exists(p):
+                out.add(r["sync_id"])
+        return out
+
     async def plan(self, ip: Ipod) -> Ops | dict[str, object]:
         job = self.job
         if not self.genre.holds(ip.bdir) or self.prep is None:
@@ -87,14 +100,24 @@ class Send(DeviceJob):
             self.prep = await asyncio.to_thread(
                 album.check, job, self.src, self.work, fresh, self.genre.say_again, self.files
             )
-        self.ip_rows, self.pl = album.plan_against(job, self.prep, ip.bdir, job.params.get("remove_missing", False))
+        update_only = job.params.get("update_only") is True  # never adds an album, never removes a song
+        remove = bool(job.params.get("remove_missing", False)) and not update_only
+        self.ip_rows, self.pl = album.plan_against(job, self.prep, ip.bdir, remove)
+        if lost := await self._lost(ip):  # songs there whose file is gone get it back (3 Dec 2026)
+            self.say(f"{len(lost)} song(s) of this album on the iPod have lost their file: they are sent again")
+            self.ip_rows, self.pl = album.plan_against(job, self.prep, ip.bdir, remove, lost=lost)
         pl = self.pl
+        if update_only and pl["mode"] == "new":
+            rep = self._prepared().rep
+            self.say(f"'{rep['album']}' isn't on this iPod (by its name or an older one): an update never adds it")
+            job.verdict = "PASS"
+            return {"plan": pl, "ops": 0, "album": rep["album"], "album_artist": rep["album_artist"], "not_there": True}
         if job.params.get("auto") is True and (found := concerns.concerns(pl, self.prep.checks, self.prep.partial)):
             return self._stop_for_review(ip, found)
         self.rebuild = not pl.get("partial") and (
-            bool(job.params.get("rebuild")) or (pl["mode"] == "update" and not pl["album_id"])
+            bool(job.params.get("rebuild")) or (pl["mode"] == "update" and not pl["album_id"]) or "renamed_from" in pl
         )
-        self.alloc = plan.art_id_allocator(ip.db, ip.artdb_next, state_file=config.state_file())
+        self.alloc = plan.art_id_allocator(ip.db, ip.artdb_next, state_file=store.dirs(ip.serial).state)
         self.by_path = {r["path"]: r for r in self.prep.rows}
         self.expect_gone = set()
         ops: list[Operation] = [plan.db_info_op(ip.db)]
@@ -145,8 +168,11 @@ class Send(DeviceJob):
 
     def _plan_album(self, db: IpodDb, ops: list[Operation], assets: dict[str, Asset]) -> None:
         """The whole album, as a new one: either it isn't on the iPod yet, or it is rebuilt there as one album."""
-        rep, ip_rows, carry = self._prepared().rep, self.ip_rows, {}
-        if self.rebuild:
+        rep, ip_rows = self._prepared().rep, self.ip_rows
+        carry: dict[str, Carry] = {}
+        if self.rebuild and (old := self.pl.get("renamed_from")):
+            self._plan_rename(db, old, ops, carry)
+        elif self.rebuild:
             self.say(
                 f"rebuilding '{rep['album']}' as ONE album ({len(ip_rows)} tracks on the iPod"
                 + (", currently split" if not self.pl["album_id"] else "")
@@ -162,12 +188,34 @@ class Send(DeviceJob):
             ops += plan.plan_deletes(db, ip_rows)[1:]
             self.expect_gone = {t["sync_id"] for t in ip_rows}
         elif any(a[1] == rep["album"] and a[2] == rep["album_artist"] and a[4] > 0 for a in db["albums"]):
+            if not self.ip_rows:  # only songs no computer synced hold that name: the iPod's own store purchase
+                raise SyncError(
+                    f"'{rep['album']}' is already on the iPod as a store purchase the iPod added itself, which no "
+                    "computer can change: delete it on the iPod and hide it in your Apple account's purchases, "
+                    "then send this folder again"
+                )
             raise SyncError(f"'{rep['album']}' is already on the iPod")
         ins, a2, _meta = plan.plan_inserts(
             db, self._prepared().rows, art_alloc=self.alloc, carry=carry, store=self.files
         )
         ops += ins[1:]
         assets.update(a2)
+
+    def _plan_rename(self, db: IpodDb, old: RenamedFrom, ops: list[Operation], carry: dict[str, Carry]) -> None:
+        """An album renamed since the iPod got it: its songs there go, and come back under the new name, each keeping
+        the date it was added and its plays (the iPod takes no new album name in place). Only the songs the folder
+        has go, and those the plan removes; any other song of the old album stays as it is."""
+        acts, by_id = self.pl["actions"], {t["sync_id"]: t for t in self.ip_rows}
+        paired = [a for a in acts if "ipod_id" in a and "path" in a]
+        gone = [by_id[a["ipod_id"]] for a in acts if "ipod_id" in a and a["action"] != "keep"]
+        self.say(
+            f"renaming '{old['album']}' to '{self._prepared().rep['album']}' on the iPod ({len(paired)} songs); "
+            "dates added and plays are kept"
+        )
+        for a in paired:
+            carry[a["path"]] = jobs._carry(by_id[a["ipod_id"]])
+        ops += plan.plan_deletes(db, gone)[1:]
+        self.expect_gone = {t["sync_id"] for t in gone}
 
     def _plan_changes(self, db: IpodDb, ops: list[Operation], assets: dict[str, Asset]) -> None:
         """The changes to the album already on the iPod: deletes, new and replaced songs, then in-place updates."""
@@ -293,11 +341,33 @@ class Send(DeviceJob):
             )
 
     def after(self) -> dict[str, object]:
-        """A finished album's folder is filed into the done folder, when Settings say so (pomona/filing.py)."""
+        """A finished album's folder is filed into the done folder, when Settings say so (pomona/filing.py); a keep
+        send records the album as kept on its iPod (devices/rules.py)."""
         if self.job.verdict not in ("PASS", "CHECK"):  # stopped for review: the owner has it in hand
             return {}
-        out = filing.file_album(self.manager, self.job, self.folder, getattr(self, "wb", None))
+        if self.job.params.get("keep") and self.job.verdict == "PASS":
+            a = incoming.summary(self.folder)
+            if a is not None:
+                rules.record(self.job.udid, a)
+        if self.job.udid != main.main()[0] and not self.manager.fake:  # filed once it is on the main iPod
+            return {}
+        out = filing.file_album(self.manager, self.job, self.folder, getattr(self, "wb", None), self._flagged())
         return {"filed": out.view()} if out.moved_to or out.why else {}
+
+    def _flagged(self) -> list[str]:
+        """The songs this send's checks flagged as maybe explicit (Apple's catalogue or the lyrics screen), by the
+        names they have in the folder now (the write-back may have renamed them): filing waits for each to be
+        settled while the explicit scan is on (pomona/filing.py)."""
+        prep = getattr(self, "prep", None)
+        if prep is None:
+            return []
+        flagged = concerns.flagged_songs(prep.checks)
+        out = []
+        for r in prep.rows:
+            if r["track"] in flagged:
+                name = Path(r["path"]).name  # the cleaned copy's name, which the write-back gives the source
+                out.append(name if (self.folder / name).exists() else prep.names.get(name, name))
+        return out
 
     def result(self) -> dict[str, object]:
         return {

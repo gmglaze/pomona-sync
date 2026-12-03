@@ -4,19 +4,22 @@ copy of the album, what the review sheet shows of it, what an old track passes o
 the write-back of the cleaned tags."""
 
 import base64
+import functools
 import logging
+import re
 import shutil
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
 
 from .. import config, jobs, library, syncplan
-from ..core import albumcheck, plan, tagclean, tagwriteback
+from ..core import albumcheck, albumpolicy, plan, tagclean, tagwriteback, tempo
 from ..core.atcsync import SyncError
 from ..core.models import (
     AlbumChecks,
     AlbumPlan,
+    BpmDetect,
     Carry,
     CleanOptions,
     CleanReport,
@@ -29,6 +32,7 @@ from ..core.models import (
     WriteBackResult,
 )
 from ..core.trackfiles import TrackFiles
+from ..devices import main as main_device
 from .model import Job
 
 logger = logging.getLogger(__name__)  # not "log": prepare and check take log, the job's progress lines
@@ -49,6 +53,7 @@ class Prepared:
     names: dict[str, str]  # cleaned file name -> source file name
     sizes: dict[str, set[int]]  # cleaned copy path -> its size and the source file's
     files: TrackFiles  # the album's MP3s, each read once (the cleaned copies are in memory for the plan and upload)
+    names_before: set[tuple[str, str | None]] = field(default_factory=set)  # (album, album artist) before write-backs
 
 
 def selection(job: Job, src: Path, store: TrackFiles | None = None) -> Path:
@@ -101,34 +106,124 @@ def check(
         cache_dir=config.CACHE,
         log=log,
         store=files,
+        policy=policy_lookup(Path(job.params.get("folder") or src)),
     )
+    if detect := opts.get("detect_bpm"):
+        opts["bpm"] = missing_bpms(src, detect, files, log)
     if work.exists():
         shutil.rmtree(work)
     rep = tagclean.clean_album(src, work, opts, files)
     found = plan.read_album_folder(work, files)
     names = {t["out_file"]: t["file"] for t in rep["tracks"]}
     sizes: dict[str, set[int]] = {}
-    before = tagwriteback.sizes_before(config.REPORTS / "tag_backups")  # sizes from before earlier write-backs
+    backups = config.REPORTS / "tag_backups"
+    before = tagwriteback.sizes_before(backups)  # sizes from before earlier write-backs
     rows: list[SendTrack] = []
+    shas: list[str] = []
     for r in found:
         p = Path(r["path"])
         sizes[r["path"]] = {files.size(p), (src / names.get(p.name, p.name)).stat().st_size}
         if before:
-            sizes[r["path"]] |= before.get(tagwriteback.audio_sha(files.data(p)), set())
+            shas.append(sha := tagwriteback.audio_sha(files.data(p)))
+            sizes[r["path"]] |= before.get(sha, set())
         rows.append({**r, "has_cover": bool(files.cover(p))})
-    return Prepared(src, work, bool(job.params.get("files")), rules, opts, checks, rep, rows, names, sizes, files)
+    partial = bool(job.params.get("files"))
+    out = Prepared(src, work, partial, rules, opts, checks, rep, rows, names, sizes, files)
+    if shas and not partial:  # the album names these songs had before: where to look first for a renamed album
+        out.names_before = tagwriteback.albums_before(backups, shas)
+    return out
+
+
+_bpm_seen: dict[tuple[str, int, int, float, float, float | None], tuple[float, float]] = {}  # a preview's answers
+
+
+def missing_bpms(src: Path, detect: BpmDetect, files: TrackFiles, log: Log) -> dict[str, int]:
+    """The BPM detected for each song in src that has none (core/tempo.py), for the cleaner to set in its copy:
+    the review shows it with the other tag changes, and it reaches the file only with the write-back after a
+    send that passed. A song with a BPM is never looked at. Without ffmpeg, nothing is detected, and that is said.
+    Each song is detected with its own track number's hint when the album policy gives one (detect["hints"]), else
+    the album's (detect["hint"])."""
+    tags = {f: files.id3(f) for f in sorted(src.glob("*.mp3"))}
+    todo = [(f, _text(t.get("TBPM"))) for f, t in tags.items()]
+    if not any(not b or b == "0" for _, b in todo):
+        return {}
+    exe = ffmpeg_path()
+    if exe is None:
+        log("BPM not detected: ffmpeg not found (name its folder in Settings, or put it on PATH)")
+        return {}
+    lo, hi, hint, hints = detect["lo"], detect["hi"], detect["hint"], detect.get("hints") or {}
+
+    def run(f: Path) -> tuple[float, float]:
+        h = albumpolicy.track_hint(hints, hint, track_of(f, tags[f].get("TRCK")))
+        st = f.stat()
+        key = (str(f), st.st_size, st.st_mtime_ns, lo, hi, h)
+        if key not in _bpm_seen:
+            _bpm_seen[key] = tempo.detect_bpm(f, lo, hi, h, exe)
+        return _bpm_seen[key]
+
+    return tempo.fill_missing(
+        [(f, int(b) if b and b.isdigit() else None) for f, b in todo], lo, hi, hint, exe, log, detect=run
+    )
+
+
+def _text(frame: object) -> str | None:
+    """A text frame's first value, stripped (None: no frame, or an empty one)."""
+    got = getattr(frame, "text", None)
+    return str(got[0]).strip() if got else None
+
+
+def track_of(f: Path, trck: object) -> int | None:
+    """A song's track number: the digits its TRCK frame starts with ("03", "3/12"), else those its file name starts
+    with ("03 Song.mp3", as the cleaner reads a song without one)."""
+    m = re.match(r"\s*(\d+)", _text(trck) or "")
+    return int(m.group(1)) if m else tagclean.from_filename(f.stem).get("track")
+
+
+def ffmpeg_path() -> str | None:
+    """The ffmpeg Pomona uses: in the folder Settings name, on PATH, or where winget put it (workersetup)."""
+    from ..workersetup import ffmpeg
+    from ..workersetup.seams import Seams
+
+    found = ffmpeg.find(config.settings(), Seams())
+    if found is None:
+        return None
+    return worker_tools(found.folder) if found.folder else shutil.which("ffmpeg")
+
+
+def worker_tools(folder: str) -> str | None:
+    from ..explicit import worker
+
+    return worker.ffmpeg_tools(folder).get("ffmpeg")
+
+
+def policy_lookup(folder: Path) -> albumcheck.PolicyLookup:
+    """The album policy of an album folder, by its album artist (a plugin's albums: pomona/plugins), for the checks.
+    folder: the album's own folder (a selection's staging copy is not where the album lives)."""
+    from .. import plugins
+
+    return functools.partial(plugins.album_policy, folder)
 
 
 def plan_against(
-    job: Job, prep: Prepared, dbdir: Path | None, remove_missing: bool = False
+    job: Job, prep: Prepared, dbdir: Path | None, remove_missing: bool = False, lost: Collection[int] = ()
 ) -> tuple[list[IpodRow], AlbumPlan]:
     """The album against the iPod's copy of it in dbdir (None: no copy, so a new album): its tracks there and the
-    plan. A selection never removes the songs it leaves out, and can't rebuild an album split on the iPod."""
+    plan. A selection never removes the songs it leaves out, and can't rebuild an album split on the iPod. A whole
+    folder whose album the iPod doesn't have by name may be on it under an older name (syncplan.renamed_album):
+    the plan is then that album's, with renamed_from; failing that, under one of the album policy's former names
+    (syncplan.former_album), the plugin's word that it is this album even with its titles changed too."""
     if prep.partial:
         remove_missing = False
     rep, rows = prep.rep, prep.rows
     ip_rows: list[IpodRow] = syncplan.ipod_album(dbdir, rep["album"], rep["album_artist"]) if dbdir else []
-    pl = syncplan.plan_album(rows, prep.sizes, ip_rows, remove_missing=remove_missing)
+    renamed = None
+    if dbdir and not ip_rows and not prep.partial:
+        found = syncplan.renamed_album(dbdir, rows, prep.sizes, prep.names_before)
+        if found is None and (former := prep.checks.get("former_names")):
+            found = syncplan.former_album(dbdir, rows, prep.sizes, former)
+        if found is not None:
+            ip_rows, renamed = found
+    pl = syncplan.plan_album(rows, prep.sizes, ip_rows, remove_missing=remove_missing, renamed_from=renamed, lost=lost)
     job.tracks = len(rows) + sum(1 for a in pl["actions"] if a["action"] == "remove")
     if prep.partial:
         if pl["mode"] == "update" and not pl["album_id"]:
@@ -221,7 +316,7 @@ class LibraryGenre:
     def ask(self, artist: str) -> tuple[str | None, list[tuple[str, int]]]:
         """library_genre for the first preparation, before the session."""
         self.asked, self.artist = True, artist
-        dbdir = jobs.latest_db()
+        dbdir = jobs.latest_db(self.job.udid or main_device.main()[0])
         self.answer = answer = jobs.library_genre(dbdir, artist) if dbdir else (None, [])
         return answer
 

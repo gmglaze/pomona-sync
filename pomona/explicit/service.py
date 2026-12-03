@@ -1,18 +1,22 @@
 """The explicit pipeline as the app uses it: the store in the data folder (<data>/explicit), the policy from the rules,
-the worker from Settings, the listening queue's view and its decisions, the worker test, and the paths a clean job
-will write (so the API checks them before it starts one, as it checks every path it is given)."""
+the worker from Settings, the listening queue's view and its decisions (Keep explicit among them), the worker test,
+the paths a clean job will write (so the API checks them before it starts one, as it checks every path it is given),
+and where a song stands (the review sheet's and History's flagged songs, and filing)."""
 
+import collections
+import os
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 
 from .. import config
+from ..core import tagclean, tagwriteback
 from ..core.models import JSONObject
 from ..workersetup import script as worker_script
-from . import install, pipeline, worker
+from . import install, mark, pipeline, worker
 from . import policy as policy_mod
-from .record import Candidate, Store, TrackRecord, check_sha, needs_decision, settle
+from .record import Candidate, Store, TrackRecord, check_sha, needs_decision, settle, waiting
 
 _lock = threading.Lock()  # decisions are read, changed and written back one at a time
 OFFSET_MS = (-300, 300)  # the start offsets a listener may pick
@@ -60,6 +64,15 @@ def context(say: Callable[[str], object], cancelled: Callable[[], bool]) -> pipe
 # ---- the listening queue's view ----------------------------------------------------------------------------------
 
 
+def _donor_view(c: Candidate) -> JSONObject | None:
+    """The donor of a splice, when one is offered: where it is and how closely the music matches there."""
+    loc = c.get("locate")
+    donor = loc.get("donor") if loc else None
+    if not donor or "donor" not in c.get("techniques", []):
+        return None
+    return {"t0": donor["t0"], "t1": donor["t1"], "score": donor["score"]}
+
+
 def _candidate_view(c: Candidate) -> JSONObject:
     ev, loc, d = c["evidence"], c.get("locate"), c.get("decision")
     return {
@@ -81,6 +94,7 @@ def _candidate_view(c: Candidate) -> JSONObject:
         "start": loc["t0"] if loc else c["window"][0],
         "technique": c.get("technique"),
         "techniques": c.get("techniques", []),
+        "donor": _donor_view(c),
         "probes": [{k: p[k] for k in ("name", "file", "tech", "offset_ms", "over")} for p in c.get("probes", [])],
         "auto": c.get("auto"),
         "decision": d,
@@ -121,25 +135,21 @@ def track_view(rec: TrackRecord) -> JSONObject:
         if lyr
         else None,
         "candidates": [_candidate_view(c) for c in rec["candidates"]],
-        "pending": sum(1 for c in rec["candidates"] if needs_decision(c)),
+        "pending": waiting(rec),
         "output": {"file": out["file"], "moved_to": out["original_moved_to"]} if out else None,
+        "kept": rec.get("kept"),
     }
 
 
 def queue() -> JSONObject:
     """GET /api/explicit: whether the audio scan is set up, and every scanned track, the ones to listen to first."""
-    order = {"review": 0, "approved": 1, "failed": 2, "needs_worker": 3, "referenced": 4, "clean": 5, "installed": 6}
+    order = {"review": 0, "approved": 1, "failed": 2, "needs_worker": 3, "referenced": 4, "clean": 5, "kept": 6}
+    order["installed"] = 7
     recs = sorted(store().all(), key=lambda r: (order.get(r["state"], 9), -r["updated"]))[:500]
-    w, why = worker_setup()
     counts: dict[str, int] = {}
     for r in recs:
         counts[r["state"]] = counts.get(r["state"], 0) + 1
-    s = config.settings()
-    return {
-        "setup": {"on": s.get("explicit_scan") is True, "ready": w is not None, "note": why or None},
-        "tracks": [track_view(r) for r in recs],
-        "counts": counts,
-    }
+    return {"setup": setup_view(), "tracks": [track_view(r) for r in recs], "counts": counts}
 
 
 # ---- decisions ---------------------------------------------------------------------------------------------------
@@ -153,13 +163,19 @@ def _offset(v: object) -> int:
     return v
 
 
+TRACK_ACTIONS = ("keep_explicit", "undo_keep")  # decisions on the whole track, not on one word
+
+
 def decide(body: Mapping[str, object]) -> JSONObject:
     """POST /api/explicit_decide {"sha", "id", "action": approve | not_explicit | undo, "technique"?, "offset_ms"?}:
-    the listener's decision on one candidate, recorded in the track's record."""
+    the listener's decision on one candidate, recorded in the track's record. {"sha", "action": keep_explicit |
+    undo_keep}: the decision on the whole track (keep)."""
     sha = check_sha(body.get("sha"))
     cid, action = body.get("id"), body.get("action")
+    if action in TRACK_ACTIONS:
+        return keep(sha, action == "keep_explicit")
     if action not in ("approve", "not_explicit", "undo"):
-        raise ValueError("action must be approve, not_explicit or undo")
+        raise ValueError("action must be approve, not_explicit, undo, keep_explicit or undo_keep")
     st = store()
     with _lock:
         rec = st.load(sha)
@@ -167,6 +183,8 @@ def decide(body: Mapping[str, object]) -> JSONObject:
             raise ValueError("no such track")
         if rec["state"] == "installed":
             raise ValueError("this track's clean copy is already installed")
+        if rec.get("kept"):
+            raise ValueError("this track is kept explicit: undo that first")
         c = next((x for x in rec["candidates"] if x["id"] == cid), None)
         if c is None:
             raise ValueError("no such word in this track")
@@ -196,6 +214,69 @@ def decide(body: Mapping[str, object]) -> JSONObject:
         settle(rec)
         st.save(rec)
         return track_view(rec)
+
+
+def keep(sha: str, on: bool) -> JSONObject:
+    """Keep explicit (on) or its undo, for a whole track: no clean version; the song stays as it is and is marked
+    EXPLICIT (title, file name, ITUNESADVISORY 1) by the explicit_mark job, which the API queues. Undo puts back the
+    state it had, while the song is not marked yet (once it is, restore-tags puts its old tags back)."""
+    st = store()
+    with _lock:
+        rec = st.load(check_sha(sha))
+        if rec is None:
+            raise ValueError("no such track")
+        kept = rec.get("kept")
+        if not on:
+            if not kept:
+                raise ValueError("this track isn't kept explicit")
+            if kept["marked"]:
+                raise ValueError(
+                    f"it is marked EXPLICIT already: pomona restore-tags {kept['job']} puts its old tags back"
+                    if kept["job"]
+                    else "it is marked EXPLICIT already"
+                )
+            del rec["kept"]
+            rec["state"] = kept["was"]
+            if rec["state"] in ("review", "approved", "clean"):
+                settle(rec)
+        elif not kept:
+            if rec["state"] == "installed":
+                raise ValueError("this track's clean copy is already installed")
+            if rec["state"] == "referenced":
+                raise ValueError("its scan hasn't finished: wait for it, or scan it again")
+            if (song := rec.get("song")) and song["marker"] == "CLEAN":
+                raise ValueError("this track is a clean version")
+            rec["kept"] = {"by": "human", "at": time.time(), "was": rec["state"], "marked": None, "job": None}
+            rec["state"] = "kept"
+        st.save(rec)
+        return track_view(rec)
+
+
+def to_mark(body: Mapping[str, object]) -> list[str]:
+    """The tracks an explicit_mark job marks (params {"tracks": [sha, ...]}), checked to be track ids."""
+    named = body.get("tracks")
+    if not isinstance(named, list) or not named or len(named) > 2000:
+        raise ValueError("tracks must be a list of track ids")
+    return [check_sha(s) for s in named]
+
+
+def mark_kept(sha: str, backup_dir: Path, job: str | None = None) -> mark.Marked | None:
+    """One track of an explicit_mark job, marked EXPLICIT (mark.mark_track), or None when it is marked already (or
+    no longer kept). A failure is noted on the record and raised."""
+    st = store()
+    with _lock:  # a decision and the marking never cross
+        rec = st.load(sha)
+        if rec is None:
+            raise ValueError("no such track")
+        kept = rec.get("kept")
+        if rec["state"] != "kept" or not kept or kept["marked"]:
+            return None
+        try:
+            return mark.mark_track(st, rec, backup_dir, job)
+        except (install.InstallError, OSError, ValueError) as e:
+            rec["note"] = f"not marked EXPLICIT: {e}"
+            st.save(rec)
+            raise
 
 
 def ping() -> JSONObject:
@@ -239,3 +320,151 @@ def clean_paths(body: Mapping[str, object]) -> list[str]:
         f = Path(rec["file"])
         out += [str(f), str(install.to_delete_dir(f.parent, where))]
     return out
+
+
+# ---- where a song stands: the review sheet's and History's flagged songs, and filing ------------------------------
+
+# Each song's place in the pipeline, as the window shows it. Settled: nothing more to do before the album is done.
+SETTLED = frozenset({"nothing", "not_explicit", "cleaned", "kept"})
+OPEN = {  # an unsettled status, as filing says it
+    "not_scanned": "not scanned",
+    "scanning": "being scanned",
+    "failed": "scan stopped",
+    "listen": "waiting for a listen",
+    "approved": "approved, no clean version made yet",
+    "unreadable": "couldn't be read",
+}
+_seen: dict[str, tuple[int, int, str, str | None]] = {}  # path -> (mtime_ns, size, audio sha, marker): polled often
+_seen_lock = threading.Lock()
+_SEEN_MAX = 4000
+
+
+def _identity(path: Path) -> tuple[str, str | None]:
+    """(the song's audio SHA-256, its EXPLICIT / CLEAN marker), read once until the file changes."""
+    st = path.stat()
+    key = os.path.normcase(os.fspath(path))
+    with _seen_lock:
+        hit = _seen.get(key)
+    if hit and hit[:2] == (st.st_mtime_ns, st.st_size):
+        return hit[2], hit[3]
+    data = path.read_bytes()
+    t = tagclean.read_tags(path, data)
+    marker = tagclean.title_marker(tagclean._txt(t, "TIT2"))
+    adv = tagclean.advisory(t)
+    marker = marker or install.name_marker(path.name) or ({1: "EXPLICIT", 2: "CLEAN"}.get(adv) if adv else None)
+    got = (st.st_mtime_ns, st.st_size, tagwriteback.audio_sha(data), marker)
+    with _seen_lock:
+        if len(_seen) >= _SEEN_MAX:
+            _seen.clear()
+        _seen[key] = got
+    return got[2], got[3]
+
+
+def _now_at(path: Path) -> Path | None:
+    """Where a song is now: where it was, or beside it under the name Keep explicit or a clean version gives it."""
+    if path.is_file():
+        return path
+    for name in (install.explicit_name, install.clean_name):
+        try:
+            p = path.with_name(name(path.name))
+        except install.InstallError:
+            continue
+        if p != path and p.is_file():
+            return p
+    return None
+
+
+def _status(rec: TrackRecord | None, marker: str | None, scanning: bool) -> str:
+    if marker == "CLEAN":
+        return "cleaned"  # the file is a clean version (the clean copy made from it, or one of the owner's)
+    state = rec["state"] if rec else None
+    if state == "kept":
+        return "kept"
+    if state == "installed":
+        return "cleaned"
+    if rec and state == "clean":
+        decided = any((d := c.get("decision")) and d["action"] == "not_explicit" for c in rec["candidates"])
+        return "not_explicit" if decided else "nothing"
+    if state in ("review", "approved"):
+        return {"review": "listen", "approved": "approved"}[state]
+    if scanning:
+        return "scanning"
+    return "failed" if state == "failed" else "not_scanned"
+
+
+def song(path: Path, st: Store | None = None, scanning: Callable[[Path], bool] = lambda p: False) -> JSONObject:
+    """Where one song stands: its status (SETTLED, OPEN, or "gone" for a file that is not there any more), its
+    record's id, the words waiting for a listen, and its name now when Keep explicit or a clean version renamed it.
+    A record found at another place than it names, which is no longer there, is pointed at this one."""
+    from mutagen import MutagenError
+
+    st = st or store()
+    now = _now_at(path)
+    out: JSONObject = {"file": path.name, "now": None, "status": "gone", "sha": None, "pending": 0, "note": None}
+    if now is None:
+        return out
+    try:
+        sha, marker = _identity(now)
+    except (OSError, ValueError, NotImplementedError, MutagenError) as e:  # in use elsewhere, or damaged tags
+        return {**out, "now": now.name if now != path else None, "status": "unreadable", "note": f"{type(e).__name__}"}
+    rec = st.load(sha)
+    if rec and rec["file"] != str(now) and rec["state"] != "installed" and not Path(rec["file"]).exists():
+        with _lock:  # the file was renamed or moved (a write-back added EXPLICIT, filing moved the folder)
+            rec = st.load(sha)
+            if rec is not None:
+                rec["file"], rec["name"] = str(now), now.name
+                st.save(rec)
+    status = _status(rec, marker, scanning(now) or scanning(path))
+    out.update(
+        now=now.name if now != path else None,
+        status=status,
+        sha=rec["sha"] if rec else None,
+        pending=waiting(rec) if rec else 0,
+        note=rec["note"] if rec and status == "failed" else None,
+    )
+    return out
+
+
+def _key(p: str | Path) -> str:
+    return os.path.normcase(os.path.normpath(os.fspath(p)))
+
+
+def scanning_in(params: Iterable[Mapping[str, object]]) -> Callable[[Path], bool]:
+    """Whether a song is named by one of these explicit_scan jobs' params (a whole folder, or some of its files)."""
+    named: list[tuple[str, set[str] | None]] = []
+    for p in params:
+        files = p.get("files")
+        named.append((_key(str(p.get("folder") or "")), set(map(str, files)) if isinstance(files, list) else None))
+    return lambda f: any(_key(f.parent) == folder and (names is None or f.name in names) for folder, names in named)
+
+
+def setup_view() -> JSONObject:
+    """Whether the audio scan is switched on and set up, and why not."""
+    w, why = worker_setup()
+    return {"on": config.settings().get("explicit_scan") is True, "ready": w is not None, "note": why or None}
+
+
+def songs(folder: Path, names: Sequence[str], scanning: Callable[[Path], bool] = lambda p: False) -> JSONObject:
+    """POST /api/explicit_songs: where each of these songs of the folder stands, and the audio scan's set-up."""
+    st = store()
+    out = [song(Path(folder) / n, st, scanning) for n in names]
+    return {"setup": setup_view(), "songs": out, "settled": sum(1 for s in out if s["status"] in SETTLED)}
+
+
+def unsettled(folder: Path, names: Sequence[str]) -> str:
+    """Why these flagged songs keep their folder from being filed, in plain words ("" when they don't): while the
+    audio scan is switched on and set up, a song with no settled outcome (SETTLED) holds it. A song no longer there
+    can't. With the scan off or not set up, none holds it."""
+    if not names or worker_setup()[0] is None:
+        return ""
+    st = store()
+    counts = collections.Counter(str(song(Path(folder) / n, st)["status"]) for n in names)
+    todo = {k: n for k, n in counts.items() if k in OPEN}
+    total = sum(todo.values())
+    if not total:
+        return ""
+    parts = ", ".join(f"{todo[k]} {OPEN[k]}" for k in OPEN if k in todo)
+    return (
+        f"{total} of its songs flagged as maybe explicit {'is' if total == 1 else 'are'}n't settled yet: {parts} "
+        "(Cleanup, Explicit content)"
+    )

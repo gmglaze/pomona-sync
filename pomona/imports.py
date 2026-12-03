@@ -52,11 +52,14 @@ class Entry(TypedDict):
     auto: bool  # an import nobody reviewed first
     state: str
     verdict: str | None
-    outcome: str  # waiting, running, added, updated, same, review, failed, check, cancelled
+    outcome: str  # waiting, running, added, updated, renamed, same, review, failed, check, cancelled
+    renamed_from: str | None  # the album's old name on the iPod, for an album renamed since it was sent
     counts: dict[str, int]
     reasons: list[str]  # why it needs the owner (or needed them)
     dismissed: float | None
     filed: dict[str, str | None] | None  # filing (pomona/filing.py): moved_to, or why it stayed
+    ipod: str  # the iPod it was for (its UDID; "" for one from before 1.5.0)
+    ipod_name: str
     attention: NotRequired[bool]  # set by entries(): it needs the owner now
 
 
@@ -86,7 +89,10 @@ def outcome(view: Mapping[str, Any]) -> str:
         return "check"
     if not result.get("ops"):
         return "same"
-    return "added" if _plan(result).get("mode") == "new" else "updated"
+    pl = _plan(result)
+    if pl.get("renamed_from"):
+        return "renamed"
+    return "added" if pl.get("mode") == "new" else "updated"
 
 
 def summary(uid: str, view: Mapping[str, Any], job_id: int | None = None) -> Entry:
@@ -109,9 +115,12 @@ def summary(uid: str, view: Mapping[str, Any], job_id: int | None = None) -> Ent
         "verdict": view.get("verdict"),
         "outcome": out,
         "counts": {k: int(counts[k]) for k in COUNTED if counts.get(k)},
+        "renamed_from": (_plan(result).get("renamed_from") or {}).get("album"),
         "reasons": [c["reason"] for c in concerns.of_job(view)] if out in NEEDS_OWNER else [],
         "dismissed": view.get("dismissed"),
         "filed": result.get("filed") if isinstance(result.get("filed"), dict) else None,
+        "ipod": str(view.get("ipod") or ""),
+        "ipod_name": str(view.get("ipod_name") or ""),
     }
 
 
@@ -195,8 +204,33 @@ def _mark(entries: list[Entry]) -> list[Entry]:
 
 
 def entries(manager: jobs.Manager, limit: int = LIMIT) -> list[Entry]:
-    """The history, newest first: at most limit imports."""
-    return _mark(_all(manager))[:limit]
+    """The history, newest first: every import that needs the owner, however old, and at most limit others. (3 Dec
+    2026: an import from 30 Nov that needed the owner was left out once a night's renames made over 150 newer.)"""
+    out: list[Entry] = []
+    others = 0
+    for e in _mark(_all(manager)):
+        if e["attention"] or others < limit:
+            out.append(e)
+            others += not e["attention"]
+    return out
+
+
+def folders(manager: jobs.Manager) -> dict[str, str]:
+    """The folder each album was last sent from whole and still is in (devices/health.album_key -> folder): where a
+    song that lost its file on the iPod can be sent again from. A folder filed since (filing moved it) is followed."""
+    from .devices import health
+
+    out: dict[str, str] = {}
+    for e in _all(manager):  # newest first: the latest send of an album wins
+        if e["files"] or not e["album"] or e["state"] != "done" or e["outcome"] in NEEDS_OWNER:
+            continue
+        key = health.album_key(e["album"], e["album_artist"])
+        if key in out:
+            continue
+        where = (e["filed"] or {}).get("moved_to") or e["folder"]
+        if where and Path(str(where)).is_dir():
+            out[key] = str(where)
+    return out
 
 
 def attention(manager: jobs.Manager) -> int:

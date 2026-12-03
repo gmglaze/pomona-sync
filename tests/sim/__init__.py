@@ -30,6 +30,7 @@ __all__ = [
     "jpeg",
     "make_track",
     "plug_in",
+    "plug_in_many",
     "song_bytes",
     "song_frames",
 ]
@@ -44,6 +45,52 @@ def build_device(tmp_path, albums=(), **options) -> SimDevice:
         dev.add_album(**spec)
     dev.tree.log.clear()
     return dev
+
+
+class Bus:
+    """Several simulated iPods connected at once: listing shows them all, and opening one by its serial reaches it."""
+
+    def __init__(self, devices):
+        self.devices = list(devices)
+
+    async def list_devices(self, *a, **k) -> list:
+        found = []
+        for d in self.devices:
+            found += [m for m in await d.list_devices() if m.serial == d.serial]
+        return found
+
+    async def create_using_usbmux(self, serial=None, *a, **k):
+        dev = next((d for d in self.devices if d.serial == serial), None)
+        if dev is None:
+            raise ConnectionError(f"no device {serial}")
+        return await dev.create_using_usbmux(serial, *a, **k)
+
+    @staticmethod
+    def afc_service(lockdown=None, *a, **k):
+        return lockdown.dev.afc_service(lockdown)
+
+
+def plug_in_many(monkeypatch, *devices: SimDevice) -> Bus:
+    """plug_in for several iPods at once (each built with its own serial)."""
+    from pymobiledevice3 import lockdown, usbmux
+    from pymobiledevice3.services import afc
+
+    bus = Bus(devices)
+    for module, name, value in (
+        (usbmux, "list_devices", bus.list_devices),
+        (lockdown, "create_using_usbmux", bus.create_using_usbmux),
+        (afc, "AfcService", bus.afc_service),
+    ):
+        monkeypatch.setattr(module, name, value)
+    from pomona.core import ipodsession
+
+    real = ipodsession.Ipod.reread
+
+    async def reread(self, settle: float = 0.0):
+        return await real(self, 0.0)
+
+    monkeypatch.setattr(ipodsession.Ipod, "reread", reread)
+    return bus
 
 
 def plug_in(monkeypatch, device: SimDevice) -> SimDevice:

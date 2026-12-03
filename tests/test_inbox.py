@@ -27,7 +27,7 @@ def lib(tmp_path):
 @pytest.fixture
 def box(lib, monkeypatch):
     """An app with the inbox switched on; nothing runs on a device or in the preview pool unless a test says so."""
-    monkeypatch.setattr(jobs.Manager, "_device_ready", lambda self: (False, "the iPod isn't plugged in"))
+    monkeypatch.setattr(jobs.Manager, "_device_ready", lambda *a, **k: (False, "the iPod isn't plugged in"))
     app = server.App(fake=True, watch=False)
     app.jobs.previews.submit = lambda *a, **k: None
     config.save_settings({"automation_inbox": True})
@@ -72,7 +72,7 @@ def test_the_switch_takes_only_true_or_false():
 
 
 def test_the_settings_panel_has_the_switch():
-    js = (Path(server.UI) / "app.js").read_text(encoding="utf-8")
+    js = (Path(server.UI) / "settings.js").read_text(encoding="utf-8")  # Settings, Automation
     assert 'id="s-auto"' in js and "automation_inbox: e.target.checked" in js
 
 

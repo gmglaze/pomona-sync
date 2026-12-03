@@ -1,0 +1,289 @@
+"""The plugin contract: what a plugin is (Plugin), the settings it declares (Setting), what it is shown when something
+is dropped (Drop, DropItem), the plan it proposes before it acts (Proposal, Step), its own kinds of job (JobKind) and
+the status it reports (Status). A plugin is one of Pomona's own modules (registered in pomona/plugins/__init__.py)
+or comes from a plugin folder the owner trusted (external.py), which names in its manifest the API version below.
+
+Every hook has a default that does nothing, so a plugin fills in only what it needs. The hooks get a Host (runtime.py),
+the plugin's view of the app: its checked settings, its state folder, its folder watches, and Host.submit, which runs
+slow work (a full check of a big download) off the watcher's look and keeps the Proposal it hands back.
+
+The limits a plugin keeps (anything past them is refused, and the hook's failure is shown as the plugin's problem):
+  MAX_TEXT (300)          characters in a plugin's name and description, a plan's key, title and summary, a step's text
+  MAX_STEPS (200)         steps in one plan (at least 1)
+  MAX_SETTING_TEXT (200)  characters in a text setting; a folder or path setting's full path is at most MAX_PATH (1024)
+  params                  a plan's params must be JSON (dicts, lists, text, numbers, true/false, null): they are saved
+                          in proposals.json and become its job's params
+  MAX_PENDING (20)        pieces of work one plugin has waiting in Host.submit at once
+  MAX_ART (2 MB)          a plan's picture (the art hook): a JPEG or PNG file in the plugin's own folder
+  watch_every             0, or at least 5 seconds"""
+
+from __future__ import annotations
+
+import ntpath
+import os
+import re
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING, ClassVar, Literal
+
+from ..core.albumpolicy import AlbumPolicy
+
+if TYPE_CHECKING:
+    from .runtime import Host, JobContext
+
+API = 1  # the plugin API version: a plugin folder's manifest names it ("api": 1); external.py loads only these
+NAME = re.compile(r"[a-z][a-z0-9_]{0,31}")  # a plugin's id, a setting's key, a job kind's name
+SettingKind = Literal["bool", "int", "text", "choice", "folder", "path", "music_folder"]
+ItemKind = Literal["folder", "mp3", "zip", "other", "missing"]
+Origin = Literal["found", "drop"]
+# What a step of a plan does; the window shows each with its own word
+ACTIONS = ("extract", "copy", "move", "rename", "tag", "archive", "send", "file", "note")
+MAX_TEXT = 300  # characters in a step's text, a title or a summary (they are shown in the window)
+MAX_STEPS = 200  # steps in one plan
+MAX_SETTING_TEXT = 200  # characters in a text setting
+MAX_PATH = 1024  # characters in a folder or path setting
+MAX_PENDING = 20  # pieces of work one plugin may have waiting in Host.submit
+MAX_ART = 2 * 1024 * 1024  # bytes in a plan's picture
+
+
+@dataclass(frozen=True)
+class Setting:
+    """One setting a plugin declares: shown in its Settings group, stored under its entry in settings.json, and
+    checked (check) before it is saved and when it is read back.
+
+    kind: bool, int (lo..hi), text (at most 200 characters, matching pattern when given), choice (one of choices,
+    as (value, label) pairs), folder (the full path of a folder that exists, anywhere: a Downloads folder, a NAS
+    share), path (a full path checked for its form only, not that it exists: a share that is offline now, or a
+    folder on another machine, doesn't stop the plugin loading or its settings saving; the plugin finds out when it
+    looks there) or music_folder (one inside the music folders, as Settings' incoming and done folders)."""
+
+    key: str
+    label: str
+    help: str
+    kind: SettingKind
+    default: object
+    lo: int = 0
+    hi: int = 0
+    choices: tuple[tuple[str, str], ...] = ()
+    pattern: str = ""
+
+    def check(self, v: object) -> object:
+        """The value as it is saved; ValueError (in the user's words) for one it may not take."""
+        if self.kind == "bool":
+            if not isinstance(v, bool):
+                raise ValueError("must be true or false")
+            return v
+        if self.kind == "int":
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or v != int(v) or not self.lo <= v <= self.hi:
+                raise ValueError(f"must be a whole number from {self.lo} to {self.hi}")
+            return int(v)
+        if self.kind == "choice":
+            if v not in [c for c, _ in self.choices]:
+                raise ValueError(f"must be one of {', '.join(c for c, _ in self.choices)}")
+            return v
+        if not isinstance(v, str) or "\x00" in v or any(ord(c) < 32 for c in v):
+            raise ValueError("must be text")
+        if self.kind == "text":
+            if len(v) > MAX_SETTING_TEXT or (self.pattern and v and not re.fullmatch(self.pattern, v)):
+                raise ValueError("isn't in the form this setting takes")
+            return v
+        if self.kind == "music_folder":
+            from .. import config
+
+            return config.check_music_folder(v.strip())
+        if self.kind == "path":
+            return check_path(v.strip())
+        return check_folder(v.strip())
+
+    def view(self) -> dict[str, object]:
+        out: dict[str, object] = {"key": self.key, "label": self.label, "help": self.help, "kind": self.kind}
+        if self.kind == "int":
+            out.update(lo=self.lo, hi=self.hi)
+        if self.kind == "choice":
+            out["choices"] = [list(c) for c in self.choices]
+        return out
+
+
+def check_folder(v: str) -> str:
+    """A folder setting outside the music folders: empty, or the full path of a folder that exists."""
+    if v == "":
+        return ""
+    if len(v) > MAX_PATH or not os.path.isabs(v) or not os.path.isdir(v):
+        raise ValueError("must be the full path of a folder")
+    return v
+
+
+def check_path(v: str) -> str:
+    """A path setting: empty, or a full path in its form (a drive and folders, or a share's \\\\server\\name and
+    folders), whether or not it is there now. Not a relative path, not one with a ".." in it."""
+    if v == "":
+        return ""
+    win = ntpath.splitdrive(v)[0] != "" and ntpath.isabs(v)  # C:\\Music, \\\\nas\\share\\Downloads
+    parts = re.split(r"[\\/]+", v)
+    if len(v) > MAX_PATH or not (win or os.path.isabs(v)) or ".." in parts:
+        raise ValueError("must be a full path")
+    return v
+
+
+@dataclass(frozen=True)
+class DropItem:
+    """One path dropped on the window, as the file system says it is (drops.classify): a folder, an mp3, a zip,
+    anything else, or missing."""
+
+    path: str
+    kind: ItemKind
+
+    @property
+    def name(self) -> str:
+        return Path(self.path).name
+
+
+@dataclass(frozen=True)
+class Drop:
+    """What a drop gives a plugin's claim: the dropped items no plugin before it took, and the iPod its sends go to
+    (the one shown in the window when it was dropped)."""
+
+    items: tuple[DropItem, ...]
+    udid: str
+
+
+@dataclass(frozen=True)
+class Step:
+    """One thing a plan will do, readable on its own: its action (ACTIONS), a plain sentence, and where from and to
+    when it copies, moves or archives something."""
+
+    action: str
+    text: str
+    src: str = ""
+    dest: str = ""
+
+    def view(self) -> dict[str, str]:
+        return {"action": self.action, "text": self.text, "src": self.src, "dest": self.dest}
+
+
+@dataclass
+class Proposal:
+    """What a plugin found (in its watched folders, or in a drop) and the plan for it, waiting for the owner's Go
+    (or going straight through when its plugin is hands-off for it). key names what it is about (a zip's name, size
+    and time), so the same thing found again is not proposed twice. On Go, the plugin's job kind (kind, one of its
+    JobKinds) runs with params; its sends go to udid.
+
+    owner_only: the plan starts only on the owner's Go, never on its own (hands-off, or a drop that goes straight
+    through): for bulk work, such as clearing out a library or filling in an archive.
+
+    key, title and summary are at most MAX_TEXT characters, steps 1 to MAX_STEPS, params JSON."""
+
+    key: str
+    title: str
+    summary: str
+    steps: list[Step]
+    kind: str
+    params: dict[str, object] = field(default_factory=dict)
+    origin: Origin = "found"
+    udid: str = ""
+    owner_only: bool = False
+    # set by the runtime
+    id: str = ""
+    plugin: str = ""
+    state: str = "waiting"  # waiting, approved, skipped, done, failed, stopped
+    created: float = 0.0
+    decided: float | None = None
+    by: str = ""  # who said Go: "owner", or "hands-off" (the plugin's setting), or "drop" (its drop setting)
+    jobs: list[dict[str, object]] = field(default_factory=list)  # {"id", "uid", "kind", "title"} of each job run
+    note: str = ""
+
+
+@dataclass(frozen=True)
+class Status:
+    """What a plugin says about itself in the window: one line (what it is watching, what it found), what it is doing
+    now, and what needs the owner. The runtime adds the proposals."""
+
+    line: str = ""
+    doing: str = ""
+    needs: tuple[str, ...] = ()
+
+
+JobRun = Callable[["JobContext"], dict[str, object]]
+
+
+@dataclass(frozen=True)
+class JobKind:
+    """One of a plugin's own kinds of job: run on Pomona's job queue (the plugins' own thread, one job at a time) with
+    Activity's log and a report like every other. Its kind is "<plugin id>.<name>"."""
+
+    name: str
+    title: str  # Activity's title when the job gives none: "Unpack" -> "Example: Unpack"
+    run: JobRun
+
+
+class Plugin:
+    """A plugin: subclass it, set the class attributes, and fill in the hooks it needs.
+
+    id, name, description: a short lower-case name, what the window calls it, and one plain sentence.
+    settings: the settings it declares (its Settings group shows them, with the framework's own: hands-off, and for
+        a plugin that claims drops, whether a drop goes straight through).
+    jobs: its own kinds of job.
+    watch_every: seconds between looks at its folders (watch); 0 for a plugin that watches nothing.
+    claims_drops: it looks at dropped paths (claim).
+    drop_go_default: whether a drop of its files goes straight through until the owner says otherwise (False: a
+        drop shows its plan and waits for Go, the first times at least)."""
+
+    id: ClassVar[str] = ""
+    name: ClassVar[str] = ""
+    description: ClassVar[str] = ""
+    settings: ClassVar[tuple[Setting, ...]] = ()
+    jobs: ClassVar[tuple[JobKind, ...]] = ()
+    watch_every: ClassVar[float] = 0.0
+    claims_drops: ClassVar[bool] = False
+    drop_go_default: ClassVar[bool] = False
+
+    # ---- hooks: each does nothing until a plugin fills it in ----------------------------------------------------
+    def claim(self, host: Host, drop: Drop) -> list[tuple[DropItem, Proposal | None]]:
+        """(a) Dropped paths, before the generic import: the items it recognises as its own, each with the plan for
+        it (or None to take the item and do nothing with it). Items it doesn't return go on to the next plugin and then
+        to the generic import. Called only while the plugin is on; keep it quick (names and zip listings, never whole
+        files)."""
+        return []
+
+    def watch(self, host: Host) -> list[Proposal]:
+        """(b) A look at its folders, every watch_every seconds from the watcher's loop: what it found that is new,
+        each with its plan. Must be cheap: list folders (host.folder_watch), never read big files here."""
+        return []
+
+    def album_policy(
+        self, folder: Path, album_artist: str | None, settings: Mapping[str, object]
+    ) -> AlbumPolicy | None:
+        """(d) The policy for an album it owns (by its album artist, or because it sits under its own folder), or
+        None for one it doesn't. Called for every album a job prepares while the plugin is on, so it must be quick
+        and must not read files."""
+        return None
+
+    def status(self, host: Host) -> Status:
+        """(f) What the window says about it: what it is watching, doing, and what needs the owner."""
+        return Status()
+
+    def art(self, host: Host, proposal: Proposal) -> Path | None:
+        """(g) A picture of what a plan is about (a release's cover), shown beside the plan on the plugin's page: a
+        JPEG or PNG file of at most MAX_ART bytes inside the plugin's own folder (host.state_dir), or None for none.
+        Asked when the page shows the plan, so it must be quick: make the picture once and give its file after."""
+        return None
+
+
+def check_plugin(p: type[Plugin]) -> None:
+    """ValueError for a plugin that doesn't describe itself properly."""
+    if not isinstance(p.id, str) or not NAME.fullmatch(p.id):
+        raise ValueError(f"a plugin's id must be a short lower-case name, not {p.id!r}")
+    for what, v in (("name", p.name), ("description", p.description)):
+        if not isinstance(v, str) or not v.strip() or len(v) > MAX_TEXT:
+            raise ValueError(f"plugin {p.id}: {what} must be text")
+    keys = [s.key for s in p.settings]
+    if len(set(keys)) != len(keys) or not all(NAME.fullmatch(k) for k in keys):
+        raise ValueError(f"plugin {p.id}: its settings need unique short lower-case keys")
+    for s in p.settings:
+        s.check(s.default)  # every default must be a value the setting takes
+    names = [j.name for j in p.jobs]
+    if len(set(names)) != len(names) or not all(NAME.fullmatch(n) for n in names):
+        raise ValueError(f"plugin {p.id}: its job kinds need unique short lower-case names")
+    if p.watch_every and p.watch_every < 5:
+        raise ValueError(f"plugin {p.id}: watch_every must be 0 or at least 5 seconds")

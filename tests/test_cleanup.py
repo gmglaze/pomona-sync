@@ -172,16 +172,16 @@ LIBRARY = {
 }
 
 
-def test_the_tools_are_explicit_content_covers_and_duplicates_in_that_order():
-    assert [t.id for t in cleanup.tools()] == ["explicit", "covers", "duplicates"]
-    assert [t.title for t in cleanup.tools()] == ["Explicit content", "Covers", "Duplicates"]
+def test_the_tools_are_explicit_content_covers_duplicates_and_cant_play_in_that_order():
+    assert [t.id for t in cleanup.tools()] == ["explicit", "covers", "duplicates", "health"]
+    assert [t.title for t in cleanup.tools()] == ["Explicit content", "Covers", "Duplicates", "Can't play"]
     assert cleanup.get("explicit") is explicit_tool.TOOL and cleanup.get("covers") is covers.TOOL
     assert explicit_tool.TOOL.job_kinds == ("explicit_scan", "explicit_clean", "flag_explicit")
     assert covers.TOOL.job_kinds == ("fix_covers",)
     assert duplicates.TOOL.job_kinds == ()  # its fix is the ordinary remove job, which every view uses
     with pytest.raises(ValueError, match="already registered"):
         cleanup.register(explicit_tool.TOOL)  # importing the package again can't register a tool twice either
-    assert len(cleanup.tools()) == 3
+    assert len(cleanup.tools()) == 4
 
 
 def test_every_tool_names_real_jobs_settings_and_a_ui_module_the_window_loads():
@@ -274,12 +274,13 @@ def test_the_api_lists_the_tools_with_their_state_and_badge(api):
     assert [(t["id"], t["ui"], t["jobs"], t["badge"]) for t in got[1:]] == [
         ("covers", "covers", ["fix_covers"], 2),
         ("duplicates", "duplicates", [], 3),
+        ("health", "health", [], 0),  # every song of this library has its file
     ]
     assert sum(t["badge"] for t in got) == 9  # the sidebar's one badge
     assert "f***" not in text and "Glass Heart" not in text and "Glass Album" not in text  # counts only
     app.jobs.snapshot = None
     got = json.loads(req("/api/cleanup", headers={"X-Token": app.token})[2])
-    assert [t["badge"] for t in got] == [2, 0, 0] and got[1]["state"]["note"] == covers.NOT_READ
+    assert [t["badge"] for t in got] == [2, 0, 0, 0] and got[1]["state"]["note"] == covers.NOT_READ
 
 
 def test_the_api_needs_the_token_and_its_own_host(api):
@@ -309,7 +310,7 @@ def _ui(*names: str) -> str:
     return "".join((UI / n).read_text(encoding="utf-8") for n in names)
 
 
-TOOL_JS = ("cleanup.js", "explicit.js", "covers.js", "duplicates.js")
+TOOL_JS = ("cleanup.js", "explicit.js", "covers.js", "duplicates.js", "health.js")
 
 
 def test_the_sidebar_always_shows_cleanup_with_one_badge_for_every_tool():
@@ -319,6 +320,7 @@ def test_the_sidebar_always_shows_cleanup_with_one_badge_for_every_tool():
         "albums",
         "songs",
         "recent",
+        "incoming",  # New (1.6.0): the albums waiting in the incoming folder
         "cleanup",
         "activity",
         "imports",
@@ -361,3 +363,26 @@ def test_needs_attention_is_gone_and_its_cards_live_in_the_cleanup_tools():
     # Leftover album records: a line on the Cleanup page, not a tool
     assert "Leftover album records" in cl and "empty_album_records" in cl
     assert "leftover" not in [t.id for t in cleanup.tools()]
+
+
+def test_cant_play_counts_the_shown_ipods_albums_with_songs_that_cant_play(tmp_path):
+    """The iPod's health (devices/health.py) as a Cleanup tool: the line on the iPod card opens its tab."""
+    from pomona.cleanup import health as health_tool
+
+    songs = [
+        {"id": "1", "album": "A", "album_artist": "X", "title": "one", "track": 1, "path": "/"},
+        {
+            "id": "2",
+            "album": "A",
+            "album_artist": "X",
+            "title": "two",
+            "track": 2,
+            "path": "iTunes_Control/Music/F00/AB.mp3",
+        },
+        {"id": "3", "album": "B", "album_artist": "Y", "title": "three", "track": 1, "path": "/", "store": True},
+    ]
+    lib = {"albums": [], "songs": songs}
+    assert health_tool.state(Context(library=lib, udid="00008030-0000000000000001"))["badge"] == 2
+    assert health_tool.state(Context(library=lib))["badge"] == 0  # no iPod shown: nothing to count
+    assert health_tool.state(Context())["ready"] is False
+    assert "openHealth" in _ui("app.js") and 'CL.tool = "health"; setView("cleanup")' in _ui("health.js")

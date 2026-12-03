@@ -20,13 +20,35 @@ log = logging.getLogger(__name__)
 # and anything else is refused on submit and skipped when an old queue.json is read back.
 DEVICE_KINDS = frozenset({"refresh", "send", "replace", "remove", "renumber", "fix_covers", "flag_explicit", "wifi"})
 LOCAL_KINDS = frozenset(
-    {"preview", "audit", "explicit_scan", "explicit_clean", "explicit_setup", "explicit_remove_worker"}
+    {
+        "preview",
+        "audit",
+        "explicit_scan",
+        "explicit_clean",
+        "explicit_mark",
+        "explicit_setup",
+        "explicit_remove_worker",
+        "keep",
+        "unzip",
+    }
 )
 # Local kinds that can run for minutes (the explicit-content pipeline's audio work, and setting its worker up or
 # removing it): one at a time on a thread of their own, so previews never wait behind them and a scan never runs on a
-# worker half made, and cancellable while they run.
-SLOW_LOCAL_KINDS = frozenset({"explicit_scan", "explicit_clean", "explicit_setup", "explicit_remove_worker"})
+# worker half made, and cancellable while they run. explicit_mark is quick, but it renames songs a scan or a clean
+# may be working on, so it takes its turn with them.
+SLOW_LOCAL_KINDS = frozenset(
+    {"explicit_scan", "explicit_clean", "explicit_mark", "explicit_setup", "explicit_remove_worker"}
+)
 KEEP_FINISHED = 200  # finished jobs kept in memory (their reports stay on disk)
+
+
+def plugin_kinds() -> frozenset[str]:
+    """The plugins' own local kinds of job, "<plugin id>.<name>" (pomona/plugins): run one at a time on the plugins'
+    own thread, cancellable while they run, like the slow local kinds."""
+    from ..plugins import registry
+
+    return frozenset(f"{p.id}.{k.name}" for p in registry.REGISTRY.plugins() for k in p.jobs)
+
 
 PENDING = ("queued", "waiting")
 ACTIVE = ("queued", "waiting", "running")
@@ -60,7 +82,7 @@ def _songs_in(kind: str, params: JSONObject | None) -> int:
     try:
         if kind in ("preview", "send", "explicit_scan"):
             return len(p["files"]) if p.get("files") else len(list(Path(p["folder"]).glob("*.mp3")))
-        if kind == "explicit_clean":
+        if kind in ("explicit_clean", "explicit_mark"):
             return len(p.get("tracks") or [])
         if kind == "remove":
             return len(p.get("ids") or [])
@@ -87,8 +109,9 @@ class Job:
     finished: float | None
     temp_paths: list[Path]
 
-    def __init__(self, kind: str, title: str, params: JSONObject, device: bool = True) -> None:
+    def __init__(self, kind: str, title: str, params: JSONObject, device: bool = True, udid: str = "") -> None:
         self.id, self.kind, self.title, self.params, self.device = next(jobs._ids), kind, title, params, device
+        self.udid = udid  # a device job's iPod: set when it is made, or when it starts (the default iPod then)
         self.state, self.verdict, self.error, self.result = "queued", None, None, None
         self.log, self.created, self.started, self.finished = [], time.time(), None, None
         self.uid = jobs.new_uid()
@@ -105,6 +128,7 @@ class Job:
             self.listener(self, line)
 
     listener: Callable[[Job, str], object] | None = None  # told every line (the inbox's reports)
+    waiting_for: str | None = None  # why a device job is waiting, as last said
 
     def view(self, full: bool = False) -> JobView:
         v: JobView = {
@@ -120,6 +144,10 @@ class Job:
             "tracks": self.tracks,
             "log": self.log if full else self.log[-6:],
         }
+        if self.device:
+            from ..devices import main
+
+            v["ipod"], v["ipod_name"] = self.udid, main.label(self.udid) if self.udid else ""
         if full:
             v["result"] = self.result
             v["params"] = self.params

@@ -6,7 +6,7 @@ import types
 
 import pytest
 
-from pomona import config, jobs
+from pomona import jobs
 from pomona.core import plan
 from pomona.core.atcsync import SyncError
 from pomona.jobs import kinds, pipeline
@@ -20,7 +20,9 @@ class Renumber(pipeline.DeviceJob):
         self.steps = [("prepare", self.backed_up())]
 
     def backed_up(self):
-        return (config.BACKUPS / f"ipod_backup_{self.job.uid}").exists()
+        from pomona.devices import store
+
+        return (store.dirs(self.job.udid).backups / f"ipod_backup_{self.job.uid}").exists()
 
     async def plan(self, ip):
         self.steps.append(("plan", self.backed_up()))
@@ -56,7 +58,7 @@ def toy(monkeypatch, sim_ipod):
     """Run the toy kind in place of renumber, and count the backup prunes."""
     monkeypatch.setitem(kinds.DEVICE, "renumber", Renumber)
     pruned = []
-    monkeypatch.setattr(config, "prune_backups", lambda: pruned.append(1))
+    monkeypatch.setattr(pipeline.store, "prune_backups", lambda d: pruned.append(1))
     sim_ipod.add_album(tracks=["First Song", "Second Song"])
 
     def run(how=None):

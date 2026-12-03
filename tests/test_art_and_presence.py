@@ -6,8 +6,14 @@ import io
 import pytest
 from PIL import Image
 
-from pomona import config, jobs, library, server
+from pomona import jobs, library, server
+from pomona.devices import store
 from sim import jpeg
+
+
+def ART():
+    """The shown iPod's covers: the demo mode's iPod here."""
+    return store.dirs(store.FAKE).art
 
 
 class Fetcher:
@@ -16,21 +22,21 @@ class Fetcher:
     def __init__(self, covers=None):
         self.covers, self.asked = covers or {}, []
 
-    def get(self, token, rel):
+    def get(self, token, rel, udid):
+        assert udid == store.FAKE  # the shown iPod's covers
         self.asked.append((token, rel))
         if token not in self.covers:
             return None
-        f = config.ART / f"{token}.jpg"
+        f = ART() / f"{token}.jpg"
         f.write_bytes(self.covers[token])
         return f
 
 
 @pytest.fixture
 def app():
-    config.ART.mkdir(parents=True, exist_ok=True)
     a = server.App(fake=True, watch=False)
     a.jobs.snapshot = {"art_paths": {"1001": "F01/cover.jpg"}}
-    a.jobs.device["connected"] = True
+    a.jobs.poll_devices()  # the demo mode's iPod is connected
     return a
 
 
@@ -39,14 +45,14 @@ def side(f):
 
 
 def test_a_cover_in_the_cache_is_served_without_asking_the_ipod(app):
-    (config.ART / "1001.jpg").write_bytes(jpeg((360, 360), (1, 2, 3)))
+    (ART() / "1001.jpg").write_bytes(jpeg((360, 360), (1, 2, 3)))
     app.fetcher = Fetcher()
-    assert app.art_file("1001") == config.ART / "1001.jpg" and app.fetcher.asked == []
+    assert app.art_file("1001") == ART() / "1001.jpg" and app.fetcher.asked == []
 
 
 def test_an_uncached_cover_is_read_from_the_ipod_by_its_path(app):
     app.fetcher = Fetcher({"1001": jpeg((360, 360), (1, 2, 3))})
-    assert app.art_file("1001") == config.ART / "1001.jpg"
+    assert app.art_file("1001") == ART() / "1001.jpg"
     assert app.fetcher.asked == [("1001", "F01/cover.jpg")]
 
 
@@ -54,34 +60,34 @@ def test_no_cover_without_a_fetcher_a_device_or_a_cover_on_it(app):
     assert app.art_file("1001") is None  # fake mode has no fetcher
     app.fetcher = Fetcher()
     assert app.art_file("1001") is None and app.fetcher.asked == [("1001", "F01/cover.jpg")]  # the iPod has none
-    app.jobs.device["connected"] = False
+    app.jobs.devices = {}
     assert app.art_file("1001") is None and len(app.fetcher.asked) == 1  # unplugged: not even asked
 
 
 def test_a_list_row_gets_a_small_square_thumbnail_made_once(app):
     app.fetcher = Fetcher({"1001": jpeg((600, 600), (1, 2, 3))})
     small = app.art_file("1001", size=500)  # sizes are held to 40..120
-    assert small == config.ART / "1001_s120.jpg" and side(small) == (120, 120)
+    assert small == ART() / "1001_s120.jpg" and side(small) == (120, 120)
     small.write_bytes(b"kept")
     assert app.art_file("1001", size=120).read_bytes() == b"kept"  # made once, then served from the cache
-    assert app.art_file("1001", size=10) == config.ART / "1001_s40.jpg"
+    assert app.art_file("1001", size=10) == ART() / "1001_s40.jpg"
 
 
 def test_a_thumbnail_that_fails_falls_back_to_the_full_cover(app, monkeypatch):
-    (config.ART / "1001.jpg").write_bytes(jpeg((360, 360), (1, 2, 3)))
+    (ART() / "1001.jpg").write_bytes(jpeg((360, 360), (1, 2, 3)))
 
     def broken(*a, **k):
         raise OSError("disk full")
 
     monkeypatch.setattr(library, "_thumb", broken)
-    assert app.art_file("1001", size=64) == config.ART / "1001.jpg"
-    assert not (config.ART / "1001_s64.jpg").exists()
+    assert app.art_file("1001", size=64) == ART() / "1001.jpg"
+    assert not (ART() / "1001_s64.jpg").exists()
 
 
 def test_a_token_cannot_name_a_file_outside_the_cover_cache(app):
-    (config.ART / "1001.jpg").write_bytes(b"x")
-    assert app.art_file("../1001") == config.ART / "1001.jpg"
-    assert app.art_file("..\\..\\1001") == config.ART / "1001.jpg"
+    (ART() / "1001.jpg").write_bytes(b"x")
+    assert app.art_file("../1001") == ART() / "1001.jpg"
+    assert app.art_file("..\\..\\1001") == ART() / "1001.jpg"
 
 
 def test_fake_mode_reports_a_connected_ipod_named_from_the_snapshot():

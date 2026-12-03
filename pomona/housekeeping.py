@@ -7,7 +7,7 @@ At start-up, and then once a day while the app runs:
   then and would be fetched again anyway.
 
 Tag backups (reports/tag_backups/) are never touched: they are the only way back to a file's original tags. Database
-backups keep their own rule (the newest 10, config.prune_backups). Cover thumbnails (art/) have no expiry."""
+backups keep their own rule (each iPod's newest 10, store.prune_backups). Cover thumbnails (art/) have no expiry."""
 
 import logging
 import threading

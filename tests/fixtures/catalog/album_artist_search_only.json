@@ -1,0 +1,107 @@
+{
+ "search": {
+  "Some Artist|musicArtist": {
+   "resultCount": 2,
+   "results": [
+    {
+     "wrapperType": "artist",
+     "artistType": "Artist",
+     "artistName": "Some Artist",
+     "artistId": 801
+    },
+    {
+     "wrapperType": "artist",
+     "artistType": "Artist",
+     "artistName": "DJ Some Artist",
+     "artistId": 802
+    }
+   ]
+  }
+ },
+ "lookup": {
+  "801|album": {
+   "resultCount": 2,
+   "results": [
+    {
+     "wrapperType": "artist",
+     "artistType": "Artist",
+     "artistName": "Some Artist",
+     "artistId": 801
+    },
+    {
+     "wrapperType": "collection",
+     "collectionType": "Album",
+     "collectionId": 8001,
+     "collectionName": "Hidden Album",
+     "artistName": "Some Artist",
+     "artistId": 801,
+     "collectionExplicitness": "notExplicit",
+     "trackCount": 2,
+     "releaseDate": "2020-01-01T08:00:00Z",
+     "primaryGenreName": "Rock",
+     "artworkUrl100": "https://example.com/art/8001/100x100bb.jpg",
+     "collectionViewUrl": "https://example.com/album/8001"
+    }
+   ]
+  },
+  "8001|song": {
+   "resultCount": 3,
+   "results": [
+    {
+     "wrapperType": "collection",
+     "collectionType": "Album",
+     "collectionId": 8001,
+     "collectionName": "Hidden Album",
+     "artistName": "Some Artist",
+     "artistId": 801,
+     "collectionExplicitness": "notExplicit",
+     "trackCount": 2,
+     "releaseDate": "2020-01-01T08:00:00Z",
+     "primaryGenreName": "Rock",
+     "artworkUrl100": "https://example.com/art/8001/100x100bb.jpg",
+     "collectionViewUrl": "https://example.com/album/8001"
+    },
+    {
+     "wrapperType": "track",
+     "kind": "song",
+     "trackId": 800101,
+     "collectionId": 8001,
+     "collectionName": "Hidden Album",
+     "trackName": "Some Song",
+     "artistName": "Some Artist",
+     "artistId": 801,
+     "trackNumber": 1,
+     "discNumber": 1,
+     "trackTimeMillis": 150000,
+     "trackExplicitness": "notExplicit",
+     "collectionExplicitness": "notExplicit",
+     "trackCount": 2,
+     "releaseDate": "2014-05-01T07:00:00Z",
+     "primaryGenreName": "Pop",
+     "artworkUrl100": "https://example.com/art/8001/100x100bb.jpg",
+     "collectionViewUrl": "https://example.com/album/8001"
+    },
+    {
+     "wrapperType": "track",
+     "kind": "song",
+     "trackId": 800102,
+     "collectionId": 8001,
+     "collectionName": "Hidden Album",
+     "trackName": "Another Song",
+     "artistName": "Some Artist",
+     "artistId": 801,
+     "trackNumber": 2,
+     "discNumber": 1,
+     "trackTimeMillis": 160000,
+     "trackExplicitness": "notExplicit",
+     "collectionExplicitness": "notExplicit",
+     "trackCount": 2,
+     "releaseDate": "2014-05-01T07:00:00Z",
+     "primaryGenreName": "Pop",
+     "artworkUrl100": "https://example.com/art/8001/100x100bb.jpg",
+     "collectionViewUrl": "https://example.com/album/8001"
+    }
+   ]
+  }
+ }
+}

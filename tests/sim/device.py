@@ -52,6 +52,7 @@ class FakeLockdown:
         }
         self.udid = self.identifier = device.serial
         self.closed = False
+        self.paired = device.trusted  # pymobiledevice3's: False when no trust could start a session (autopair off)
 
     async def get_value(self, domain=None, key=None):
         if (domain, key) == (WIFI_DOMAIN, "EnableWifiConnections"):
@@ -94,15 +95,17 @@ class SimDevice:
         wal=True,
         compressed_cdb=True,
         artwork_next=20721,
+        serial="SIMULATED-IPOD-0001",
     ):
         self.name, self.product_type, self.product_version = name, "iPod9,1", "15.8.3"
-        self.serial = "SIMULATED-IPOD-0001"
+        self.serial = serial
         self.capacity, self.used_space = 32 * 1024**3, 6 * 1024**3
         self.rng = random.Random(seed)
         self.tree = Tree()
         for f in FOLDERS:
             self.tree.makedirs(f)
         self.plugged, self.afc_opened, self.afc_closed = True, 0, 0
+        self.trusted = True  # False: plugged in, its Trust prompt not answered (lockdown opens, but unpaired)
         self.others: list = []  # serials of other iPods plugged in beside this one: listed, never openable
         self.opened: list = []  # every serial Pomona asked lockdown to open, in order
         self.via: list = []  # and the connection type asked for each ("USB", "Network" or None)
@@ -111,6 +114,7 @@ class SimDevice:
         self.wifi_delay = 0  # listings after the setting is turned on before the iPod shows up over Wi-Fi
         self.wifi_listed_after = 0
         self.wifi_fails = None  # an exception opening it over Wi-Fi raises, if any
+        self.short_reads = None  # bytes: no AFC read answers with more (an iPod over Wi-Fi may answer short)
         self.sessions, self.problems, self.ignored = [], [], []
         self.fail_at = self.anchor_on_ready = None
         self.fill_staging_on_request = self.genius_bit = False
@@ -137,6 +141,13 @@ class SimDevice:
 
     def leave_in_staging(self, name="Sync_00000000.plist", data=b"left over from an interrupted sync"):
         self.tree.write(f"{STAGING}/{name}", data)
+
+    @property
+    def dirs(self):
+        """This iPod's own folders in Pomona's data folder (devices/store.py)."""
+        from pomona.devices import store
+
+        return store.dirs(self.serial)
 
     def unplug(self):
         self.plugged = False

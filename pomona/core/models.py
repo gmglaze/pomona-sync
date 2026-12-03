@@ -96,6 +96,16 @@ class TagPlan(TypedDict):
     width: int  # digits in a track number
 
 
+class BpmDetect(TypedDict):
+    """Where to look for a missing BPM (core/tempo.py): the tempo range, and the tempo expected (or None), for the
+    album or, in hints, for a track number (an album policy's bpm_hints: a track's own wins, albumpolicy.track_hint)."""
+
+    lo: float
+    hi: float
+    hint: float | None
+    hints: dict[int, float]
+
+
 class CleanOptions(TypedDict, total=False):
     """The options tagclean.clean_album (and plan_album) take: albumcheck.decide's answer, which the replace job
     adds album, album artist and slot to. Every key is optional: a missing one takes the cleaner's default."""
@@ -113,6 +123,13 @@ class CleanOptions(TypedDict, total=False):
     cover_jpeg: bytes
     keep_optional: list[str]
     share_cover: bool
+    # an album policy's (core/albumpolicy.py): absent for Pomona's general rules
+    keep_titles: bool
+    keep_track_numbers: bool
+    keep_frames: list[str]
+    marker_style: str  # "word" (" EXPLICIT") or "bracket" (" (Explicit)")
+    detect_bpm: BpmDetect  # a missing BPM is detected (jobs/album.py fills bpm before the cleaner runs)
+    bpm: dict[str, int]  # source file name -> the BPM detected for it, set only where the file has none
 
 
 class CleanedFile(TypedDict):
@@ -259,6 +276,15 @@ class PlanAction(TypedDict):
     reasons: list[str]
 
 
+class RenamedFrom(TypedDict):
+    """syncplan.renamed_album (or former_album): the name an album folder's album has on the iPod, from before it was
+    renamed. former: found by one of the album policy's former names, not by its songs."""
+
+    album: str
+    album_artist: str | None
+    former: NotRequired[bool]
+
+
 class AlbumPlan(TypedDict):
     """syncplan.plan_album: the plan for one album folder against the iPod's copy of the album."""
 
@@ -269,6 +295,7 @@ class AlbumPlan(TypedDict):
     counts: dict[str, int]  # action -> how many
     ipod_tracks: NotRequired[int]
     partial: NotRequired[int]  # a selection: how many songs it has (jobs.album.plan_against)
+    renamed_from: NotRequired[RenamedFrom]  # the album is on the iPod under this older name (syncplan.renamed_album)
 
 
 class Concern(TypedDict):
@@ -324,7 +351,8 @@ class CatalogEditions(TypedDict):
 
 class CatalogTrack(TypedDict):
     """Apple's song for one local track: its official title in the house style and its explicit flag. An album
-    lookup adds Apple's number and length; a track-by-track lookup adds the song's genre, album and cover."""
+    lookup adds Apple's number and length; a track-by-track lookup adds the song's genre, album and cover; an
+    album's tracks looked up one by one (lookup_album_tracks) add both_editions, the song's album and length."""
 
     apple_title: str | None
     title: str
@@ -339,13 +367,17 @@ class CatalogTrack(TypedDict):
 
 
 class CatalogResult(TypedDict):
-    """catalog.lookup_album and lookup_tracks: ok False with a reason when nothing usable was found (or the network
-    failed); with ok True, the matched tracks by local track number. An album lookup adds collection, editions and
-    missing; a track-by-track one has mode "tracks" (and its tracks and unmatched even when not ok)."""
+    """catalog.lookup_album, lookup_tracks and lookup_album_tracks: ok False with a reason when nothing usable was
+    found (or the network failed); with ok True, the matched tracks by local track number. An album lookup adds
+    collection, editions, missing and found_by; a track-by-track one has mode "tracks" (a download batch) or
+    "album_tracks" (an album the album lookup didn't find), and its tracks and unmatched even when not ok.
+    albumcheck adds album_reason to an "album_tracks" answer: why the album lookup didn't find the album."""
 
     ok: bool
     reason: str | None
-    mode: NotRequired[Literal["tracks"]]
+    mode: NotRequired[Literal["tracks", "album_tracks"]]
+    found_by: NotRequired[str]  # how the album was found: "album search", "song search" or "artist search"
+    album_reason: NotRequired[str | None]
     collection: NotRequired[CatalogCollection]
     editions: NotRequired[CatalogEditions]
     tracks: NotRequired[dict[int, CatalogTrack]]
@@ -428,6 +460,8 @@ class AlbumChecks(TypedDict):
     flags: list[str]
     notes: list[str]
     lyrics: dict[int | None, dict[str, object]]  # track number -> the lyrics counts (no lyrics)
+    policy: NotRequired[str]  # the album policy's owner (a plugin's id), when it isn't Pomona's general rules
+    former_names: NotRequired[list[str]]  # the policy's older names of the album (albumpolicy.former_names)
     cover_jpeg: NotRequired[bytes]  # Apple's cover for a folder without one (not in the returned summary)
 
 
@@ -485,6 +519,8 @@ class JobView(TypedDict):
     finished: float | None
     tracks: int
     log: list[str]
+    ipod: NotRequired[str]  # a device job's iPod (its UDID; "" until the job knows which)
+    ipod_name: NotRequired[str]
     result: NotRequired[dict[str, object] | None]  # the kind's own result ({"trace": ...} for a crash)
     params: NotRequired[JSONObject]  # as the window, the command line or the inbox sent them
 
@@ -529,7 +565,8 @@ class Afc(Protocol):
     async def listdir(self, filename: str) -> list[str]: ...
     async def get_file_contents(self, filename: str) -> bytes: ...
     async def set_file_contents(self, filename: str, data: bytes) -> None: ...
-    async def fopen(self, filename: str, mode: str = "r") -> int: ...  # a handle for fwrite and fclose
+    async def fopen(self, filename: str, mode: str = "r") -> int: ...  # a handle for fread or fwrite, and fclose
+    async def fread(self, handle: int, sz: int) -> bytes: ...  # may give fewer bytes than asked (core/afcread.py)
     async def fwrite(self, handle: int, data: bytes) -> None: ...
     async def fclose(self, handle: int) -> None: ...
     async def stat(self, filename: str) -> dict[str, Any]: ...  # AFC's own key/value strings, as given

@@ -19,11 +19,12 @@
   ]
  },
  "catalog": {
-  "note": "Apple catalogue lookup on every album: official titles ('(feat. X)', straight quotes), explicit flags, genre, missing tracks, a missing cover. Folders whose album artist is listed in per_track_album_artists are looked up track by track.",
+  "note": "Apple catalogue lookup on every album: official titles ('(feat. X)', straight quotes), explicit flags, genre, missing tracks, a missing cover. Folders whose album artist is listed in per_track_album_artists are looked up track by track. With track_fallback on, an album Apple's catalogue doesn't find is looked up track by track too, keeping only confident matches.",
   "enabled": true,
   "country": "us",
   "apply_titles": true,
   "fetch_missing_cover": true,
+  "track_fallback": true,
   "per_track_album_artists": [
    "Various Artists"
   ],

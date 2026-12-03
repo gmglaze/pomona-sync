@@ -25,6 +25,7 @@ import zlib
 from pathlib import Path
 from typing import BinaryIO, Self, cast
 
+from . import afcread
 from .grappa import HOST_REQUEST, FixedHostSession
 from .models import Afc, Asset, CdbInfo, Lockdown, Log, Operation, Plist, ServiceConnection, SyncSummary
 
@@ -44,6 +45,20 @@ class DeviceGone(SyncError):
     may be tried once more when it is back (jobs.Manager does)."""
 
 
+TRUST_HINT = (
+    "hasn't trusted this computer yet: unlock it and tap Trust "
+    "(if Pomona still can't open it after that, unplug it and plug it back in)"
+)
+
+
+class NotTrusted(DeviceGone):
+    """The iPod is on the cable but hasn't trusted this computer: its Trust prompt not answered yet, or the trust
+    gone from the iPod or from Apple's device service. Pomona never asks for the trust itself; it waits for it
+    (2 Dec 2026: after a Trust, Apple's service may only use it once the iPod is plugged in again)."""
+
+
+SEND_LIMIT = 60.0  # seconds a message to the iPod, or starting its sync service, may take (see ipodsession.TimedAfc)
+UNSTAGE_LIMIT = 15.0  # seconds each step of taking a failed session's files out of staging may take
 MAX_MESSAGE = 16 * 1024 * 1024  # the most a single message from the iPod may claim to be (they are a few KB)
 
 
@@ -128,7 +143,7 @@ class AtcSession:
         self._svc = connection  # set by __aenter__; a test or the simulator may hand one in directly
 
     async def __aenter__(self) -> Self:
-        self._svc = await self.ld.start_lockdown_service("com.apple.atc")
+        self._svc = await asyncio.wait_for(self.ld.start_lockdown_service("com.apple.atc"), SEND_LIMIT)
         return self
 
     async def __aexit__(self, *exc: object) -> None:
@@ -140,7 +155,7 @@ class AtcSession:
     # framing: u32 little-endian length + binary plist (docs 02 section 3.1)
     async def send(self, msg: dict[str, object]) -> None:
         body = plistlib.dumps(msg, fmt=plistlib.FMT_BINARY)
-        await self.svc.sendall(struct.pack("<I", len(body)) + body)
+        await asyncio.wait_for(self.svc.sendall(struct.pack("<I", len(body)) + body), SEND_LIMIT)
         self.frames.append(("out", msg.get("Command"), msg.get("Session")))
 
     async def recv(self, timeout: float) -> Plist:  # noqa: ASYNC109 - the device session API (WP5) takes its wait limits this way
@@ -263,8 +278,8 @@ class AtcSession:
         The iPod consumes them when a session finishes; one it stopped leaves them there."""
         for p in (OPFILE + ".cig", OPFILE):
             try:
-                if await self.afc.exists(p):
-                    await self.afc.rm(p)
+                if await asyncio.wait_for(self.afc.exists(p), UNSTAGE_LIMIT):
+                    await asyncio.wait_for(self.afc.rm(p), UNSTAGE_LIMIT)
             except Exception as e:  # noqa: BLE001 - a dropped connection fails in many ways; the next session's check says so
                 logger.warning("could not take %s out of the staging folder: %s: %s", p, type(e).__name__, e)
 
@@ -318,7 +333,7 @@ class AtcSession:
                         await self.afc.makedirs("Airlock/Media/Artwork")
                     ap = f"Airlock/Media/Artwork/{aid}"
                     await self.afc.set_file_contents(ap, art)
-                    if await self.afc.get_file_contents(ap) != art:
+                    if await afcread.read_file(self.afc, ap) != art:
                         raise SyncError(f"cover read-back mismatch for {aid}")
                     summary["art"].append({"id": aid, "bytes": len(art)})
                 if parts & 1:

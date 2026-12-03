@@ -1207,6 +1207,10 @@ pymobiledevice3==11.66.1 \
     --hash=sha256:865c5dbfa1c070a596c5047501cd43f4089fcb058581161a2eac7b7ab132223e \
     --hash=sha256:a761daaccf395653e19479b3e2149f0bd70db3577f524ebac2a4327caa8b28cc
     # via -r requirements.txt
+pypdf==7.2.0 \
+    --hash=sha256:5edb9b033dd55cecead9303370e6854c1a3b979669bde1c46024cde0228405b1 \
+    --hash=sha256:b2c637b6f0be3def1f762fd8be20118736bafdffc75badab80db003d7a9ed110
+    # via -r requirements.txt
 pytest==9.2.0 \
     --hash=sha256:07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588 \
     --hash=sha256:97c4f3b1f3c7414aa36465e09b8220f1d03627993bd51b1282e193753c80557b

@@ -34,9 +34,31 @@ const ICONS = {
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
 };
 function icons(root = document) { $$("i[data-i]", root).forEach(i => { if (!i.innerHTML) i.innerHTML = ICONS[i.dataset.i] || ""; }); }
-/* A cover marked data-optional that can't load is removed, so the placeholder under it shows. (An error event
-   doesn't bubble, but the capture phase sees it.) */
-document.addEventListener("error", e => { const t = e.target; if (t instanceof HTMLImageElement && "optional" in t.dataset) t.remove(); }, true);
+/* A cover marked data-optional that can't load is hidden, so the placeholder under it shows. (An error event
+   doesn't bubble, but the capture phase sees it.) The iPod's cover reader waits while a job uses the iPod, and a new
+   library is shown while its refresh is still finishing, so a cover asked for then is asked for again once the iPod is
+   free (retryArt, from poll), up to ART_TRIES times, before it is given up (3 Dec 2026: albums just sent showed no
+   cover until the view was drawn again). */
+const ART_TRIES = 3, artRetry = new Set();
+document.addEventListener("error", e => {
+  const t = e.target; if (!(t instanceof HTMLImageElement) || !("optional" in t.dataset)) return;
+  const n = +(t.dataset.tries || 0);
+  if (n >= ART_TRIES) { t.remove(); return; }
+  t.dataset.tries = n + 1; t.classList.add("art-wait"); artRetry.add(t);
+}, true);
+function retryArt() {
+  for (const t of artRetry) {
+    artRetry.delete(t); if (!t.isConnected) continue;
+    const u = new URL(t.src, location.href); u.searchParams.set("r", t.dataset.tries);
+    t.loading = "eager"; t.onload = () => t.classList.remove("art-wait"); t.src = u.toString();
+  }
+}
+/* Ask again for the covers that failed: as soon as no job is running (the iPod just came free), else every 20 s */
+function artPoll(st) {
+  const busy = (st.active || []).some(j => j.state === "running");
+  if (!busy && artRetry.size && (S.artBusy || Date.now() - (S.artAt || 0) > 20000)) { S.artAt = Date.now(); retryArt(); }
+  S.artBusy = busy;
+}
 
 async function api(path, body) {
   const r = await fetch("/api/" + path, body === undefined ? {headers: {"X-Token": T}} :
@@ -60,7 +82,7 @@ async function loadLibrary() {
   if (typeof cleanupRefresh === "function") cleanupRefresh();  // Cleanup's badges count covers, duplicates and flags
   render();
 }
-const artUrl = tok => tok ? `/api/art/${encodeURIComponent(tok)}?t=${encodeURIComponent(T)}` : "";
+const artUrl = tok => tok ? `/api/art/${encodeURIComponent(tok)}?t=${encodeURIComponent(T)}&d=${encodeURIComponent(S.shown || "")}` : "";  // d: each iPod's covers apart
 const badge = s => s.explicit ? '<span class="e" title="Explicit">E</span>' : s.clean ? '<span class="cl" title="Clean version">C</span>' : "";
 function coverHtml(tok, label, extra = "") {
   const ph = `<div class="ph">${esc((label || "?").trim().charAt(0).toUpperCase())}</div>`;
@@ -71,6 +93,9 @@ function coverHtml(tok, label, extra = "") {
 async function poll() {
   try {
     const st = await api("status"); S.status = st; renderDevice(); renderActBadge(st.active || []); renderUpdate(st.update);
+    artPoll(st);
+    if (typeof renderDevices === "function") renderDevices();
+    if (typeof renderPluginNav === "function") renderPluginNav(st.plugins);   // plugins.js
     impStatus(st);
     const ver = $("#ver"); if (ver && st.version && ver.textContent !== "v" + st.version) ver.textContent = "v" + st.version;
     if (st.pending_paths && st.pending_paths.length) handlePaths(st.pending_paths);
@@ -79,7 +104,8 @@ async function poll() {
       for (const j of S.jobs) if (["done", "failed", "cancelled"].includes(j.state) && S.watching.has(j.id)) { S.watching.delete(j.id); finished(j); }
       if (S.view === "activity") renderActivity();
     }
-    if (st.snapshot && st.snapshot.taken && st.snapshot.taken !== S.libTaken) await loadLibrary();
+    if (st.shown !== S.shown) { S.shown = st.shown; await loadLibrary(); }  // another iPod shown: its own library
+    else if (st.snapshot && st.snapshot.taken && st.snapshot.taken !== S.libTaken) await loadLibrary();
   } catch (e) { console.warn(e); }
 }
 /* Activity in the sidebar: a spinner while anything runs, and the number of songs the running and queued jobs cover */
@@ -100,9 +126,10 @@ function renderDevice() {
   const name = (d.connected && d.name) || dev.DeviceName || d.name || "iPod";
   let warn = "";
   if (st.itunes_running) warn = `<div class="warnline"><i data-i="alert"></i>iTunes is open: quit it before sending.</div>`;
+  else if (d.trust) warn = `<div class="warnline"><i data-i="alert"></i>${esc(d.trust)}</div>`;   // plugged in, Trust not answered yet
   else if (d.error) warn = `<div class="warnline"><i data-i="alert"></i>${esc(d.error)}</div>`;
-  else if (d.connected && d.others) warn = `<div class="meta">${d.others > 1 ? `${d.others} other iPods are` : "Another iPod is"} plugged in too: Pomona leaves ${d.others > 1 ? "them" : "it"} alone.</div>`;
   if (st.rules_problem) warn += `<div class="warnline"><i data-i="alert"></i>Your tag rules aren't being used: ${esc(st.rules_problem)}. Fix the file, or delete it to go back to the defaults.</div>`;
+  warn += healthLine(st.health);
   const used = sp.total ? Math.round(100 * (sp.total - sp.free) / sp.total) : null;
   $("#device").innerHTML = `
     <div class="row"><span class="dot ${d.connected ? (st.itunes_running ? "warn" : "on") : ""}"></span><b>${esc(name)}</b></div>
@@ -110,13 +137,24 @@ function renderDevice() {
     ${used !== null ? `<div class="bar"><span style="width:${used}%"></span></div><div class="meta">${gb(sp.free)} free of ${gb(sp.total)}</div>` : ""}
     ${warn}${unplugLine(st, d)}`;
   icons($("#device"));
+  const hl = $("#health-line"); if (hl) hl.onclick = openHealth;
   $("#snapinfo").textContent = snap.taken ? `Library read ${new Date(snap.taken).toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"})}` : "Library not read yet";
 }
-function unplugLine(st, d) {
-  const local = k => ["preview", "audit"].includes(k) || String(k).startsWith("explicit_");   // jobs that never touch the iPod
-  const act = st.active || [], running = act.some(j => j.state === "running" && !local(j.kind)), held = act.filter(j => j.state === "waiting").length;
-  if (running) return `<div class="unplug busy"><span class="spin sm"></span>Syncing: keep the iPod plugged in</div>`;
+/* ---------- the iPod's health (pomona/devices/health.py): songs that can't play, found on every library read. The
+   line on the iPod card opens Cleanup's Can't play tab (health.js) ---------- */
+function healthLine(h) {
+  if (!h || !(h.lost || h.cloud)) return "";
+  const what = h.lost ? `${plural(h.lost, "song")} can't play: no audio file on the iPod` : `${plural(h.cloud, "store purchase")} never downloaded to the iPod`;
+  return `<a class="warnline click" id="health-line"><i data-i="alert"></i>${what}${h.lost && h.cloud ? ` (and ${h.cloud} not downloaded)` : ""}. Look</a>`;
+}
+function unplugLine(st, d) {     // the shown iPod: is a job working on it, and is it safe to unplug
+  const local = k => ["preview", "audit", "keep", "unzip"].includes(k) || String(k).startsWith("explicit_") || String(k).includes(".");   // jobs that never touch the iPod (a plugin's are "<id>.<name>")
+  const mine = j => !j.ipod || !st.shown || j.ipod === st.shown;   // this iPod's jobs (another iPod's are its own)
+  const act = (st.active || []).filter(mine), running = act.some(j => j.state === "running" && !local(j.kind)), held = act.filter(j => j.state === "waiting").length;
+  const wifi = d.via === "Wi-Fi";
+  if (running) return `<div class="unplug busy"><span class="spin sm"></span>${wifi ? "Syncing over Wi-Fi: keep the iPod on this network" : "Syncing: keep the iPod plugged in"}</div>`;
   if (!d.connected) return held ? `<div class="unplug held"><span class="pausemark"></span>${held} job${held > 1 ? "s" : ""} waiting for the iPod</div>` : "";
+  if (wifi) return `<div class="unplug ok"><i data-i="check"></i>Nothing syncing${held ? ` · ${held} waiting` : ""}</div>`;
   return `<div class="unplug ok"><i data-i="check"></i>Safe to unplug${held ? ` · ${held} waiting` : ""}</div>`;
 }
 const canSend = () => S.status && S.status.device && S.status.device.connected && !S.status.itunes_running;
@@ -126,18 +164,22 @@ function setView(v, album) {
   S.view = v; S.album = album || null; S.sel.clear();
   $$("#nav a").forEach(a => a.classList.toggle("on", a.dataset.view === v || (v === "album" && a.dataset.view === "albums")));
   $("#sort").classList.toggle("hidden", !["albums", "recent"].includes(v));
+  $("#top .search").classList.toggle("hidden", v === "settings" || v.startsWith("plugin:"));   // nothing there to search
   render();
 }
 function render() {
   const v = S.view, el = $("#view");
-  const titles = {albums: "Albums", songs: "Songs", recent: "Recently Added", activity: "Activity", cleanup: "Cleanup", imports: "History"};
-  $("#title").textContent = v === "album" ? "" : titles[v];
+  const titles = {albums: "Albums", songs: "Songs", recent: "Recently Added", incoming: "New", activity: "Activity", cleanup: "Cleanup", imports: "History", settings: "Settings"};
+  if (!v.startsWith("plugin:")) $("#title").textContent = v === "album" ? "" : titles[v];
   if (!T) {      // a bare address or a reload: the token was only ever in the address the app opened
     el.innerHTML = `<div class="empty"><i data-i="device" style="width:44px;height:44px"></i><b>Open Pomona from its shortcut</b>
       <span>This page was opened without its session key, so it can't reach the app. Close it and start Pomona again.</span></div>`;
     return icons(el);
   }
   if (v === "cleanup" && typeof renderCleanup === "function") return renderCleanup(el);   // cleanup.js
+  if (v === "incoming" && typeof renderIncoming === "function") return renderIncoming(el);   // incoming.js
+  if (v === "settings" && typeof renderSettings === "function") return renderSettings(el);   // settings.js
+  if (v.startsWith("plugin:") && typeof renderPlugin === "function") return renderPlugin(el, v.slice(7));   // plugins.js
   if (!S.lib.albums.length && !["activity", "imports"].includes(v)) return noLibrary(el);
   if (v === "albums" || v === "recent") return renderAlbums(el, v === "recent");
   if (v === "album") return renderAlbum(el);
@@ -263,9 +305,9 @@ function renderActivity() {
   const el = $("#view");
   const jobs = S.jobs;
   el.innerHTML = jobs.length ? jobs.map(j => `<div class="job"><div class="hd">${j.state === "running" ? '<span class="spin"></span>' : ""}
-      <b>${esc(j.title)}</b>${j.tracks ? `<span class="dim small">${j.tracks} song${j.tracks > 1 ? "s" : ""}</span>` : ""}<span class="chip ${j.state === "failed" ? "red" : j.verdict === "PASS" ? "green" : j.verdict === "CHECK" || j.state === "waiting" ? "amber" : j.state === "cancelled" ? "" : "teal"}">${esc(j.verdict || j.state)}</span>
+      <b>${esc(j.title)}</b>${j.ipod_name && ((S.status || {}).devices || []).length > 1 ? `<span class="dim small">${esc(j.ipod_name)}</span>` : ""}${j.tracks ? `<span class="dim small">${j.tracks} song${j.tracks > 1 ? "s" : ""}</span>` : ""}<span class="chip ${j.state === "failed" ? "red" : j.verdict === "PASS" ? "green" : j.verdict === "CHECK" || j.state === "waiting" ? "amber" : j.state === "cancelled" ? "" : "teal"}">${esc(j.verdict || j.state)}</span>
       <span class="dim small" style="margin-left:auto">${new Date(j.created * 1000).toLocaleTimeString()}</span>
-      ${["queued", "waiting"].includes(j.state) || (j.state === "running" && String(j.kind).startsWith("explicit_")) ? `<button class="rowbtn cancel" data-id="${j.id}" style="opacity:1">Cancel</button>` : ""}</div>
+      ${["queued", "waiting"].includes(j.state) || (j.state === "running" && String(j.kind).startsWith("explicit_")) || (j.state === "running" && String(j.kind).includes(".")) ? `<button class="rowbtn cancel" data-id="${j.id}" style="opacity:1">Cancel</button>` : ""}</div>
       ${j.error ? `<div class="note red">${esc(j.error)}</div>` : ""}${(j.log || []).length ? `<pre>${esc(j.log.join("\n"))}</pre>` : `<div class="dim small" style="padding:2px 2px 4px">Waiting its turn.</div>`}</div>`).join("")
     : `<div class="empty"><b>Nothing yet</b><span>Jobs you start appear here with their full log.</span></div>`;
   $$("pre", el).forEach(p => p.scrollTop = p.scrollHeight);
@@ -314,15 +356,35 @@ window.addEventListener("drop", async e => {
 }, true);
 window.addEventListener("keydown", e => { if (e.key === "Escape" && $("#drop").classList.contains("on")) dropOff(); });
 window.pomonaDropped = paths => handlePaths(paths, S.lastDropTarget);
-function handlePaths(paths, target) {
-  const mp3s = paths.filter(p => /\.mp3$/i.test(p)), dirs = paths.filter(p => !/\.[a-z0-9]{2,4}$/i.test(p));
-  if (target && mp3s.length === 1 && !dirs.length) return confirmReplace(target, mp3s[0]);
-  // songs (rather than folders): grouped by the folder they sit in, one check per folder, only those songs
-  const groups = new Map();
-  mp3s.forEach(p => { const i = Math.max(p.lastIndexOf("\\"), p.lastIndexOf("/")); const d = p.slice(0, i), f = p.slice(i + 1);
-    if (!groups.has(d)) groups.set(d, []); groups.get(d).push(f); });
-  groups.forEach((files, d) => startPreview(d, {files}));
-  dirs.forEach(d => startPreview(d));
+/* A drop (or Import, or paths handed over): the server says what each path is (a folder, a song, a zip), offers them
+   to the plugins, and queues one import per album folder (each album folder under a folder of albums too), one per
+   folder of dropped songs, and one unzip per zip (POST /api/drop, pomona/drops.py). One song dropped on a row is a
+   replace, confirmed here first. */
+async function handlePaths(paths, target, device) {
+  let r;
+  try { r = await api("drop", {paths, row: !!target, ...(device ? {device} : {})}); } catch (e) { return toast(e.message, "bad"); }
+  if (r.replace) return confirmReplace(target, r.replace);
+  dropSaid(r);
+}
+function dropSaid(r) {
+  const name = p => String(p || "").split(/[\\/]/).pop();
+  const imp = r.jobs.filter(j => j.kind !== "unzip"), unz = r.jobs.filter(j => j.kind === "unzip");
+  r.jobs.forEach(j => S.watching.add(j.id));
+  const said = [];
+  if (imp.length === 1) said.push(imp[0].kind === "send" ? `Importing ${imp[0].title.replace(/^Import /, "")}: comparing it with the iPod…` : `Checking ${imp[0].title.replace(/^Check /, "")}…`);
+  else if (imp.length) said.push(`${imp[0].kind === "send" ? "Importing" : "Checking"} ${plural(imp.length, "album")}…`);
+  if (unz.length) said.push(`Extracting ${unz.length === 1 ? name(unz[0].title.replace(/^Unzip /, "")) : plural(unz.length, "zip")}, then importing it…`);
+  if (said.length) toast(said.join(" "));
+  const byPlugin = new Map();
+  (r.claimed || []).forEach(c => { if (!byPlugin.has(c.plugin)) byPlugin.set(c.plugin, []); byPlugin.get(c.plugin).push(c); });
+  byPlugin.forEach((cs, pid) => {
+    const plans = cs.filter(c => c.proposal), waiting = plans.filter(c => c.proposal.state === "waiting").length;
+    plans.forEach(c => (c.proposal.jobs || []).forEach(j => S.watching.add(j.id)));
+    toast(waiting ? `${cs[0].plugin_name}: ${plural(waiting, "plan")} ready, waiting for your Go. Click to see.` : `${cs[0].plugin_name} is taking ${plural(cs.length, "item")}.`,
+      waiting ? "warn" : "ok", () => setView("plugin:" + pid));
+  });
+  if ((r.skipped || []).length) toast(`Skipped ${r.skipped.map(s => `${s.name} (${s.why})`).join("; ")}`, "bad");
+  poll();
 }
 
 /* ---------- preview, review, send ---------- */
@@ -341,8 +403,18 @@ async function finished(j) {
     return;
   }
   if (["explicit_setup", "explicit_remove_worker"].includes(full.kind) && typeof xsFinished === "function") return xsFinished(full);   // explicit.js
+  if (full.kind === "unzip") return unzipFinished(full);
   toast(`${full.title}: ${full.state === "failed" ? full.error : full.verdict}`, full.state === "failed" || full.verdict === "CHECK" ? "bad" : "ok");
   await loadLibrary();
+}
+/* An unzip ended: its imports are followed like a drop's (the review sheet opens for a check, a toast says how each went) */
+function unzipFinished(j) {
+  const zip = String(j.params.zip || "").split(/[\\/]/).pop();
+  if (j.state !== "done") return toast(`Couldn't extract ${zip}: ${(j.error || j.state).replace(/^\w+: /, "")}`, "bad");
+  const ids = (j.result || {}).jobs || [];
+  ids.forEach(id => S.watching.add(id));
+  toast(`${zip} is extracted: importing ${plural(ids.length, "album")}…`);
+  poll();
 }
 const sheetQueue = [];
 function openSheet(r) {
@@ -361,11 +433,13 @@ function openSheet(r) {
   const changes = r.tracks.filter(t => t.changes.length);
   $("#sheet").innerHTML = `
     <div class="sh-top">${r.cover ? `<div class="cover"><img src="${r.cover}"></div>` : coverHtml(null, r.album)}
-      <div style="min-width:0"><div class="kick" style="color:var(--amber);font-size:11.5px;letter-spacing:.12em;font-weight:700">${isNew ? "NEW ON THE IPOD" : "ALREADY ON THE IPOD"}</div>
+      <div style="min-width:0"><div class="kick" style="color:var(--amber);font-size:11.5px;letter-spacing:.12em;font-weight:700">${isNew ? "NEW ON THE IPOD" : p.renamed_from ? "ON THE IPOD UNDER AN OLD NAME" : "ALREADY ON THE IPOD"}</div>
         <h2>${esc(r.album)}</h2><div class="by">${esc(r.album_artist)} · ${esc(r.genre || "")} ${r.year && r.year !== "mixed" ? "· " + esc(r.year) : ""}</div>
         <div class="sum">${chips}</div><div class="dim small" style="margin-top:6px;word-break:break-all">${part ? `${r.files.length} selected song${r.files.length > 1 ? "s" : ""} from ` : ""}${esc(r.folder)}</div></div></div>
     <div class="sh-body">
       ${(r.concerns || []).length ? `<div class="note amber"><b>Worth a look before sending:</b><ul class="why-list">${r.concerns.map(c => `<li>${esc(c.reason)}</li>`).join("")}</ul></div>` : ""}
+      ${typeof fxBlock === "function" ? fxBlock(r) : ""}
+      ${p.renamed_from ? `<div class="note">On the iPod as ${esc(p.renamed_from.album)}. Sending renames it there, keeping dates and plays.</div>` : ""}
       ${!isNew && p.split_on_ipod ? `<div class="note amber">This album is split into several albums on the iPod (an old iTunes first pass). Sending rebuilds it as one album in one go, keeping dates and plays.</div>` : ""}
       ${(checks.flags || []).map(f => `<div class="note amber">${esc(f)}</div>`).join("")}
       ${(checks.notes || []).map(f => `<div class="note">${esc(f)}</div>`).join("")}
@@ -381,6 +455,7 @@ function openSheet(r) {
     </div>
     <div class="sh-foot"><span class="grow" id="sh-why"></span><button id="sh-x">Close</button><button class="primary" id="sh-go"><i data-i="device"></i>${isNew ? "Send to iPod" : "Update the iPod"}</button></div>`;
   icons($("#sheet"));
+  if (typeof fxMount === "function") fxMount($("#sheet"));   // flagged.js: where the maybe-explicit songs stand
   const go = $("#sh-go"), why = $("#sh-why");
   const nothing = !isNew && !visible.filter(a => a.action !== "keep").length;
   const refresh = () => {
@@ -439,10 +514,10 @@ function confirmReplace(id, file) {
    for a look, failed, or didn't verify asks for attention; the History view (view id "imports") lists every send
    with what it changed. */
 ICONS.inbox = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 13h4l1.5 3h5L16 13h4"/><path d="M5 5h14l1 8v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-5l1-8z"/><path d="M12 6v6m-2.5-2.5L12 12l2.5-2.5"/></svg>';
-const IMP = {list: [], open: new Set(), detail: new Map(), fetched: 0, attention: null, busy: false};
-const IMP_LABEL = {waiting: "Waiting for the iPod", running: "Importing", added: "Added", updated: "Updated", same: "No changes",
+const IMP = {list: [], open: new Set(), detail: new Map(), fetched: 0, attention: null, busy: false, doneOpen: null};
+const IMP_LABEL = {waiting: "Waiting for the iPod", running: "Importing", added: "Added", updated: "Updated", renamed: "Renamed", same: "No changes",
                    review: "Needs you", failed: "Failed", check: "Check", cancelled: "Cancelled"};
-const IMP_CHIP = {added: "green", updated: "teal", running: "teal", waiting: "amber", review: "amber", check: "amber", failed: "red"};
+const IMP_CHIP = {added: "green", updated: "teal", renamed: "teal", running: "teal", waiting: "amber", review: "amber", check: "amber", failed: "red"};
 const IMP_COUNTS = [["add", "added", "green"], ["update", "updated", "teal"], ["replace", "replaced", "amber"], ["remove", "removed", "red"], ["same", "same", ""]];
 const IMP_TODO = {add: "to add", update: "to fix", replace: "to replace", remove: "to remove", same: "same"};  // not sent (yet)
 const IMP_ACT = {add: "Add", replace: "Replace", update: "Fix tags", remove: "Remove", keep: "Not in folder", same: "Unchanged"};
@@ -502,6 +577,7 @@ function importOutcome(what, r) {
   const did = IMP_COUNTS.filter(([k]) => k !== "same" && c[k]).map(([k, w]) => `${c[k]} ${w}`).join(", ");
   if (!r.ops) return same ? `${what}: all ${plural(same, "song")} checked against the iPod and already match the folder. Nothing to change.`
                           : `${what}: checked against the iPod, which already matches the folder. Nothing to change.`;
+  if (r.plan && r.plan.renamed_from) return `${what} is renamed on the iPod, from ${r.plan.renamed_from.album}${c.add ? ` (${plural(c.add, "song")} added)` : ""}.`;
   if (r.plan && r.plan.mode === "new") return `${what} is on the iPod${c.add ? ` (${plural(c.add, "song")})` : ""}.`;
   return `${what} is updated on the iPod${did ? `: ${did}` : ""}${did && same ? `; ${same} unchanged` : ""}.`;
 }
@@ -520,7 +596,8 @@ function impRow(e) {
   const todo = ["review", "waiting", "running"].includes(e.outcome);
   const counts = e.outcome === "failed" ? "" : IMP_COUNTS.filter(([k]) => e.counts[k]).map(([k, w, c]) => todo
     ? `<span class="chip">${e.counts[k]} ${IMP_TODO[k]}</span>` : `<span class="chip ${c}">${e.counts[k]} ${w}</span>`).join("");
-  const sub = [e.album_artist, e.files ? `${plural(e.files.length, "song")} from ${(e.folder || "").split(/[\\/]/).pop()}` : (e.album ? "" : e.folder)].filter(Boolean).map(esc).join(" · ");
+  const many = ((S.status || {}).devices || []).length > 1;  // with several iPods, which one it went to
+  const sub = [e.album_artist, e.renamed_from ? `renamed from ${e.renamed_from}` : "", e.files ? `${plural(e.files.length, "song")} from ${(e.folder || "").split(/[\\/]/).pop()}` : (e.album ? "" : e.folder), many && e.ipod_name ? `to ${e.ipod_name}` : ""].filter(Boolean).map(esc).join(" · ");
   const open = IMP.open.has(e.uid);
   return `<div class="imp-row${e.attention ? " att" : ""}${open ? " open" : ""}" data-uid="${esc(e.uid)}">
     <div class="hd">${impCover(e)}<div class="what"><b>${esc(impWhat(e))}</b><small>${sub}</small></div>
@@ -543,7 +620,9 @@ function impDetail(d) {
   const sent = !["review", "failed", "waiting", "running", "cancelled"].includes(d.outcome);
   return `${d.error && d.outcome === "failed" ? `<div class="note red">${esc(d.error)}</div>` : ""}
     ${d.problems.length ? `<div class="note amber">${esc(d.problems.join("; "))}</div>` : ""}
+    ${d.filed && d.filed.why ? `<div class="note">The folder stayed where it is: ${esc(d.filed.why)}.</div>` : ""}
     ${!sent && d.outcome !== "waiting" && d.outcome !== "running" ? '<div class="dim small">Nothing was sent to the iPod.</div>' : ""}
+    ${d.outcome === "review" && d.review && typeof fxBlock === "function" ? fxBlock(d.review) : ""}
     ${songs ? `<div class="plan">${songs}</div>` : ""}
     ${d.tag_backup ? `<div class="dim small foot">Old tags saved in <span class="path">${esc(d.tag_backup)}</span>. To put them back: <code>${esc(d.restore)}</code></div>` : ""}
     ${d.log.length ? `<details><summary>Log</summary><pre>${esc(d.log.join("\n"))}</pre></details>` : ""}`;
@@ -556,6 +635,26 @@ function impToggle(uid) {
   if (IMP.open.has(uid)) IMP.open.delete(uid); else { IMP.open.add(uid); impFetch(uid); }
   renderImports($("#view"));
 }
+/* History in three parts (3 Dec 2026): what needs you on top, then what is still going, then the finished ones, folded
+   away by day while anything above them waits (open otherwise, or as the owner last left them) */
+const IMP_GOING = ["running", "waiting"];
+function impDay(t) {
+  if (!t) return "Earlier";
+  const d = new Date(t * 1000), day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const ago = Math.round((day(new Date()) - day(d)) / 86400000);
+  return ago === 0 ? "Today" : ago === 1 ? "Yesterday" : d.toLocaleDateString(undefined, {weekday: "long", month: "short", day: "numeric"});
+}
+function impSections() {
+  const need = IMP.list.filter(e => e.attention), going = IMP.list.filter(e => !e.attention && IMP_GOING.includes(e.outcome));
+  const done = IMP.list.filter(e => !e.attention && !IMP_GOING.includes(e.outcome));
+  const days = [];
+  for (const e of done) { const d = impDay(e.created); if (!days.length || days.at(-1)[0] !== d) days.push([d, []]); days.at(-1)[1].push(e); }
+  const open = IMP.doneOpen ?? !(need.length || going.length);
+  return (need.length ? `<section class="imp-sec need"><h3><i data-i="alert"></i>Needs you<span class="chip amber">${need.length}</span></h3><div class="imps">${need.map(impRow).join("")}</div></section>` : "")
+    + (going.length ? `<section class="imp-sec"><h3>In progress</h3><div class="imps">${going.map(impRow).join("")}</div></section>` : "")
+    + (done.length ? `<details class="imp-sec done"${open ? " open" : ""}><summary><b>Finished</b><span class="dim">${plural(done.length, "import")}${need.length ? "" : ", nothing needs you"}</span></summary>
+        ${days.map(([d, es]) => `<div class="imp-day">${esc(d)}</div><div class="imps">${es.map(impRow).join("")}</div>`).join("")}</details>` : "");
+}
 function renderImports(el) {
   if (S.view !== "imports") return;
   $("#title").textContent = "History";
@@ -566,9 +665,12 @@ function renderImports(el) {
       IMP.detail.delete(e.uid); if (IMP.open.has(e.uid)) impFetch(e.uid);
     }
   }
-  el.innerHTML = IMP.list.length ? `<div class="imps">${IMP.list.map(impRow).join("")}</div>`
+  el.innerHTML = IMP.list.length ? impSections()
     : `<div class="empty"><i data-i="inbox" style="width:44px;height:44px"></i><b>No imports yet</b><span>Drag album folders or songs onto the window, or use Import. Each one shows here with what it changed.</span></div>`;
+  const fin = $("details.imp-sec.done", el);
+  if (fin) $("summary", fin).onclick = () => { IMP.doneOpen = !fin.open; };  // the owner's choice holds across refreshes
   icons(el);
+  if (typeof fxMount === "function") fxMount(el);
   $$(".imp-row", el).forEach(row => {
     const uid = row.dataset.uid, e = IMP.list.find(x => x.uid === uid);
     $(".hd", row).onclick = () => impToggle(uid);
@@ -583,7 +685,7 @@ function renderUpdate(u) {
   const b = $("#btn-update"); if (!b) return;
   const show = u && ["ready", "downloading", "available"].includes(u.state) && u.latest;
   b.classList.toggle("hidden", !show); if (!show) return;
-  b.classList.toggle("busy", u.state !== "ready" || u.after_sync);
+  b.classList.toggle("busy", !!(u.state !== "ready" || u.after_sync));  // a boolean: toggle(x, undefined) flips it each time
   b.innerHTML = u.after_sync ? `Updating to ${esc(u.latest)}<small>${u.waiting ? esc(u.waiting) : "as soon as the current sync is done"}</small>`
     : u.state === "ready" ? `Update ready: ${esc(u.latest)}<small>Click to restart with it</small>`
     : u.state === "downloading" ? `Downloading ${esc(u.latest)}<small>${u.progress || 0}%</small>`
@@ -595,72 +697,7 @@ function renderUpdate(u) {
   } : null;
 }
 
-/* ---------- settings ---------- */
-const THEMES = [["midnight", "Midnight", "#102A43", "#E8A33D"], ["graphite", "Graphite", "#222226", "#0A84FF"], ["daylight", "Daylight", "#FFFFFF", "#FA2D48"],
-                ["aurora", "Aurora", "#1E1633", "#C084FC"], ["forest", "Forest", "#15241F", "#34D399"]];
-function updLine() {
-  const u = (S.status || {}).update; if (!u) return "";
-  const when = u.checked ? new Date(u.checked * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}) : "not yet";
-  const st = u.state === "error" ? `Last check failed: ${esc(u.error)}` : u.latest ? `${esc(u.latest)} found` : "You have the latest";
-  return `Pomona ${esc(u.current)}. ${st} (checked ${when}). Automatic: every ${u.channel === "staging" ? "5 minutes" : "4 hours"}.`;
-}
-function mainLine(st) {      // Settings: the one iPod Pomona reads and writes (pomona/devices/main.py)
-  return st.main_device
-    ? `${esc(st.main_device_name || "iPod")}. Pomona reads and writes only this iPod and leaves any other alone. Forget it to use another: the next iPod plugged in on its own becomes the main one.`
-    : "None yet: the first iPod Pomona reads becomes its main iPod. Until Pomona keeps each iPod apart, it works with one.";
-}
-async function openSettings() {
-  const cur = await api("settings");
-  const st = cur.settings, ru = cur.rules;
-  const sw = THEMES.map(([k, n, bg, ac]) => `<div class="sw ${st.theme === k ? "on" : ""}" data-k="${k}"><i style="background:linear-gradient(135deg,${bg} 0 62%,${ac} 62%)"></i>${n}</div>`).join("");
-  const tog = (k, label, help) => `<label class="set-row"><span>${label}<small>${help}</small></span><input type="checkbox" data-r="${k}" ${ru[k] ? "checked" : ""}></label>`;
-  modal(`<h3>Settings</h3>
-    <p>Theme</p><div class="themes">${sw}</div>
-    <div class="set-row"><span>Check the iPod for changes<small>Re-reads the library only when the iPod's database changed (songs deleted or played on the iPod).</small></span>
-      <select id="s-ar">${[[0, "Off"], [1, "Every minute"], [5, "Every 5 minutes"], [15, "Every 15 minutes"]].map(([v, l]) => `<option value="${v}" ${+st.auto_refresh_minutes === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
-    <div class="set-row"><span>Main iPod<small id="s-main-line">${mainLine(st)}</small></span><button id="s-forget" ${st.main_device ? "" : "disabled"}>Forget</button></div>
-    <label class="set-row"><span>Use Wi-Fi when the iPod isn't plugged in<small>Only the main iPod, when it allows Wi-Fi sync (iTunes' "Sync with this iPod over Wi-Fi") and is on the same network as this PC. About six times slower than the cable, which is used whenever it's in.</small></span><input type="checkbox" id="s-wifi" ${st.wifi_sync ? "checked" : ""}></label>
-    <label class="set-row"><span>Import without review<small>Drops and Import go straight onto the iPod, unless something needs a look. Off: every import opens the review first.</small></span><input type="checkbox" id="s-imp" ${st.import_without_review !== false ? "checked" : ""}></label>
-    <label class="set-row"><span>Show play counts<small>A Plays column in albums and songs, and "Most played" sorting.</small></span><input type="checkbox" id="s-plays" ${st.show_plays ? "checked" : ""}></label>
-    ${tog("write_back", "Write cleaned tags back to my files", "After a verified send; the old tags are kept for an exact restore.")}
-    ${tog("catalog", "Check albums against Apple's catalogue", "Official titles, explicit flags, missing tracks.")}
-    ${tog("fetch_cover", "Use Apple's cover when an album has none", "Exact album matches only.")}
-    ${tog("lyrics", "Screen published lyrics for explicit words", "Counts only; lyrics are never stored or shown.")}
-    <label class="set-row"><span>Accept automation requests<small>Lets scripts and Claude on this PC send jobs as files in Pomona's automation folder. Each is checked like the window's own (this run's token, your music folders only) and shows in Activity.</small></span><input type="checkbox" id="s-auto" ${st.automation_inbox ? "checked" : ""}></label>
-    ${typeof explicitSettings === "object" ? explicitSettings.html(st) : ""}
-    ${typeof filingSettings === "object" ? filingSettings.html(st) : ""}
-    <p>Updates</p>
-    <div class="set-row"><span>Release channel<small>Production gets full releases. Staging also gets test builds before they are released.</small></span>
-      <select id="s-ch">${[["production", "Production"], ["staging", "Staging (test builds)"]].map(([v, l]) => `<option value="${v}" ${(st.update_channel || "production") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
-    <div class="set-row"><span>Check for updates<small id="s-upd-line">${updLine()}</small></span>
-      <span class="row2" style="gap:8px;flex:0 0 auto"><select id="s-um">${[[0, "Automatic"], [5, "Every 5 minutes"], [60, "Every hour"], [240, "Every 4 hours"], [1440, "Once a day"]].map(([v, l]) => `<option value="${v}" ${+(st.update_minutes || 0) === v ? "selected" : ""}>${l}</option>`).join("")}</select>
-      <button id="s-chk">Check now</button></span></div>
-    <div class="btns"><button class="primary" id="s-done">Done</button></div>`, m => {
-    $("#s-ch", m).onchange = e => api("settings", {settings: {update_channel: e.target.value}});
-    $("#s-um", m).onchange = e => api("settings", {settings: {update_minutes: +e.target.value}});
-    $("#s-chk", m).onclick = async () => { await api("update", {action: "check"}); $("#s-upd-line", m).textContent = "Checking…";
-      setTimeout(() => { const l = $("#s-upd-line", m); if (l) l.innerHTML = updLine(); }, 4000); };
-    m.classList.add("wide");
-    $$(".sw", m).forEach(x => x.onclick = async () => { $$(".sw", m).forEach(y => y.classList.remove("on")); x.classList.add("on");
-      document.documentElement.dataset.theme = x.dataset.k; await api("settings", {settings: {theme: x.dataset.k}}); });
-    $("#s-ar", m).onchange = e => api("settings", {settings: {auto_refresh_minutes: +e.target.value}});
-    $("#s-wifi", m).onchange = e => api("settings", {settings: {wifi_sync: e.target.checked}});
-    $("#s-forget", m).onclick = async e => {     // two clicks: the first asks, the second forgets
-      const b = e.currentTarget;
-      if (!b.classList.contains("armed")) { b.classList.add("armed", "danger"); b.textContent = "Forget it?"; return; }
-      const r = await api("settings", {settings: {main_device: "", main_device_name: ""}});
-      b.classList.remove("armed", "danger"); b.textContent = "Forget"; b.disabled = true;
-      $("#s-main-line", m).textContent = mainLine(r && r.settings ? r.settings : {});
-    };
-    $("#s-imp", m).onchange = e => { S.settings.import_without_review = e.target.checked; api("settings", {settings: {import_without_review: e.target.checked}}); };
-    $("#s-plays", m).onchange = async e => { S.settings.show_plays = e.target.checked; await api("settings", {settings: {show_plays: e.target.checked}}); syncSortOptions(); render(); };
-    $("#s-auto", m).onchange = e => api("settings", {settings: {automation_inbox: e.target.checked}});
-    $$("input[data-r]", m).forEach(x => x.onchange = () => api("settings", {rules: {[x.dataset.r]: x.checked}}));
-    if (typeof explicitSettings === "object") explicitSettings.bind(m);
-    if (typeof filingSettings === "object") filingSettings.bind(m);
-    $("#s-done", m).onclick = () => { m.classList.remove("wide"); closeModal(); };
-  });
-}
+/* ---------- settings: settings.js (the Settings view, its groups, openSettings) ---------- */
 
 /* ---------- modal, toast ---------- */
 function modal(html, bind) { const m = $("#modal"); m.innerHTML = html; $("#modal-wrap").classList.remove("hidden"); icons(m); bind && bind(m); }
@@ -677,9 +714,9 @@ $("#q").oninput = e => { S.q = e.target.value.trim(); clearTimeout(window._qt); 
 $("#sort").onchange = e => { S.sort = e.target.value; render(); api("settings", {settings: {album_sort: S.sort}}).catch(() => {}); };
 $("#btn-add").onclick = e => { e.stopPropagation(); $("#imp-menu").classList.toggle("hidden"); };
 document.addEventListener("click", () => $("#imp-menu").classList.add("hidden"));
-$("#imp-folder").onclick = async () => { $("#imp-menu").classList.add("hidden"); const p = await pick("folder"); if (p) startPreview(p); };
+$("#imp-folder").onclick = async () => { $("#imp-menu").classList.add("hidden"); const p = await pick("folder"); if (p) handlePaths([p]); };   // a folder of albums imports each
 $("#imp-files").onclick = async () => { $("#imp-menu").classList.add("hidden"); const ps = await pick("files"); if (ps && ps.length) handlePaths(ps); };
-$("#btn-settings").onclick = openSettings;
+$("#btn-settings").onclick = () => openSettings();   // settings.js
 $("#btn-refresh").onclick = async () => { if (!canSend()) return toast(S.status?.itunes_running ? "Quit iTunes first." : "Plug in the iPod first.", "bad");
   const j = await api("refresh", {}); S.watching.add(j.id); toast("Reading the iPod's library…"); poll(); };
 document.addEventListener("keydown", e => { if (e.key === "Escape") { closeModal(); closeSheet(); } if (e.key === "/" && document.activeElement.tagName !== "INPUT") { e.preventDefault(); $("#q").focus(); } });

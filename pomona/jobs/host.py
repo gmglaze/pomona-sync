@@ -10,8 +10,9 @@ import time
 from pathlib import Path
 from typing import TypedDict
 
-from .. import config, jobs
+from .. import jobs
 from ..core import plan
+from ..devices import store
 
 log = logging.getLogger(__name__)
 
@@ -57,20 +58,26 @@ def _whole(p: Path) -> bool:
     return not p.name.endswith((".part", ".old")) and (p / "MediaLibrary.sqlitedb").is_file()
 
 
-def latest_backup() -> Path | None:
+def latest_backup(udid: str) -> Path | None:
+    """This iPod's newest whole backup."""
+    if not udid:
+        return None
     ds = sorted(
-        (p for p in config.BACKUPS.iterdir() if _whole(p)),
+        (p for p in store.dirs(udid).backups.iterdir() if _whole(p)),
         key=lambda p: p.name,
         reverse=True,
     )
     return ds[0] if ds else None
 
 
-def latest_db() -> Path | None:
-    """The newest copy of the iPod's database Pomona holds: a backup taken as a session opened, the read taken after
+def latest_db(udid: str) -> Path | None:
+    """The newest copy of this iPod's database Pomona holds: a backup taken as a session opened, the read taken after
     one (snapshot/db_<job uid>) or a refresh's plain read (snapshot/db). A preview goes by this one, so straight after
     a send it sees what the send did (the backup that send took is from before it)."""
-    ds = [p for p in (*config.BACKUPS.iterdir(), config.SNAP / "db", *config.SNAP.glob("db_*")) if _whole(p)]
+    if not udid:
+        return None
+    d = store.dirs(udid)
+    ds = [p for p in (*d.backups.iterdir(), d.snapshot / "db", *d.snapshot.glob("db_*")) if _whole(p)]
     return max(ds, key=lambda p: ((p / "MediaLibrary.sqlitedb").stat().st_mtime_ns, p.name)) if ds else None
 
 

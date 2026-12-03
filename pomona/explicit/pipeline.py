@@ -28,13 +28,13 @@ from pathlib import Path
 from ..core import lyricscheck, tagwriteback
 from ..core.models import JSONObject
 from . import align, identify, install, reconcile, reference, worker
-from .policy import Policy
+from .policy import TECHNIQUES, Policy
 from .protocol import Edit, LocateItem, Op, ProbeItem, Read
 from .record import Candidate, Output, Probe, Store, TrackRecord, approved, needs_decision, settle
 from .record import new as new_record
 from .worker import Worker, WorkerCancelled, WorkerError
 
-DONE = ("review", "approved", "clean", "installed")
+DONE = ("review", "approved", "clean", "installed", "kept")  # a scan leaves these as they are (unless rescanned)
 
 
 @dataclass
@@ -170,8 +170,8 @@ def _audio(
 def _locate(
     ctx: Context, rec: TrackRecord, path: Path, todo: list[Candidate], reads: list[Read], duration: float
 ) -> None:
-    """S6: the worker refines each word's window and measures its vocal share; the repeat distances come from the
-    word onsets the ASR heard."""
+    """S6: the worker refines each word's window, measures its vocal share and finds the donors for a splice; the
+    repeat distances come from the word onsets the ASR heard, clear of every other listed word."""
     pol = ctx.pol
     items: list[LocateItem] = []
     for c in todo:
@@ -187,26 +187,24 @@ def _locate(
             }
         )
     refine = {c["id"]: c["status"] != "expected-unlocated" for c in todo}
-    ans = _call(
-        ctx,
-        "locate",
-        {
-            "file": str(path),
-            "items": [{**it, "refine": refine[it["id"]]} for it in items],
-            "onset": {"search_ms": pol.onset_search_ms, "margin_ms": pol.onset_margin_ms},
-            "head_ms": pol.head_ms,
-            "tail_ms": pol.tail_ms,
-        },
-        rec["sha"],
-    )
-    got = worker.located(ans, [c["id"] for c in todo])
+    search = reconcile.donor_search(reads, rec["candidates"], pol)
+    payload: JSONObject = {
+        "file": str(path),
+        "items": [{**it, "refine": refine[it["id"]]} for it in items],
+        "onset": {"search_ms": pol.onset_search_ms, "margin_ms": pol.onset_margin_ms},
+        "head_ms": pol.head_ms,
+        "tail_ms": pol.tail_ms,
+    }
+    if "donor" in pol.technique_order:
+        payload["donor"] = search
+    got = worker.located(_call(ctx, "locate", payload, rec["sha"]), [c["id"] for c in todo])
     starts = reconcile.onsets(reads)
     seg = {it["id"]: it["seg"] for it in items}
     for c in todo:
         loc = got.get(c["id"])
         if loc is None:
             raise WorkerError(f"the worker did not locate {c['id']}")
-        others = [o["window"] for o in todo if o is not c]
+        others = reconcile.avoid_windows(rec["candidates"], but=c)
         d_prev, d_next = reconcile.repeat_distances(loc["t0"], loc["t1"], starts, others, seg[c["id"]])
         c["locate"] = {
             "seg": seg[c["id"]],
@@ -219,8 +217,9 @@ def _locate(
             "d_prev": d_prev,
             "d_next": d_next,
             "local_peak": loc["local_peak"],
+            "donor": reconcile.pick_donor(loc["t0"], loc["t1"], loc["donors"], search, pol, duration),
         }
-        c["techniques"] = reconcile.techniques(c)
+        c["techniques"] = reconcile.techniques(c, pol)
         c["technique"] = reconcile.default_technique(c, pol)
     rec["stage"] = "S6"
     ctx.store.save(rec)
@@ -238,31 +237,32 @@ def _probes(ctx: Context, rec: TrackRecord, path: Path, todo: list[Candidate], d
     plans = {}
     for c in todo:
         loc = c["locate"]
-        plan = reconcile.renders(c, pol)
+        plan = reconcile.renders(c, pol, duration)
         plans[c["id"]] = {r["name"]: r for r in plan}
         c["ctx"] = reconcile.excerpt(c, pol, duration)
         items.append(
             {"id": c["id"], "seg": loc["seg"], "ctx": c["ctx"], "t0": loc["t0"], "t1": loc["t1"], "renders": plan}
         )
-    ans = _call(ctx, "probes", {"file": str(path), "out_dir": str(out_dir), "items": items}, sha)
-    got = worker.probes(ans, [c["id"] for c in todo], out_dir)
+    payload = {"file": str(path), "out_dir": str(out_dir), "technique": pol.technique_settings(), "items": items}
+    got = worker.probes(_call(ctx, "probes", payload, sha), [c["id"] for c in todo], out_dir)
     now = time.time()
     for c in todo:
         probes: list[Probe] = []
         for p in got.get(c["id"], []):
             r = plans[c["id"]].get(p["name"])
             if r is not None:
-                probes.append(
-                    {
-                        "name": p["name"],
-                        "file": p["file"],
-                        "tech": r["tech"],
-                        "offset_ms": r["offset_ms"],
-                        "over": p["over"],
-                        "peak": p["peak"],
-                    }
-                )
-        c["probes"] = probes
+                probe: Probe = {
+                    "name": p["name"],
+                    "file": p["file"],
+                    "tech": r["tech"],
+                    "offset_ms": r["offset_ms"],
+                    "over": p["over"],
+                    "peak": p["peak"],
+                }
+                if "donor_db" in p:
+                    probe["donor_db"] = p["donor_db"]
+                probes.append(probe)
+        reconcile.heard_probes(c, probes, pol)
         c["auto"] = reconcile.auto_approve(c, pol)
         if pol.auto_enabled and c["auto"]["eligible"] and not c.get("decision"):
             c["decision"] = {
@@ -279,22 +279,38 @@ def _probes(ctx: Context, rec: TrackRecord, path: Path, todo: list[Candidate], d
 # ---- S8 and S9 ---------------------------------------------------------------------------------------------------
 
 
+def _edit(c: Candidate) -> Edit:
+    """One approved candidate's edit: its located window moved by the listener's start offset, and what its technique
+    needs (a repeat's distance, a splice's donor). Raises ValueError for one that can't be rendered."""
+    d, loc = c.get("decision"), c.get("locate")
+    what = f"{c['id']} ({c['masked']})"
+    if not d or not loc:
+        raise ValueError(f"{what} has no located window: scan the track with the audio worker")
+    tech = d["technique"] or "mute"
+    if tech not in TECHNIQUES or tech not in c.get("techniques", [tech]):
+        raise ValueError(f"{what}: {tech} is not offered for it any more; pick another technique")
+    t0 = round(loc["t0"] + d["offset_ms"] / 1000, 3)
+    e: Edit = {"t0": t0, "t1": loc["t1"], "tech": tech, "seg": loc["seg"]}
+    if tech in ("repeat_prev", "repeat_next"):
+        dist = loc["d_prev"] if tech == "repeat_prev" else loc["d_next"]
+        if not dist:
+            raise ValueError(f"{what} has no donor for {tech}")
+        e["D"] = dist
+    elif tech == "donor":
+        donor = loc.get("donor")
+        if not donor:
+            raise ValueError(f"{what} has no donor for a splice")
+        e["lag"], e["dseg"] = donor["lag"], donor["seg"]
+    return e
+
+
 def edits(rec: TrackRecord) -> list[Edit]:
     """The approved edits of a track, in time order, with overlapping mutes joined. Raises ValueError for one that
-    can't be rendered (not located yet, or a repeat overlapping another edit)."""
+    can't be rendered (not located yet, a technique without its source or no longer offered, or an edit other than
+    a mute overlapping another)."""
     out: list[Edit] = []
     for c in sorted((c for c in rec["candidates"] if approved(c)), key=lambda c: c["t0"]):
-        d, loc = c.get("decision"), c.get("locate")
-        if not d or not loc:
-            raise ValueError(f"{c['id']} ({c['masked']}) has no located window: scan the track with the audio worker")
-        t0 = round(loc["t0"] + d["offset_ms"] / 1000, 3)
-        e: Edit = {"t0": t0, "t1": loc["t1"], "tech": "mute", "seg": loc["seg"]}
-        if d["technique"] in ("repeat_prev", "repeat_next"):
-            prev = d["technique"] == "repeat_prev"
-            dist = loc["d_prev"] if prev else loc["d_next"]
-            if not dist:
-                raise ValueError(f"{c['id']} ({c['masked']}) has no donor for {d['technique']}")
-            e["tech"], e["D"] = ("repeat_prev" if prev else "repeat_next"), dist
+        e = _edit(c)
         if out and e["t0"] < out[-1]["t1"] + 2 * reconcile.XF_S:
             if e["tech"] != "mute" or out[-1]["tech"] != "mute":
                 raise ValueError(f"{c['id']} ({c['masked']}) overlaps the edit before it; mute both or pick one")
@@ -321,8 +337,9 @@ def clean_track(ctx: Context, rec: TrackRecord, backup_dir: Path) -> TrackRecord
     out = ctx.store.work_dir(rec["sha"]) / "clean.mp3"
     out.unlink(missing_ok=True)
     ctx.say(f"{src.name}: rendering {len(plan)} edit{'s' if len(plan) != 1 else ''}")
-    ans = _call(ctx, "render", {"file": str(src), "out": str(out), "edits": plan}, rec["sha"])
-    verify = worker.rendered(ans, out)
+    payload = {"file": str(src), "out": str(out), "technique": ctx.pol.technique_settings(), "edits": plan}
+    ans = _call(ctx, "render", payload, rec["sha"])
+    verify = worker.rendered(ans, out, {e["tech"] for e in plan})
     rec["stage"] = "S8"
     done = install.install(src, out, data, ctx.pol.to_delete, backup_dir)
     output: Output = {

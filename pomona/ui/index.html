@@ -11,10 +11,12 @@
   <aside id="side">
     <div class="brand"><span class="logo"></span><div><div class="title"><b>Pomona</b><small class="ver" id="ver"></small></div><small>no iTunes needed</small></div></div>
     <div id="device" class="device"></div>
+    <div id="devices" class="devices"></div>
     <nav id="nav">
       <a data-view="albums" class="on"><i data-i="album"></i>Albums<span class="cnt" id="c-albums"></span></a>
       <a data-view="songs"><i data-i="note"></i>Songs<span class="cnt" id="c-songs"></span></a>
       <a data-view="recent"><i data-i="clock"></i>Recently Added</a>
+      <a data-view="incoming"><i data-i="sparkle"></i>New<span class="cnt" id="c-new"></span></a>
       <a data-view="cleanup"><i data-i="broom"></i>Cleanup<span class="cnt warn" id="c-cleanup"></span></a>
       <a data-view="activity"><i data-i="pulse"></i>Activity<span class="cnt" id="c-act"></span></a>
       <a data-view="imports"><i data-i="inbox"></i>History<span class="cnt" id="c-imp"></span></a>
@@ -42,15 +44,21 @@
     <section id="view"></section>
   </main>
 </div>
-<div id="drop"><div><i data-i="plus"></i><b>Drop album folders or songs here</b><span>Everything is checked first: tags, Apple's catalogue, explicit lyrics, and what changes on the iPod. Esc to cancel.</span></div></div>
+<div id="drop"><div><i data-i="plus"></i><b>Drop album folders, songs or zips here</b><span>Everything is checked first: tags, Apple's catalogue, explicit lyrics, and what changes on the iPod. Esc to cancel.</span></div></div>
 <div id="sheet-wrap" class="hidden"><div id="sheet"></div></div>
 <div id="modal-wrap" class="hidden"><div id="modal"></div></div>
 <div id="toasts"></div>
 <script src="/static/app.js"></script>
 <script src="/static/cleanup.js"></script>
 <script src="/static/explicit.js"></script>
+<script src="/static/flagged.js"></script>
 <script src="/static/covers.js"></script>
 <script src="/static/duplicates.js"></script>
+<script src="/static/health.js"></script>
 <script src="/static/filing.js"></script>
+<script src="/static/devices.js"></script>
+<script src="/static/incoming.js"></script>
+<script src="/static/settings.js"></script>
+<script src="/static/plugins.js"></script>
 </body>
 </html>

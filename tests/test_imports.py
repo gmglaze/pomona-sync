@@ -67,7 +67,7 @@ def test_an_import_with_nothing_to_look_at_goes_straight_onto_the_ipod(sim_ipod,
     assert [t["title"] for t in sim_ipod.tracks("Album One")] == ["First Song", "Second Song"]
     assert all(t["has_file"] and t["art"] for t in sim_ipod.tracks("Album One"))
     clean_session(sim_ipod)  # the same signed session, read-back and anchor as any send
-    assert (config.BACKUPS / f"ipod_backup_{j.uid}" / "MediaLibrary.sqlitedb").exists()
+    assert (sim_ipod.dirs.backups / f"ipod_backup_{j.uid}" / "MediaLibrary.sqlitedb").exists()
     assert [w["changed"] for w in j.result["write_back"]] == [True, True]  # and the same write-back
     assert "concerns" not in j.result
     (e,) = imports.entries(m)
@@ -125,7 +125,9 @@ def test_an_import_that_needs_a_look_stops_before_anything_is_sent(sim_ipod, tmp
     assert (j.state, j.verdict) == ("done", "REVIEW"), (j.error, j.log[-6:])
     assert sim_ipod.sessions == [] and sim_ipod.tree.host_writes() == [] and sim_ipod.database_files() == db_before
     assert sim_ipod.tracks() == []
-    assert (config.BACKUPS / f"ipod_backup_{j.uid}" / "MediaLibrary.sqlitedb").exists()  # planned on a fresh backup
+    assert (
+        sim_ipod.dirs.backups / f"ipod_backup_{j.uid}" / "MediaLibrary.sqlitedb"
+    ).exists()  # planned on a fresh backup
     assert hashes(src) == files and not (config.REPORTS / "tag_backups" / j.uid).exists()  # nothing written back
     assert not (config.WORK / f"send_{j.uid}").exists()  # its working copies are gone as usual
     assert j.result["concerns"] == [{"code": "lyrics", "reason": LOUD, "song": 2}]
@@ -206,7 +208,7 @@ def test_an_import_the_cleaner_cannot_settle_fails_before_any_connection_and_nee
     album_folder(src, ["Other Song"], first=2, album="Album Two", album_artist="Another Artist")
     j, m = run("send", {"folder": str(src), "auto": True})
     assert j.state == "failed" and "album artist not identical" in j.error
-    assert sim_ipod.sessions == [] and not (config.BACKUPS / f"ipod_backup_{j.uid}").exists()
+    assert sim_ipod.sessions == [] and not (sim_ipod.dirs.backups / f"ipod_backup_{j.uid}").exists()
     (e,) = imports.entries(m)
     assert (e["outcome"], e["attention"], e["album"]) == ("failed", True, None)
     assert e["reasons"] == [
@@ -276,7 +278,7 @@ def test_dismissing_an_import_keeps_it_in_the_history_and_its_report_keeps_its_a
 
 
 def test_an_import_still_waiting_for_the_ipod_shows_from_memory(monkeypatch, tmp_path):
-    monkeypatch.setattr(jobs.Manager, "_device_ready", lambda self: (False, "the iPod isn't plugged in"))
+    monkeypatch.setattr(jobs.Manager, "_device_ready", lambda *a, **k: (False, "the iPod isn't plugged in"))
     m = jobs.Manager(wait_for_device=True)
     src = album_folder(tmp_path / "Album One", ["First Song"])
     j = m.submit(jobs.Job("send", "Import Album One", {"folder": str(src), "auto": True}))
@@ -403,7 +405,7 @@ def music(tmp_path, monkeypatch):
     src = album_folder(root / "Album One", ["First Song"])
     rules = json.loads(config.RULES.read_text(encoding="utf-8"))
     config.RULES.write_text(json.dumps({**rules, "library_roots": [str(root)]}), encoding="utf-8")
-    monkeypatch.setattr(jobs.Manager, "_device_ready", lambda self: (False, "the iPod isn't plugged in"))
+    monkeypatch.setattr(jobs.Manager, "_device_ready", lambda *a, **k: (False, "the iPod isn't plugged in"))
     return src
 
 
@@ -482,8 +484,10 @@ def test_the_window_has_the_switch_the_imports_view_and_imports_by_drop():
     assert '<a data-view="imports"><i data-i="inbox"></i>History<span class="cnt" id="c-imp"></span></a>' in html
     assert 'imports: "History"' in js and '$("#title").textContent = "History";' in js and "See History." in js
     assert not re.search(r"""["'`>][^"'`<]*\bImports\b""", js + html)  # no text that sends the user to "Imports"
-    assert 'id="s-imp"' in js and "import_without_review: e.target.checked" in js
-    assert 'api("import", {folder, ...opts})' in js  # a drop or Import: the server decides how it goes
+    settings = (ui / "settings.js").read_text(encoding="utf-8")  # Settings, Import and filing
+    assert 'id="s-imp"' in settings and "import_without_review: e.target.checked" in settings
+    assert 'api("import", {folder, ...opts})' in js  # Update from folder: the server decides how it goes
+    assert 'api("drop", {paths, row: !!target' in js  # a drop or Import: the server says what each path is
     assert 'api("imports")' in js and 'api("imports/" + uid)' in js and 'api("dismiss", {uid})' in js
 
 
@@ -504,3 +508,15 @@ def test_the_import_messages_say_it_compares_and_what_it_did():
     assert "checked against the iPod and already match the folder. Nothing to change." in body
     assert 'IMP_COUNTS.filter(([k]) => k !== "same" && c[k])' in body  # "1 added, 1 replaced", in History's words
     assert "is updated on the iPod" in body and "unchanged" in body
+
+
+def test_an_import_that_needs_the_owner_is_listed_however_many_came_after(tmp_path):
+    """3 Dec 2026: an import from 30 Nov that needed the owner was left out of History once a night's renames made
+    over 150 newer imports, so the badge pointed at nothing to be found."""
+    m = jobs.Manager()
+    _report(tmp_path / "Old One", "review", created=1.0)
+    for i in range(5):
+        _report(tmp_path / f"Album {i}", "added", created=10.0 + i)
+    got = imports.entries(m, limit=3)
+    assert [Path(e["folder"]).name for e in got] == ["Album 4", "Album 3", "Album 2", "Old One"]
+    assert got[-1]["attention"] and imports.attention(m) == 1

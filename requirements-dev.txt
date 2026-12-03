@@ -1,5 +1,6 @@
-# The tools CI runs (tests, code check, lint, security lint, dependency audit), pinned so that a new release of one
-# can't change CI's verdict unannounced; Dependabot proposes the updates each week. The app itself: requirements.txt.
+# The tools CI runs (tests, code check, lint, security lint, dependency audit) and what the tests need beyond the app,
+# pinned so that a new release of one can't change CI's verdict unannounced; Dependabot proposes the updates each week.
+# The app itself: requirements.txt.
 pytest==9.2.0
 pytest-cov==7.1.0
 pyflakes==4.1.0
@@ -7,3 +8,4 @@ ruff==0.17.6
 mypy==2.4.1
 bandit==1.9.4
 pip-audit==2.10.1
+numpy==2.5.5  # tests/test_explicit_worker_audio.py runs the audio worker's numpy code; the worker's own lock pins the same

@@ -11,9 +11,15 @@ ICONS.stop = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="7" wid
 
 const XP = {data: null, sig: "", audio: new Audio(), playing: null, busy: false};
 const XP_STATE = {review: ["Listen", "amber"], approved: ["Approved", "green"], failed: ["Stopped", "red"],
-  needs_worker: ["Apple and lyrics only", ""], referenced: ["Scanning", "teal"], clean: ["Nothing to clean", ""], installed: ["Clean copy made", "green"]};
+  needs_worker: ["Apple and lyrics only", ""], referenced: ["Scanning", "teal"], clean: ["Nothing to clean", ""], installed: ["Clean copy made", "green"],
+  kept: ["Kept explicit", "green"]};
 const XP_STATUS = {confirmed: ["confirmed", "red"], suspect: ["suspect", "amber"], "expected-unlocated": ["expected", "amber"], dropped: ["dropped", ""]};
-const XP_TECH = {mute: "Mute", repeat_prev: "Repeat previous", repeat_next: "Repeat next"};
+const XP_TECH = {repeat_prev: "Repeat previous", donor: "Donor splice", repeat_next: "Repeat next", mute: "Mute",
+  vocal_reverse: "Reverse vocal", muffle: "Muffle", duck: "Duck", fullmix_reverse: "Reverse mix"};
+const XP_TECH_TITLE = {mute: "The vocal muted over the window", repeat_prev: "The vocal replaced by the one just before it",
+  repeat_next: "The vocal replaced by the one just after it", donor: "The vocal replaced by the one where the music recurs",
+  vocal_reverse: "The vocal reversed over the window", muffle: "The vocal muffled over the window", duck: "The vocal turned down over the window",
+  fullmix_reverse: "The whole mix reversed over the window, for when the vocal can't be split off"};
 const xpTime = t => { t = +t || 0; const m = Math.floor(t / 60); return `${m}:${(t - 60 * m).toFixed(2).padStart(5, "0")}`; };
 const xpSentence = s => { s = String(s || "").trim(); return s ? s.charAt(0).toUpperCase() + s.slice(1) + (/[.!?]$/.test(s) ? "" : ".") : ""; };
 const xpOffset = ms => ms ? `${ms > 0 ? "+" : ""}${ms} ms` : "as found";
@@ -37,11 +43,11 @@ function renderExplicit(el) {
   const d = XP.data, setup = d.setup || {};
   const groups = [["To listen to", t => t.state === "review"], ["Approved, ready for clean copies", t => t.state === "approved"],
     ["Stopped or waiting for the audio scan", t => ["failed", "needs_worker", "referenced"].includes(t.state)],
-    ["Done", t => ["clean", "installed"].includes(t.state)]];
+    ["Done", t => ["clean", "installed", "kept"].includes(t.state)]];
   const approved = d.tracks.filter(t => t.state === "approved").length;
   el.innerHTML = `
     <div class="xp-top">
-      <div class="xp-intro"><b>Explicit words</b><span class="muted">Scan a folder; listen to each word the scan found; approve an edit or say it isn't explicit. Clean copies go beside the originals, which move to _to_delete.</span></div>
+      <div class="xp-intro"><b>Explicit words</b><span class="muted">Scan a folder; listen to each word the scan found; approve an edit or say it isn't explicit, or keep a song explicit. Clean copies go beside the originals, which are marked EXPLICIT and move to _to_delete.</span></div>
       <button id="xp-scan"><i data-i="folder"></i>Scan a folder...</button>
       <button class="primary" id="xp-clean" ${approved && setup.ready ? "" : "disabled"}><i data-i="check"></i>Make clean versions${approved ? ` (${approved})` : ""}</button>
     </div>
@@ -68,26 +74,27 @@ function xpTrack(t) {
   const facts = [s.artist, s.version, s.apple ? `Apple: ${s.apple}` : (s.apple_note ? "no Apple match" : ""),
     l.found ? `lyrics: ${l.totals.strong} strong, ${l.totals.mild_clean} to clean, ${l.totals.mild_keep} kept` : (l.note || "")].filter(Boolean);
   return `<div class="xp-track" data-sha="${esc(t.sha)}">
-    <div class="xp-hd"><b title="${esc(t.file)}">${esc(t.name)}</b><span class="chip ${col}">${esc(st)}</span>${t.pending ? `<span class="chip amber">${t.pending} to listen to</span>` : ""}</div>
+    <div class="xp-hd"><b title="${esc(t.file)}">${esc(t.name)}</b><span class="chip ${col}">${esc(st)}</span>${t.pending ? `<span class="chip amber">${t.pending} to listen to</span>` : ""}${xpCanKeep(t) ? '<button class="xp-keep" data-act="keep" title="No clean version: the song stays as it is, marked EXPLICIT">Keep explicit</button>' : ""}</div>
     <div class="dim small">${facts.map(esc).join(" · ")}</div>
     ${t.note ? `<div class="note ${t.state === "failed" ? "red" : ""}">${esc(xpSentence(t.note))}</div>` : ""}
     ${(l.unplaced || []).length ? `<div class="note amber">The lyrics have ${l.unplaced.map(u => `${esc(u.masked)} (stanza ${u.stanza})`).join(", ")} that the scan couldn't place in time.</div>` : ""}
-    ${t.output ? `<div class="note">Clean copy: ${esc(t.output.file)}<br>Original moved to: ${esc(t.output.moved_to)}</div>` : ""}
+    ${t.output ? `<div class="note">Clean copy: ${esc(t.output.file)}<br>Original moved to: ${esc(t.output.moved_to)}, marked EXPLICIT</div>` : ""}
+    ${xpKept(t)}
     ${live.length ? `<div class="xp-words">${live.map(c => xpWord(t, c)).join("")}</div>` : ""}
     ${quiet.length ? `<details><summary>${quiet.length} more the rules dropped or your policy keeps</summary><div class="xp-words">${quiet.map(c => xpWord(t, c, true)).join("")}</div></details>` : ""}
   </div>`;
 }
 function xpWord(t, c, quiet) {
   const [st, col] = XP_STATUS[c.status] || [c.status, ""];
-  const d = c.decision, done = t.state === "installed";
+  const d = c.decision, done = ["installed", "kept"].includes(t.state);
   const offsets = [...new Set([0, ...c.probes.filter(p => p.tech === "mute").map(p => p.offset_ms)])].sort((a, b) => b - a);
   const tech = (d && d.technique) || c.technique || "mute";
   const ev = [c.status === "expected-unlocated" ? "not heard" : `${c.reads} reads`, c.p_max !== null && c.p_max !== undefined ? `p ${c.p_max}` : "",
     c.lyric === "no lyrics" ? "no lyrics" : `lyrics: ${c.lyric}`, c.vocal_share !== null && c.vocal_share !== undefined ? `vocals ${Math.round(c.vocal_share * 100)}%` : "",
     c.onset_shift_ms ? `start ${c.onset_shift_ms} ms` : ""].filter(Boolean).join(" · ");
-  const probes = c.probes.map(p => `<button class="xp-play" data-act="play" data-file="${esc(p.file)}" title="${esc(xpProbeTitle(p))}"><i data-i="play"></i>${esc(xpProbeLabel(p))}${p.over ? ' <span class="chip red">loud</span>' : ""}</button>`).join("");
+  const probes = c.probes.map(p => `<button class="xp-play" data-act="play" data-file="${esc(p.file)}" title="${esc(xpProbeTitle(p, c))}"><i data-i="play"></i>${esc(xpProbeLabel(p, c))}${p.over ? ' <span class="chip red">loud</span>' : ""}</button>`).join("");
   const pick = c.action === "clean" && !done && c.techniques.length ? `
-      <select data-pick="tech" title="Technique">${c.techniques.map(x => `<option value="${esc(x)}" ${x === tech ? "selected" : ""}>${esc(XP_TECH[x] || x)}</option>`).join("")}</select>
+      <select data-pick="tech" title="Technique">${c.techniques.map(x => `<option value="${esc(x)}" ${x === tech ? "selected" : ""}>${esc(xpTechName(x, c))}</option>`).join("")}</select>
       <select data-pick="offset" title="Start">${offsets.map(o => `<option value="${o}" ${d && d.offset_ms === o ? "selected" : ""}>${esc(xpOffset(o))}</option>`).join("")}</select>
       <button data-act="approve" ${d && d.action === "approve" ? "class=on" : ""}>Approve</button>` : "";
   const decision = d ? `<span class="chip ${d.action === "approve" ? "green" : ""}">${d.action === "approve" ? `${d.by === "auto" ? "auto-approved" : "approved"}: ${esc(XP_TECH[d.technique] || d.technique)}, ${esc(xpOffset(d.offset_ms))}${d.spot_check ? ", spot-check" : ""}` : "not explicit"}</span>` : "";
@@ -98,15 +105,50 @@ function xpWord(t, c, quiet) {
     ${done ? "" : `<div class="xp-acts">${pick}${c.action === "clean" || d ? `<button data-act="not_explicit" ${d && d.action === "not_explicit" ? "class=on" : ""}>Not explicit</button>` : ""}${d ? '<button class="ghost" data-act="undo">Undo</button>' : ""}</div>`}
   </div>`;
 }
-function xpProbeLabel(p) {
+/* A technique's name in the picker: the donor's place for a splice, and which one the policy suggests */
+function xpTechName(x, c) {
+  const name = x === "donor" && c.donor ? `Donor splice from ${xpTime(c.donor.t0)}` : (XP_TECH[x] || x);
+  return x === c.technique ? `${name} (suggested)` : name;
+}
+/* Keep explicit, the decision on the whole song: no clean version; the explicit_mark job marks it EXPLICIT (title,
+   file name, ITUNESADVISORY 1). Undo is there until it is marked. */
+const xpCanKeep = t => !["installed", "kept", "referenced"].includes(t.state) && !(t.song && t.song.marker === "CLEAN");
+function xpKept(t) {
+  const k = t.kept; if (!k) return "";
+  if (k.marked) return `<div class="note">Kept explicit: marked EXPLICIT in its title and file name (ITUNESADVISORY 1). No clean version is made.${k.job ? ` To put its old tags back: <code>pomona restore-tags ${esc(k.job)}</code>` : ""}</div>`;
+  return `<div class="note xp-kept">Kept explicit: being marked EXPLICIT in its title and file name (Activity shows the job).
+    ${t.note ? '<button data-act="keep">Try again</button>' : ""}<button class="ghost" data-act="undo_keep">Undo</button></div>`;
+}
+function xpConfirmKeep(t) {
+  modal(`<h3>Keep ${esc(t.name)} explicit?</h3>
+    <p>No clean version is made. The song stays as it is and is marked EXPLICIT: at the end of its title and its file name, with ITUNESADVISORY 1. Its old tags are kept, so they can be put back.</p>
+    <div class="btns"><button id="mc">Cancel</button><button class="primary" id="mo">Keep explicit</button></div>`, m => {
+    $("#mc", m).onclick = closeModal;
+    $("#mo", m).onclick = () => { closeModal(); xpKeep(t.sha, "keep_explicit"); };
+  });
+}
+async function xpKeep(sha, action) {
+  try {
+    const view = await api("explicit_decide", {sha, action});
+    if (view.job) { S.watching.add(view.job.id); poll(); }
+    const i = XP.data.tracks.findIndex(t => t.sha === sha);
+    if (i >= 0) XP.data.tracks[i] = view;
+    const at = cleanupBody("explicit"); if (at) renderExplicit(at);
+    cleanupRefresh();
+  } catch (e) { toast(e.message, "bad"); }
+}
+function xpProbeLabel(p, c) {
   if (p.tech === "original") return "Original";
-  const name = {winchk: "Window", mute: "Mute", repeat_prev: "Repeat previous", repeat_next: "Repeat next"}[p.tech] || p.tech;
+  if (p.tech === "donor_source") return c && c.donor ? `Donor at ${xpTime(c.donor.t0)}` : "Donor";
+  const name = p.tech === "winchk" ? "Window" : (XP_TECH[p.tech] || p.tech);
   return p.offset_ms ? `${name} ${p.offset_ms > 0 ? "+" : ""}${p.offset_ms}` : name;
 }
-function xpProbeTitle(p) {
-  return {original: "The excerpt as it is", winchk: "The whole mix silenced over the edit window: where the edit starts and ends",
-    mute: "The vocal muted over the window", repeat_prev: "The vocal replaced by the one just before it",
-    repeat_next: "The vocal replaced by the one just after it"}[p.tech] || "";
+function xpProbeTitle(p, c) {
+  const donor = c && c.donor ? ` at ${xpTime(c.donor.t0)} (${Math.round(c.donor.score * 100)}% match)` : "";
+  if (p.tech === "donor") return XP_TECH_TITLE.donor + (donor || " elsewhere in the song");
+  if (p.tech === "donor_source") return "The donor as it is" + donor;
+  return {original: "The excerpt as it is", winchk: "The whole mix silenced over the edit window: where the edit starts and ends"}[p.tech]
+    || XP_TECH_TITLE[p.tech] || "";
 }
 function xpMarkPlaying(root) {
   $$(".xp-play", root).forEach(b => { const on = XP.playing && b.dataset.file === XP.playing.file && b.closest(".xp-track").dataset.sha === XP.playing.sha;
@@ -133,13 +175,16 @@ async function xpDecide(sha, id, action, row) {
 document.addEventListener("click", async e => {
   const root = cleanupBody("explicit"); if (!root) return;
   const b = e.target.closest("button, #xp-setup"); if (!b || !root.contains(b)) return;
-  if (b.id === "xp-setup") { e.preventDefault(); return openSettings(); }
+  if (b.id === "xp-setup") { e.preventDefault(); return openSettings("explicit"); }
   if (b.id === "xp-scan") {
     const folder = await pick("folder"); if (!folder) return;
     try { const j = await api("explicit_scan", {folder}); S.watching.add(j.id); toast(`${j.title}…`); poll(); } catch (err) { toast(err.message, "bad"); }
     return;
   }
   if (b.id === "xp-clean") return xpConfirmClean();
+  const card = b.closest(".xp-track");
+  if (card && b.dataset.act === "keep") { const t = XP.data.tracks.find(x => x.sha === card.dataset.sha); return t && (t.kept ? xpKeep(t.sha, "keep_explicit") : xpConfirmKeep(t)); }
+  if (card && b.dataset.act === "undo_keep") return xpKeep(card.dataset.sha, "undo_keep");
   if (b.id === "xp-flag") {
     try { const j = await api("flag_explicit", {}); S.watching.add(j.id); toast(j.title + "…"); poll(); } catch (err) { toast(err.message, "bad"); }
     return;
@@ -157,7 +202,7 @@ document.addEventListener("click", async e => {
 function xpConfirmClean() {
   const n = XP.data.tracks.filter(t => t.state === "approved").length;
   modal(`<h3>Make ${n} clean version${n > 1 ? "s" : ""}?</h3>
-    <p>Each approved song gets a clean copy beside it, named and titled CLEAN (ITUNESADVISORY 2), with only the approved words changed. The original moves to a _to_delete folder; nothing is deleted, and its tags are kept so it can be put back.</p>
+    <p>Each approved song gets a clean copy beside it, named and titled CLEAN (ITUNESADVISORY 2), with only the approved words changed. The original is marked EXPLICIT (title, file name, ITUNESADVISORY 1) and moves to a _to_delete folder; nothing is deleted, and its tags are kept so it can be put back.</p>
     <div class="btns"><button id="mc">Cancel</button><button class="primary" id="mo">Make clean versions</button></div>`, m => {
     $("#mc", m).onclick = closeModal;
     $("#mo", m).onclick = async () => { closeModal();
@@ -289,11 +334,11 @@ function xsFinished(j) {
   toast(j.verdict === "PASS" ? "The audio scan is set up and ready." : "Setup is done, with something left to do: Activity says what.", j.verdict === "PASS" ? "ok" : "warn");
 }
 
-/* ---------- Settings: the Explicit-content scan section ---------- */
+/* ---------- Settings, Explicit content: the audio scan (settings.js draws it in that group) ---------- */
 const explicitSettings = {
   html(st) {
     const path = (id, label, help, value, ph) => `<div class="set-row xp-path"><span>${label}<small>${help}</small><input type="text" id="${id}" value="${esc(value || "")}" placeholder="${esc(ph)}" spellcheck="false"></span></div>`;
-    return `<details class="xp-set" ${st.explicit_scan ? "open" : ""}><summary>Explicit-content scan<small>${st.explicit_scan ? "on" : "off"}</small></summary>
+    return `<h3 class="set-h">Audio scan</h3>
       <label class="set-row"><span>Scan the audio for explicit words<small>Off by default. Needs the audio worker: Set up audio scan gets it for you. Without it a scan checks Apple's flag and the lyrics only.</small></span><input type="checkbox" id="xp-on" ${st.explicit_scan ? "checked" : ""}></label>
       <div class="set-row xs-row"><span>Set up audio scan<small id="xs-line">Checking what's there…</small></span><button class="primary" id="xs-go">Set up audio scan</button><button class="hidden" id="xs-rm">Remove</button></div>
       <div id="xs-more"></div>
@@ -303,7 +348,7 @@ const explicitSettings = {
       ${path("xp-script", "Worker script", "explicit_worker.py, wherever you keep it.", st.explicit_worker, "C:\\PomonaWorker\\explicit_worker.py")}
       ${path("xp-models", "Model folder", "Holds faster-whisper-base, faster-whisper-small and demucs.", st.explicit_models, "C:\\PomonaWorker\\models")}
       ${path("xp-ffmpeg", "ffmpeg folder", "Holds ffmpeg.exe and ffprobe.exe. Leave it empty to use the ffmpeg on PATH.", st.explicit_ffmpeg, "C:\\ffmpeg\\bin")}
-      <div class="set-row"><span>Test the worker<small id="xp-test-line">Runs it once and lists what it found.</small></span><button id="xp-test">Test worker</button></div></details>`;
+      <div class="set-row"><span>Test the worker<small id="xp-test-line">Runs it once and lists what it found.</small></span><button id="xp-test">Test worker</button></div>`;
   },
   bind(m) {
     const save = async changes => { try { await api("settings", {settings: changes}); XP.data = null; xsLoad(m); } catch (e) { toast(e.message, "bad"); } };

@@ -204,7 +204,7 @@ def places(tmp_path, monkeypatch):
     (lib / "Album One").mkdir(parents=True)
     outside.mkdir(parents=True)
     config.RULES.write_text(json.dumps({"library_roots": [str(lib)]}), encoding="utf-8")
-    monkeypatch.setattr(jobs.Manager, "_device_ready", lambda self: (False, "the iPod isn't plugged in"))
+    monkeypatch.setattr(jobs.Manager, "_device_ready", lambda *a, **k: (False, "the iPod isn't plugged in"))
     return lib, outside
 
 
@@ -229,6 +229,7 @@ def _path_requests(folder: Path):
         ("/api/reveal", {"path": str(song)}),
         ("/api/explicit_scan", {"folder": str(folder)}),
         ("/api/explicit_scan", {"folder": str(folder), "files": [song.name]}),
+        ("/api/plugin_folder", {"action": "look", "folder": str(folder)}),  # Settings, Add a plugin folder
     ]
 
 
@@ -419,10 +420,10 @@ def _chrome():
     return None
 
 
-def test_the_window_works_under_the_csp_in_a_real_browser(api):
+def test_the_window_works_under_the_csp_in_a_real_browser(api, ipod_dirs):
     """Open the page the way the desktop window does (#t=<token>) in headless Chrome: no CSP violation, the token
-    leaves the address at once, the status, library and settings calls work, a cover that can't load is removed
-    (that was an inline onerror before), and a page opened without the fragment gets nothing."""
+    leaves the address at once, the status, library and settings calls work, a cover that can't load is hidden until
+    it is asked for again (that was an inline onerror before), and a page opened without the fragment gets nothing."""
     sync_api = pytest.importorskip("playwright.sync_api")
     exe = _chrome()
     if not exe:
@@ -460,9 +461,10 @@ def test_the_window_works_under_the_csp_in_a_real_browser(api):
                     "year": 2026,
                 }
             ],
-        }
+        },
+        ipod_dirs,
     )
-    app.jobs.snapshot = library.load_snapshot()
+    app.jobs.snapshot = library.load_snapshot(ipod_dirs)
     base = f"http://127.0.0.1:{port}/"
     watch_csp = (
         "window.__csp = []; "
@@ -485,11 +487,13 @@ def test_the_window_works_under_the_csp_in_a_real_browser(api):
             page.goto(base + "#t=" + app.token)
             # functions, not bare expressions: playwright re-runs a bare expression with eval, which this CSP blocks
             page.wait_for_function("() => document.querySelector('#snapinfo').textContent.startsWith('Library read')")
-            page.wait_for_function("() => document.querySelector('.alb') && !document.querySelector('.alb img')")
+            shown = "!document.querySelector('.alb img:not(.art-wait)')"  # a failed cover waits, hidden
+            page.wait_for_function(f"() => document.querySelector('.alb') && {shown}")
             assert page.evaluate("location.hash") == "" and app.token not in page.evaluate("location.href")
             assert page.evaluate("T") == app.token  # kept in memory
             assert page.locator(".alb .ph").count() == 1  # the placeholder shows where the cover failed
             page.click("#btn-settings")
+            page.click('.setnav a[data-g="appearance"]')  # Settings opens on General; the theme is in Appearance
             with page.expect_response(
                 lambda r: r.url.endswith("/api/settings") and r.request.method == "POST"
             ) as saved:

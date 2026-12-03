@@ -21,6 +21,7 @@ from .core import plan
 from .core.atcsync import SyncError, itunescdb_info, library_id_from_prefs
 from .core.ipodsession import Ipod, pull
 from .core.models import Log
+from .devices import main, store
 
 SIM_MARK = "simulated-ipod.txt"  # in every backup taken from the simulated iPod
 RUN_DELAY = 1.5  # seconds a recorded session takes when imitating a backup
@@ -82,7 +83,7 @@ class SimulatedIpod(Ipod):
         self.sim = device
 
     async def __aenter__(self) -> Self:
-        self.serial = self.sim.serial
+        self.serial = store.FAKE  # the demo mode's iPod, whichever simulated device stands in for it
         self.ld = await self.sim.create_using_usbmux(serial=self.sim.serial, autopair=False, connection_type="USB")
         self.device = {k: self.ld.all_values.get(k) for k in ("DeviceName", "ProductType", "ProductVersion")}
         self._stack = contextlib.AsyncExitStack()
@@ -118,12 +119,12 @@ class FakeIpod:
     def __init__(self, bdir: Path, log: Log = print) -> None:
         self.bdir, self.log = Path(bdir), log
         self._sim = None
-        self.serial, self.via = "FAKE-IPOD-BACKUP", "USB"  # as Ipod's
+        self.serial, self.via = store.FAKE, "USB"  # as Ipod's: the demo mode's iPod (devices/store.py)
 
     async def __aenter__(self):
         from .jobs import latest_backup
 
-        src = latest_backup()
+        src = latest_backup(main.main()[0])  # the real main iPod's newest backup, imitated
         if src is None or (src / SIM_MARK).exists():
             dev = simulated_device()
             if dev is not None:

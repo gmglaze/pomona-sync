@@ -8,6 +8,8 @@ Everything belongs to the user's data folder, %LOCALAPPDATA%\\Pomona (or POMONA_
   reports\\        one JSON report per job, and the old tags of every file written back
   work\\, cache\\, art\\, snapshot\\   working copies, catalogue cache, cover cache, the latest library snapshot
   worker\\        the explicit-content audio worker, when Set up audio scan made it (pomona/workersetup)
+  unzipped\\      zips dropped while no incoming folder is set, extracted (pomona/zips.py)
+  plugins\\       each plugin's own files: its plans waiting for Go, its state (pomona/plugins)
 """
 
 import copy
@@ -27,14 +29,17 @@ log = logging.getLogger(__name__)
 PKG_DIR = Path(__file__).resolve().parent
 DEFAULT_RULES = PKG_DIR / "default_rules.json"
 DATA = Path(os.environ.get("POMONA_DATA") or Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "Pomona")
-BACKUPS, WORK, CACHE, ART, SNAP = DATA / "backups", DATA / "work", DATA / "cache", DATA / "art", DATA / "snapshot"
+WORK, CACHE = DATA / "work", DATA / "cache"
+# Before 1.5.0, one iPod's library, backups, covers and cover-id mark; each iPod has its own now (devices/store.py),
+# and these are only moved into the main iPod's folder (store.migrate).
+BACKUPS, ART, SNAP = DATA / "backups", DATA / "art", DATA / "snapshot"
 REPORTS = DATA / "reports"
+UNZIPPED = DATA / "unzipped"  # a dropped zip's albums, when no incoming folder is set (pomona/zips.py)
 RULES = DATA / "rules.json"
 STATE = DATA / "state.json"
 SETTINGS = DATA / "settings.json"
-KEEP_BACKUPS = 10
 
-for d in (DATA, BACKUPS, WORK, CACHE, ART, SNAP, REPORTS):
+for d in (DATA, WORK, CACHE, REPORTS):
     d.mkdir(parents=True, exist_ok=True)
 
 
@@ -113,20 +118,9 @@ def _save_user_rules(r: JSONObject) -> None:
     fsutil.atomic_write_json(RULES, r)
 
 
-def state_file() -> Path:
-    """The cover-id high-water mark, kept in the data folder."""
-    return STATE
-
-
 def share_state() -> None:
     """Kept for callers; there is only one state file now."""
     return None
-
-
-def prune_backups() -> None:
-    olds = sorted((p for p in BACKUPS.iterdir() if p.is_dir()), key=lambda p: p.name, reverse=True)[KEEP_BACKUPS:]
-    for p in olds:
-        shutil.rmtree(p, ignore_errors=True)
 
 
 DEFAULTS: JSONObject = {  # settings.json without the user's changes
@@ -147,10 +141,12 @@ DEFAULTS: JSONObject = {  # settings.json without the user's changes
     "explicit_ffmpeg": "",  # the folder with ffmpeg and ffprobe; empty: the ones on PATH
     "main_device": "",  # the main iPod's UDID: the only iPod Pomona reads or writes (devices/main.py)
     "main_device_name": "",  # its name, for the window
+    "shown_device": "",  # the iPod the window showed last: it opens on it again (devices/main.py last_shown)
     "wifi_sync": False,  # reach the main iPod over Wi-Fi when it isn't plugged in (devices/main.reachable)
     "file_done": False,  # move a finished album's folder from file_from to file_to (pomona/filing.py)
     "file_from": "",  # the incoming folder: albums in it are filed once finished
     "file_to": "",  # the done folder
+    "plugins": {},  # each plugin's switches and settings, by its id (pomona/plugins/registry.py)
 }
 
 
@@ -188,11 +184,13 @@ _TEXT = {  # the settings that are one string of a given shape
     # a UDID: letters, digits and dashes (40 hex digits, or 8 and 16 with a dash since 2018)
     "main_device": (re.compile(r"[0-9A-Za-z-]{0,64}"), "must be an iPod's UDID"),
     "main_device_name": (re.compile(r"[^\x00-\x1f]{0,100}"), "must be a name of up to 100 characters"),
+    "shown_device": (re.compile(r"[0-9A-Za-z-]{0,64}"), "must be an iPod's UDID"),
 }
 
 
-def _check_music_folder(v: object) -> str:
-    """A filing folder: empty, or the full path of a folder inside the music folders Pomona may use."""
+def check_music_folder(v: object) -> str:
+    """A folder setting (filing, an iPod's keep rules): empty, or the full path of a folder inside the music folders
+    Pomona may use."""
     if v == "":
         return ""
     if not isinstance(v, str) or "\x00" in v or len(v) > 1024 or not os.path.isabs(v) or not os.path.isdir(v):
@@ -234,7 +232,7 @@ def _check_setting(k: str, v: object) -> object:
             raise ValueError('must be {"k": key, "dir": 1 or -1}')
         return {"k": v["k"], "dir": v["dir"]}
     if k in ("file_from", "file_to"):
-        return _check_music_folder(v)
+        return check_music_folder(v)
     if k in ("explicit_python", "explicit_worker", "explicit_models", "explicit_ffmpeg"):
         from .explicit import worker
 
@@ -250,16 +248,24 @@ def save_settings(changes: object) -> JSONObject:
     """Save the known settings in changes, each checked first; raises ValueError (nothing saved) on a bad value."""
     if not isinstance(changes, dict):
         raise ValueError("settings must be an object")
-    clean = {}
+    from .plugins import registry
+
+    clean: dict[str, object] = {}
+    plugs: dict[str, dict[str, object]] = {}
     for k, v in changes.items():
         if k not in DEFAULTS:
             continue
         try:
+            if k == "plugins":  # each plugin's switches and settings, checked by its own declarations
+                plugs = registry.check_changes(v)
+                continue
             clean[k] = _check_setting(k, v)
         except ValueError as e:
             raise ValueError(f"setting {k}: {e}") from None
     with _SETTINGS_LOCK:
         s = settings()
+        if plugs:  # a change names only what changes: laid over what is stored, plugin by plugin
+            clean["plugins"] = registry.merge(s.get("plugins"), plugs)
         s.update(clean)
         fsutil.atomic_write_json(SETTINGS, s)
         return s

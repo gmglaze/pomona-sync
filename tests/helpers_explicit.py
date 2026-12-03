@@ -156,6 +156,9 @@ elif op == "locate":
     items = [{"id": it["id"], "vocal_share": data.get("vocal_share", 0.1), "shares": {"vocals": 0.1, "drums": 0.9},
               "onset_found": True, "t0": round(it["t0"] - 0.2, 3), "t1": round(it["t1"] + 0.07, 3),
               "onset_shift_ms": -155, "local_peak": 0.5} for it in req["items"]]
+    if req.get("donor"):  # each word gets the donors the test gave
+        for it in items:
+            it["donors"] = data.get("donors", [])
     answer({"ok": True, "ceiling": 0.9, "items": items})
 elif op == "probes":
     out = Path(req["out_dir"])
@@ -167,13 +170,16 @@ elif op == "probes":
             if mode != "bad_probe":
                 (out / name).write_bytes(b"ID3 probe")
             got.append({"name": r["name"], "file": name, "peak": 0.5, "over": False})
+            if r.get("tech") in data.get("donor_db", {}):  # how loud a replacement's source was, as the test says
+                got[-1]["donor_db"] = data["donor_db"][r.get("tech")]
         items.append({"id": it["id"], "probes": got})
     answer({"ok": True, "items": items})
 elif op == "render":
     shutil.copyfile(req["file"], req["out"])
     ok = mode != "bad_render"
     answer({"ok": True, "out": req["out"], "verify": {"identity": ok, "edited_fraction": 0.004, "decode_ok": True,
-            "lag": 0, "duration_in": 30.0, "duration_out": 30.0, "limiter": []}})
+            "lag": 0, "duration_in": 30.0, "duration_out": 30.0, "limiter": [],
+            "techniques": sorted({e["tech"] for e in req.get("edits", [])})}})
 else:
     answer({"ok": False, "error": f"unknown op {op}"})
 '''

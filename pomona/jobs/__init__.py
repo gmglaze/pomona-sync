@@ -38,6 +38,7 @@ from .model import (
     _ids,
     _songs_in,
     new_uid,
+    plugin_kinds,
     stamp,
     tag_backup_dir,
 )
@@ -66,6 +67,7 @@ __all__ = [
     "latest_db",
     "library_genre",
     "new_uid",
+    "plugin_kinds",
     "stamp",
     "subprocess",
     "tag_backup_dir",

@@ -14,6 +14,7 @@ dependencies = [
   "mutagen>=1.47",
   "Pillow>=10.0",
   "cryptography>=42",
+  "pypdf>=6.0",
   "pywebview>=5.0; sys_platform == 'win32'",
 ]
 classifiers = [
@@ -117,11 +118,13 @@ untyped_calls_exclude = ["mutagen"]
 
 [[tool.mypy.overrides]]
 # pomona.core, pomona.explicit (the explicit-content pipeline), pomona.cleanup (the cleanup tools),
-# pomona.workersetup (Set up audio scan) and pomona.devices (which iPod): mypy --strict, flag by flag (a per-module "strict = true" would switch it on
+# pomona.workersetup (Set up audio scan), pomona.devices (which iPod), pomona.plugins (the plugin framework) and the
+# zip and drop handling (pomona.zips, pomona.drops): mypy --strict, flag by flag (a per-module "strict = true" would switch it on
 # everywhere)
 module = [
   "pomona.core", "pomona.core.*", "pomona.explicit", "pomona.explicit.*", "pomona.cleanup", "pomona.cleanup.*",
   "pomona.workersetup", "pomona.workersetup.*", "pomona.devices", "pomona.devices.*",
+  "pomona.plugins", "pomona.plugins.*", "pomona.zips", "pomona.drops",
 ]
 disallow_any_generics = true
 disallow_subclassing_any = true
@@ -168,6 +171,8 @@ skips = [
            # (pomona/explicit/worker.py): the Python and script the user names in Settings, checked to be a python
            # executable and a .py file, with the request on stdin and never a shell. Set up audio scan
            # (pomona/workersetup/seams.py) runs the Python install manager, a Python it checked to be 3.14 (named or
-           # found), and the worker environment's own pip with the app's hash-pinned lock; argument lists only
+           # found), and the worker environment's own pip with the app's hash-pinned lock; argument lists only.
+           # Tempo detection (pomona/core/tempo.py) runs the ffmpeg Settings or setup found, to decode a song to PCM
+           # on stdout, with a time limit
   "B607",  # tasklist and explorer by name: Windows system tools; whoever controls PATH controls the user already
 ]

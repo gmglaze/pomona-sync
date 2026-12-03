@@ -3,6 +3,7 @@
 
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -40,6 +41,7 @@ def private_data(tmp_path, monkeypatch):
         "STATE": tmp_path / "state.json",
         "SETTINGS": tmp_path / "settings.json",
         "RULES": tmp_path / "rules.json",
+        "UNZIPPED": d / "unzipped",
     }
     for k, v in paths.items():
         monkeypatch.setattr(config, k, v)
@@ -78,6 +80,12 @@ def no_leftover_device_jobs(monkeypatch):
     yield
     for job in queued:
         job.cancelled = True
+    # A job already running when the test ends (a plugin's send, say) is let finish here, so its reads and writes
+    # never land in the next test (seen in CI on 1 Dec: a send left by a plugin test was counted by test_read_once)
+    end = time.time() + 20
+    for job in queued:
+        while job.state == "running" and time.time() < end:
+            time.sleep(0.02)
 
 
 @pytest.fixture(autouse=True)
@@ -158,3 +166,51 @@ def sim_ipod(monkeypatch, tmp_path):
 
     monkeypatch.setattr(jobs, "itunes_running", lambda *a, **k: False)
     return sim.plug_in(monkeypatch, sim.build_device(tmp_path))
+
+
+TEST_UDID = "00008030-000000000000TEST"  # a made-up UDID, in the shape newer iPods have
+
+
+@pytest.fixture
+def ipod_dirs():
+    """A main iPod Pomona knows (a made-up UDID) and its own folders (devices/store.py), for tests that put a library
+    snapshot or backups in place before the window or the command line reads them."""
+    from pomona.devices import main, store
+
+    main.adopt(TEST_UDID, "Test iPod")
+    return store.dirs(TEST_UDID)
+
+
+# ---- the plugin framework's tests (test_plugins, test_album_policy, test_drops, test_external_plugins) ----
+@pytest.fixture
+def places(tmp_path):
+    """music (the library root) with own (the plugin's music folder) and new (the incoming folder), and downloads
+    outside it; Apple's catalogue and the lyrics screen off, as the tests are offline anyway."""
+    import json
+
+    from pomona import config
+
+    music, downloads = tmp_path / "music", tmp_path / "downloads"
+    for d in (music / "own", music / "new", downloads):
+        d.mkdir(parents=True)
+    config.RULES.write_text(
+        json.dumps({"library_roots": [str(music)], "catalog": {"enabled": False}, "lyrics_check": {"enabled": False}}),
+        encoding="utf-8",
+    )
+    return music, downloads
+
+
+@pytest.fixture
+def example(places):
+    """The Example plugin, registered and switched on, watching downloads and filing into music/own."""
+    from pomona import config
+    from pomona.plugins import REGISTRY
+    from pomona.plugins.example import Example
+
+    music, downloads = places
+    plugin = REGISTRY.register(Example())
+    config.save_settings(
+        {"plugins": {"example": {"enabled": True, "settings": {"watch": str(downloads), "music": str(music / "own")}}}}
+    )
+    yield plugin
+    REGISTRY.unregister("example")
