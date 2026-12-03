@@ -685,7 +685,7 @@ function renderUpdate(u) {
   const b = $("#btn-update"); if (!b) return;
   const show = u && ["ready", "downloading", "available"].includes(u.state) && u.latest;
   b.classList.toggle("hidden", !show); if (!show) return;
-  b.classList.toggle("busy", u.state !== "ready" || u.after_sync);
+  b.classList.toggle("busy", !!(u.state !== "ready" || u.after_sync));  // a boolean: toggle(x, undefined) flips it each time
   b.innerHTML = u.after_sync ? `Updating to ${esc(u.latest)}<small>${u.waiting ? esc(u.waiting) : "as soon as the current sync is done"}</small>`
     : u.state === "ready" ? `Update ready: ${esc(u.latest)}<small>Click to restart with it</small>`
     : u.state === "downloading" ? `Downloading ${esc(u.latest)}<small>${u.progress || 0}%</small>`

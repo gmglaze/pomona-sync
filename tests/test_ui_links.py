@@ -54,3 +54,14 @@ def test_cleanup_check_now_is_a_link_button_wherever_it_is_offered():
     assert "<a id=" not in js
     assert '$$(".hl-check", el).forEach' in js
     assert '$$(".hl-row .hl-btns button", el)' in js  # a link inside How to remove isn't taken for a row's action
+
+
+def test_the_update_button_brightens_on_hover_as_import_does():
+    # 3 Dec 2026: button:hover gave it the dark card colour, so its dark text was hard to read and it looked off
+    css = _css()
+    upd = re.search(r"\.upd\{([^}]*)\}", css).group(1)
+    assert "background:var(--accent)" in upd and "color:var(--onaccent)" in upd  # Import's colours (button.primary)
+    assert re.search(r"\.upd:hover\{background:var\(--accent2\)\}", css)  # Import's hover
+    assert ".upd.busy,.upd.busy:hover{background:transparent" in css  # a download in progress doesn't light up
+    js = (UI / "app.js").read_text(encoding="utf-8")
+    assert 'b.classList.toggle("busy", !!(' in js  # toggle(x, undefined) would flip it on every poll
