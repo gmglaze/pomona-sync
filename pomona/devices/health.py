@@ -44,7 +44,10 @@ def album_key(album: object, album_artist: object) -> str:
 
 
 def has_file(song: Mapping[str, Any]) -> bool:
-    """A song the database records an audio file for (a path with a file name)."""
+    """A song the database records an audio file for (a path with a file name). A song read without a path at all
+    (a library read by an older version) says nothing about its file, so it counts as having one."""
+    if "path" not in song:
+        return True
     p = str(song.get("path") or "")
     return bool(p.strip("/")) and not p.endswith("/")
 
@@ -125,8 +128,10 @@ def problems(udid: str, songs: Iterable[Mapping[str, Any]], h: Mapping[str, Any]
     gone, kept = h.get("gone") or {}, set(h.get("kept") or [])
     groups: dict[tuple[str, str], dict[str, Any]] = {}
     for s in songs:
-        if has_file(s) and gone.get(str(s["id"])) != s.get("path"):
-            continue
+        if has_file(s):
+            was = gone.get(str(s["id"]))
+            if was is None or was != s.get("path"):  # its file was there at the last listing, or it has a new one
+                continue
         kind = "cloud" if s.get("store") and not has_file(s) else "lost"
         key = album_key(s.get("album"), s.get("album_artist"))
         if kind == "cloud" and key in kept:

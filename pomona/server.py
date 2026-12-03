@@ -609,7 +609,9 @@ GET_ROUTES = {
     "/api/jobs": lambda app, q: Reply(200, [j.view() for j in reversed(app.jobs.list_jobs())][:50]),
     "/api/imports": lambda app, q: Reply(200, imports.entries(app.jobs), gz=True),  # the History view
     # the Cleanup view's tools, their state and badges, read with the library as the window has it
-    "/api/cleanup": lambda app, q: Reply(200, cleanup.view(cleanup.Context(library=app.jobs.snapshot))),
+    "/api/cleanup": lambda app, q: Reply(
+        200, cleanup.view(cleanup.Context(library=app.jobs.snapshot, udid=app.jobs.shown))
+    ),
     "/api/explicit": lambda app, q: Reply(200, explicit.queue(), gz=True),  # the listening queue
     "/api/explicit_setup": lambda app, q: Reply(200, app.setup_view(bool(q.get("size")))),  # Set up audio scan
     "/api/plugins": lambda app, q: Reply(200, app.plugins_view(), gz=True),  # the plugins and their plans

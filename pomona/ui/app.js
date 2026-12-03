@@ -117,42 +117,12 @@ function renderDevice() {
   const hl = $("#health-line"); if (hl) hl.onclick = openHealth;
   $("#snapinfo").textContent = snap.taken ? `Library read ${new Date(snap.taken).toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"})}` : "Library not read yet";
 }
-/* ---------- the iPod's health (pomona/devices/health.py): songs that can't play, found on every library read ---------- */
+/* ---------- the iPod's health (pomona/devices/health.py): songs that can't play, found on every library read. The
+   line on the iPod card opens Cleanup's Can't play tab (health.js) ---------- */
 function healthLine(h) {
   if (!h || !(h.lost || h.cloud)) return "";
   const what = h.lost ? `${plural(h.lost, "song")} can't play: no audio file on the iPod` : `${plural(h.cloud, "store purchase")} never downloaded to the iPod`;
   return `<a class="warnline click" id="health-line"><i data-i="alert"></i>${what}${h.lost && h.cloud ? ` (and ${h.cloud} not downloaded)` : ""}. Look</a>`;
-}
-async function openHealth() {
-  let v;
-  try { v = await api("health"); } catch (e) { return toast(e.message, "bad"); }
-  const when = v.checked ? new Date(v.checked * 1000).toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"}) : "not yet";
-  const folderName = f => (f || "").split(/[\\/]/).filter(Boolean).pop() || f;
-  const row = g => `<div class="hl-row" data-key="${esc(g.key)}">
-      <div class="hl-what"><b>${esc(g.album || "No album")}</b><small>${esc(g.album_artist)}${g.album_artist ? " · " : ""}${plural(g.songs.length, "song")}: ${esc(g.songs.map(x => x.title).slice(0, 4).join(", "))}${g.songs.length > 4 ? "…" : ""}</small>
-        <small class="dim">${g.kind === "lost" ? (g.folder ? `No audio file on the iPod. Sending it again from ${esc(folderName(g.folder))} gives the songs their files back, plays kept.` : "No audio file on the iPod, and Pomona doesn't know the album's folder.")
-          : "Bought from the iTunes Store but never downloaded: it plays only from your account online."}</small></div>
-      <div class="hl-btns">${g.kind === "lost" ? (g.folder ? '<button class="primary" data-a="fix">Send again</button>' : '<button data-a="choose">Choose folder…</button>') : '<button data-a="keep">Keep</button>'}
-        <button data-a="remove">Remove</button></div></div>`;
-  modal(`<h3>${esc(v.name)}: songs that can't play</h3>
-    ${v.problems.length ? `<div class="hl-list">${v.problems.map(row).join("")}</div>` : '<p>Every song on this iPod has its audio file.</p>'}
-    <p class="small">Checked ${esc(when)}${v.spare ? ` · ${plural(v.spare, "file")} in its music folders no song uses` : ""}.${v.auto ? " With Import without review on, Pomona sends an album again by itself when it knows its folder." : ""}</p>
-    <div class="btns"><button id="hl-check">Check again</button><button class="primary" id="hl-close">Close</button></div>`, m => {
-    $("#hl-close", m).onclick = closeModal;
-    $("#hl-check", m).onclick = async () => { const r = await api("health", {action: "check"}); S.watching.add(r.job.id); toast("Reading the iPod's library…"); closeModal(); poll(); };
-    $$(".hl-row button", m).forEach(b => b.onclick = async () => {
-      const key = b.closest(".hl-row").dataset.key, a = b.dataset.a;
-      if (a === "remove" && !b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "Remove for good?"; b.classList.add("danger"); return; }  // a second click removes
-      const body = {action: a === "choose" ? "fix" : a, key};
-      if (a === "choose") { const f = await pick("folder"); if (!f) return; body.folder = f; }
-      try {
-        const r = await api("health", body);
-        if (r.job) S.watching.add(r.job.id);
-        toast(a === "keep" ? "Kept as it is." : a === "remove" ? "Removing those songs from the iPod…" : "Sending the album again…");
-      } catch (e) { return toast(e.message, "bad"); }
-      poll(); openHealth();
-    });
-  });
 }
 function unplugLine(st, d) {     // the shown iPod: is a job working on it, and is it safe to unplug
   const local = k => ["preview", "audit", "keep", "unzip"].includes(k) || String(k).startsWith("explicit_") || String(k).includes(".");   // jobs that never touch the iPod (a plugin's are "<id>.<name>")
