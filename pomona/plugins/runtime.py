@@ -638,14 +638,16 @@ class Runtime:
         with self._lock:
             prop.state, prop.decided, prop.by, prop.note = APPROVED, time.time(), by, ""
             prop.jobs = []
-        self._add_job(p.id, prop.id, job)  # listed before it can run, so a send it queues at once comes after it
-        try:
-            self.manager.submit(job)
-        except Exception:  # broad on purpose: whatever stops the queue taking it, the plan doesn't list it
-            with self._lock:
+        # listed before it can run, so a send it queues at once comes after it; and both under the lock refresh
+        # settles plans with, so the status poll never sees it listed but not yet queued (and calls it gone)
+        with self._lock:
+            self._add_job(p.id, prop.id, job)
+            try:
+                self.manager.submit(job)
+            except Exception:  # broad on purpose: whatever stops the queue taking it, the plan doesn't list it
                 prop.jobs = [j for j in prop.jobs if j["id"] != job.id]
-            self.store(p.id).save()
-            raise
+                self.store(p.id).save()
+                raise
         return prop
 
     def skip(self, plugin_id: object, proposal_id: object, undo: bool = False) -> Proposal:
@@ -687,6 +689,13 @@ class Runtime:
         """An approved plan's state from its jobs: done when every one is done, failed when one failed or was
         cancelled, stopped when Pomona closed before one ran."""
         st, changed = self.store(plugin_id), False
+        with self._lock:  # the status poll and the plugin's page may settle plans at the same moment
+            changed = self._settle(st)
+        if changed:
+            st.save()
+
+    def _settle(self, st: Store) -> bool:
+        changed = False
         for prop in st.all():
             if prop.state != APPROVED or not prop.jobs:
                 continue
@@ -701,8 +710,7 @@ class Runtime:
             else:
                 prop.state = DONE
             changed = True
-        if changed:
-            st.save()
+        return changed
 
     # ---- (c) its jobs ----
     def run_job(self, job: jobs.Job) -> dict[str, object]:
@@ -771,9 +779,12 @@ class Runtime:
 
     def status(self) -> list[dict[str, object]]:
         """For the window's status poll (kept quick: no plugin code runs): each plugin that is on, with how many plans
-        wait for Go, how many are under way, and whether a hook failed."""
+        wait for Go, how many are under way, and whether a hook failed. A plan whose jobs have all ended is settled
+        here first (refresh: only plans under way are looked at), so the sidebar's spinner stops when the last job
+        does (3 Dec 2026: it kept spinning until the plugin's page was opened, the only place that settled them)."""
         out = []
         for p, _c in registry.enabled():
+            self.refresh(p.id)
             items = self.store(p.id).all()
             out.append(
                 {

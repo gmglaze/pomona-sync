@@ -261,6 +261,50 @@ def test_go_files_the_release_and_sends_it_to_the_ipod_the_drop_was_for(example,
         app.plugins.go("example", plan["id"])
 
 
+def test_the_status_poll_settles_a_plan_whose_jobs_have_all_ended(example, places):
+    # 3 Dec 2026: the sidebar's spinner kept spinning after a hands-off release was done, until the plugin's page was
+    # opened: only the page (view, then refresh) moved a plan from approved to done; the status poll counted it busy
+    _, downloads = places
+    z = _zip(downloads / "EXAMPLE Release 1.zip")
+    app = _app()
+    plan = app.plugins.claim([DropItem(str(z), "zip")], store.FAKE)[0][0]["proposal"]
+    prop = app.plugins.go("example", plan["id"])
+    job = wait(app.jobs.get_job(prop.jobs[0]["id"]))
+    wait(app.jobs.get_job(job.result["send"]))
+    assert app.plugins.status() == [{"id": "example", "name": "Example", "waiting": 0, "busy": 0, "problem": False}]
+    assert app.plugins.store("example").get(plan["id"]).state == "done"  # settled, and saved, by the poll alone
+
+
+def test_a_status_poll_during_go_never_finds_the_plans_job_gone(example, places, monkeypatch):
+    # Go lists the job on the plan, then queues it; a poll from another thread in between would have found it on
+    # neither the queue nor in a report, and stopped the plan ("Pomona closed before it finished")
+    import threading
+
+    _, downloads = places
+    z = _zip(downloads / "EXAMPLE Release 1.zip")
+    app = _app()
+    plan = app.plugins.claim([DropItem(str(z), "zip")], store.FAKE)[0][0]["proposal"]
+    real, seen = app.jobs.submit, []
+
+    def submit(job):
+        t = threading.Thread(target=lambda: seen.append(app.plugins.status()))
+        t.start()
+        t.join(0.3)  # the poll waits for Go to finish queuing
+        assert t.is_alive() and not seen
+        out = real(job)
+        poller.append(t)
+        return out
+
+    poller: list[threading.Thread] = []
+    monkeypatch.setattr(app.jobs, "submit", submit)
+    prop = app.plugins.go("example", plan["id"])
+    monkeypatch.setattr(app.jobs, "submit", real)
+    poller[0].join(5)
+    assert seen and app.plugins.store("example").get(plan["id"]).state in ("approved", "done")
+    job = wait(app.jobs.get_job(prop.jobs[0]["id"]))
+    assert job.state == "done", job.log
+
+
 def test_its_drop_setting_lets_a_drop_go_straight_through(example, places):
     _, downloads = places
     config.save_settings({"plugins": {"example": {"drop_go": True}}})

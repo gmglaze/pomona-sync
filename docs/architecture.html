@@ -898,7 +898,7 @@ ul.entries>li{margin:7px 0}
 <tbody>
 <tr><td><code>base.py</code></td><td>the contract: <code>Plugin</code> and its hooks, <code>Setting</code>, <code>Drop</code> and <code>DropItem</code>, <code>Proposal</code> and <code>Step</code>, <code>JobKind</code>, <code>Status</code>, and <code>API</code>, the version of this contract a plugin folder's manifest names</td></tr>
 <tr><td><code>registry.py</code></td><td>the plugins registered, where each came from, which are switched off for this run, and each plugin's settings in <code>settings.json</code>, checked</td></tr>
-<tr><td><code>runtime.py</code></td><td>the plugins at work: <code>Host</code> (a hook's view of the app), <code>JobContext</code> (a plugin job's view), and <code>Runtime</code> (the hooks run, the plans kept, Go and Skip, the plugin jobs, the views for the API)</td></tr>
+<tr><td><code>runtime.py</code></td><td>the plugins at work: <code>Host</code> (a hook's view of the app), <code>JobContext</code> (a plugin job's view), and <code>Runtime</code> (the hooks run, the plans kept, Go and Skip, the plugin jobs, the views for the API). A plan under way is settled (done, failed or stopped) from its jobs by <code>refresh</code>, which the status poll runs too, so the sidebar's spinner stops with the last job; Go lists a job and queues it under the lock <code>refresh</code> takes, so a poll never finds it listed but not yet queued.</td></tr>
 <tr><td><code>external.py</code></td><td>plugins from a plugin folder: the manifest, the SHA-256 the owner trusts, and loading</td></tr>
 <tr><td><code>bundled.py</code></td><td>what a plugin from a folder can import in the installed app (<a href="#plugin-folders">below</a>)</td></tr>
 </tbody>
