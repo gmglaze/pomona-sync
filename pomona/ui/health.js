@@ -24,7 +24,7 @@ async function renderHealth(el) {
   const how = `<div class="hl-how hidden"><b>A sync can't remove these.</b> They came from your Apple account, not from a computer, so neither Pomona nor iTunes can take them off. To remove them for good:
       <ol><li>In the Apple Music app on this PC, click your name in the sidebar, then Purchased. Hold the pointer over the album and click Hide. A hidden purchase doesn't come back to your devices.</li>
       <li>On the iPod, open Music, touch and hold the album, and choose Delete from Library.</li>
-      <li>Come back here and click Check now.</li></ol></div>`;
+      <li>Then click <button class="lnk hl-check">Check now</button> here.</li></ol></div>`;
   const btns = g => !g.synced ? '<button data-a="how">How to remove</button><button data-a="keep">Hide here</button>'
     : g.kind === "lost" ? `${g.folder ? '<button class="primary" data-a="fix">Send again</button>' : '<button data-a="choose">Choose folder…</button>'}<button data-a="remove">Remove</button>`
     : '<button data-a="keep">Keep</button><button data-a="remove">Remove</button>';
@@ -38,13 +38,13 @@ async function renderHealth(el) {
       ${cloud.length ? card(`Store purchases not on the iPod: ${plural(cloud.reduce((n, g) => n + g.songs.length, 0), "song")}`, "Bought from the iTunes Store but never downloaded to this iPod: they play only from your account online.", cloud) : ""}
       ${v.problems.length ? "" : `<div class="card"><h3>Every song has its audio file</h3><p>Nothing on ${esc(v.name)} is missing its file.</p></div>`}
     </div>
-    <p class="cl-foot dim small">${esc(v.name)} checked ${esc(when)}${v.spare ? ` · ${plural(v.spare, "file")} in its music folders no song uses` : ""}. Every library read checks again. <a id="hl-check">Check now</a></p>`;
+    <p class="cl-foot dim small">${esc(v.name)} checked ${esc(when)}${v.spare ? ` · ${plural(v.spare, "file")} in its music folders no song uses` : ""}. Every library read checks again. <button class="lnk hl-check">Check now</button></p>`;
   icons(el);
-  $("#hl-check", el).onclick = async () => {
+  $$(".hl-check", el).forEach(b => b.onclick = async () => {
     if (!canSend()) return toast(S.status?.itunes_running ? "Quit iTunes first." : "Plug in the iPod first.", "bad");
     try { const r = await api("health", {action: "check"}); S.watching.add(r.job.id); toast("Reading the iPod's library…"); poll(); } catch (e) { toast(e.message, "bad"); }
-  };
-  $$(".hl-row button", el).forEach(b => b.onclick = async () => {
+  });
+  $$(".hl-row .hl-btns button", el).forEach(b => b.onclick = async () => {
     const key = b.closest(".hl-row").dataset.key, a = b.dataset.a;
     if (a === "how") { $(".hl-how", b.closest(".hl-row")).classList.toggle("hidden"); return; }  // the steps on the iPod and the account
     if (a === "remove" && !b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "Remove for good?"; b.classList.add("danger"); return; }  // a second click removes

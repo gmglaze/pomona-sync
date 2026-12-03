@@ -66,6 +66,9 @@ button:hover{background:var(--card2)} button:disabled{opacity:.45;cursor:not-all
 button.primary{background:var(--accent);border-color:var(--accent);color:var(--onaccent);font-weight:600} button.primary:hover{background:var(--accent2);border-color:var(--accent2)}
 button.danger{border-color:color-mix(in srgb,var(--red) 55%,transparent);color:var(--red)} button.danger:hover{background:var(--badbg)}
 button.ghost{background:transparent;border-color:transparent;color:var(--muted);justify-content:flex-start} button.ghost:hover{background:var(--hover);color:var(--text)}
+/* A button that reads as a link inside a sentence (3 Dec 2026: Check now looked like plain text, with nothing on hover) */
+button.lnk{display:inline;background:none;border:0;border-radius:3px;padding:0;color:var(--accent);font-weight:600;text-decoration:underline;text-decoration-color:color-mix(in srgb,var(--accent) 45%,transparent);text-underline-offset:2px}
+button.lnk:hover{background:none;color:var(--accentl,var(--accent));text-decoration-color:currentColor} button.lnk:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 #main{display:flex;flex-direction:column;min-width:0;min-height:0}
 #top{display:flex;align-items:center;gap:12px;padding:16px 24px;border-bottom:1px solid var(--line)}
 #top h1{font:600 22px var(--head);margin:0 auto 0 0;letter-spacing:.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -78,6 +81,7 @@ select{background:var(--panel);border:1px solid var(--line);border-radius:9px;pa
 .alb{cursor:pointer;content-visibility:auto;contain-intrinsic-size:168px 230px}
 .cover{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;background:linear-gradient(150deg,var(--cov1),var(--cov2));box-shadow:0 6px 18px rgba(0,0,0,.22)}
 .cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;z-index:1}
+img.art-wait{display:none !important}  /* a cover that failed while the iPod was busy, until it is asked for again */
 .cover .ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:600 34px var(--head);color:var(--ph)}
 .alb:hover .cover{outline:2px solid var(--accent);outline-offset:2px}
 .alb .t{margin-top:8px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

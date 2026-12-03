@@ -34,9 +34,31 @@ const ICONS = {
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
 };
 function icons(root = document) { $$("i[data-i]", root).forEach(i => { if (!i.innerHTML) i.innerHTML = ICONS[i.dataset.i] || ""; }); }
-/* A cover marked data-optional that can't load is removed, so the placeholder under it shows. (An error event
-   doesn't bubble, but the capture phase sees it.) */
-document.addEventListener("error", e => { const t = e.target; if (t instanceof HTMLImageElement && "optional" in t.dataset) t.remove(); }, true);
+/* A cover marked data-optional that can't load is hidden, so the placeholder under it shows. (An error event
+   doesn't bubble, but the capture phase sees it.) The iPod's cover reader waits while a job uses the iPod, and a new
+   library is shown while its refresh is still finishing, so a cover asked for then is asked for again once the iPod is
+   free (retryArt, from poll), up to ART_TRIES times, before it is given up (3 Dec 2026: albums just sent showed no
+   cover until the view was drawn again). */
+const ART_TRIES = 3, artRetry = new Set();
+document.addEventListener("error", e => {
+  const t = e.target; if (!(t instanceof HTMLImageElement) || !("optional" in t.dataset)) return;
+  const n = +(t.dataset.tries || 0);
+  if (n >= ART_TRIES) { t.remove(); return; }
+  t.dataset.tries = n + 1; t.classList.add("art-wait"); artRetry.add(t);
+}, true);
+function retryArt() {
+  for (const t of artRetry) {
+    artRetry.delete(t); if (!t.isConnected) continue;
+    const u = new URL(t.src, location.href); u.searchParams.set("r", t.dataset.tries);
+    t.loading = "eager"; t.onload = () => t.classList.remove("art-wait"); t.src = u.toString();
+  }
+}
+/* Ask again for the covers that failed: as soon as no job is running (the iPod just came free), else every 20 s */
+function artPoll(st) {
+  const busy = (st.active || []).some(j => j.state === "running");
+  if (!busy && artRetry.size && (S.artBusy || Date.now() - (S.artAt || 0) > 20000)) { S.artAt = Date.now(); retryArt(); }
+  S.artBusy = busy;
+}
 
 async function api(path, body) {
   const r = await fetch("/api/" + path, body === undefined ? {headers: {"X-Token": T}} :
@@ -71,6 +93,7 @@ function coverHtml(tok, label, extra = "") {
 async function poll() {
   try {
     const st = await api("status"); S.status = st; renderDevice(); renderActBadge(st.active || []); renderUpdate(st.update);
+    artPoll(st);
     if (typeof renderDevices === "function") renderDevices();
     if (typeof renderPluginNav === "function") renderPluginNav(st.plugins);   // plugins.js
     impStatus(st);
