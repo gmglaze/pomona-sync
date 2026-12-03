@@ -43,6 +43,7 @@ from ..core.models import JobView
 from . import external, registry
 from .base import (
     ACTIONS,
+    MAX_ART,
     MAX_PENDING,
     MAX_STEPS,
     MAX_TEXT,
@@ -182,6 +183,24 @@ class Host:
 
         return store.FAKE if self.runtime.manager.fake else main.main()[0]
 
+    def ipod_albums(self, udid: str = "") -> list[dict[str, object]]:
+        """The albums on an iPod (the main one by default) as Pomona last read its library: each {"album",
+        "album_artist", "tracks"}. [] for an iPod not read yet (or none known)."""
+        from .. import library
+        from ..devices import store
+
+        udid = udid or self.main_ipod()
+        if not udid:
+            return []
+        try:  # its folders as they are (store.dirs would make them for an iPod never read)
+            snap = library.load_snapshot(store.Dirs(store.check(udid), fsutil.within(store.root(), udid)))
+        except ValueError:  # not an iPod's id
+            return []
+        return [
+            {"album": a.get("album") or "", "album_artist": a.get("album_artist") or "", "tracks": a.get("tracks") or 0}
+            for a in (snap or {}).get("albums") or []
+        ]
+
     def folder_watch(self, name: str, folder: str | Path, patterns: tuple[str, ...] = ("*",)) -> FolderWatch:
         """The watch of one folder, kept between looks (a new one when the folder setting changes)."""
         return self.runtime._watch(self.plugin.id, name, folder, patterns)
@@ -266,10 +285,14 @@ class JobContext:
         """(API 2) Queue another of its own kinds of job (Host.queue)."""
         return self.host.queue(kind, params, title)
 
-    def send(self, folder: str | Path, files: list[str] | None = None, title: str = "") -> dict[str, object]:
+    def send(
+        self, folder: str | Path, files: list[str] | None = None, title: str = "", update_only: bool = False
+    ) -> dict[str, object]:
         """(e) An album folder to an iPod, as a hands-off import (it stops for the owner only when something needs
         them): to the iPod its proposal names (a drop's: the one shown in the window; one found on its own: the main
-        iPod), waiting in the queue until that iPod is connected, by USB or Wi-Fi. Returns the send job's view."""
+        iPod), waiting in the queue until that iPod is connected, by USB or Wi-Fi. Returns the send job's view.
+        update_only: bring the iPod's copy of the album (under its name, or an older one) up to the folder, and
+        nothing else: an album the iPod doesn't have is not added, and no song of it is removed."""
         udid = str((self.proposal.udid if self.proposal else "") or self.params.get("udid") or "")
         origin = self.proposal.origin if self.proposal else "found"
         if not udid and origin == "found":
@@ -277,8 +300,11 @@ class JobContext:
         if not udid:
             raise ValueError("Pomona doesn't know a main iPod yet: plug it in once, then try again")
         folder = Path(folder)
-        params: dict[str, object] = {"folder": str(folder), "auto": True, "remove_missing": not files}
+        params: dict[str, object] = {"folder": str(folder), "auto": True}
+        params["remove_missing"] = not files and not update_only
         params["plugin"] = self.plugin.id
+        if update_only:
+            params["update_only"] = True
         if files:
             params["files"] = list(files)
         j = jobs.Job("send", title or f"{self.plugin.name}: send {folder.name}", params, udid=udid)
@@ -287,7 +313,8 @@ class JobContext:
             self.runtime._add_job(self.plugin.id, self.proposal.id, j)
         from ..devices import main
 
-        self.say(f"queued the send of {folder.name} to {main.label(udid)}; it waits until that iPod is connected")
+        what = "an update of" if update_only else "the send of"
+        self.say(f"queued {what} {folder.name} to {main.label(udid)}; it waits until that iPod is connected")
         return dict(j.view())
 
 
@@ -377,6 +404,31 @@ def _check_proposal(p: Proposal, plugin: Plugin) -> None:
     json.dumps(p.params)  # the params must be JSON: they are saved, and become the job's
 
 
+PICTURES = {b"\xff\xd8\xff": "image/jpeg", b"\x89PNG\r\n\x1a\n": "image/png"}  # a picture's first bytes, its type
+
+
+def _has_art(plugin_id: str) -> bool:
+    """Whether a plugin gives pictures for its plans (it fills in the art hook): the page asks for each, then."""
+    p = registry.REGISTRY.get(plugin_id)
+    return p is not None and type(p).art is not Plugin.art
+
+
+def _picture(f: str | Path, root: Path) -> tuple[bytes, str] | None:
+    """The picture a plugin named, if it is a JPEG or PNG of at most MAX_ART bytes inside its folder (root)."""
+    try:
+        path = Path(f).resolve()
+        if not path.is_relative_to(root.resolve()) or path.suffix.lower() not in (".jpg", ".jpeg", ".png"):
+            log.warning("a plugin's picture must be a .jpg or .png in its own folder, not %s", f)
+            return None
+        if not path.is_file() or path.stat().st_size > MAX_ART:
+            return None
+        data = path.read_bytes()
+    except OSError, ValueError, TypeError:
+        return None
+    kind = next((t for magic, t in PICTURES.items() if data.startswith(magic)), None)
+    return (data, kind) if kind and len(data) <= MAX_ART else None
+
+
 # ---- the runtime ------------------------------------------------------------------------------------------------
 class Runtime:
     """The plugins at work for one app: made by server.App, which hands it the job manager."""
@@ -386,6 +438,7 @@ class Runtime:
         self._stores: dict[str, Store] = {}
         self._watches: dict[tuple[str, str], tuple[str, FolderWatch]] = {}
         self._last_look: dict[str, float] = {}
+        self._hands_off_tried: set[str] = set()  # waiting plans hands-off has tried to start this run (once each)
         self._last_check: dict[str, float] = {}  # a folder plugin's files last checked against its trust
         self._problems: dict[str, str] = {}  # plugin id -> its last hook's failure, shown in the window
         self._lock = threading.RLock()
@@ -471,6 +524,8 @@ class Runtime:
                 if p.watch_every and now - self._last_look.get(p.id, 0.0) >= p.watch_every:
                     self._last_look[p.id] = now
                     n += self.look(p.id)
+                if _c.hands_off:
+                    self._start_waiting(p)
             return n
         finally:
             self._tick_lock.release()
@@ -481,6 +536,22 @@ class Runtime:
         p = self._enabled(plugin_id)
         found = self._hook(p, "watch", functools.partial(p.watch, self.host(p)), [])
         return sum(self._found(p, prop, "watch") for prop in found or [])
+
+    def _start_waiting(self, p: Plugin) -> int:
+        """Hands-off on, with plans it found before still waiting (found while it was off): they go now, so switching
+        hands-off on picks them up (2 Dec 2026). Not drops (drop_go decides those) and never owner_only ones; each
+        is tried once a run, so a plan that can't start isn't retried on every look. Returns how many started."""
+        started = 0
+        for prop in self.store(p.id).all():
+            if prop.state != WAITING or prop.origin != "found" or prop.owner_only or prop.id in self._hands_off_tried:
+                continue
+            self._hands_off_tried.add(prop.id)
+            try:
+                self.go(p.id, prop.id, by="hands-off")
+                started += 1
+            except (ValueError, OSError) as e:
+                log.warning("plugin %s: hands-off couldn't start %s: %s", p.id, prop.title, e)
+        return started
 
     def _found(self, p: Plugin, prop: Proposal, what: str) -> bool:
         """A plan a plugin found on its own (by watch, or by work it submitted): kept, and going straight through when
@@ -603,14 +674,16 @@ class Runtime:
         with self._lock:
             prop.state, prop.decided, prop.by, prop.note = APPROVED, time.time(), by, ""
             prop.jobs = []
-        self._add_job(p.id, prop.id, job)  # listed before it can run, so a send it queues at once comes after it
-        try:
-            self.manager.submit(job)
-        except Exception:  # broad on purpose: whatever stops the queue taking it, the plan doesn't list it
-            with self._lock:
+        # listed before it can run, so a send it queues at once comes after it; and both under the lock refresh
+        # settles plans with, so the status poll never sees it listed but not yet queued (and calls it gone)
+        with self._lock:
+            self._add_job(p.id, prop.id, job)
+            try:
+                self.manager.submit(job)
+            except Exception:  # broad on purpose: whatever stops the queue taking it, the plan doesn't list it
                 prop.jobs = [j for j in prop.jobs if j["id"] != job.id]
-            self.store(p.id).save()
-            raise
+                self.store(p.id).save()
+                raise
         return prop
 
     def skip(self, plugin_id: object, proposal_id: object, undo: bool = False) -> Proposal:
@@ -652,6 +725,13 @@ class Runtime:
         """An approved plan's state from its jobs: done when every one is done, failed when one failed or was
         cancelled, stopped when Pomona closed before one ran."""
         st, changed = self.store(plugin_id), False
+        with self._lock:  # the status poll and the plugin's page may settle plans at the same moment
+            changed = self._settle(st)
+        if changed:
+            st.save()
+
+    def _settle(self, st: Store) -> bool:
+        changed = False
         for prop in st.all():
             if prop.state != APPROVED or not prop.jobs:
                 continue
@@ -666,8 +746,7 @@ class Runtime:
             else:
                 prop.state = DONE
             changed = True
-        if changed:
-            st.save()
+        return changed
 
     # ---- its routes (API 2) ----
     def route(self, plugin_id: str, method: str, name: str) -> tuple[Plugin, Route] | None:
@@ -774,6 +853,21 @@ class Runtime:
         return out
 
     # ---- (f) what the window shows ----
+    def art(self, plugin_id: object, proposal_id: object) -> tuple[bytes, str] | None:
+        """A plan's picture (Plugin.art) as (bytes, its type), or None: the plugin has none for it, its hook failed,
+        or the file it named isn't a JPEG or PNG of at most MAX_ART bytes inside its own folder. ValueError for a
+        plugin that is off or a plan that isn't there."""
+        p, prop = self._proposal(plugin_id, proposal_id)
+        if type(p).art is Plugin.art:
+            return None
+        host = self.host(p)
+        try:
+            f = p.art(host, prop)
+        except Exception as e:  # noqa: BLE001 - a plugin's hook failing costs it its picture, nothing more
+            log.warning("plugin %s: no picture for %s: %s: %s", p.id, prop.title, type(e).__name__, e)
+            return None
+        return _picture(f, host.state_dir) if f else None
+
     def proposal_view(self, prop: Proposal) -> dict[str, object]:
         from ..devices import main
 
@@ -797,14 +891,18 @@ class Runtime:
             "steps": [s.view() for s in prop.steps],
             "jobs": js,
             "note": prop.note,
+            "art": _has_art(prop.plugin),
         }
 
     def status(self) -> list[dict[str, object]]:
         """For the window's status poll (kept quick: no plugin code runs): each plugin that is on, with how many plans
         wait for Go, how many are under way, whether a hook failed, and the addresses of its window files (API 2:
-        app.js loads them once it is on)."""
+        app.js loads them once it is on). A plan whose jobs have all ended is settled here first (refresh: only
+        plans under way are looked at), so the sidebar's spinner stops when the last job does (3 Dec 2026: it kept
+        spinning until the plugin's page was opened, the only place that settled them)."""
         out = []
         for p, _c in registry.enabled():
+            self.refresh(p.id)
             items = self.store(p.id).all()
             v: dict[str, object] = {
                 "id": p.id,

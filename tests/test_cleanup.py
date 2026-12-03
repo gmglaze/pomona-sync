@@ -175,9 +175,9 @@ LIBRARY = {
 }
 
 
-def test_the_tools_are_explicit_flags_covers_and_duplicates_then_the_plugins():
-    assert [t.id for t in cleanup.tools()] == ["flags", "covers", "duplicates"]
-    assert [t.title for t in cleanup.tools()] == ["Explicit flags", "Covers", "Duplicates"]
+def test_the_tools_are_explicit_flags_covers_duplicates_and_cant_play_then_the_plugins():
+    assert [t.id for t in cleanup.tools()] == ["flags", "covers", "duplicates", "health"]
+    assert [t.title for t in cleanup.tools()] == ["Explicit flags", "Covers", "Duplicates", "Can't play"]
     assert cleanup.get("flags") is flags.TOOL and cleanup.get("covers") is covers.TOOL
     assert flags.TOOL.job_kinds == ("flag_explicit",)  # the iPod's flags are the base app's, plugin or not
     assert explicit_tool.TOOL.job_kinds == ("explicit.scan", "explicit.clean", "explicit.mark")
@@ -185,13 +185,19 @@ def test_the_tools_are_explicit_flags_covers_and_duplicates_then_the_plugins():
     assert duplicates.TOOL.job_kinds == ()  # its fix is the ordinary remove job, which every view uses
     with pytest.raises(ValueError, match="already registered"):
         cleanup.register(flags.TOOL)  # importing the package again can't register a tool twice either
-    assert len(cleanup.tools()) == 3
-    assert [t.id for t in cleanup.shown()] == ["flags", "covers", "duplicates", "explicit"]  # the plugin is on here
+    assert len(cleanup.tools()) == 4
+    assert [t.id for t in cleanup.shown()] == [
+        "flags",
+        "covers",
+        "duplicates",
+        "health",
+        "explicit",
+    ]  # the plugin is on here
 
 
 @pytest.mark.explicit_off
 def test_the_explicit_content_tool_shows_only_while_its_plugin_is_on():
-    assert [t.id for t in cleanup.shown()] == ["flags", "covers", "duplicates"]
+    assert [t.id for t in cleanup.shown()] == ["flags", "covers", "duplicates", "health"]
 
 
 def test_every_tool_names_real_jobs_settings_and_a_ui_module_the_window_loads():
@@ -281,12 +287,13 @@ def test_the_api_lists_the_tools_with_their_state_and_badge(api):
     code, headers, text = req("/api/cleanup", headers={"X-Token": app.token})
     assert code == 200 and headers["Content-Type"] == "application/json"
     got = json.loads(text)
-    assert [(t["id"], t["ui"], t["jobs"], t["badge"]) for t in got[:3]] == [
+    assert [(t["id"], t["ui"], t["jobs"], t["badge"]) for t in got[:4]] == [
         ("flags", "flags", ["flag_explicit"], 2),  # two songs to flag
         ("covers", "covers", ["fix_covers"], 2),
         ("duplicates", "duplicates", [], 3),
+        ("health", "health", [], 0),  # every song of this library has its file
     ]
-    assert got[3] == {
+    assert got[4] == {
         "id": "explicit",
         "title": "Explicit content",
         "summary": explicit_tool.TOOL.summary,
@@ -299,7 +306,7 @@ def test_the_api_lists_the_tools_with_their_state_and_badge(api):
     assert "f***" not in text and "Glass Heart" not in text and "Glass Album" not in text  # counts only
     app.jobs.snapshot = None
     got = json.loads(req("/api/cleanup", headers={"X-Token": app.token})[2])
-    assert [t["badge"] for t in got] == [0, 0, 0, 2] and got[1]["state"]["note"] == covers.NOT_READ
+    assert [t["badge"] for t in got] == [0, 0, 0, 0, 2] and got[1]["state"]["note"] == covers.NOT_READ
 
 
 def test_the_api_needs_the_token_and_its_own_host(api):
@@ -343,7 +350,7 @@ def _own(*names: str) -> str:
     return "".join((OWN_UI / n).read_text(encoding="utf-8") for n in names)
 
 
-TOOL_JS = ("cleanup.js", "flags.js", "covers.js", "duplicates.js")
+TOOL_JS = ("cleanup.js", "flags.js", "covers.js", "duplicates.js", "health.js")
 
 
 def test_the_sidebar_always_shows_cleanup_with_one_badge_for_every_tool():
@@ -398,3 +405,26 @@ def test_needs_attention_is_gone_and_its_cards_live_in_the_cleanup_tools():
     # Leftover album records: a line on the Cleanup page, not a tool
     assert "Leftover album records" in cl and "empty_album_records" in cl
     assert "leftover" not in [t.id for t in cleanup.tools()]
+
+
+def test_cant_play_counts_the_shown_ipods_albums_with_songs_that_cant_play(tmp_path):
+    """The iPod's health (devices/health.py) as a Cleanup tool: the line on the iPod card opens its tab."""
+    from pomona.cleanup import health as health_tool
+
+    songs = [
+        {"id": "1", "album": "A", "album_artist": "X", "title": "one", "track": 1, "path": "/"},
+        {
+            "id": "2",
+            "album": "A",
+            "album_artist": "X",
+            "title": "two",
+            "track": 2,
+            "path": "iTunes_Control/Music/F00/AB.mp3",
+        },
+        {"id": "3", "album": "B", "album_artist": "Y", "title": "three", "track": 1, "path": "/", "store": True},
+    ]
+    lib = {"albums": [], "songs": songs}
+    assert health_tool.state(Context(library=lib, udid="00008030-0000000000000001"))["badge"] == 2
+    assert health_tool.state(Context(library=lib))["badge"] == 0  # no iPod shown: nothing to count
+    assert health_tool.state(Context())["ready"] is False
+    assert "openHealth" in _ui("app.js") and 'CL.tool = "health"; setView("cleanup")' in _ui("health.js")

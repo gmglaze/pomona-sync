@@ -5,10 +5,12 @@ is plugged in unless the shown one is in use, and drops go to the iPod shown."""
 
 import json
 import time
+from pathlib import Path
 
 import pytest
 
 from pomona import config, filing, jobs, library, server
+from pomona.core import fsutil
 from pomona.devices import main, registry, store
 from sim import album_folder, build_device, plug_in_many
 from sim.device import MuxDevice
@@ -115,6 +117,67 @@ def test_a_registry_that_cant_be_read_counts_as_none():
     assert registry.all_devices() == {}
     (config.DATA / "devices.json").write_text(json.dumps({"devices": {"../x": {}, A: {"name": "ok"}}}))
     assert list(registry.all_devices()) == [A]
+
+
+def test_a_read_refused_for_a_moment_is_tried_again(tmp_path, monkeypatch):
+    """On Windows a file being saved or scanned can't be opened for a moment (2 Dec 2026: about twenty times in an
+    evening for devices.json): the read waits and tries again."""
+    f = tmp_path / "x.json"
+    f.write_text("{}", encoding="utf-8")
+    real, tries = Path.read_bytes, []
+
+    def refused_twice(self):
+        tries.append(self)
+        if len(tries) < 3:
+            raise PermissionError(13, "Permission denied", str(self))
+        return real(self)
+
+    monkeypatch.setattr(Path, "read_bytes", refused_twice)
+    assert fsutil.read_text(f, delay=0) == "{}" and len(tries) == 3
+    tries.clear()
+    with pytest.raises(PermissionError):
+        fsutil.read_text(f, retries=2, delay=0)
+    with pytest.raises(FileNotFoundError):
+        fsutil.read_text(tmp_path / "missing.json", delay=0)
+
+
+def test_the_ipod_list_is_never_saved_over_from_a_read_that_failed(monkeypatch, caplog):
+    """A list that can't be read now is left as it is: the iPod being opened isn't recorded this time, rather than
+    saved alone over every other iPod in it."""
+    registry.seen(A, "iPod A")
+    registry.seen(B, "iPod B")
+    f = config.DATA / "devices.json"
+    before = f.read_bytes()
+
+    def refused(path, *a, **k):
+        raise PermissionError(13, "Permission denied", str(path))
+
+    real = fsutil.read_text
+    monkeypatch.setattr(fsutil, "read_text", refused)
+    assert registry.all_devices() == {} and "can't be read" in caplog.text
+    with pytest.raises(OSError, match="left as it is"):
+        registry.seen(B, "iPod B renamed")
+    assert f.read_bytes() == before
+    monkeypatch.setattr(fsutil, "read_text", real)  # not undo(): that would also undo the test's own data folder
+    assert {A, B} <= set(registry.all_devices()) and registry.name_of(B) == "iPod B"
+
+
+def test_a_list_that_isnt_one_is_kept_aside_before_a_new_one_starts():
+    f = config.DATA / "devices.json"
+    f.write_text("{not json", encoding="utf-8")
+    assert registry.seen(A, "iPod A") is True
+    assert A in registry.all_devices()
+    kept = list(config.DATA.glob("devices.json.unreadable-*"))  # A only: the old list said nothing usable
+    assert len(kept) == 1 and kept[0].read_text(encoding="utf-8") == "{not json"
+
+
+def test_a_session_goes_on_when_the_ipod_list_cant_be_read(two, monkeypatch, caplog):
+    def refused(path, *a, **k):
+        raise PermissionError(13, "Permission denied", str(path))
+
+    monkeypatch.setattr(fsutil, "read_text", refused)
+    _read(jobs.Manager(), A)  # opened and read; only its record waits for the next time
+    assert "the iPod was not recorded" in caplog.text
 
 
 # ---- two iPods side by side ---------------------------------------------------------------------------------------
@@ -403,3 +466,62 @@ def test_the_window_has_the_switcher(api):
     # a dropdown opened from the device panel, not a list always on screen (30 Nov 2026)
     assert 'aria-haspopup", "listbox"' in js and "function pickOpen" in js and 'role="option"' in js
     assert '<script src="/static/devices.js"></script>' in req("/")[2]
+
+
+# ---- an iPod that hasn't trusted this PC (2 Dec 2026) ------------------------------------------------------------
+def test_an_ipod_that_hasnt_trusted_this_pc_says_so_and_is_read_once_it_has(two):
+    """Plugged in with its Trust prompt unanswered (or the trust gone): the iPod is listed but can't be opened.
+    Pomona never asks for the trust itself; it names what to do in the window and in the job, and looks again."""
+    a, _ = two
+    a.trusted = False
+    registry.seen(A, "iPod A")  # opened before: the trust was lost since
+    m = jobs.Manager()
+    m.RETRY_PAUSE, m.TRUST_EVERY = 0, 0
+    m.show(A)
+    m.poll_devices()
+    j = m.run_now(jobs.Job("refresh", "Read", {}, udid=A))
+    assert j.state == "failed" and "tap Trust" in j.error and "plug it back in" in j.error, j.error
+    assert A in m.untrusted and "iPod A hasn't trusted this computer yet" in m.poll_device()["trust"]
+    assert next(d for d in m.known_devices() if d["udid"] == A)["trusted"] is False
+    assert next(d for d in m.known_devices() if d["udid"] == B)["trusted"] is True
+
+    m.show(B)
+    assert m.poll_device()["trust"] is None  # B trusts this PC: nothing to say
+    m.show(A)
+    a.trusted = True  # Trust tapped
+    assert m.trusted_now(A) is True and A not in m.untrusted and m.poll_device()["trust"] is None
+    _read(m, A)
+
+
+def test_a_job_waits_for_the_trust_and_runs_once_it_is_given(two):
+    a, _ = two
+    a.trusted = False
+    m = jobs.Manager(wait_for_device=True)
+    m.RETRY_PAUSE, m.TRUST_EVERY = 0, 0
+    m.poll_devices()
+    j = m.submit(jobs.Job("refresh", "Read", {}, udid=A))
+    deadline = time.time() + 10
+    while time.time() < deadline and not (j.state == "waiting" and "tap Trust" in str(j.waiting_for)):
+        time.sleep(0.05)
+    assert j.state == "waiting" and "tap Trust" in str(j.waiting_for), (j.state, j.waiting_for, j.log)
+    a.trusted = True
+    while time.time() < deadline and j.state not in ("done", "failed"):
+        time.sleep(0.05)
+    assert j.state == "done" and j.verdict == "PASS", (j.error, j.log)
+
+
+def test_unplugging_an_ipod_that_hadnt_trusted_this_pc_forgets_it(two):
+    a, _ = two
+    a.trusted = False
+    m = jobs.Manager()
+    m.stamps[A] = "read before"
+    assert m.light_check(A) is False and A in m.untrusted  # the regular look notices it too
+    a.plugged = False
+    m.poll_devices()
+    assert A not in m.untrusted
+
+
+def test_the_window_names_the_trust_it_waits_for(api):
+    js = (Path(server.__file__).parent / "ui" / "app.js").read_text(encoding="utf-8")
+    assert "d.trust" in js
+    assert "waiting for Trust" in (Path(server.__file__).parent / "ui" / "devices.js").read_text(encoding="utf-8")

@@ -16,11 +16,12 @@ and for each iPod track whose number is not in the folder:
 
 import json
 import shutil
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import TypedDict, cast
 
 from .core import plan
+from .core.albumpolicy import name_key
 from .core.catalog import title_key
 from .core.models import AlbumPlan, FolderTrack, IpodRow, PlanAction, RenamedFrom, SendTrack
 from .core.tagclean import title_marker
@@ -35,11 +36,20 @@ META = (
 )
 
 
+def _ours(rows: Iterable[IpodRow]) -> list[IpodRow]:
+    """The songs a computer synced: one with sync id 0 (bought from a store and added by the iPod itself, or added
+    on it) can't be updated, replaced or removed by any computer, so a plan never pairs with it (3 Dec 2026: a store
+    album the owner also keeps as his own MP3s would otherwise have been planned as updates to songs no sync can
+    name)."""
+    return [r for r in rows if r["sync_id"]]
+
+
 def ipod_album(dbdir: Path, album: str, album_artist: str | None) -> list[IpodRow]:
-    """Tracks of the album on the iPod (exact name, then case-insensitive), with their audio format."""
-    rows = plan.find_items(dbdir, album=album, album_artist=album_artist)
+    """Tracks of the album on the iPod (exact name, then case-insensitive), with their audio format: the ones a
+    computer synced (_ours)."""
+    rows = _ours(plan.find_items(dbdir, album=album, album_artist=album_artist))
     if not rows:
-        rows = [t for t in plan.find_items(dbdir, album=None) if _album_key(t) == _key(album, album_artist)]
+        rows = [t for t in _ours(plan.find_items(dbdir, album=None)) if _album_key(t) == _key(album, album_artist)]
     return _with_format(dbdir, rows)
 
 
@@ -100,7 +110,7 @@ def renamed_album(
     if not cleaned:
         return None
     here = _key(cleaned[0]["album"], cleaned[0]["album_artist"])
-    everything = plan.find_items(dbdir, album=None)
+    everything = _ours(plan.find_items(dbdir, album=None))
     groups: dict[tuple[str, str], list[IpodRow]] = {}
     for t in everything:
         groups.setdefault(_album_key(t), []).append(t)
@@ -132,6 +142,44 @@ def renamed_album(
 # albums say more than a file size that does (silent test songs of one length differ only in their tags' sizes); a
 # file size then counts only under the same title.
 RENAMED_RULES = ("audio", "named_bytes", "slot")
+# Pairing an album found by one of its former names (former_album): its titles may have changed with its name, so the
+# audio counts without the title too ("sound"), before the slot.
+FORMER_RULES = ("audio", "named_bytes", "sound", "slot")
+
+
+def former_album(
+    dbdir: Path, cleaned: Sequence[SendTrack], sizes: Mapping[str, set[int]], former_names: Iterable[str]
+) -> tuple[list[IpodRow], RenamedFrom] | None:
+    """The album a folder is on the iPod as under one of its album policy's former names (albumpolicy.former_names),
+    for a folder whose name the iPod doesn't have: its tracks there and that name, or None. The policy's word that
+    the name is this album's stands in for the titles, which may have changed with it (renamed_album needs them):
+    the songs pair by their audio, then by track number (FORMER_RULES). Still, at least half of the folder's songs
+    must have their audio among that album's (bytes, or length and bit rate), so a name that is wrong can't take
+    another album's songs; of two albums under former names, the one more songs pair with, and neither on a tie."""
+    names = {name_key(n) for n in former_names}
+    if not cleaned or not names:
+        return None
+    names.discard(name_key(cleaned[0]["album"]))
+    here = _key(cleaned[0]["album"], cleaned[0]["album_artist"])
+    groups: dict[tuple[str, str], list[IpodRow]] = {}
+    for t in _ours(plan.find_items(dbdir, album=None)):
+        if name_key(t["album"]) in names and _album_key(t) != here:
+            groups.setdefault(_album_key(t), []).append(t)
+    if not groups:
+        return None
+    _with_format(dbdir, [x for rows in groups.values() for x in rows])  # the bit rates, in one read
+    best: list[tuple[int, tuple[str, str]]] = []
+    for k, rows in groups.items():
+        heard = len(_pairs(cleaned, sizes, rows, ("bytes", "sound")))
+        if heard and 2 * heard >= len(cleaned):
+            best.append((heard, k))
+    if not best:
+        return None
+    best.sort(reverse=True)
+    if len(best) > 1 and best[0][0] == best[1][0]:
+        return None
+    rows = groups[best[0][1]]
+    return rows, {"album": rows[0]["album"] or "", "album_artist": rows[0]["album_artist"], "former": True}
 
 
 def _close(t: SendTrack, x: IpodRow) -> bool:
@@ -183,12 +231,15 @@ def plan_album(
     ipod: Sequence[IpodRow],
     remove_missing: bool = False,
     renamed_from: RenamedFrom | None = None,
+    lost: Collection[int] = (),
 ) -> AlbumPlan:
     """cleaned: plan.read_album_folder() rows of the cleaned copies (+ "has_cover");
     sizes: cleaned path -> set of byte sizes that count as identical (cleaned copy, source file, and the source's
     sizes before earlier write-backs, from the tag backups: tagwriteback.sizes_before);
     ipod: ipod_album() rows, or renamed_album()'s with renamed_from, the album's old name there: every song paired
-    with a track of it is then an update (its album name), whatever else changed."""
+    with a track of it is then an update (its album name), whatever else changed;
+    lost: sync ids of those rows whose audio file the iPod no longer has (send.py looks): each paired with a track
+    is replaced, so the song gets its file back with its date added and plays (3 Dec 2026)."""
     if not ipod:
         return {
             "mode": "new",
@@ -201,8 +252,11 @@ def plan_album(
         }
     album_ids = {t["album_pid"] for t in ipod}
     # a renamed album pairs as renamed_album found it: the audio first
-    pairs = _pairs(cleaned, sizes, ipod, RENAMED_RULES if renamed_from else ("bytes", "audio", "slot"))
-    actions = [_track_action(t, pairs.get(t["path"]), sizes) for t in sorted(cleaned, key=_slot)]
+    rules: tuple[str, ...] = ("bytes", "audio", "slot")
+    if renamed_from:
+        rules = FORMER_RULES if renamed_from.get("former") else RENAMED_RULES
+    pairs = _pairs(cleaned, sizes, ipod, rules)
+    actions = [_track_action(t, pairs.get(t["path"]), sizes, lost) for t in sorted(cleaned, key=_slot)]
     if renamed_from:
         _renamed(actions, renamed_from, cleaned)
     actions += _leftover_actions(ipod, pairs, cleaned, remove_missing)
@@ -261,6 +315,8 @@ def _pairable(rule: str, t: SendTrack, x: IpodRow, sizes: Mapping[str, set[int]]
         return _pairable("bytes", t, x, sizes) and title_key(x["title"]) == title_key(t["title"])
     if rule == "audio":  # the same title and the same audio
         return title_key(x["title"]) == title_key(t["title"]) and _same_audio(t, x)
+    if rule == "sound":  # the same audio under any title (only for an album found by a former name)
+        return _same_audio(t, x)
     return x["track"] == t["track"]  # "slot": the same track number
 
 
@@ -287,7 +343,9 @@ def _pairs(
     return pairs
 
 
-def _track_action(t: SendTrack, old: IpodRow | None, sizes: Mapping[str, set[int]]) -> PlanAction:
+def _track_action(
+    t: SendTrack, old: IpodRow | None, sizes: Mapping[str, set[int]], lost: Collection[int] = ()
+) -> PlanAction:
     """What to do with one folder track, given the iPod track it is paired with (None: nothing on the iPod)."""
     if not old:
         return {
@@ -305,6 +363,8 @@ def _track_action(t: SendTrack, old: IpodRow | None, sizes: Mapping[str, set[int
         "ipod_title": old["title"],
         "plays": old["play_count_user"] or 0,
     }
+    if old["sync_id"] in lost:
+        return {**base, "action": "replace", "reasons": ["its file is missing on the iPod"]}
     identical = old["file_size"] in sizes.get(t["path"], set())
     # A clean edit has the same length and bit rate as its explicit original, and re-encoded at the same bit rate
     # its file can have the same size too, so neither length nor size can tell them apart: a switch between CLEAN

@@ -13,8 +13,10 @@ import re
 import shutil
 import threading
 from pathlib import Path
+from typing import Any
 
 from .core import afcread, plan
+from .core.ipodsession import TimedAfc
 from .core.models import LibrarySnapshot
 from .devices import main as main_device
 from .devices import store
@@ -46,7 +48,7 @@ def build_snapshot(
             select s.sync_id, i.item_pid, e.title, ia.item_artist, a.album, a.album_pid, aa.album_artist, g.genre,
                    e.year, i.track_number, e.total_time_ms, e.file_size, i.date_added, st.play_count_user, e.bpm,
                    e.content_rating, bt.available_artwork_token, b.path || '/' || e.location, i.media_type,
-                   st.date_played, i.disc_number
+                   st.date_played, i.disc_number, s.store_item_id
             from item i join item_extra e using(item_pid) join item_store s using(item_pid)
             left join album a on a.album_pid=i.album_pid
             left join album_artist aa on aa.album_artist_pid=a.album_artist_pid
@@ -70,8 +72,10 @@ def build_snapshot(
     for r in rows:
         tok = str(r[16]) if r[16] is not None else None
         s = {
-            "id": str(r[0]),
+            # the sync id names a song to the sync; one no computer synced has none (0), so its own id is the iPod's
+            "id": str(r[0]) if r[0] else f"p{r[1]}",
             "pid": str(r[1]),
+            "synced": bool(r[0]),
             "title": r[2] or "",
             "artist": r[3] or "",
             "album": r[4] or "",
@@ -91,6 +95,7 @@ def build_snapshot(
             "kind": "music" if r[18] == 8 else str(r[18]),
             "played": _iso(r[19]),
             "disc": r[20] or 0,
+            "store": bool(r[21]),  # bought from a store: with no file, a purchase never downloaded (devices/health)
         }
         want = plan.content_rating(s["title"])  # what the title says (EXPLICIT / CLEAN)
         s["explicit"] = s["cr"] == 1 or want == 1
@@ -191,7 +196,7 @@ class ArtFetcher:
     def __init__(self) -> None:
         self.loop = asyncio.new_event_loop()
         threading.Thread(target=self.loop.run_forever, daemon=True, name="art").start()
-        self.afc = None
+        self.afc: Any = None  # the cover reader's file service (TimedAfc), opened on first use
         self.udid = ""  # the iPod the connection is to
         self.base = None
         self.missing: set[tuple[str, str]] = set()  # (udid, token): covers the iPod has no file for
@@ -224,7 +229,7 @@ class ArtFetcher:
         ld = await create_using_usbmux(serial=udid, autopair=False, connection_type=str(dev.connection_type))
         afc = AfcService(ld)
         await afc.__aenter__()
-        self.afc, self.udid, self.base = afc, udid, None
+        self.afc, self.udid, self.base = TimedAfc(afc, 30.0), udid, None  # a cover read never holds the lock for good
 
     async def _fetch(self, token, rel, udid):
         async with self.lock:

@@ -6,7 +6,8 @@ volume. A crash, a pulled plug or a file locked by another program leaves either
 never half of each.
 
 On Windows a file another program has open (an antivirus scan, Explorer's preview) refuses the swap for a
-moment with PermissionError; the swap is retried a few times before giving up.
+moment with PermissionError; the swap is retried a few times before giving up. Reading such a file can be refused
+the same way, so read_bytes and read_text retry too.
 """
 
 import json
@@ -46,6 +47,23 @@ def replace(src: StrPath, dst: StrPath, retries: int = RETRIES, delay: float = R
             if i == retries - 1:
                 raise
             time.sleep(delay)
+
+
+def read_bytes(path: StrPath, retries: int = RETRIES, delay: float = RETRY_DELAY) -> bytes:
+    """path's bytes, retried on PermissionError: on Windows a file can't be opened for a moment while another
+    program has it open without sharing (an antivirus scan) or while it is being swapped in by replace(). Seen on
+    devices.json, read by the window while a job saved it, about twenty times in an evening (2 Dec 2026).
+    FileNotFoundError is never retried."""
+    for _ in range(retries - 1):
+        try:
+            return Path(path).read_bytes()
+        except PermissionError:
+            time.sleep(delay)
+    return Path(path).read_bytes()  # the last try: its PermissionError is the caller's
+
+
+def read_text(path: StrPath, encoding: str = "utf-8", retries: int = RETRIES, delay: float = RETRY_DELAY) -> str:
+    return read_bytes(path, retries, delay).decode(encoding)
 
 
 def atomic_write_bytes(path: StrPath, data: bytes) -> None:

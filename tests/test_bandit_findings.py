@@ -130,7 +130,10 @@ def test_ipod_album_reads_each_tracks_format_and_extras_from_the_database(monkey
     )
     db.commit()
     db.close()
-    rows = [{"item_pid": p, "album": "Album One", "album_artist": "Example Artist"} for p in (big, neg, plain)]
+    rows = [
+        {"item_pid": p, "sync_id": n, "album": "Album One", "album_artist": "Example Artist"}
+        for n, p in enumerate((big, neg, plain), 1)
+    ]
     monkeypatch.setattr(plan, "find_items", lambda dbdir, album=None, album_artist=None: [dict(r) for r in rows])
 
     got = {r["item_pid"]: r for r in syncplan.ipod_album(tmp_path, "Album One", "Example Artist")}

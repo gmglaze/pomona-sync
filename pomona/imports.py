@@ -204,8 +204,33 @@ def _mark(entries: list[Entry]) -> list[Entry]:
 
 
 def entries(manager: jobs.Manager, limit: int = LIMIT) -> list[Entry]:
-    """The history, newest first: at most limit imports."""
-    return _mark(_all(manager))[:limit]
+    """The history, newest first: every import that needs the owner, however old, and at most limit others. (3 Dec
+    2026: an import from 30 Nov that needed the owner was left out once a night's renames made over 150 newer.)"""
+    out: list[Entry] = []
+    others = 0
+    for e in _mark(_all(manager)):
+        if e["attention"] or others < limit:
+            out.append(e)
+            others += not e["attention"]
+    return out
+
+
+def folders(manager: jobs.Manager) -> dict[str, str]:
+    """The folder each album was last sent from whole and still is in (devices/health.album_key -> folder): where a
+    song that lost its file on the iPod can be sent again from. A folder filed since (filing moved it) is followed."""
+    from .devices import health
+
+    out: dict[str, str] = {}
+    for e in _all(manager):  # newest first: the latest send of an album wins
+        if e["files"] or not e["album"] or e["state"] != "done" or e["outcome"] in NEEDS_OWNER:
+            continue
+        key = health.album_key(e["album"], e["album_artist"])
+        if key in out:
+            continue
+        where = (e["filed"] or {}).get("moved_to") or e["folder"]
+        if where and Path(str(where)).is_dir():
+            out[key] = str(where)
+    return out
 
 
 def attention(manager: jobs.Manager) -> int:

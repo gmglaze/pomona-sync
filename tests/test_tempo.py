@@ -341,3 +341,28 @@ def test_ffmpeg_path_follows_the_setup_rules(monkeypatch, tmp_path):
     assert album.ffmpeg_path() == str(folder / "ffmpeg")
     monkeypatch.setattr(config, "settings", lambda: {**stored, "explicit_ffmpeg": str(tmp_path / "none")})
     assert album.ffmpeg_path() is None
+
+
+# ---- the octave, with and without a hint (3 Dec 2026) -------------------------------------------------------------
+def test_with_a_hint_a_half_or_double_that_fits_nearly_as_well_is_chosen_by_the_hint():
+    """A gym release's third track read at 65.9: its double, 131.9, scored 0.9 of it (just short of NEAR), and the
+    track's hint is 125.5. With the hint, the double is close enough for the hint to choose it."""
+    rivals = [(131.9, 0.895)]
+    assert tempo._octave(65.9, 1.0, rivals, 125.5) == (131.9, True)
+    assert tempo._octave(65.9, 1.0, rivals, None) == (65.9, False)  # no hint: only NEAR counts, as before
+    assert tempo._octave(65.9, 1.0, [(131.9, 0.6)], 125.5) == (65.9, False)  # a double that doesn't fit stays out
+
+
+def test_a_hint_between_two_usual_tempos_leaves_a_half_time_track_alone():
+    """A gym program's slow strength track is often half-time (the owner tags some at 72 or 80): its hint, 117.5, is
+    the median of two usual tempos, so a double that lands well away from it (145.1, 160.6) isn't taken on the hint's
+    word."""
+    assert tempo._octave(72.5, 1.0, [(145.1, 0.881)], 117.5)[0] == 72.5
+    assert tempo._octave(80.3, 1.0, [(160.6, 0.805)], 117.5)[0] == 80.3
+    assert tempo._octave(63.9, 1.0, [(127.7, 0.888)], 117.5)[0] == 127.7  # a double near the hint still wins
+
+
+def test_a_hint_never_moves_a_tempo_that_is_already_nearest_it():
+    assert tempo._octave(93.0, 1.0, [(185.9, 0.85)], 99.0)[0] == 93.0  # a cool-down stays slow
+    assert tempo._octave(82.0, 1.0, [(163.9, 0.97)], 99.0)[0] == 82.0
+    assert tempo._octave(144.0, 1.0, [(72.0, 0.98)], 136.0)[0] == 144.0

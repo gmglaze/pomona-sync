@@ -15,7 +15,7 @@ from typing import Any
 
 from .. import config, jobs, library
 from ..core import fsutil
-from ..core.atcsync import DeviceGone, SyncError
+from ..core.atcsync import TRUST_HINT, DeviceGone, NotTrusted, SyncError
 from ..core.models import LibrarySnapshot
 from ..devices import main as main_device
 from ..devices import registry, store
@@ -63,8 +63,18 @@ class Manager:
         # to one that is connected (watch_step)
         self._hold_until = time.time() + self.STARTUP_WAIT if last else 0.0
         self.libraries, self.devices, self.stamps = {}, {}, {}
+        # iPods on the cable that haven't trusted this PC (NotTrusted), and when each was last looked at again
+        self.untrusted: dict[str, float] = {}
         self._found: list[Any] = []  # the reachable entries at the last poll (main.default_target)
-        self.device = {"connected": False, "name": None, "via": None, "checked": None, "error": None, "count": 0}
+        self.device = {
+            "connected": False,
+            "name": None,
+            "via": None,
+            "checked": None,
+            "error": None,
+            "trust": None,
+            "count": 0,
+        }
         self.busy = threading.Lock()
         threading.Thread(target=self._worker, daemon=True, name="jobs").start()
         if keep_queue:
@@ -208,6 +218,8 @@ class Manager:
                 return False, why
             job.udid = udid
         if job.udid in self.devices:
+            if job.udid in self.untrusted and not self.trusted_now(job.udid):
+                return False, f"{main_device.label(job.udid)} {TRUST_HINT}"
             return True, None
         return False, f"{main_device.label(job.udid)} isn't connected"
 
@@ -375,6 +387,9 @@ class Manager:
         try:
             return asyncio.run(fn())
         except DeviceGone as e:
+            if isinstance(e, NotTrusted) and job.udid:
+                self.untrusted[job.udid] = time.time()
+                self._shown_view()
             job.say(f"the iPod could not be reached as the job started ({e}); trying once more when it is back")
             time.sleep(self.RETRY_PAUSE)
             if not self._await_device(job):
@@ -437,11 +452,17 @@ class Manager:
             if dev is None:
                 return None
             ld = await create_using_usbmux(serial=udid, autopair=False, connection_type=str(dev.connection_type))
+            if getattr(ld, "paired", True) is False:
+                raise NotTrusted(TRUST_HINT)
             async with AfcService(ld) as afc:
                 return await pipeline.db_stamp(afc)
 
         try:
-            now = asyncio.run(probe())
+            now = asyncio.run(asyncio.wait_for(probe(), 60))  # an iPod asleep mid-look: given up, not waited on
+        except NotTrusted:
+            self.untrusted[udid] = time.time()
+            self._shown_view()
+            return False
         except Exception as e:  # noqa: BLE001 - the device service fails in many ways (unplugged, locked, busy); this check is skipped
             log.debug("light check skipped: %s: %s", type(e).__name__, e)
             return False
@@ -450,6 +471,44 @@ class Manager:
             self.submit(jobs.Job("refresh", title, {"auto": True}, udid=udid))
             return True
         return False
+
+    TRUST_EVERY = 2.0  # seconds between looks at an iPod that hasn't trusted this PC
+
+    def trusted_now(self, udid: str) -> bool:
+        """An iPod that hadn't trusted this PC, looked at again (at most every TRUST_EVERY s): whether it has now.
+        Opening its lockdown only checks the trust Apple's service holds; it never asks the iPod for one."""
+        if udid not in self.untrusted:
+            return True
+        if time.time() - self.untrusted[udid] < self.TRUST_EVERY:
+            return False
+
+        async def probe() -> bool:
+            from pymobiledevice3 import usbmux
+            from pymobiledevice3.lockdown import create_using_usbmux
+
+            dev = main_device.pick(main_device.reachable(await usbmux.list_devices()), udid)
+            if dev is None:
+                return False
+            ld = await create_using_usbmux(serial=udid, autopair=False, connection_type=str(dev.connection_type))
+            try:
+                return getattr(ld, "paired", True) is not False
+            finally:
+                close = getattr(ld, "close", None)
+                if close is not None:
+                    await close()
+
+        try:
+            ok = asyncio.run(asyncio.wait_for(probe(), 30))
+        except Exception as e:  # noqa: BLE001 - the device service fails in many ways; looked at again next time
+            log.debug("trust check: %s: %s", type(e).__name__, e)
+            ok = False
+        if ok:
+            del self.untrusted[udid]
+            log.info("%s now trusts this computer", main_device.label(udid))
+        else:
+            self.untrusted[udid] = time.time()
+        self._shown_view()
+        return ok
 
     # ---- device presence ------------------------------------------------------------------------------------
     def poll_devices(self) -> dict[str, dict[str, object]]:
@@ -481,6 +540,8 @@ class Manager:
                 }
                 for d in found
             }
+            for gone in set(self.untrusted) - set(self.devices):  # unplugged: looked at afresh when it comes back
+                del self.untrusted[gone]
             self.device["error"] = None
         except Exception as e:  # noqa: BLE001 - the device service fails in many ways; the window shows it as not reachable
             self.devices, self._found = {}, []
@@ -504,8 +565,15 @@ class Manager:
             name = str(lib.get("device", {}).get("DeviceName") or name)
         if d is not None and d.get("name") != "New iPod":
             name = str(d.get("name"))
+        who = name if name and name not in ("iPod", "New iPod") else "This iPod"  # one never opened has no name yet
+        trust = f"{who} {TRUST_HINT}" if d is not None and self.shown in self.untrusted else None
         self.device.update(
-            connected=d is not None, name=name, via=(d or {}).get("via"), checked=time.time(), count=len(self.devices)
+            connected=d is not None,
+            name=name,
+            via=(d or {}).get("via"),
+            checked=time.time(),
+            count=len(self.devices),
+            trust=trust,
         )
 
     def known_devices(self) -> list[dict[str, object]]:
@@ -529,7 +597,13 @@ class Manager:
         for udid, d in out.items():
             on = self.devices.get(udid)
             is_main = udid == main_udid or (self.fake and udid == store.FAKE)
-            d.update(connected=on is not None, via=(on or {}).get("via"), main=is_main, shown=udid == self.shown)
+            d.update(
+                connected=on is not None,
+                via=(on or {}).get("via"),
+                main=is_main,
+                shown=udid == self.shown,
+                trusted=udid not in self.untrusted,
+            )
         return sorted(out.values(), key=lambda d: (not d["main"], str(d["name"]).lower()))
 
     def watch(self, every: float = 3.0, auto_refresh: bool = True) -> None:
@@ -571,6 +645,8 @@ class Manager:
         first, usb = "usb" not in state, {u for u, d in self.devices.items() if d.get("via") == "USB"}
         plugged = [] if first else [u for u in self.devices if u in usb and u not in state["usb"]]
         came = [u for u in self.devices if u not in state["was"]]
+        # an iPod that has just trusted this PC is read as if it had just come
+        came += [u for u in sorted(set(self.untrusted) & now_on) if u not in came and self.trusted_now(u)]
         for udid in came:
             if not auto_refresh or not self._idle(udid):
                 continue

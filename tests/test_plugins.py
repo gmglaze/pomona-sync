@@ -15,10 +15,11 @@ from pomona import config, jobs, server
 from pomona.core.albumpolicy import GENERAL, AlbumPolicy
 from pomona.devices import store
 from pomona.plugins import REGISTRY, JobKind, Plugin, Proposal, Registry, Setting, Status, Step, registry
-from pomona.plugins.base import DropItem, check_folder
+from pomona.plugins.base import MAX_ART, DropItem, check_folder
 from pomona.plugins.example import Example
 from pomona.plugins.runtime import FolderWatch, Runtime
 from sim import album_folder
+from sim.media import jpeg
 
 # The plugin framework's own tests: Pomona's own Explicit content plugin is registered but stays off
 pytestmark = pytest.mark.explicit_off
@@ -263,6 +264,50 @@ def test_go_files_the_release_and_sends_it_to_the_ipod_the_drop_was_for(example,
         app.plugins.go("example", plan["id"])
 
 
+def test_the_status_poll_settles_a_plan_whose_jobs_have_all_ended(example, places):
+    # 3 Dec 2026: the sidebar's spinner kept spinning after a hands-off release was done, until the plugin's page was
+    # opened: only the page (view, then refresh) moved a plan from approved to done; the status poll counted it busy
+    _, downloads = places
+    z = _zip(downloads / "EXAMPLE Release 1.zip")
+    app = _app()
+    plan = app.plugins.claim([DropItem(str(z), "zip")], store.FAKE)[0][0]["proposal"]
+    prop = app.plugins.go("example", plan["id"])
+    job = wait(app.jobs.get_job(prop.jobs[0]["id"]))
+    wait(app.jobs.get_job(job.result["send"]))
+    assert app.plugins.status() == [{"id": "example", "name": "Example", "waiting": 0, "busy": 0, "problem": False}]
+    assert app.plugins.store("example").get(plan["id"]).state == "done"  # settled, and saved, by the poll alone
+
+
+def test_a_status_poll_during_go_never_finds_the_plans_job_gone(example, places, monkeypatch):
+    # Go lists the job on the plan, then queues it; a poll from another thread in between would have found it on
+    # neither the queue nor in a report, and stopped the plan ("Pomona closed before it finished")
+    import threading
+
+    _, downloads = places
+    z = _zip(downloads / "EXAMPLE Release 1.zip")
+    app = _app()
+    plan = app.plugins.claim([DropItem(str(z), "zip")], store.FAKE)[0][0]["proposal"]
+    real, seen = app.jobs.submit, []
+
+    def submit(job):
+        t = threading.Thread(target=lambda: seen.append(app.plugins.status()))
+        t.start()
+        t.join(0.3)  # the poll waits for Go to finish queuing
+        assert t.is_alive() and not seen
+        out = real(job)
+        poller.append(t)
+        return out
+
+    poller: list[threading.Thread] = []
+    monkeypatch.setattr(app.jobs, "submit", submit)
+    prop = app.plugins.go("example", plan["id"])
+    monkeypatch.setattr(app.jobs, "submit", real)
+    poller[0].join(5)
+    assert seen and app.plugins.store("example").get(plan["id"]).state in ("approved", "done")
+    job = wait(app.jobs.get_job(prop.jobs[0]["id"]))
+    assert job.state == "done", job.log
+
+
 def test_its_drop_setting_lets_a_drop_go_straight_through(example, places):
     _, downloads = places
     config.save_settings({"plugins": {"example": {"drop_go": True}}})
@@ -424,6 +469,33 @@ def test_hands_off_lets_what_it_finds_go_straight_through_to_the_main_ipod(examp
     send = app.jobs.get_job(job.result["send"])
     assert send.udid == store.FAKE  # found on its own: the main iPod only (the simulated one in test mode)
     wait(send)
+
+
+def test_switching_hands_off_on_starts_the_plans_it_found_before_but_not_owner_only_ones(example, places, caplog):
+    """2 Dec 2026: the owner switched hands-off on expecting it to pick up the releases already waiting; it only acted
+    on new finds. Now each look starts the found plans still waiting (once each), never an owner_only one or a drop."""
+    _, downloads = places
+    app = _app()
+    _zip(downloads / "EXAMPLE Release 1.zip")
+    app.plugins.look("example")
+    w = next(iter(app.plugins._watches.values()))[1]
+    w.settle = 0
+    assert app.plugins.look("example") == 1
+    (prop,) = app.plugins.store("example").all()
+    assert prop.state == "waiting"  # hands-off off: it waits for Go
+    kind = prop.kind
+    owner = Proposal("own", "Owner's own", "waits for the owner", [Step("copy", "x")], kind, owner_only=True)
+    dropped = Proposal("dropped", "Dropped", "a drop waiting for Go", [Step("copy", "y")], kind, origin="drop")
+    made_owner, _ = app.plugins.propose(example, owner)
+    made_drop, _ = app.plugins.propose(example, dropped, again=True)
+    app.plugins.tick(now=2000.0)
+    assert prop.state == "waiting"  # still off: nothing starts
+    config.save_settings({"plugins": {"example": {"hands_off": True}}})
+    app.plugins.tick(now=4000.0)
+    assert prop.state == "approved" and prop.by == "hands-off"
+    assert made_owner.state == "waiting" and made_drop.state == "waiting"
+    wait(app.jobs.get_job(prop.jobs[0]["id"]))
+    assert app.plugins._start_waiting(example) == 0  # tried once: not again
 
 
 def test_the_manager_tells_its_watchers_and_a_failing_one_doesnt_stop_it(caplog):
@@ -621,6 +693,39 @@ def test_send_needs_an_ipod_and_a_found_plan_goes_only_to_the_main_one(example, 
     assert sent["ipod"] == "00008030-MAINIPOD" and sent["title"] == "Example: send new"
 
 
+def test_an_update_only_send_neither_adds_nor_removes(example, places, monkeypatch):
+    from pomona.plugins.runtime import JobContext
+
+    app = _app()
+    app.jobs.fake = False
+    monkeypatch.setattr("pomona.devices.main.main", lambda: ("00008030-MAINIPOD", "Main"))
+    got = []
+    monkeypatch.setattr(app.jobs, "submit", lambda j: got.append(j) or j)
+    job = jobs.Job("example.file", "x", {}, device=False)
+    sent = JobContext(app.plugins, example, job).send(places[0] / "new", update_only=True)
+    assert got[0].params["update_only"] is True and got[0].params["remove_missing"] is False
+    assert sent["ipod"] == "00008030-MAINIPOD"
+    JobContext(app.plugins, example, job).send(places[0] / "new")
+    assert "update_only" not in got[1].params and got[1].params["remove_missing"] is True
+    assert any("queued an update of new to" in line for line in job.log)
+
+
+def test_a_plugin_reads_the_albums_an_ipod_has_from_its_last_read_library(example, places, monkeypatch):
+    from pomona import library
+    from pomona.devices import store as dstore
+
+    app = _app()
+    host = app.plugins.host(example)
+    udid = "00008030-MAINIPOD"
+    monkeypatch.setattr("pomona.devices.main.main", lambda: (udid, "Main"))
+    app.jobs.fake = False
+    assert host.ipod_albums() == [] and not (dstore.root() / udid).exists()  # never read: nothing, nothing made
+    snap = {"albums": [{"album": "Album One", "album_artist": "Example Artist", "tracks": 3, "plays": 9}]}
+    library.save_snapshot(snap, dstore.dirs(udid))
+    assert host.ipod_albums() == [{"album": "Album One", "album_artist": "Example Artist", "tracks": 3}]
+    assert host.ipod_albums("not an id/..") == [] and host.ipod_albums(udid) == host.ipod_albums()
+
+
 # ---- (f) the window ---------------------------------------------------------------------------------------------
 def test_the_view_has_every_plugin_and_for_one_that_is_on_its_status_and_plans(example, places):
     _, downloads = places
@@ -677,6 +782,47 @@ def test_the_api_lists_the_plugins_and_takes_go_skip_and_look(example, places, a
     assert code == 400 and "which plan" in out["error"]
     settings = json.loads(req("/api/settings", headers={"X-Token": app.token})[2])
     assert {p["id"]: p["enabled"] for p in settings["plugins"]} == {"explicit": False, "example": True}
+
+
+def test_a_plans_picture_comes_from_the_plugins_own_folder_and_nowhere_else(example, places, api, monkeypatch):
+    import urllib.request
+
+    app, port, req = api
+    _, downloads = places
+    app.allow([str(_zip(downloads / "EXAMPLE Release 1.zip"))])
+    _, out = _post(req, app, "/api/drop", {"paths": [str(downloads / "EXAMPLE Release 1.zip")]})
+    pid = out["claimed"][0]["proposal"]["id"]
+    url = f"/api/plugin_art?plugin=example&id={pid}"
+    got = json.loads(req("/api/plugins", headers={"X-Token": app.token})[2])
+    [ex] = [p for p in got["plugins"] if p["id"] == "example"]  # Pomona's own plugins are listed too
+    assert ex["proposals"][0]["art"] is False  # the Example plugin gives no pictures
+    assert req(url, headers={"X-Token": app.token})[0] == 404
+    host = app.plugins.host(example)
+    jpg = host.state_dir / "covers" / "one.jpg"
+    jpg.parent.mkdir(parents=True)
+    jpg.write_bytes(jpeg((40, 40)))
+    answer = {"f": jpg}
+    monkeypatch.setattr(type(example), "art", lambda self, host, prop: answer["f"])
+    got = json.loads(req("/api/plugins", headers={"X-Token": app.token})[2])
+    assert next(p for p in got["plugins"] if p["id"] == "example")["proposals"][0]["art"] is True
+    with urllib.request.urlopen(f"http://127.0.0.1:{port}{url}&t={app.token}", timeout=10) as r:  # as an <img> asks
+        assert r.status == 200 and r.headers["Content-Type"] == "image/jpeg" and r.read() == jpg.read_bytes()
+    assert req(url)[0] == 403  # still not without the token
+    outside = places[1] / "outside.jpg"
+    outside.write_bytes(jpeg((40, 40)))
+    not_a_jpeg = host.state_dir / "covers" / "fake.jpg"
+    not_a_jpeg.write_bytes(b"GIF89a not a jpeg")
+    big = host.state_dir / "covers" / "big.png"
+    big.write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(MAX_ART))
+    gif = host.state_dir / "covers" / "a.gif"
+    gif.write_bytes(b"GIF89a")
+    for f in (outside, not_a_jpeg, big, gif, host.state_dir / "covers" / ".." / ".." / ".." / "app.port", "nope.png"):
+        answer["f"] = f
+        assert req(url, headers={"X-Token": app.token})[0] == 404, f
+    monkeypatch.setattr(type(example), "art", lambda self, host, prop: 1 / 0)
+    assert req(url, headers={"X-Token": app.token})[0] == 404  # a failing hook costs only its picture
+    assert req("/api/plugin_art?plugin=example&id=../x", headers={"X-Token": app.token})[0] == 404
+    assert req("/api/plugin_art?plugin=nope&id=" + pid, headers={"X-Token": app.token})[0] == 404
 
 
 def test_the_example_plugin_is_registered_only_when_asked(monkeypatch):

@@ -34,9 +34,31 @@ const ICONS = {
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
 };
 function icons(root = document) { $$("i[data-i]", root).forEach(i => { if (!i.innerHTML) i.innerHTML = ICONS[i.dataset.i] || ""; }); }
-/* A cover marked data-optional that can't load is removed, so the placeholder under it shows. (An error event
-   doesn't bubble, but the capture phase sees it.) */
-document.addEventListener("error", e => { const t = e.target; if (t instanceof HTMLImageElement && "optional" in t.dataset) t.remove(); }, true);
+/* A cover marked data-optional that can't load is hidden, so the placeholder under it shows. (An error event
+   doesn't bubble, but the capture phase sees it.) The iPod's cover reader waits while a job uses the iPod, and a new
+   library is shown while its refresh is still finishing, so a cover asked for then is asked for again once the iPod is
+   free (retryArt, from poll), up to ART_TRIES times, before it is given up (3 Dec 2026: albums just sent showed no
+   cover until the view was drawn again). */
+const ART_TRIES = 3, artRetry = new Set();
+document.addEventListener("error", e => {
+  const t = e.target; if (!(t instanceof HTMLImageElement) || !("optional" in t.dataset)) return;
+  const n = +(t.dataset.tries || 0);
+  if (n >= ART_TRIES) { t.remove(); return; }
+  t.dataset.tries = n + 1; t.classList.add("art-wait"); artRetry.add(t);
+}, true);
+function retryArt() {
+  for (const t of artRetry) {
+    artRetry.delete(t); if (!t.isConnected) continue;
+    const u = new URL(t.src, location.href); u.searchParams.set("r", t.dataset.tries);
+    t.loading = "eager"; t.onload = () => t.classList.remove("art-wait"); t.src = u.toString();
+  }
+}
+/* Ask again for the covers that failed: as soon as no job is running (the iPod just came free), else every 20 s */
+function artPoll(st) {
+  const busy = (st.active || []).some(j => j.state === "running");
+  if (!busy && artRetry.size && (S.artBusy || Date.now() - (S.artAt || 0) > 20000)) { S.artAt = Date.now(); retryArt(); }
+  S.artBusy = busy;
+}
 
 async function api(path, body) {
   const r = await fetch("/api/" + path, body === undefined ? {headers: {"X-Token": T}} :
@@ -111,6 +133,7 @@ function pluginFiles(list) {
 async function poll() {
   try {
     const st = await api("status"); S.status = st; renderDevice(); renderActBadge(st.active || []); renderUpdate(st.update);
+    artPoll(st);
     if (typeof renderDevices === "function") renderDevices();
     if (typeof renderPluginNav === "function") renderPluginNav(st.plugins);   // plugins.js
     pluginFiles(st.plugins);
@@ -144,8 +167,10 @@ function renderDevice() {
   const name = (d.connected && d.name) || dev.DeviceName || d.name || "iPod";
   let warn = "";
   if (st.itunes_running) warn = `<div class="warnline"><i data-i="alert"></i>iTunes is open: quit it before sending.</div>`;
+  else if (d.trust) warn = `<div class="warnline"><i data-i="alert"></i>${esc(d.trust)}</div>`;   // plugged in, Trust not answered yet
   else if (d.error) warn = `<div class="warnline"><i data-i="alert"></i>${esc(d.error)}</div>`;
   if (st.rules_problem) warn += `<div class="warnline"><i data-i="alert"></i>Your tag rules aren't being used: ${esc(st.rules_problem)}. Fix the file, or delete it to go back to the defaults.</div>`;
+  warn += healthLine(st.health);
   const used = sp.total ? Math.round(100 * (sp.total - sp.free) / sp.total) : null;
   $("#device").innerHTML = `
     <div class="row"><span class="dot ${d.connected ? (st.itunes_running ? "warn" : "on") : ""}"></span><b>${esc(name)}</b></div>
@@ -153,7 +178,15 @@ function renderDevice() {
     ${used !== null ? `<div class="bar"><span style="width:${used}%"></span></div><div class="meta">${gb(sp.free)} free of ${gb(sp.total)}</div>` : ""}
     ${warn}${unplugLine(st, d)}`;
   icons($("#device"));
+  const hl = $("#health-line"); if (hl) hl.onclick = openHealth;
   $("#snapinfo").textContent = snap.taken ? `Library read ${new Date(snap.taken).toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"})}` : "Library not read yet";
+}
+/* ---------- the iPod's health (pomona/devices/health.py): songs that can't play, found on every library read. The
+   line on the iPod card opens Cleanup's Can't play tab (health.js) ---------- */
+function healthLine(h) {
+  if (!h || !(h.lost || h.cloud)) return "";
+  const what = h.lost ? `${plural(h.lost, "song")} can't play: no audio file on the iPod` : `${plural(h.cloud, "store purchase")} never downloaded to the iPod`;
+  return `<a class="warnline click" id="health-line"><i data-i="alert"></i>${what}${h.lost && h.cloud ? ` (and ${h.cloud} not downloaded)` : ""}. Look</a>`;
 }
 function unplugLine(st, d) {     // the shown iPod: is a job working on it, and is it safe to unplug
   const local = k => ["preview", "audit", "keep", "unzip"].includes(k) || String(k).includes(".");   // jobs that never touch the iPod (a plugin's are "<id>.<name>")
@@ -523,7 +556,7 @@ function confirmReplace(id, file) {
    for a look, failed, or didn't verify asks for attention; the History view (view id "imports") lists every send
    with what it changed. */
 ICONS.inbox = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 13h4l1.5 3h5L16 13h4"/><path d="M5 5h14l1 8v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-5l1-8z"/><path d="M12 6v6m-2.5-2.5L12 12l2.5-2.5"/></svg>';
-const IMP = {list: [], open: new Set(), detail: new Map(), fetched: 0, attention: null, busy: false};
+const IMP = {list: [], open: new Set(), detail: new Map(), fetched: 0, attention: null, busy: false, doneOpen: null};
 const IMP_LABEL = {waiting: "Waiting for the iPod", running: "Importing", added: "Added", updated: "Updated", renamed: "Renamed", same: "No changes",
                    review: "Needs you", failed: "Failed", check: "Check", cancelled: "Cancelled"};
 const IMP_CHIP = {added: "green", updated: "teal", renamed: "teal", running: "teal", waiting: "amber", review: "amber", check: "amber", failed: "red"};
@@ -644,6 +677,26 @@ function impToggle(uid) {
   if (IMP.open.has(uid)) IMP.open.delete(uid); else { IMP.open.add(uid); impFetch(uid); }
   renderImports($("#view"));
 }
+/* History in three parts (3 Dec 2026): what needs you on top, then what is still going, then the finished ones, folded
+   away by day while anything above them waits (open otherwise, or as the owner last left them) */
+const IMP_GOING = ["running", "waiting"];
+function impDay(t) {
+  if (!t) return "Earlier";
+  const d = new Date(t * 1000), day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const ago = Math.round((day(new Date()) - day(d)) / 86400000);
+  return ago === 0 ? "Today" : ago === 1 ? "Yesterday" : d.toLocaleDateString(undefined, {weekday: "long", month: "short", day: "numeric"});
+}
+function impSections() {
+  const need = IMP.list.filter(e => e.attention), going = IMP.list.filter(e => !e.attention && IMP_GOING.includes(e.outcome));
+  const done = IMP.list.filter(e => !e.attention && !IMP_GOING.includes(e.outcome));
+  const days = [];
+  for (const e of done) { const d = impDay(e.created); if (!days.length || days.at(-1)[0] !== d) days.push([d, []]); days.at(-1)[1].push(e); }
+  const open = IMP.doneOpen ?? !(need.length || going.length);
+  return (need.length ? `<section class="imp-sec need"><h3><i data-i="alert"></i>Needs you<span class="chip amber">${need.length}</span></h3><div class="imps">${need.map(impRow).join("")}</div></section>` : "")
+    + (going.length ? `<section class="imp-sec"><h3>In progress</h3><div class="imps">${going.map(impRow).join("")}</div></section>` : "")
+    + (done.length ? `<details class="imp-sec done"${open ? " open" : ""}><summary><b>Finished</b><span class="dim">${plural(done.length, "import")}${need.length ? "" : ", nothing needs you"}</span></summary>
+        ${days.map(([d, es]) => `<div class="imp-day">${esc(d)}</div><div class="imps">${es.map(impRow).join("")}</div>`).join("")}</details>` : "");
+}
 function renderImports(el) {
   if (S.view !== "imports") return;
   $("#title").textContent = "History";
@@ -654,8 +707,10 @@ function renderImports(el) {
       IMP.detail.delete(e.uid); if (IMP.open.has(e.uid)) impFetch(e.uid);
     }
   }
-  el.innerHTML = IMP.list.length ? `<div class="imps">${IMP.list.map(impRow).join("")}</div>`
+  el.innerHTML = IMP.list.length ? impSections()
     : `<div class="empty"><i data-i="inbox" style="width:44px;height:44px"></i><b>No imports yet</b><span>Drag album folders or songs onto the window, or use Import. Each one shows here with what it changed.</span></div>`;
+  const fin = $("details.imp-sec.done", el);
+  if (fin) $("summary", fin).onclick = () => { IMP.doneOpen = !fin.open; };  // the owner's choice holds across refreshes
   icons(el);
   mountReviewBlocks(el);
   $$(".imp-row", el).forEach(row => {
@@ -672,7 +727,7 @@ function renderUpdate(u) {
   const b = $("#btn-update"); if (!b) return;
   const show = u && ["ready", "downloading", "available"].includes(u.state) && u.latest;
   b.classList.toggle("hidden", !show); if (!show) return;
-  b.classList.toggle("busy", u.state !== "ready" || u.after_sync);
+  b.classList.toggle("busy", !!(u.state !== "ready" || u.after_sync));  // a boolean: toggle(x, undefined) flips it each time
   b.innerHTML = u.after_sync ? `Updating to ${esc(u.latest)}<small>${u.waiting ? esc(u.waiting) : "as soon as the current sync is done"}</small>`
     : u.state === "ready" ? `Update ready: ${esc(u.latest)}<small>Click to restart with it</small>`
     : u.state === "downloading" ? `Downloading ${esc(u.latest)}<small>${u.progress || 0}%</small>`

@@ -184,8 +184,8 @@ def test_the_window_gets_no_scripts_settings_group_or_cleanup_tool(api):
     assert own["enabled"] is False and "status" not in own  # listed in Settings, to be switched on
     assert req("/static/plugins/explicit/ui/explicit.js")[0] == 404
     tools = json.loads(req("/api/cleanup", headers={"X-Token": app.token})[2])
-    assert [t["id"] for t in tools] == ["flags", "covers", "duplicates"]  # the iPod's flags stay
-    assert [t.id for t in cleanup.shown()] == ["flags", "covers", "duplicates"]
+    assert [t["id"] for t in tools] == ["flags", "covers", "duplicates", "health"]  # the iPod's flags stay
+    assert [t.id for t in cleanup.shown()] == ["flags", "covers", "duplicates", "health"]
     page = req("/")[2]
     assert "explicit.js" not in page and "flagged.js" not in page and '<script src="/static/flags.js">' in page
     # its Settings group comes only from its own script, and Settings shows a plugin's group only while it is on

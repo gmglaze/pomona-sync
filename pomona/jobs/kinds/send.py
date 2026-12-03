@@ -81,6 +81,16 @@ class Send(DeviceJob):
                 raise
             self.prep = None  # checked again in the session, with the genre from its fresh backup
 
+    async def _lost(self, ip: Ipod) -> set[int]:
+        """Sync ids of the album's songs on the iPod with no audio file: none recorded (an interrupted sync, a store
+        purchase never downloaded), or one recorded that the iPod doesn't have."""
+        out = set()
+        for r in self.ip_rows:
+            p = r.get("path") or ""
+            if not p.strip("/") or p.endswith("/") or not await ip.afc.exists(p):
+                out.add(r["sync_id"])
+        return out
+
     async def plan(self, ip: Ipod) -> Ops | dict[str, object]:
         job = self.job
         if not self.genre.holds(ip.bdir) or self.prep is None:
@@ -90,8 +100,18 @@ class Send(DeviceJob):
             self.prep = await asyncio.to_thread(
                 album.check, job, self.src, self.work, fresh, self.genre.say_again, self.files
             )
-        self.ip_rows, self.pl = album.plan_against(job, self.prep, ip.bdir, job.params.get("remove_missing", False))
+        update_only = job.params.get("update_only") is True  # never adds an album, never removes a song
+        remove = bool(job.params.get("remove_missing", False)) and not update_only
+        self.ip_rows, self.pl = album.plan_against(job, self.prep, ip.bdir, remove)
+        if lost := await self._lost(ip):  # songs there whose file is gone get it back (3 Dec 2026)
+            self.say(f"{len(lost)} song(s) of this album on the iPod have lost their file: they are sent again")
+            self.ip_rows, self.pl = album.plan_against(job, self.prep, ip.bdir, remove, lost=lost)
         pl = self.pl
+        if update_only and pl["mode"] == "new":
+            rep = self._prepared().rep
+            self.say(f"'{rep['album']}' isn't on this iPod (by its name or an older one): an update never adds it")
+            job.verdict = "PASS"
+            return {"plan": pl, "ops": 0, "album": rep["album"], "album_artist": rep["album_artist"], "not_there": True}
         if job.params.get("auto") is True and (found := concerns.concerns(pl, self.prep.checks, self.prep.partial)):
             return self._stop_for_review(ip, found)
         self.rebuild = not pl.get("partial") and (
@@ -168,6 +188,12 @@ class Send(DeviceJob):
             ops += plan.plan_deletes(db, ip_rows)[1:]
             self.expect_gone = {t["sync_id"] for t in ip_rows}
         elif any(a[1] == rep["album"] and a[2] == rep["album_artist"] and a[4] > 0 for a in db["albums"]):
+            if not self.ip_rows:  # only songs no computer synced hold that name: the iPod's own store purchase
+                raise SyncError(
+                    f"'{rep['album']}' is already on the iPod as a store purchase the iPod added itself, which no "
+                    "computer can change: delete it on the iPod and hide it in your Apple account's purchases, "
+                    "then send this folder again"
+                )
             raise SyncError(f"'{rep['album']}' is already on the iPod")
         ins, a2, _meta = plan.plan_inserts(
             db, self._prepared().rows, art_alloc=self.alloc, carry=carry, store=self.files

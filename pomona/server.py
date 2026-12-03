@@ -21,8 +21,8 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from . import cleanup, config, drops, imports, incoming, jobs, library
 from .core.models import JobView, JSONObject
+from .devices import health, rules, store
 from .devices import main as main_device
-from .devices import rules, store
 from .plugins import external as plugin_folders
 from .plugins import registry as plugin_registry
 from .plugins.base import API as PLUGIN_API
@@ -170,7 +170,59 @@ class App:
             "update": self.updater.view() if self.updater else None,
             "attention": imports.attention(self.jobs),
             "plugins": self.plugins.status(),
+            "health": health.summary(self.jobs.shown, s.get("songs") or []) if self.jobs.shown and s else None,
         }
+
+    # ---- an iPod's health (devices/health.py) ------------------------------------------------------------------
+    def health_view(self, q: dict) -> dict[str, object]:
+        """GET /api/health: the shown iPod's (or ?device=) songs that can't play, by album, each lost album with the
+        folder it can be sent again from when Pomona knows it, and whether Pomona puts them right by itself."""
+        udid = self.jobs.target((q.get("device") or [""])[0])
+        songs = (self.jobs.library_of(udid) or {}).get("songs") or []
+        found = health.problems(udid, songs)
+        folders = imports.folders(self.jobs) if any(g["kind"] == "lost" for g in found) else {}
+        for g in found:
+            g["folder"] = folders.get(g["key"]) if g["kind"] == "lost" else None
+        h = health.load(udid)
+        return {
+            "device": udid,
+            "name": main_device.label(udid),
+            "checked": h.get("checked"),
+            "spare": int(h.get("spare") or 0),
+            "problems": found,
+            "auto": bool(config.settings().get("import_without_review")),
+        }
+
+    def health_act(self, body: JSONObject) -> dict[str, object]:
+        """POST /api/health: put an album right (send its folder again), remove its songs from the iPod, keep a store
+        album as it is, or check the iPod again (a library read, which lists its music folders)."""
+        udid = self.jobs.target(body.get("device"))
+        action, key = body.get("action"), str(body.get("key") or "")
+        songs = (self.jobs.library_of(udid) or {}).get("songs") or []
+        group = next((g for g in health.problems(udid, songs) if g["key"] == key), None)
+        if action == "check":
+            return {"job": self.submit("refresh", {"device": udid})}
+        if group is None:
+            raise ValueError("that album has nothing wrong on this iPod any more")
+        if action == "keep" and (group["kind"] == "cloud" or not group["synced"]):
+            health.keep(udid, key)
+            return {"ok": True}
+        if action in ("remove", "fix") and not group["synced"]:
+            raise ValueError(
+                "these songs weren't put on the iPod by a computer, so no sync can change them: delete them on the "
+                "iPod, and hide them in your Apple account's purchases so they don't come back"
+            )
+        if action == "remove":
+            return {"job": self.submit("remove", {"device": udid, "ids": [s["id"] for s in group["songs"]]})}
+        if action == "fix" and group["kind"] == "lost":
+            folder = imports.folders(self.jobs).get(key)  # Pomona's own record of where it sent the album from
+            if not folder:
+                folder = str(body.get("folder") or "")  # one the owner chose: only from the music folders
+                if not folder:
+                    raise ValueError("Pomona doesn't know this album's folder: choose it, or remove the songs")
+                self.check_paths([folder])
+            return {"job": self.submit("send", {"device": udid, "folder": folder})}
+        raise ValueError(f"can't {action} that album")
 
     def incoming(self) -> dict[str, object]:
         """GET /api/incoming, the New view: the album folders waiting in the incoming folder (Settings' file_from),
@@ -484,6 +536,15 @@ def _plugin_static(rel: str) -> Reply:
 
 
 # GET /api/...: each route gets the app and the query string, and returns a Reply.
+def _plugin_art(app: App, q: dict) -> Reply:
+    """GET /api/plugin_art?plugin=<id>&id=<plan id>: the picture a plugin gives for one of its plans, or 404."""
+    try:
+        got = app.plugins.art((q.get("plugin") or [""])[0], (q.get("id") or [""])[0])
+    except ValueError:  # a plugin that is off, or a plan that isn't there
+        got = None
+    return Reply(200, got[0], got[1], cache=True) if got else Reply(404, {"error": "no picture"})
+
+
 GET_ROUTES = {
     "/api/status": lambda app, q: Reply(200, app.status()),
     "/api/library": lambda app, q: Reply(200, app.library(), gz=True),
@@ -493,8 +554,14 @@ GET_ROUTES = {
     "/api/jobs": lambda app, q: Reply(200, [j.view() for j in reversed(app.jobs.list_jobs())][:50]),
     "/api/imports": lambda app, q: Reply(200, imports.entries(app.jobs), gz=True),  # the History view
     # the Cleanup view's tools, their state and badges, read with the library as the window has it
-    "/api/cleanup": lambda app, q: Reply(200, cleanup.view(cleanup.Context(library=app.jobs.snapshot))),
+    "/api/cleanup": lambda app, q: Reply(
+        200, cleanup.view(cleanup.Context(library=app.jobs.snapshot, udid=app.jobs.shown))
+    ),
     "/api/plugins": lambda app, q: Reply(200, app.plugins_view(), gz=True),  # the plugins and their plans
+    "/api/plugin_art": _plugin_art,
+    "/api/health": lambda app, q: Reply(
+        200, app.health_view(q)
+    ),  # the shown iPod's songs that can't play  # a plan's picture (an <img>, so the token comes as ?t=)
 }
 
 
@@ -676,6 +743,7 @@ POST_ROUTES = {
     "open": _post_open,
     "reveal": _post_reveal,
     "dismiss": lambda app, body: Reply(200, {"ok": imports.dismiss(app.jobs, body.get("uid"))}),
+    "health": lambda app, body: Reply(200, app.health_act(body)),  # put right, remove, keep, or check again
     "drop": lambda app, body: Reply(200, app.drop(body)),  # paths dropped, handed over or imported
     # a plugin's plans: Go, Skip (or bring one back), and Look now
     "plugin_go": lambda app, body: Reply(
