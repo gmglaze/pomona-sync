@@ -15,7 +15,13 @@ only its first ANALYSE_SECONDS are used. Then:
      notes lines up at 170: the two score about the same. When the best tempo's half or double scores within NEAR of
      it, the one nearest the hint wins, else the one nearest PREFERRED (120) on a log scale, which picks 85 over 170
      and 128 over 64. A range (lo, hi) that holds only one of them settles it as well: plugins that know their music
-     pass one, or a hint (a hint of 128 for a gym release, say).
+     pass one, or a hint (a hint of 128 for a gym release, say). With a hint, a half or double that scores within
+     HINTED_NEAR of the best and lies within HINT_SPAN of the hint is chosen too: the hint is the plugin's word for
+     the music, and a strong half-time pulse can score a little above the beat (3 Dec 2026: a gym track read
+     at 65.9, its double 131.9 scoring 0.9 of that, just short of NEAR, with a hint of 125.5). The span keeps a
+     track whose hint sits between two usual tempos (a gym program's slow strength track is often half-time)
+     where it read: on 130 tracks of one tagged gym program, 7 read at half their tag were fixed and 1 tagged
+     half-time was doubled; without the span, 3 were.
 
 The confidence (0 to 1) is how far the best score stands above the median score, halved when a half or double tempo
 scored as well and no hint settled which. Silence or noise without a beat scores about 0; fill_missing fills a BPM
@@ -49,6 +55,8 @@ ANALYSE_SECONDS = 120.0
 LOW_HZ = 200.0  # the low band's edge
 PREFERRED = 120.0  # between two tempos that fit as well, the one nearer this (log scale) wins
 NEAR = 0.9  # a tempo within this fraction of the best score fits "as well"
+HINTED_NEAR = 0.7  # with a hint: a half or double within this fraction of the best score, and
+HINT_SPAN = 0.1  # within this of the hint (on a log scale: about 10%), is chosen
 STEP = 0.05  # BPM between tempos scored
 RELATIVES = (0.5, 2.0)  # the octave question: half and double tempo
 MIN_CONFIDENCE = 0.25  # below this, fill_missing leaves the BPM empty
@@ -204,12 +212,10 @@ def bpm_of_envelope(
     s_best = score[best]
     if s_best <= 0:
         return 0.0, 0.0
-    rivals = _rivals(best, score, lo, hi)
-    near = [(t, s) for t, s in rivals if s >= NEAR * s_best]
-    chosen = _settle([best, *(t for t, _ in near)], hint)
+    chosen, rivalled = _octave(best, s_best, _rivals(best, score, lo, hi), hint)
     typical = sorted(score.values())[len(score) // 2]
     salience = max(0.0, min(1.0, (s_best - typical) / s_best))
-    settled = not near or hint is not None
+    settled = not rivalled or hint is not None
     confidence = salience if settled else salience * 0.5
     return round(_refine(chosen, ac, fps), 1), round(confidence, 2)
 
@@ -252,6 +258,21 @@ def _rivals(best: float, score: dict[float, float], lo: float, hi: float) -> lis
             top = max(around, key=score.__getitem__)
             out.append((top, score[top]))
     return out
+
+
+def _octave(
+    best: float, s_best: float, rivals: Sequence[tuple[float, float]], hint: float | None
+) -> tuple[float, bool]:
+    """(the tempo, whether a half or double fit about as well): the best and its rivals that score within NEAR of it,
+    or with a hint within HINTED_NEAR and HINT_SPAN of the hint, settled by the hint or PREFERRED."""
+
+    def fits(t: float, s: float) -> bool:
+        if s >= NEAR * s_best:
+            return True
+        return hint is not None and s >= HINTED_NEAR * s_best and abs(math.log(t / hint)) <= HINT_SPAN
+
+    near = [t for t, s in rivals if fits(t, s)]
+    return _settle([best, *near], hint), bool(near)
 
 
 def _settle(candidates: Sequence[float], hint: float | None) -> float:
