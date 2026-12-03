@@ -26,13 +26,14 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ..base import JobKind, Params, Plugin, Setting
+from ..base import JobKind, Params, Plugin, Proposal, Setting
 from . import cleanup
+from . import flagged as _flagged
 from . import routes as _routes
 
 if TYPE_CHECKING:
     from ...core.models import AlbumData, AlbumFindings
-    from ..runtime import JobContext
+    from ..runtime import Host, JobContext
 
 # Every kind on one thread: a scan never runs on a worker half made, and a mark never renames a song a scan reads
 LANE = "audio"
@@ -236,6 +237,8 @@ class ExplicitContent(Plugin):
     routes = _routes.ROUTES
     data_folders = ("explicit", "worker")
     cleanup_tools = (cleanup.TOOL,)
+    place = "cleanup"  # its home is its Cleanup tab, not a page in the sidebar (3 Dec 2026)
+    watch_every = _flagged.WATCH_EVERY  # its look: imports with flagged songs not scanned yet (flagged.py)
     ui_scripts = ("ui/explicit.js", "ui/flagged.js")
     ui_styles = ("ui/explicit.css",)
     shipped = (
@@ -243,6 +246,11 @@ class ExplicitContent(Plugin):
         # beside the setup code in the app, which copies it
         ("tools/explicit_worker.py", "pomona/plugins/explicit_content/workersetup"),
     )
+
+    def watch(self, host: Host) -> list[Proposal]:
+        """A plan to scan the songs an import flagged that wait unscanned (flagged.py): Go in its Cleanup tab, or
+        straight through with hands-off on."""
+        return _flagged.plans(host)
 
     def album_checks(self, album: AlbumData, settings: Mapping[str, object]) -> AlbumFindings | None:
         """Apple's flags it doesn't mark and the lyrics screen (explicit/albumchecks.py)."""

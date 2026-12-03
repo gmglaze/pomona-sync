@@ -233,6 +233,72 @@ def folders(manager: jobs.Manager) -> dict[str, str]:
     return out
 
 
+class Flagged(TypedDict):
+    uid: str
+    folder: str
+    album: str | None
+    album_artist: str | None
+    files: list[str]
+    reasons: list[str]
+
+
+def flagged(manager: jobs.Manager) -> list[Flagged]:
+    """The imports whose songs were flagged as maybe explicit (Apple's catalogue or the lyrics screen) and still wait
+    in their folder, newest first, the latest import of a folder only: one stopped for review (names from its review),
+    and one sent but kept in its folder by filing until they are settled (names as filing has them, after the
+    write-back). A dismissed import, a folder that is gone and one filed away are left out. For the Explicit content
+    plugin, which offers to scan them (3 Dec 2026). Only these imports' reports are read in full."""
+    out: list[Flagged] = []
+    seen: set[str] = set()
+    for e in _mark(_all(manager)):
+        folder = e["folder"]
+        key = os.path.normcase(folder)
+        if not folder or key in seen:
+            continue
+        seen.add(key)  # newest first: the latest import of a folder is the one that counts
+        filed = e["filed"] or {}
+        sent = e["outcome"] in ("added", "updated", "renamed", "same")
+        held = sent and not filed.get("moved_to") and filed.get("why")
+        if e["dismissed"] or not (e["outcome"] == "review" or held) or not Path(folder).is_dir():
+            continue
+        view, _ = _view(manager, e["uid"])
+        files, reasons = _flagged_files(view or {}, Path(folder))
+        if files:
+            out.append(
+                {
+                    "uid": e["uid"],
+                    "folder": folder,
+                    "album": e["album"],
+                    "album_artist": e["album_artist"],
+                    "files": files,
+                    "reasons": reasons,
+                }
+            )
+    return out
+
+
+def _flagged_files(view: Mapping[str, Any], folder: Path) -> tuple[list[str], list[str]]:
+    """(the flagged songs' file names in the folder, why each was flagged) of one import."""
+    result = view.get("result") or {}
+    review = result.get("review")
+    if view.get("verdict") == "REVIEW" and isinstance(review, Mapping):
+        found = [c for c in review.get("concerns") or [] if c.get("code") in concerns.EXPLICIT_CODES]
+        ns = {c["song"] for c in found if "song" in c}
+        files = [str(t["file"]) for t in review.get("tracks") or [] if t.get("n") in ns and t.get("file")]
+        return files, [str(c.get("reason") or "") for c in found]
+    ns = concerns.flagged_songs(result.get("checks"))
+    files = []
+    for t in (result.get("tag_report") or {}).get("tracks") or []:
+        tags = t.get("after") or t.get("before") or {}
+        n = str(tags.get("TRCK") or "").split("/")[0].strip()
+        if n.isdigit() and int(n) in ns:
+            name = str(t.get("out_file") or t.get("file") or "")
+            files.append(name if (folder / name).exists() else str(t.get("file") or name))
+    flags = [str(f) for f in (result.get("checks") or {}).get("flags") or []]
+    reasons = [f for f in flags if concerns.flag_concern(f).get("code") in concerns.EXPLICIT_CODES]
+    return files, reasons
+
+
 def attention(manager: jobs.Manager) -> int:
     """How many imports wait for the owner."""
     return sum(1 for e in _mark(_all(manager)) if e.get("attention"))

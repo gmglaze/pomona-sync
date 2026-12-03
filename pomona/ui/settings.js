@@ -119,7 +119,7 @@ settingsGroup("automation", {
 });
 settingsGroup("plugins", {
   label: "Plugins", section: "Plugins",
-  html: ({plugins, plugin_folders: folders}) => `<h2>Plugins</h2><p class="set-p">Features only some people need. Each is off until you switch it on; once on, it has its own group here and its own page in the sidebar.</p>
+  html: ({plugins, plugin_folders: folders}) => `<h2>Plugins</h2><p class="set-p">Features only some people need. Each is off until you switch it on; once on, it has its own group here and its own page in the sidebar, or a tab in Cleanup.</p>
     ${(plugins || []).length ? plugins.map(p => `<label class="set-row"><span>${esc(p.name)}<small>${esc(p.description)}</small>${plSource(p)}${p.off ? `<small class="pl-off">Switched off for this run: ${esc(p.off)}</small>` : ""}</span><input type="checkbox" class="pl-on" data-p="${esc(p.id)}" ${p.enabled ? "checked" : ""}></label>`).join("")
       : '<div class="empty-line">No plugins yet.</div>'}
     <h3 class="set-h">Plugin folders</h3>
@@ -211,8 +211,8 @@ function pluginField(p, f) {
 function pluginGroup(p) {
   return {
     label: p.name, section: "Plugins",
-    html: () => `<h2>${esc(p.name)}</h2><p class="set-p">${esc(p.description)} <a href="#" class="pl-page">Open its page</a></p>
-      ${p.watches ? `<label class="set-row"><span>Hands-off<small>What it finds on its own goes straight through, without waiting for your Go, including plans it found earlier that are still waiting. Bulk work it marks as yours still waits for Go. Off: each plan waits in its page for Go.</small></span><input type="checkbox" class="pl-fw" data-k="hands_off" ${p.hands_off ? "checked" : ""}></label>` : ""}
+    html: () => `<h2>${esc(p.name)}</h2><p class="set-p">${esc(p.description)} <a href="#" class="pl-page">${p.place === "cleanup" ? "Open it in Cleanup" : "Open its page"}</a></p>
+      ${p.watches ? `<label class="set-row"><span>Hands-off<small>What it finds on its own goes straight through, without waiting for your Go, including plans it found earlier that are still waiting. Bulk work it marks as yours still waits for Go. ${p.place === "cleanup" ? "Off: each plan waits in its Cleanup tab for Go." : "Off: each plan waits in its page for Go."}</small></span><input type="checkbox" class="pl-fw" data-k="hands_off" ${p.hands_off ? "checked" : ""}></label>` : ""}
       ${p.claims_drops ? `<label class="set-row"><span>Act on drops without asking<small>A drop of its files goes straight through. Off: a drop shows its plan and waits for your Go.</small></span><input type="checkbox" class="pl-fw" data-k="drop_go" ${p.drop_go ? "checked" : ""}></label>` : ""}
       ${p.settings.map(f => pluginField(p, f)).join("")}<p class="xs-own pl-line"></p>`,
     bind(el) {
@@ -231,7 +231,7 @@ function pluginGroup(p) {
         const got = await pick("folder"); if (!got) return;
         const f = $(`#${b.dataset.for}`, el); f.value = got; f.onchange();
       });
-      const pg = $(".pl-page", el); if (pg) pg.onclick = e => { e.preventDefault(); setView("plugin:" + p.id); };
+      const pg = $(".pl-page", el); if (pg) pg.onclick = e => { e.preventDefault(); openPlugin(p.id); };
     },
   };
 }

@@ -175,7 +175,7 @@ LIBRARY = {
 }
 
 
-def test_the_tools_are_explicit_flags_covers_duplicates_and_cant_play_then_the_plugins():
+def test_the_tools_are_explicit_flags_covers_duplicates_and_cant_play_and_the_plugin_takes_the_flags_place():
     assert [t.id for t in cleanup.tools()] == ["flags", "covers", "duplicates", "health"]
     assert [t.title for t in cleanup.tools()] == ["Explicit flags", "Covers", "Duplicates", "Can't play"]
     assert cleanup.get("flags") is flags.TOOL and cleanup.get("covers") is covers.TOOL
@@ -186,13 +186,10 @@ def test_the_tools_are_explicit_flags_covers_duplicates_and_cant_play_then_the_p
     with pytest.raises(ValueError, match="already registered"):
         cleanup.register(flags.TOOL)  # importing the package again can't register a tool twice either
     assert len(cleanup.tools()) == 4
-    assert [t.id for t in cleanup.shown()] == [
-        "flags",
-        "covers",
-        "duplicates",
-        "health",
-        "explicit",
-    ]  # the plugin is on here
+    # the plugin is on here: its tab takes the place of Explicit flags, first, as Explicit content was before it
+    assert explicit_tool.TOOL.replaces == ("flags",)
+    assert [t.id for t in cleanup.shown()] == ["explicit", "covers", "duplicates", "health"]
+    assert cleanup.get("flags") is flags.TOOL  # still Pomona's, and the owner of its job
 
 
 @pytest.mark.explicit_off
@@ -287,26 +284,29 @@ def test_the_api_lists_the_tools_with_their_state_and_badge(api):
     code, headers, text = req("/api/cleanup", headers={"X-Token": app.token})
     assert code == 200 and headers["Content-Type"] == "application/json"
     got = json.loads(text)
-    assert [(t["id"], t["ui"], t["jobs"], t["badge"]) for t in got[:4]] == [
-        ("flags", "flags", ["flag_explicit"], 2),  # two songs to flag
-        ("covers", "covers", ["fix_covers"], 2),
-        ("duplicates", "duplicates", [], 3),
-        ("health", "health", [], 0),  # every song of this library has its file
-    ]
-    assert got[4] == {
+    # Explicit content first, in the place of Explicit flags: its words and the songs to flag in one badge, the flags'
+    # job its own too, the flags' screen drawn under its own, and its plans (none waiting) counted as well
+    assert got[0] == {
         "id": "explicit",
         "title": "Explicit content",
         "summary": explicit_tool.TOOL.summary,
         "ui": "explicit",
-        "jobs": ["explicit.scan", "explicit.clean", "explicit.mark"],
+        "jobs": ["explicit.scan", "explicit.clean", "explicit.mark", "flag_explicit"],
         "state": {"on": False, "ready": False, "note": SWITCHED_OFF},
-        "badge": 2,  # two words to listen to
+        "badge": 4,  # two words to listen to, and two songs to flag
+        "with": [{"id": "flags", "ui": "flags", "title": "Explicit flags"}],
+        "plugin": "explicit",
     }
+    assert [(t["id"], t["ui"], t["jobs"], t["badge"]) for t in got[1:]] == [
+        ("covers", "covers", ["fix_covers"], 2),
+        ("duplicates", "duplicates", [], 3),
+        ("health", "health", [], 0),  # every song of this library has its file
+    ]
     assert sum(t["badge"] for t in got) == 9  # the sidebar's one badge
     assert "f***" not in text and "Glass Heart" not in text and "Glass Album" not in text  # counts only
     app.jobs.snapshot = None
     got = json.loads(req("/api/cleanup", headers={"X-Token": app.token})[2])
-    assert [t["badge"] for t in got] == [0, 0, 0, 0, 2] and got[1]["state"]["note"] == covers.NOT_READ
+    assert [t["badge"] for t in got] == [2, 0, 0, 0] and got[1]["state"]["note"] == covers.NOT_READ
 
 
 def test_the_api_needs_the_token_and_its_own_host(api):
@@ -379,7 +379,10 @@ def test_the_cleanup_view_has_its_title_a_tab_per_tool_and_mounts_their_modules(
     assert 'cleanup: "Cleanup"' in app_js and 'explicit: "Explicit"' not in app_js
     assert 'if (v === "cleanup" && typeof renderCleanup === "function") return renderCleanup(el);' in app_js
     assert 'api("cleanup")' in cl and "function cleanupUI(id, mod)" in cl and "function cleanupBody(id)" in cl
-    assert 'class="cl-tab' in cl and 'role="tab"' in cl and "mod.render(body)" in cl
+    assert 'class="cl-tab' in cl and 'role="tab"' in cl and "if (mod) return mod.render(at);" in cl
+    # a plugin placed in Cleanup: its plans above its tool's screen, the replaced tools' screens under it
+    assert '<div id="cl-plans"></div>' in cl and '<div id="cl-tool"></div>' in cl and 'class="cl-with"' in cl
+    assert 'pluginPlans($("#cl-plans", el), t.plugin, true)' in cl and "function cleanupOpen(id)" in cl
     assert 'cleanupUI("explicit", {icon: "ear", render: renderExplicit});' in _own("explicit.js")
     assert 'cleanupUI("flags", {icon: "check", render: renderFlags});' in _ui("flags.js")
     assert 'cleanupUI("covers", {icon: "album", render: renderCovers});' in _ui("covers.js")

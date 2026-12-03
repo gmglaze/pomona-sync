@@ -520,6 +520,13 @@ def _static_file(rel: str) -> Reply:
     return Reply(404, NOT_FOUND)
 
 
+def _cleanup_context(app: App) -> cleanup.Context:
+    """What the Cleanup tools read: the shown iPod's library, and each plugin's plans waiting for Go (a plugin placed
+    in Cleanup counts them in its tab's badge)."""
+    waiting = {str(p["id"]): n for p in app.plugins.status() if isinstance(n := p["waiting"], int)}
+    return cleanup.Context(library=app.jobs.snapshot, udid=app.jobs.shown, waiting=waiting)
+
+
 def _plugin_static(rel: str) -> Reply:
     """A window file of a plugin switched on (Plugin.ui_scripts, ui_styles: /static/plugins/<id>/<name>), and only a
     name it declares, inside its package. Each segment is decoded on its own, so an encoded slash (%2f) or backslash
@@ -554,9 +561,7 @@ GET_ROUTES = {
     "/api/jobs": lambda app, q: Reply(200, [j.view() for j in reversed(app.jobs.list_jobs())][:50]),
     "/api/imports": lambda app, q: Reply(200, imports.entries(app.jobs), gz=True),  # the History view
     # the Cleanup view's tools, their state and badges, read with the library as the window has it
-    "/api/cleanup": lambda app, q: Reply(
-        200, cleanup.view(cleanup.Context(library=app.jobs.snapshot, udid=app.jobs.shown))
-    ),
+    "/api/cleanup": lambda app, q: Reply(200, cleanup.view(_cleanup_context(app))),
     "/api/plugins": lambda app, q: Reply(200, app.plugins_view(), gz=True),  # the plugins and their plans
     "/api/plugin_art": _plugin_art,
     "/api/health": lambda app, q: Reply(
