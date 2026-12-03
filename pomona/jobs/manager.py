@@ -365,18 +365,21 @@ class Manager:
                             self.art.reset()
             else:
                 job.result = fn()
-            job.state = "cancelled" if job.cancelled and not job.device else "done"  # a plugin's job stopped part-way
+            end = "cancelled" if job.cancelled and not job.device else "done"  # a plugin's job stopped part-way
         except Exception as e:  # broad on purpose: whatever a job raises ends that job, as failed, and nothing else
-            job.state, job.error = "failed", f"{type(e).__name__}: {e}"
+            end, job.error = "failed", f"{type(e).__name__}: {e}"
             job.say(f"STOPPED: {job.error}")
             log.info("job %s (%s) stopped: %s", job.uid, job.kind, job.error, exc_info=not isinstance(e, SyncError))
             if not isinstance(e, SyncError):
                 job.result = {"trace": traceback.format_exc()}
         self._clean_up(job)
         job.finished = time.time()
+        # the report first, then the end shows: whoever sees a job ended (History, a plugin's plan, a test) finds its
+        # report there (3 Dec 2026: a report written after "done" could land in the next test's data folder)
+        job.report(state=end)
+        job.state = end
         if job.device:
             self._save_queue()
-        job.report()
         config.share_state()
 
     RETRY_PAUSE = 3.0  # seconds to give USB before looking for an iPod that dropped off again

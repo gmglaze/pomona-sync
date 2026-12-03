@@ -161,12 +161,13 @@ class Job:
             v["params"] = self.params
         return v
 
-    def report(self) -> None:
+    def report(self, state: str | None = None) -> None:
         """The job's report in reports/<kind>_<uid>.json (contract C2): its full view, and the version of Pomona that
-        ran it (app_version, as the status and app.log's first line give it)."""
+        ran it (app_version, as the status and app.log's first line give it). state: the state it ends in, when the
+        report is written before that state is set (Manager._run)."""
         from ..updater import current_version  # looked up when the report is written, so a patched version shows
 
-        rep = {**self.view(full=True), "app_version": current_version()}
+        rep = {**self.view(full=True), **({"state": state} if state else {}), "app_version": current_version()}
         try:
             fsutil.atomic_write_json(config.REPORTS / f"{self.kind}_{self.uid}.json", rep, indent=2)
         except (OSError, TypeError, ValueError) as e:
