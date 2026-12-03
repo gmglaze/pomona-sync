@@ -106,6 +106,7 @@ function renderDevice() {
   else if (d.trust) warn = `<div class="warnline"><i data-i="alert"></i>${esc(d.trust)}</div>`;   // plugged in, Trust not answered yet
   else if (d.error) warn = `<div class="warnline"><i data-i="alert"></i>${esc(d.error)}</div>`;
   if (st.rules_problem) warn += `<div class="warnline"><i data-i="alert"></i>Your tag rules aren't being used: ${esc(st.rules_problem)}. Fix the file, or delete it to go back to the defaults.</div>`;
+  warn += healthLine(st.health);
   const used = sp.total ? Math.round(100 * (sp.total - sp.free) / sp.total) : null;
   $("#device").innerHTML = `
     <div class="row"><span class="dot ${d.connected ? (st.itunes_running ? "warn" : "on") : ""}"></span><b>${esc(name)}</b></div>
@@ -113,7 +114,45 @@ function renderDevice() {
     ${used !== null ? `<div class="bar"><span style="width:${used}%"></span></div><div class="meta">${gb(sp.free)} free of ${gb(sp.total)}</div>` : ""}
     ${warn}${unplugLine(st, d)}`;
   icons($("#device"));
+  const hl = $("#health-line"); if (hl) hl.onclick = openHealth;
   $("#snapinfo").textContent = snap.taken ? `Library read ${new Date(snap.taken).toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"})}` : "Library not read yet";
+}
+/* ---------- the iPod's health (pomona/devices/health.py): songs that can't play, found on every library read ---------- */
+function healthLine(h) {
+  if (!h || !(h.lost || h.cloud)) return "";
+  const what = h.lost ? `${plural(h.lost, "song")} can't play: no audio file on the iPod` : `${plural(h.cloud, "store purchase")} never downloaded to the iPod`;
+  return `<a class="warnline click" id="health-line"><i data-i="alert"></i>${what}${h.lost && h.cloud ? ` (and ${h.cloud} not downloaded)` : ""}. Look</a>`;
+}
+async function openHealth() {
+  let v;
+  try { v = await api("health"); } catch (e) { return toast(e.message, "bad"); }
+  const when = v.checked ? new Date(v.checked * 1000).toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"}) : "not yet";
+  const folderName = f => (f || "").split(/[\\/]/).filter(Boolean).pop() || f;
+  const row = g => `<div class="hl-row" data-key="${esc(g.key)}">
+      <div class="hl-what"><b>${esc(g.album || "No album")}</b><small>${esc(g.album_artist)}${g.album_artist ? " · " : ""}${plural(g.songs.length, "song")}: ${esc(g.songs.map(x => x.title).slice(0, 4).join(", "))}${g.songs.length > 4 ? "…" : ""}</small>
+        <small class="dim">${g.kind === "lost" ? (g.folder ? `No audio file on the iPod. Sending it again from ${esc(folderName(g.folder))} gives the songs their files back, plays kept.` : "No audio file on the iPod, and Pomona doesn't know the album's folder.")
+          : "Bought from the iTunes Store but never downloaded: it plays only from your account online."}</small></div>
+      <div class="hl-btns">${g.kind === "lost" ? (g.folder ? '<button class="primary" data-a="fix">Send again</button>' : '<button data-a="choose">Choose folder…</button>') : '<button data-a="keep">Keep</button>'}
+        <button data-a="remove">Remove</button></div></div>`;
+  modal(`<h3>${esc(v.name)}: songs that can't play</h3>
+    ${v.problems.length ? `<div class="hl-list">${v.problems.map(row).join("")}</div>` : '<p>Every song on this iPod has its audio file.</p>'}
+    <p class="small">Checked ${esc(when)}${v.spare ? ` · ${plural(v.spare, "file")} in its music folders no song uses` : ""}.${v.auto ? " With Import without review on, Pomona sends an album again by itself when it knows its folder." : ""}</p>
+    <div class="btns"><button id="hl-check">Check again</button><button class="primary" id="hl-close">Close</button></div>`, m => {
+    $("#hl-close", m).onclick = closeModal;
+    $("#hl-check", m).onclick = async () => { const r = await api("health", {action: "check"}); S.watching.add(r.job.id); toast("Reading the iPod's library…"); closeModal(); poll(); };
+    $$(".hl-row button", m).forEach(b => b.onclick = async () => {
+      const key = b.closest(".hl-row").dataset.key, a = b.dataset.a;
+      if (a === "remove" && !b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "Remove for good?"; b.classList.add("danger"); return; }  // a second click removes
+      const body = {action: a === "choose" ? "fix" : a, key};
+      if (a === "choose") { const f = await pick("folder"); if (!f) return; body.folder = f; }
+      try {
+        const r = await api("health", body);
+        if (r.job) S.watching.add(r.job.id);
+        toast(a === "keep" ? "Kept as it is." : a === "remove" ? "Removing those songs from the iPod…" : "Sending the album again…");
+      } catch (e) { return toast(e.message, "bad"); }
+      poll(); openHealth();
+    });
+  });
 }
 function unplugLine(st, d) {     // the shown iPod: is a job working on it, and is it safe to unplug
   const local = k => ["preview", "audit", "keep", "unzip"].includes(k) || String(k).startsWith("explicit_") || String(k).includes(".");   // jobs that never touch the iPod (a plugin's are "<id>.<name>")
@@ -482,7 +521,7 @@ function confirmReplace(id, file) {
    for a look, failed, or didn't verify asks for attention; the History view (view id "imports") lists every send
    with what it changed. */
 ICONS.inbox = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 13h4l1.5 3h5L16 13h4"/><path d="M5 5h14l1 8v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-5l1-8z"/><path d="M12 6v6m-2.5-2.5L12 12l2.5-2.5"/></svg>';
-const IMP = {list: [], open: new Set(), detail: new Map(), fetched: 0, attention: null, busy: false};
+const IMP = {list: [], open: new Set(), detail: new Map(), fetched: 0, attention: null, busy: false, doneOpen: null};
 const IMP_LABEL = {waiting: "Waiting for the iPod", running: "Importing", added: "Added", updated: "Updated", renamed: "Renamed", same: "No changes",
                    review: "Needs you", failed: "Failed", check: "Check", cancelled: "Cancelled"};
 const IMP_CHIP = {added: "green", updated: "teal", renamed: "teal", running: "teal", waiting: "amber", review: "amber", check: "amber", failed: "red"};
@@ -603,6 +642,26 @@ function impToggle(uid) {
   if (IMP.open.has(uid)) IMP.open.delete(uid); else { IMP.open.add(uid); impFetch(uid); }
   renderImports($("#view"));
 }
+/* History in three parts (3 Dec 2026): what needs you on top, then what is still going, then the finished ones, folded
+   away by day while anything above them waits (open otherwise, or as the owner last left them) */
+const IMP_GOING = ["running", "waiting"];
+function impDay(t) {
+  if (!t) return "Earlier";
+  const d = new Date(t * 1000), day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const ago = Math.round((day(new Date()) - day(d)) / 86400000);
+  return ago === 0 ? "Today" : ago === 1 ? "Yesterday" : d.toLocaleDateString(undefined, {weekday: "long", month: "short", day: "numeric"});
+}
+function impSections() {
+  const need = IMP.list.filter(e => e.attention), going = IMP.list.filter(e => !e.attention && IMP_GOING.includes(e.outcome));
+  const done = IMP.list.filter(e => !e.attention && !IMP_GOING.includes(e.outcome));
+  const days = [];
+  for (const e of done) { const d = impDay(e.created); if (!days.length || days.at(-1)[0] !== d) days.push([d, []]); days.at(-1)[1].push(e); }
+  const open = IMP.doneOpen ?? !(need.length || going.length);
+  return (need.length ? `<section class="imp-sec need"><h3><i data-i="alert"></i>Needs you<span class="chip amber">${need.length}</span></h3><div class="imps">${need.map(impRow).join("")}</div></section>` : "")
+    + (going.length ? `<section class="imp-sec"><h3>In progress</h3><div class="imps">${going.map(impRow).join("")}</div></section>` : "")
+    + (done.length ? `<details class="imp-sec done"${open ? " open" : ""}><summary><b>Finished</b><span class="dim">${plural(done.length, "import")}${need.length ? "" : ", nothing needs you"}</span></summary>
+        ${days.map(([d, es]) => `<div class="imp-day">${esc(d)}</div><div class="imps">${es.map(impRow).join("")}</div>`).join("")}</details>` : "");
+}
 function renderImports(el) {
   if (S.view !== "imports") return;
   $("#title").textContent = "History";
@@ -613,8 +672,10 @@ function renderImports(el) {
       IMP.detail.delete(e.uid); if (IMP.open.has(e.uid)) impFetch(e.uid);
     }
   }
-  el.innerHTML = IMP.list.length ? `<div class="imps">${IMP.list.map(impRow).join("")}</div>`
+  el.innerHTML = IMP.list.length ? impSections()
     : `<div class="empty"><i data-i="inbox" style="width:44px;height:44px"></i><b>No imports yet</b><span>Drag album folders or songs onto the window, or use Import. Each one shows here with what it changed.</span></div>`;
+  const fin = $("details.imp-sec.done", el);
+  if (fin) $("summary", fin).onclick = () => { IMP.doneOpen = !fin.open; };  // the owner's choice holds across refreshes
   icons(el);
   if (typeof fxMount === "function") fxMount(el);
   $$(".imp-row", el).forEach(row => {

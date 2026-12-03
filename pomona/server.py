@@ -21,8 +21,8 @@ from urllib.parse import parse_qs, urlparse
 
 from . import cleanup, config, drops, imports, incoming, jobs, library, workersetup
 from .core.models import JobView, JSONObject
+from .devices import health, rules, store
 from .devices import main as main_device
-from .devices import rules, store
 from .explicit import service as explicit
 from .explicit.record import check_sha
 from .plugins import external as plugin_folders
@@ -172,7 +172,54 @@ class App:
             "update": self.updater.view() if self.updater else None,
             "attention": imports.attention(self.jobs),
             "plugins": self.plugins.status(),
+            "health": health.summary(self.jobs.shown, s.get("songs") or []) if self.jobs.shown and s else None,
         }
+
+    # ---- an iPod's health (devices/health.py) ------------------------------------------------------------------
+    def health_view(self, q: dict) -> dict[str, object]:
+        """GET /api/health: the shown iPod's (or ?device=) songs that can't play, by album, each lost album with the
+        folder it can be sent again from when Pomona knows it, and whether Pomona puts them right by itself."""
+        udid = self.jobs.target((q.get("device") or [""])[0])
+        songs = (self.jobs.library_of(udid) or {}).get("songs") or []
+        found = health.problems(udid, songs)
+        folders = imports.folders(self.jobs) if any(g["kind"] == "lost" for g in found) else {}
+        for g in found:
+            g["folder"] = folders.get(g["key"]) if g["kind"] == "lost" else None
+        h = health.load(udid)
+        return {
+            "device": udid,
+            "name": main_device.label(udid),
+            "checked": h.get("checked"),
+            "spare": int(h.get("spare") or 0),
+            "problems": found,
+            "auto": bool(config.settings().get("import_without_review")),
+        }
+
+    def health_act(self, body: JSONObject) -> dict[str, object]:
+        """POST /api/health: put an album right (send its folder again), remove its songs from the iPod, keep a store
+        album as it is, or check the iPod again (a library read, which lists its music folders)."""
+        udid = self.jobs.target(body.get("device"))
+        action, key = body.get("action"), str(body.get("key") or "")
+        songs = (self.jobs.library_of(udid) or {}).get("songs") or []
+        group = next((g for g in health.problems(udid, songs) if g["key"] == key), None)
+        if action == "check":
+            return {"job": self.submit("refresh", {"device": udid})}
+        if group is None:
+            raise ValueError("that album has nothing wrong on this iPod any more")
+        if action == "keep" and group["kind"] == "cloud":
+            health.keep(udid, key)
+            return {"ok": True}
+        if action == "remove":
+            return {"job": self.submit("remove", {"device": udid, "ids": [s["id"] for s in group["songs"]]})}
+        if action == "fix" and group["kind"] == "lost":
+            folder = imports.folders(self.jobs).get(key)  # Pomona's own record of where it sent the album from
+            if not folder:
+                folder = str(body.get("folder") or "")  # one the owner chose: only from the music folders
+                if not folder:
+                    raise ValueError("Pomona doesn't know this album's folder: choose it, or remove the songs")
+                self.check_paths([folder])
+            return {"job": self.submit("send", {"device": udid, "folder": folder})}
+        raise ValueError(f"can't {action} that album")
 
     def incoming(self) -> dict[str, object]:
         """GET /api/incoming, the New view: the album folders waiting in the incoming folder (Settings' file_from),
@@ -566,7 +613,10 @@ GET_ROUTES = {
     "/api/explicit": lambda app, q: Reply(200, explicit.queue(), gz=True),  # the listening queue
     "/api/explicit_setup": lambda app, q: Reply(200, app.setup_view(bool(q.get("size")))),  # Set up audio scan
     "/api/plugins": lambda app, q: Reply(200, app.plugins_view(), gz=True),  # the plugins and their plans
-    "/api/plugin_art": _plugin_art,  # a plan's picture (an <img>, so the token comes as ?t=)
+    "/api/plugin_art": _plugin_art,
+    "/api/health": lambda app, q: Reply(
+        200, app.health_view(q)
+    ),  # the shown iPod's songs that can't play  # a plan's picture (an <img>, so the token comes as ?t=)
 }
 # An explicit-content probe excerpt: /api/explicit/probe/<track sha>/<file>, from <data>/explicit/probes/<sha>/
 PROBE = re.compile(r"/api/explicit/probe/([0-9a-f]{64})/([A-Za-z0-9][A-Za-z0-9_.-]{0,80}\.mp3)")
@@ -666,6 +716,7 @@ POST_ROUTES = {
     "open": _post_open,
     "reveal": _post_reveal,
     "dismiss": lambda app, body: Reply(200, {"ok": imports.dismiss(app.jobs, body.get("uid"))}),
+    "health": lambda app, body: Reply(200, app.health_act(body)),  # put right, remove, keep, or check again
     "explicit_decide": lambda app, body: Reply(200, app.decide(body)),  # a decision: on a word, or Keep explicit
     "explicit_songs": lambda app, body: Reply(200, app.explicit_songs(body)),  # where flagged songs stand
     "explicit_ping": lambda app, body: Reply(200, explicit.ping()),  # Settings' Test worker

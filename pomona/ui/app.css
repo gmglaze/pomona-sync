@@ -150,6 +150,11 @@ label.opt{display:flex;gap:9px;align-items:flex-start;padding:9px 0;color:var(--
 /* modal + toasts */
 #modal-wrap{position:fixed;inset:0;background:var(--scrim);z-index:60;display:flex;align-items:center;justify-content:center}
 #modal{width:min(520px,92vw);background:var(--panel);border:1px solid var(--line2);border-radius:16px;padding:22px 24px;box-shadow:0 20px 60px rgba(0,0,0,.4)}
+.warnline.click{cursor:pointer} .warnline.click:hover{text-decoration:underline}
+.hl-list{display:flex;flex-direction:column;gap:10px;max-height:52vh;overflow:auto;margin:10px 0}
+.hl-row{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--line);border-radius:var(--r);padding:10px 12px}
+.hl-what{flex:1;min-width:0} .hl-what b{display:block} .hl-what small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+.hl-btns{display:flex;gap:6px;flex:none}
 #modal h3{font:600 19px var(--head);margin:0 0 8px} #modal p{color:var(--muted);margin:6px 0} #modal .btns{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}
 #modal input[type=text]{width:100%;background:var(--input);border:1px solid var(--line2);border-radius:8px;padding:8px 10px;margin-top:8px}
 #toasts{position:fixed;left:272px;bottom:22px;display:flex;flex-direction:column;gap:10px;z-index:70}
@@ -190,6 +195,11 @@ label.opt{display:flex;gap:9px;align-items:flex-start;padding:9px 0;color:var(--
 .impline .need{display:flex;align-items:center;gap:7px;color:var(--accent);cursor:pointer;font-weight:600} .impline .need:hover{text-decoration:underline}
 .impline svg{width:14px;height:14px}
 .imps{display:flex;flex-direction:column;gap:10px}
+.imp-sec{margin:0 0 20px} .imp-sec h3{display:flex;align-items:center;gap:8px;margin:2px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+.imp-sec h3 i{width:15px;height:15px} .imp-sec.need h3{color:var(--accent)} .imp-sec h3 .chip{text-transform:none;letter-spacing:0}
+.imp-sec.done{margin-top:0} .imp-sec.done>summary{display:flex;align-items:center;gap:10px;padding:10px 14px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);color:var(--text)}
+.imp-sec.done[open]>summary{margin-bottom:6px} .imp-sec.done>summary .dim{font-size:12.5px}
+.imp-day{margin:14px 0 8px;font-size:12px;font-weight:600;color:var(--muted)}
 .imp-row{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:10px 14px}
 .imp-row.att{border-color:color-mix(in srgb,var(--accent) 60%,transparent)}
 .imp-row .hd{display:flex;align-items:center;gap:12px;cursor:pointer;min-width:0}

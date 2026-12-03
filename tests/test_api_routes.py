@@ -49,7 +49,9 @@ def test_the_tables_hold_the_routes_the_window_uses():
         "/api/rules",  # what each iPod keeps (1.6.0)
         "/api/plugins",  # the plugins, their settings and their plans
         "/api/plugin_art",  # a plan's picture, from its plugin (1.8.0)
+        "/api/health",  # the shown iPod's songs that can't play (1.8.0)
     }
+    assert "health" in server.POST_ROUTES  # put right, remove, keep, or check again
     assert {"show", "rules", "keep"} <= set(server.POST_ROUTES)
     assert {"drop", "plugin_go", "plugin_skip", "plugin_look", "plugin_folder"} <= set(server.POST_ROUTES)
     assert set(server.PROGRAMS_ONLY) == {"open"}

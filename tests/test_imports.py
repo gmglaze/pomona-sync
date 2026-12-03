@@ -508,3 +508,15 @@ def test_the_import_messages_say_it_compares_and_what_it_did():
     assert "checked against the iPod and already match the folder. Nothing to change." in body
     assert 'IMP_COUNTS.filter(([k]) => k !== "same" && c[k])' in body  # "1 added, 1 replaced", in History's words
     assert "is updated on the iPod" in body and "unchanged" in body
+
+
+def test_an_import_that_needs_the_owner_is_listed_however_many_came_after(tmp_path):
+    """3 Dec 2026: an import from 30 Nov that needed the owner was left out of History once a night's renames made
+    over 150 newer imports, so the badge pointed at nothing to be found."""
+    m = jobs.Manager()
+    _report(tmp_path / "Old One", "review", created=1.0)
+    for i in range(5):
+        _report(tmp_path / f"Album {i}", "added", created=10.0 + i)
+    got = imports.entries(m, limit=3)
+    assert [Path(e["folder"]).name for e in got] == ["Album 4", "Album 3", "Album 2", "Old One"]
+    assert got[-1]["attention"] and imports.attention(m) == 1

@@ -8,7 +8,7 @@ import functools
 import logging
 import re
 import shutil
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
@@ -205,7 +205,7 @@ def policy_lookup(folder: Path) -> albumcheck.PolicyLookup:
 
 
 def plan_against(
-    job: Job, prep: Prepared, dbdir: Path | None, remove_missing: bool = False
+    job: Job, prep: Prepared, dbdir: Path | None, remove_missing: bool = False, lost: Collection[int] = ()
 ) -> tuple[list[IpodRow], AlbumPlan]:
     """The album against the iPod's copy of it in dbdir (None: no copy, so a new album): its tracks there and the
     plan. A selection never removes the songs it leaves out, and can't rebuild an album split on the iPod. A whole
@@ -223,7 +223,7 @@ def plan_against(
             found = syncplan.former_album(dbdir, rows, prep.sizes, former)
         if found is not None:
             ip_rows, renamed = found
-    pl = syncplan.plan_album(rows, prep.sizes, ip_rows, remove_missing=remove_missing, renamed_from=renamed)
+    pl = syncplan.plan_album(rows, prep.sizes, ip_rows, remove_missing=remove_missing, renamed_from=renamed, lost=lost)
     job.tracks = len(rows) + sum(1 for a in pl["actions"] if a["action"] == "remove")
     if prep.partial:
         if pl["mode"] == "update" and not pl["album_id"]:

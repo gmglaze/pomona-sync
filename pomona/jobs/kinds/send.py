@@ -81,6 +81,16 @@ class Send(DeviceJob):
                 raise
             self.prep = None  # checked again in the session, with the genre from its fresh backup
 
+    async def _lost(self, ip: Ipod) -> set[int]:
+        """Sync ids of the album's songs on the iPod with no audio file: none recorded (an interrupted sync, a store
+        purchase never downloaded), or one recorded that the iPod doesn't have."""
+        out = set()
+        for r in self.ip_rows:
+            p = r.get("path") or ""
+            if not p.strip("/") or p.endswith("/") or not await ip.afc.exists(p):
+                out.add(r["sync_id"])
+        return out
+
     async def plan(self, ip: Ipod) -> Ops | dict[str, object]:
         job = self.job
         if not self.genre.holds(ip.bdir) or self.prep is None:
@@ -93,6 +103,9 @@ class Send(DeviceJob):
         update_only = job.params.get("update_only") is True  # never adds an album, never removes a song
         remove = bool(job.params.get("remove_missing", False)) and not update_only
         self.ip_rows, self.pl = album.plan_against(job, self.prep, ip.bdir, remove)
+        if lost := await self._lost(ip):  # songs there whose file is gone get it back (3 Dec 2026)
+            self.say(f"{len(lost)} song(s) of this album on the iPod have lost their file: they are sent again")
+            self.ip_rows, self.pl = album.plan_against(job, self.prep, ip.bdir, remove, lost=lost)
         pl = self.pl
         if update_only and pl["mode"] == "new":
             rep = self._prepared().rep

@@ -48,7 +48,7 @@ def build_snapshot(
             select s.sync_id, i.item_pid, e.title, ia.item_artist, a.album, a.album_pid, aa.album_artist, g.genre,
                    e.year, i.track_number, e.total_time_ms, e.file_size, i.date_added, st.play_count_user, e.bpm,
                    e.content_rating, bt.available_artwork_token, b.path || '/' || e.location, i.media_type,
-                   st.date_played, i.disc_number
+                   st.date_played, i.disc_number, s.store_item_id
             from item i join item_extra e using(item_pid) join item_store s using(item_pid)
             left join album a on a.album_pid=i.album_pid
             left join album_artist aa on aa.album_artist_pid=a.album_artist_pid
@@ -93,6 +93,7 @@ def build_snapshot(
             "kind": "music" if r[18] == 8 else str(r[18]),
             "played": _iso(r[19]),
             "disc": r[20] or 0,
+            "store": bool(r[21]),  # bought from a store: with no file, a purchase never downloaded (devices/health)
         }
         want = plan.content_rating(s["title"])  # what the title says (EXPLICIT / CLEAN)
         s["explicit"] = s["cr"] == 1 or want == 1

@@ -16,7 +16,7 @@ and for each iPod track whose number is not in the folder:
 
 import json
 import shutil
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import TypedDict, cast
 
@@ -222,12 +222,15 @@ def plan_album(
     ipod: Sequence[IpodRow],
     remove_missing: bool = False,
     renamed_from: RenamedFrom | None = None,
+    lost: Collection[int] = (),
 ) -> AlbumPlan:
     """cleaned: plan.read_album_folder() rows of the cleaned copies (+ "has_cover");
     sizes: cleaned path -> set of byte sizes that count as identical (cleaned copy, source file, and the source's
     sizes before earlier write-backs, from the tag backups: tagwriteback.sizes_before);
     ipod: ipod_album() rows, or renamed_album()'s with renamed_from, the album's old name there: every song paired
-    with a track of it is then an update (its album name), whatever else changed."""
+    with a track of it is then an update (its album name), whatever else changed;
+    lost: sync ids of those rows whose audio file the iPod no longer has (send.py looks): each paired with a track
+    is replaced, so the song gets its file back with its date added and plays (3 Dec 2026)."""
     if not ipod:
         return {
             "mode": "new",
@@ -244,7 +247,7 @@ def plan_album(
     if renamed_from:
         rules = FORMER_RULES if renamed_from.get("former") else RENAMED_RULES
     pairs = _pairs(cleaned, sizes, ipod, rules)
-    actions = [_track_action(t, pairs.get(t["path"]), sizes) for t in sorted(cleaned, key=_slot)]
+    actions = [_track_action(t, pairs.get(t["path"]), sizes, lost) for t in sorted(cleaned, key=_slot)]
     if renamed_from:
         _renamed(actions, renamed_from, cleaned)
     actions += _leftover_actions(ipod, pairs, cleaned, remove_missing)
@@ -331,7 +334,9 @@ def _pairs(
     return pairs
 
 
-def _track_action(t: SendTrack, old: IpodRow | None, sizes: Mapping[str, set[int]]) -> PlanAction:
+def _track_action(
+    t: SendTrack, old: IpodRow | None, sizes: Mapping[str, set[int]], lost: Collection[int] = ()
+) -> PlanAction:
     """What to do with one folder track, given the iPod track it is paired with (None: nothing on the iPod)."""
     if not old:
         return {
@@ -349,6 +354,8 @@ def _track_action(t: SendTrack, old: IpodRow | None, sizes: Mapping[str, set[int
         "ipod_title": old["title"],
         "plays": old["play_count_user"] or 0,
     }
+    if old["sync_id"] in lost:
+        return {**base, "action": "replace", "reasons": ["its file is missing on the iPod"]}
     identical = old["file_size"] in sizes.get(t["path"], set())
     # A clean edit has the same length and bit rate as its explicit original, and re-encoded at the same bit rate
     # its file can have the same size too, so neither length nor size can tell them apart: a switch between CLEAN
