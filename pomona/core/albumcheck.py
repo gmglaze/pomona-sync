@@ -1,17 +1,21 @@
 """Album decisions shared by the uploader and the preview, before any tag is written:
-genre (and the Korean-only K-Pop rule), Apple catalogue titles and explicit flags, a missing cover, and the
-lyrics-first explicit screen. Returns the cleaner's options plus findings for the log and report.
+genre (and the Korean-only K-Pop rule), Apple catalogue titles and explicit flags, a missing cover, and what the album
+check contributors find (a plugin's album_checks: explicit content flags tracks to check). Returns the cleaner's
+options plus findings for the log and report.
 
 Apple's catalogue: the album by name (catalog.lookup_album); when Apple answers but has no such album, its tracks one
 by one (catalog.lookup_album_tracks, confident matches only; rules catalog.track_fallback). The log and the review's
 notes say which it was: an album match, tracks matched one by one, or nothing found.
 
-Explicit policy (streaming badges alone are not proof):
-- Apple sells the album ONLY in an explicit edition and flags the track -> EXPLICIT is added (title and filename)
-- Apple also sells a clean edition, the folder is a download batch, or the album's tracks were matched one by one
-  -> flagged for the explicit detector, not tagged
-- published lyrics carry strong words that Apple doesn't flag -> flagged for the explicit detector
-A title or filename already carrying EXPLICIT or CLEAN keeps it.
+Explicit policy (streaming badges alone are not proof): Apple sells the album ONLY in an explicit edition and flags
+the track -> EXPLICIT is added (title and filename). Nothing else is marked here: a track Apple also sells clean, one in
+a download batch or one matched track by track is left to the contributors (explicit content flags it for its
+detector). A title or filename already carrying EXPLICIT or CLEAN keeps it.
+
+Contributors (core/models.AlbumContributor) are called in order once the catalogue has answered, with the album as plain
+data (AlbumData), and answer with AlbumFindings: tracks to mark, flags, notes, and what they keep in the report. The
+engine never imports a plugin: jobs/album.py passes the contributors in. One that raises or answers in another shape
+is logged and noted, and the album goes on without it.
 
 An album with its own album policy (core/albumpolicy.py: a plugin's albums) may skip the catalogue and the lyrics
 screen; the policy's other choices (titles, track numbers, frames kept, how explicit songs are marked) go to the
@@ -25,20 +29,22 @@ from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import cast
 
-from . import catalog, lyricscheck, tagclean
+from . import catalog, tagclean
 from .albumpolicy import GENERAL, AlbumPolicy
 from .models import (
     AlbumChecks,
+    AlbumData,
+    AlbumFindings,
     BpmDetect,
     CatalogCollection,
     CatalogQuery,
     CatalogResult,
     CleanOptions,
+    Contributor,
     GenreLookup,
     JSONObject,
     LocalTrack,
     Log,
-    LyricsResult,
     TagPlan,
 )
 from .trackfiles import TrackFiles
@@ -70,7 +76,7 @@ def local_tracks(folder: Path, store: TrackFiles | None = None) -> list[LocalTra
     return out
 
 
-def _first_artist(a: str) -> str:
+def first_artist(a: str) -> str:
     return re.split(r";|&|,| x | feat\.? ", a or "", flags=re.I)[0].strip()
 
 
@@ -83,11 +89,13 @@ def decide(
     log: Log = print,
     store: TrackFiles | None = None,
     policy: PolicyLookup | None = None,
+    contributors: Sequence[Contributor] = (),
 ) -> tuple[CleanOptions, AlbumChecks]:
     """The album's cleaner options and findings: 1. Apple's catalogue (titles, explicit flags, a missing cover),
-    2. the lyrics screen, 3. the genre. Returns (options for tagclean.clean_album, summary for the report).
+    2. the contributors, 3. the genre. Returns (options for tagclean.clean_album, summary for the report).
     store: the job's files, which the cleaner then takes from memory (a store of its own if not given).
-    policy: the album's policy, asked by its album artist (None: Pomona's general rules)."""
+    policy: the album's policy, asked by its album artist (None: Pomona's general rules).
+    contributors: the album check contributors, in order (jobs/album.contributors: the plugins switched on)."""
     src = Path(src)
     cache_dir = Path(cache_dir or src / "_cache")
     store = store or TrackFiles()
@@ -96,8 +104,8 @@ def decide(
     if not pol.general:
         log(pol.describe())
     local = local_tracks(src, store)
-    kp, cr, lr = rules.get("kpop", {}), rules.get("catalog", {}), rules.get("lyrics_check", {})
-    f: AlbumChecks = {"catalog": None, "titles": {}, "explicit": [], "flags": [], "notes": [], "lyrics": {}}
+    kp, cr = rules.get("kpop", {}), rules.get("catalog", {})
+    f: AlbumChecks = {"catalog": None, "titles": {}, "explicit": [], "flags": [], "notes": [], "extra": {}}
     names = [p0["album_artist"], p0["album"]] + [t["artist"] for t in local] + [t["title"] for t in local]
     korean = tagclean.is_korean(names, kp.get("artists", []))
 
@@ -110,16 +118,30 @@ def decide(
     f["catalog"] = cat
     if cat and cat["ok"]:
         korean = _log_catalogue_match(cat, p0, local, lookups or [], per_track, f, log) or korean
-        korean = _catalogue_titles_and_flags(cat, local, cr, per_track, f) or korean
-        if _matched_album(cat):  # a missing cover: Apple's 600x600 one, for an album match only
+        korean = _catalogue_titles_and_marks(cat, local, cr, per_track, f) or korean
+        if matched_album(cat):  # a missing cover: Apple's 600x600 one, for an album match only
             _fetch_missing_cover(cat, local, cr, f, log)
     if cat and not per_track:
         _note_catalogue(cat, len(local), f)
 
-    # 2. lyrics-first screen
-    if lr.get("enabled", True) and pol.lyrics:
-        _lyrics_screen(local, p0, cat, per_track, cache_dir, f, log)
-    _log_explicit(f, log)
+    # 2. the contributors (explicit content: Apple's flags it doesn't mark, and the lyrics screen)
+    album: AlbumData = {
+        "folder": src,
+        "album_artist": p0["album_artist"] or "",
+        "tracks": local,
+        "policy": pol,
+        "catalog": cat,
+        "per_track": per_track,
+        "titles": f["titles"],
+        "explicit": f["explicit"],
+        "flags": f["flags"],
+        "rules": rules,
+        "cache_dir": cache_dir,
+        "log": log,
+    }
+    for c in contributors:
+        _contribute(c, album, local, f, log)
+    _log_explicit(f, log, bool(contributors))
 
     # 3. genre
     genre = _genre(p0, local, kp, korean, cat, per_track, genre_arg, library_genre, log)
@@ -129,7 +151,7 @@ def decide(
         "explicit": f["explicit"],
         "flags": f["flags"],
         "notes": f["notes"],
-        "lyrics": f["lyrics"],
+        "extra": f["extra"],
     }
     if not pol.general:
         summary["policy"] = pol.owner
@@ -187,7 +209,7 @@ def _ask_album(p0: TagPlan, local: list[LocalTrack], cr: JSONObject, cache_dir: 
     return one_by_one
 
 
-def _matched_album(cat: CatalogResult | None) -> CatalogCollection | None:
+def matched_album(cat: CatalogResult | None) -> CatalogCollection | None:
     """The album Apple's catalogue matched, or None (not found, unavailable, or tracks matched one by one)."""
     return cat["collection"] if cat and cat["ok"] and "collection" in cat else None
 
@@ -201,7 +223,7 @@ FOUND_BY = {
 def _note_catalogue(cat: CatalogResult, n_local: int, f: AlbumChecks) -> None:
     """A note for the review on where an album's titles and explicit flags came from, when not from an album match:
     tracks matched one by one, nothing found, or no catalogue at all. An album match shows as the album itself."""
-    if _matched_album(cat):
+    if matched_album(cat):
         return
     local_rules = "titles and explicit flags follow the local rules"
     if cat.get("mode") == "album_tracks" and cat["ok"]:
@@ -218,13 +240,13 @@ def _note_catalogue(cat: CatalogResult, n_local: int, f: AlbumChecks) -> None:
         f["notes"].append(f"Apple's catalogue: album not found; {local_rules}")
 
 
-def _nn(n: object) -> str:
+def nn(n: object) -> str:
     """A track number as two digits, or "--" for a track without one (the cleaner refuses it later, by name)."""
     return f"{n:02d}" if isinstance(n, int) else "--"
 
 
 def _numbers(ns: Iterable[int | None]) -> str:
-    return ", ".join(_nn(n) for n in ns)
+    return ", ".join(nn(n) for n in ns)
 
 
 def _log_catalogue_match(
@@ -261,13 +283,12 @@ def _log_catalogue_match(
     return c.get("genre") == "K-Pop"
 
 
-def _catalogue_titles_and_flags(
+def _catalogue_titles_and_marks(
     cat: CatalogResult, local: list[LocalTrack], cr: JSONObject, per_track: bool, f: AlbumChecks
 ) -> bool:
     """Apple's official titles, and the explicit policy: EXPLICIT is added only when Apple sells just an explicit
-    edition of the album; with a clean edition too, in a download batch, or for an album's tracks matched one by one
-    (no album, so no editions), the track is flagged for the explicit detector. True when a batch track is K-Pop on
-    Apple."""
+    edition of the album; a track with a clean edition too, in a download batch, or of an album's tracks matched one
+    by one (no album, so no editions) is left to the contributors. True when a batch track is K-Pop on Apple."""
     by_n = {t["n"]: t for t in local}
     editions = None if per_track else cat.get("editions")
     both = bool(editions and editions["explicit"] and editions["clean"])
@@ -286,17 +307,7 @@ def _catalogue_titles_and_flags(
             r"\b(EXPLICIT|CLEAN)\b", by_n[n]["title"] + " " + by_n[n]["file"]
         ):
             continue
-        if one_by_one or both:
-            why = (
-                "Apple also sells a clean version"
-                if (both or t.get("both_editions"))
-                else ("download batch" if per_track else "matched track by track")
-            )
-            f["flags"].append(
-                f"{_nn(n)} {t['title']}: explicit in Apple's original; {why}, "
-                "so run the explicit detector to tell which this copy is"
-            )
-        else:
+        if not (one_by_one or both):
             f["explicit"].append(n)
     return korean
 
@@ -319,61 +330,48 @@ def _fetch_missing_cover(cat: CatalogResult, local: list[LocalTrack], cr: JSONOb
         logger.debug("Apple's cover for %r could not be fetched: %s", cat["collection"].get("name"), e)
 
 
-def _lyrics_screen(
-    local: list[LocalTrack],
-    p0: TagPlan,
-    cat: CatalogResult | None,
-    per_track: bool,
-    cache_dir: Path,
-    f: AlbumChecks,
-    log: Log,
-) -> None:
-    """Look up each track's published lyrics (counts of strong and mild words only) and flag strong ones Apple
-    doesn't mark explicit."""
-    album_for_lyrics = (c["name"] or "") if not per_track and (c := _matched_album(cat)) else ""
-    found = strong_tracks = 0
-    for t in local:
-        title = f["titles"].get(t["n"], t["title"]) if t["n"] is not None else t["title"]
-        artist = _first_artist(t["artist"]) if per_track else (p0["album_artist"] or _first_artist(t["artist"]))
-        r = lyricscheck.check(artist, title, album_for_lyrics, t["duration"], cache_dir)
-        f["lyrics"][t["n"]] = {k: r.get(k) for k in ("found", "instrumental", "strong", "mild", "labels", "error")}
-        found += bool(r.get("found"))
-        strong_tracks += bool(r.get("strong"))
-        if r.get("strong"):
-            _strong_lyrics(t, title, r, f)
-    errs = sum(1 for x in f["lyrics"].values() if x.get("error"))
-    log(
-        "lyrics screen unavailable (no connection to lrclib.net); carrying on"
-        if errs == len(local)
-        else f"lyrics: found for {found} of {len(local)} tracks; strong words in {strong_tracks}"
-        + (f"; {errs} lookup(s) failed" if errs else "")
-    )
+def _contribute(c: Contributor, album: AlbumData, local: list[LocalTrack], f: AlbumChecks, log: Log) -> None:
+    """One contributor's findings added to the album's; one that raises or answers in another shape is logged and
+    noted, and the album goes on without it (its marks, flags and notes all left out)."""
+    try:
+        found = c.check(album)
+        _check_findings(found, {t["n"] for t in local})
+    except Exception as e:  # broad on purpose: a contributor is a plugin's code, and the album goes on without it
+        logger.warning("album check contributor %s failed: %s: %s", c.id, type(e).__name__, e, exc_info=True)
+        f["notes"].append(f"{c.name} couldn't check this album ({type(e).__name__})")
+        log(f"{c.name}: couldn't check this album ({type(e).__name__}: {e})")
+        return
+    if not found:
+        return
+    f["explicit"] += [n for n in found.get("mark", []) if n not in f["explicit"]]
+    f["flags"] += found.get("flags", [])
+    f["notes"] += found.get("notes", [])
+    if "extra" in found:
+        f["extra"][c.id] = found["extra"]
 
 
-def _strong_lyrics(t: LocalTrack, title: str, r: LyricsResult, f: AlbumChecks) -> None:
-    """A track whose published lyrics have strong words: a note if this copy is marked CLEAN, else a flag for the
-    explicit detector unless it is EXPLICIT already (marked, or added from the catalogue) or flagged already."""
-    if re.search(r"\bCLEAN\s*$", t["title"]):
-        f["notes"].append(
-            f"{_nn(t['n'])} {title}: published lyrics have strong words; this copy is marked CLEAN, so not flagged"
-        )
-    if (
-        t["n"] not in f["explicit"]
-        and not re.search(r"\b(EXPLICIT|CLEAN)\s*$", t["title"])
-        and not any(x.startswith(f"{_nn(t['n'])} ") for x in f["flags"])
-    ):
-        f["flags"].append(
-            f"{_nn(t['n'])} {title}: published lyrics have {r['strong']} strong word(s) "
-            f"({', '.join(x for x in r['labels'])}) "
-            "but Apple doesn't flag it; run the explicit detector"
-        )
+def _check_findings(found: object, numbers: set[int | None]) -> None:
+    """A TypeError unless found is None or AlbumFindings: marks among the album's track numbers, flags and notes as
+    text, extra as an object."""
+    if found is None:
+        return
+    if not isinstance(found, dict) or set(found) - set(AlbumFindings.__annotations__):
+        raise TypeError("its findings must be AlbumFindings")
+    mark = found.get("mark", [])
+    if not isinstance(mark, list) or not all(isinstance(n, int) and n in numbers for n in mark):
+        raise TypeError("its marks must be the album's track numbers")
+    for k in ("flags", "notes"):
+        if not isinstance(v := found.get(k, []), list) or not all(isinstance(x, str) for x in v):
+            raise TypeError(f"its {k} must be a list of text")
+    if not isinstance(found.get("extra", {}), dict):
+        raise TypeError("its extra must be an object")
 
 
-def _log_explicit(f: AlbumChecks, log: Log) -> None:
+def _log_explicit(f: AlbumChecks, log: Log, contributed: bool) -> None:
     log(
         f"explicit: EXPLICIT added to {len(f['explicit'])} track(s)"
         + (f" ({_numbers(f['explicit'])})" if f["explicit"] else "")
-        + f"; {len(f['flags'])} flagged for the explicit detector"
+        + (f"; {len(f['flags'])} flagged for the explicit detector" if contributed else "")
     )
     for x in f["flags"]:
         log(f"  check: {x}")
@@ -425,7 +423,7 @@ def _genre_missing(
 ) -> str | None:
     """No track has a genre: the library's usual one for this artist, else K-Pop for a Korean act, else Apple's."""
     lib, _seen = library_genre(p0["album_artist"] or "") if library_genre else (None, [])
-    apple = c["genre"] if not per_track and (c := _matched_album(cat)) else None
+    apple = c["genre"] if not per_track and (c := matched_album(cat)) else None
     genre = kpop(lib) if lib else ("K-Pop" if korean else (kpop(apple) if apple else None))
     src_ = (
         "your library's usual genre for this artist"

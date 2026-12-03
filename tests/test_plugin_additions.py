@@ -14,6 +14,9 @@ from pomona.devices import store
 from pomona.plugins import REGISTRY, JobKind, Plugin, Proposal, Setting, Step, base, registry
 from pomona.plugins.base import DropItem, check_path
 
+# The plugin framework's own tests: Pomona's own Explicit content plugin is registered but stays off
+pytestmark = pytest.mark.explicit_off
+
 RAN: list[str] = []
 
 

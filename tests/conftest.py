@@ -25,8 +25,12 @@ __all__ = ["FIXTURE", "jpeg", "make_track"]
 
 
 @pytest.fixture(autouse=True)
-def private_data(tmp_path, monkeypatch):
-    """Every test gets its own data, reports and settings folders, so nothing touches a real install or another test."""
+def private_data(tmp_path, monkeypatch, request):
+    """Every test gets its own data, reports and settings folders, so nothing touches a real install or another test.
+    The Explicit content plugin starts switched on, as on an install that used it before, so the tests of what it does
+    run as they always did; a test marked explicit_off starts with nothing stored (a new install: off)."""
+    import json
+
     from pomona import config
 
     d = tmp_path / "data"
@@ -47,6 +51,8 @@ def private_data(tmp_path, monkeypatch):
         monkeypatch.setattr(config, k, v)
         if k not in ("STATE", "SETTINGS", "RULES"):
             v.mkdir(parents=True, exist_ok=True)
+    if request.node.get_closest_marker("explicit_off") is None:
+        paths["SETTINGS"].write_text(json.dumps({"plugins": {"explicit": {"enabled": True}}}), encoding="utf-8")
     yield
 
 

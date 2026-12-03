@@ -43,10 +43,14 @@ version = {attr = "pomona.__version__"}
 include = ["pomona*"]
 
 [tool.setuptools.package-data]
-pomona = ["default_rules.json", "ui/*", "workersetup/worker-lock.txt", "workersetup/worker-requirements.in"]
+pomona = [
+  "default_rules.json", "ui/*", "plugins/explicit_content/ui/*",
+  "plugins/explicit_content/workersetup/worker-lock.txt", "plugins/explicit_content/workersetup/worker-requirements.in",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["explicit_off: start with nothing stored in settings.json, so the Explicit content plugin is off"]
 
 [tool.coverage.run]
 branch = true
@@ -103,10 +107,10 @@ max-complexity = 15
 "tests/test_grappa.py" = ["E501"]
 
 [tool.mypy]
-# The type check CI runs as `python -m mypy` from the repo root: strict on the engine (pomona.core), the
-# explicit-content pipeline (pomona.explicit), the cleanup tools (pomona.cleanup), Set up audio scan
-# (pomona.workersetup) and the main iPod (pomona.devices), mypy's default checks on the rest of the app. The shapes that cross modules are TypedDicts in
-# pomona/core/models.py.
+# The type check CI runs as `python -m mypy` from the repo root: strict on the engine (pomona.core), the cleanup
+# tools (pomona.cleanup), the plugins with Explicit content's pipeline and Set up audio scan (pomona.plugins) and the
+# main iPod (pomona.devices), mypy's default checks on the rest of the app. The shapes that cross modules are
+# TypedDicts in pomona/core/models.py.
 python_version = "3.14"
 files = ["pomona"]
 warn_unused_configs = true
@@ -117,13 +121,12 @@ warn_unused_ignores = true
 untyped_calls_exclude = ["mutagen"]
 
 [[tool.mypy.overrides]]
-# pomona.core, pomona.explicit (the explicit-content pipeline), pomona.cleanup (the cleanup tools),
-# pomona.workersetup (Set up audio scan), pomona.devices (which iPod), pomona.plugins (the plugin framework) and the
+# pomona.core, pomona.cleanup (the cleanup tools), pomona.devices (which iPod), pomona.plugins (the plugin framework,
+# and Explicit content's pipeline and Set up audio scan inside it) and the
 # zip and drop handling (pomona.zips, pomona.drops): mypy --strict, flag by flag (a per-module "strict = true" would switch it on
 # everywhere)
 module = [
-  "pomona.core", "pomona.core.*", "pomona.explicit", "pomona.explicit.*", "pomona.cleanup", "pomona.cleanup.*",
-  "pomona.workersetup", "pomona.workersetup.*", "pomona.devices", "pomona.devices.*",
+  "pomona.core", "pomona.core.*", "pomona.cleanup", "pomona.cleanup.*", "pomona.devices", "pomona.devices.*",
   "pomona.plugins", "pomona.plugins.*", "pomona.zips", "pomona.drops",
 ]
 disallow_any_generics = true
@@ -162,15 +165,15 @@ skips = [
   "B310",  # urlopen (9): fixed https bases (Apple, lrclib, GitHub's API), the app's own http://127.0.0.1 API, Apple
            # cover URLs that catalog.art600 passes only as https, and release files named by GitHub's API, which
            # the updater checks against the release's SHA-256 (integrity only, review U1; WP17 adds a signature).
-           # Set up audio scan's models (pomona/workersetup/seams.py): pinned https addresses on Hugging Face, through
+           # Set up audio scan's models (plugins/explicit_content/workersetup/seams.py): pinned https addresses on Hugging Face, through
            # an opener that follows redirects only to https, each file checked against its pinned size and SHA-256
   "B311",  # random in core/atcsync.py: new database ids and file names on the iPod, not secrets
   "B404",  # importing subprocess: every call passes an argument list, never a shell string
   "B603",  # subprocess without a shell (5): fixed programs (tasklist, explorer, Edge), the downloaded installer,
            # whose trust is the updater's check above, not the call, and the explicit-content audio worker
-           # (pomona/explicit/worker.py): the Python and script the user names in Settings, checked to be a python
+           # (pomona/plugins/explicit_content/explicit/worker.py): the Python and script the user names in Settings, checked to be a python
            # executable and a .py file, with the request on stdin and never a shell. Set up audio scan
-           # (pomona/workersetup/seams.py) runs the Python install manager, a Python it checked to be 3.14 (named or
+           # (pomona/plugins/explicit_content/workersetup/seams.py) runs the Python install manager, a Python it checked to be 3.14 (named or
            # found), and the worker environment's own pip with the app's hash-pinned lock; argument lists only.
            # Tempo detection (pomona/core/tempo.py) runs the ffmpeg Settings or setup found, to decode a song to PCM
            # on stdout, with a time limit

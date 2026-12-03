@@ -34,6 +34,8 @@ files as source.
 - [Docs home](docs/index.html): every page, one line each
 - [Architecture](docs/architecture.html): what Pomona does, the layers, a send from folder to iPod, the sync
   protocol, the invariants, the shared contracts, your data folder and music folders, automation
+- [Explicit plugin design](docs/explicit-plugin-design.html): phase 1 design for moving explicit content into a
+  bundled plugin (2 Dec 2026, a proposal)
 - [Testing](docs/testing.html): the suite, its fixtures, the device simulator, the coverage gate
 - [Releasing](docs/releasing.html): branches, staging, signed releases, the lock file
 - [Contributing](docs/contributing.html): the ground rules for a change, setting up a clone, the checks

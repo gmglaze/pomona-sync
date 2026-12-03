@@ -242,9 +242,17 @@ def settings_problem(monkeypatch):
     monkeypatch.setitem(config._settings_problem, "msg", None)
 
 
+def _defaults():
+    """DEFAULTS and the settings Pomona's own plugins keep at the top of settings.json (Explicit content's five)."""
+    from pomona.plugins import registry
+
+    return {**config.DEFAULTS, **registry.stored_defaults()}
+
+
+@pytest.mark.explicit_off  # nothing stored at all
 def test_no_settings_file_is_the_defaults_and_no_problem(settings_problem, caplog):
     with caplog.at_level(logging.DEBUG, logger="pomona"):
-        assert config.settings() == config.DEFAULTS
+        assert config.settings() == _defaults()
     assert caplog.text == ""
 
 
@@ -252,7 +260,7 @@ def test_no_settings_file_is_the_defaults_and_no_problem(settings_problem, caplo
 def test_an_unreadable_settings_file_is_the_defaults_and_logged_once(text, settings_problem, caplog):
     config.SETTINGS.write_text(text, encoding="utf-8", errors="surrogateescape")
     with caplog.at_level(logging.WARNING, logger="pomona"):
-        assert config.settings() == config.DEFAULTS and config.settings() == config.DEFAULTS
+        assert config.settings() == _defaults() and config.settings() == _defaults()
     assert [r.getMessage().split(" (")[0] for r in caplog.records] == ["settings.json can't be read"]
     config.SETTINGS.write_text('{"theme": "forest"}', encoding="utf-8")
     assert config.settings()["theme"] == "forest" and config._settings_problem["msg"] is None

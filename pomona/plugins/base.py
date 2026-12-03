@@ -1,7 +1,8 @@
 """The plugin contract: what a plugin is (Plugin), the settings it declares (Setting), what it is shown when something
 is dropped (Drop, DropItem), the plan it proposes before it acts (Proposal, Step), its own kinds of job (JobKind) and
 the status it reports (Status). A plugin is one of Pomona's own modules (registered in pomona/plugins/__init__.py)
-or comes from a plugin folder the owner trusted (external.py), which names in its manifest the API version below.
+or comes from a plugin folder the owner trusted (external.py), which names in its manifest the API version it was
+written for: 1, or 2 when it uses a part of API 2 (api2_parts names them; the rest of API 1 is unchanged).
 
 Every hook has a default that does nothing, so a plugin fills in only what it needs. The hooks get a Host (runtime.py),
 the plugin's view of the app: its checked settings, its state folder, its folder watches, and Host.submit, which runs
@@ -23,17 +24,23 @@ import ntpath
 import os
 import re
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from pathlib import Path
-from typing import TYPE_CHECKING, ClassVar, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from ..core.albumpolicy import AlbumPolicy
 
 if TYPE_CHECKING:
+    from ..cleanup.registry import CleanupTool
+    from ..core.models import AlbumData, AlbumFindings
     from .runtime import Host, JobContext
 
-API = 1  # the plugin API version: a plugin folder's manifest names it ("api": 1); external.py loads only these
+API = 2  # the plugin API version: a plugin folder's manifest names the one it was written for ("api": 1 or 2)
 NAME = re.compile(r"[a-z][a-z0-9_]{0,31}")  # a plugin's id, a setting's key, a job kind's name
+# A window script or style of a plugin's (ui_scripts, ui_styles): a file in its package, at most two folders down
+UI_FILE = re.compile(r"(?:[a-z0-9][a-z0-9_-]{0,31}/){0,2}[a-z0-9][a-z0-9_.-]{0,63}")
+# A file the installed app carries for a plugin (shipped): a path from the repository's root, and its place in the app
+SHIPPED = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)*")
 SettingKind = Literal["bool", "int", "text", "choice", "folder", "path", "music_folder"]
 ItemKind = Literal["folder", "mp3", "zip", "other", "missing"]
 Origin = Literal["found", "drop"]
@@ -56,7 +63,14 @@ class Setting:
     as (value, label) pairs), folder (the full path of a folder that exists, anywhere: a Downloads folder, a NAS
     share), path (a full path checked for its form only, not that it exists: a share that is offline now, or a
     folder on another machine, doesn't stop the plugin loading or its settings saving; the plugin finds out when it
-    looks there) or music_folder (one inside the music folders, as Settings' incoming and done folders)."""
+    looks there) or music_folder (one inside the music folders, as Settings' incoming and done folders).
+
+    API 2 adds two, each optional:
+      validate   checks the value instead of the kind's own check (the kind then says only how Settings shows it):
+                 the value as it is saved, or ValueError in the user's words, on save and on read-back alike
+      stored_as  Pomona's own plugins only: the setting lives at this key at the top of settings.json instead of
+                 under the plugin's entry, where it was before the feature became a plugin, so it is read and saved
+                 where it always was (and an older Pomona still finds it there)"""
 
     key: str
     label: str
@@ -67,9 +81,13 @@ class Setting:
     hi: int = 0
     choices: tuple[tuple[str, str], ...] = ()
     pattern: str = ""
+    validate: Callable[[object], object] | None = None
+    stored_as: str = ""
 
     def check(self, v: object) -> object:
         """The value as it is saved; ValueError (in the user's words) for one it may not take."""
+        if self.validate is not None:
+            return self.validate(v)
         if self.kind == "bool":
             if not isinstance(v, bool):
                 raise ValueError("must be true or false")
@@ -207,14 +225,63 @@ class Status:
 JobRun = Callable[["JobContext"], dict[str, object]]
 
 
+Params = Mapping[str, object]
+
+
 @dataclass(frozen=True)
 class JobKind:
     """One of a plugin's own kinds of job: run on Pomona's job queue (the plugins' own thread, one job at a time) with
-    Activity's log and a report like every other. Its kind is "<plugin id>.<name>"."""
+    Activity's log and a report like every other. Its kind is "<plugin id>.<name>".
+
+    API 2 adds these, each optional:
+      lane           jobs of this plugin with the same lane run one at a time on a thread of their own, so a long one
+                     doesn't hold up other plugins' jobs ("" keeps the plugins' shared thread)
+      offered        the window (POST /api/plugin_job) and the automation inbox may start it directly; it must then
+                     name every path its params hold (paths), which are checked like every path from the window
+      paths          the paths on disk a job's params name (an offered kind's are checked before it is queued)
+      describe       Activity's title for a job with these params (an offered kind or Host.queue without a title)
+      songs          how many songs a job with these params covers, for Activity before it has read anything
+      blocks_update  while one is queued or running, an update of the app waits, saying this ("the audio worker
+                     being set up")
+      aliases        older names of the kind, accepted wherever a kind is named (Pomona's own plugins only: a kind
+                     that was once one of the app's own)"""
 
     name: str
     title: str  # Activity's title when the job gives none: "Unpack" -> "Example: Unpack"
     run: JobRun
+    lane: str = ""
+    offered: bool = False
+    paths: Callable[[Params], list[object]] | None = None
+    describe: Callable[[Params], str] | None = None
+    songs: Callable[[Params], int] | None = None
+    blocks_update: str = ""
+    aliases: tuple[str, ...] = ()
+
+
+RouteRun = Callable[["Host", dict[str, Any]], object]
+CONTENT_TYPES = {".mp3": "audio/mpeg", ".jpg": "image/jpeg", ".png": "image/png", ".txt": "text/plain; charset=utf-8"}
+MAX_PARTS = 4  # extra path segments a GET route may take
+
+
+@dataclass(frozen=True)
+class Route:
+    """(API 2) A route of the plugin's own in the local API, at /api/plugin/<plugin id>/<name>, behind the same checks
+    as every route (host, origin, token, size, JSON, paths). run(host, body) gets a Host that may queue jobs (the
+    owner pressed something) and the request: a POST's JSON object, or a GET's query (one value a name) with the
+    path's extra segments under "parts". It returns a JSON object, or for a file route (GET only) the Path of a file
+    inside the plugin's own data folders, served with its type from CONTENT_TYPES. A ValueError or OSError answers 400
+    with its message.
+
+    paths   every path on disk the request names, checked like every path from the window before run sees them
+    parts   a GET route's extra path segments, each matched whole against its pattern (no free path reaches run)
+    file    a file route: the token may then come in the query (?t=), as an <audio> or <img> element can't send it"""
+
+    name: str
+    method: Literal["GET", "POST"]
+    run: RouteRun
+    paths: Callable[[Params], list[object]] | None = None
+    file: bool = False
+    parts: tuple[str, ...] = ()
 
 
 class Plugin:
@@ -237,6 +304,23 @@ class Plugin:
     watch_every: ClassVar[float] = 0.0
     claims_drops: ClassVar[bool] = False
     drop_go_default: ClassVar[bool] = False
+    # API 2, Pomona's own plugins only: a feature of the app made a plugin. Its jobs run on any job manager, as the
+    # app's own kinds do, and one that raises fails that job only (the plugin stays on, as the app's own would).
+    part_of_pomona: ClassVar[bool] = False
+    routes: ClassVar[tuple[Route, ...]] = ()  # API 2: its own routes in the local API (Route)
+    # API 2, Pomona's own plugins only: folders under the data folder it owns besides <data>/plugins/<id> (Host.data),
+    # kept where they were before the feature became a plugin; its file routes serve only from these and its own
+    data_folders: ClassVar[tuple[str, ...]] = ()
+    # API 2: tools it adds to the Cleanup view while it is on, after Pomona's own (cleanup/registry.py)
+    cleanup_tools: ClassVar[tuple[CleanupTool, ...]] = ()
+    # API 2: files in its package the window loads while it is on, at /static/plugins/<id>/<file> (for a plugin from a
+    # folder, files of its package, so counted in the SHA-256 the owner trusted). Scripts use app.js's extension
+    # points: cleanupUI, settingsGroup, reviewBlock and jobFinished.
+    ui_scripts: ClassVar[tuple[str, ...]] = ()
+    ui_styles: ClassVar[tuple[str, ...]] = ()
+    # API 2, Pomona's own plugins only: files outside its package the installed app must carry, each (source from the
+    # repository's root, folder in the app); tools/build_exe.py bundles them with its package's window files
+    shipped: ClassVar[tuple[tuple[str, str], ...]] = ()
 
     # ---- hooks: each does nothing until a plugin fills it in ----------------------------------------------------
     def claim(self, host: Host, drop: Drop) -> list[tuple[DropItem, Proposal | None]]:
@@ -269,6 +353,42 @@ class Plugin:
         Asked when the page shows the plan, so it must be quick: make the picture once and give its file after."""
         return None
 
+    # ---- API 2 hooks, asked from inside the app's own jobs (a send, a preview, a replace), so like album_policy
+    # they get the plugin's settings rather than a Host ----------------------------------------------------------
+    def album_checks(self, album: AlbumData, settings: Mapping[str, object]) -> AlbumFindings | None:
+        """(API 2) Its findings about an album a send, a preview or a replace checks, once Apple's catalogue has
+        answered and before the genre is chosen (core/albumcheck.decide): tracks to give the explicit marker, flags
+        to check ("NN Title: why"), notes for the review, and what it keeps in the report under its id. album is
+        plain data; None for nothing to add. One that raises leaves the album without its findings, and says so."""
+        return None
+
+    def holds_folder(self, folder: Path, flagged: tuple[str, ...], settings: Mapping[str, object]) -> str:
+        """(API 2) Why a sent album's folder can't move to the done folder yet (filing.py), or "" to let it go.
+        flagged: the file names, as they are in the folder now, of the songs the send's checks flagged. Asked after
+        Pomona's own reasons. One that raises holds the folder: a folder held can be filed later."""
+        return ""
+
+    def folder_moved(self, old: Path, new: Path, settings: Mapping[str, object]) -> None:
+        """(API 2) A sent album's folder moved from old to new (filing.py), so it can repoint what it keeps."""
+
+    def program_folder(self, program: str, settings: Mapping[str, object]) -> str:
+        """(API 2) The folder its settings name for a program Pomona runs ("ffmpeg": a folder holding ffmpeg and
+        ffprobe), or "" (programs.py then looks on PATH and where winget put it)."""
+        return ""
+
+    def starts_on(self) -> str:
+        """(API 2, Pomona's own plugins only) Asked once, at the first start that finds no switch stored for it (a
+        feature of the app made a plugin, on an install that used it before): why it starts switched on here, or ""
+        to start off, as every plugin does. The answer is stored, so from then on the owner's switch decides. Must be
+        quick, and must not need the network."""
+        return ""
+
+    def selfcheck(self) -> list[str]:
+        """(API 2) Problems with what the installed app carries for it (`pomona selfcheck`, run for every one of
+        Pomona's own plugins, switched on or not, so a release that left a file out fails its smoke test). Plain text,
+        one problem each; [] when all is there. Must not need the network or the owner's data."""
+        return []
+
 
 def check_plugin(p: type[Plugin]) -> None:
     """ValueError for a plugin that doesn't describe itself properly."""
@@ -281,9 +401,117 @@ def check_plugin(p: type[Plugin]) -> None:
     if len(set(keys)) != len(keys) or not all(NAME.fullmatch(k) for k in keys):
         raise ValueError(f"plugin {p.id}: its settings need unique short lower-case keys")
     for s in p.settings:
+        if s.validate is not None and not callable(s.validate):
+            raise ValueError(f"plugin {p.id}: setting {s.key}: validate must be a function")
+        if not isinstance(s.stored_as, str) or (s.stored_as and not NAME.fullmatch(s.stored_as)):
+            raise ValueError(f"plugin {p.id}: setting {s.key}: stored_as must be a short lower-case name")
         s.check(s.default)  # every default must be a value the setting takes
     names = [j.name for j in p.jobs]
     if len(set(names)) != len(names) or not all(NAME.fullmatch(n) for n in names):
         raise ValueError(f"plugin {p.id}: its job kinds need unique short lower-case names")
+    for j in p.jobs:
+        _check_kind(p, j)
+    routes = [(r.name, r.method) for r in p.routes]
+    if len(set(routes)) != len(routes):
+        raise ValueError(f"plugin {p.id}: its routes need unique names (a GET and a POST may share one)")
+    for r in p.routes:
+        _check_route(p, r)
+    if not isinstance(p.data_folders, tuple) or not all(
+        isinstance(d, str) and NAME.fullmatch(d) and d != "plugins" for d in p.data_folders
+    ):
+        raise ValueError(f"plugin {p.id}: its data folders must be short lower-case names")
+    _check_tools(p)
+    _check_files(p)
     if p.watch_every and p.watch_every < 5:
         raise ValueError(f"plugin {p.id}: watch_every must be 0 or at least 5 seconds")
+
+
+def _check_tools(p: type[Plugin]) -> None:
+    """Its Cleanup tools: each described properly (cleanup/registry.py), with unique ids, owning only its own kinds."""
+    if not isinstance(p.cleanup_tools, tuple):
+        raise ValueError(f"plugin {p.id}: cleanup_tools must be a tuple of CleanupTool")
+    if not p.cleanup_tools:
+        return
+    from ..cleanup.registry import CleanupTool, check_tool  # only when it has some: the Cleanup view's own modules
+
+    own = {n for j in p.jobs for n in (f"{p.id}.{j.name}", *j.aliases)}
+    ids = []
+    for t in p.cleanup_tools:
+        if not isinstance(t, CleanupTool):
+            raise ValueError(f"plugin {p.id}: cleanup_tools must be a tuple of CleanupTool")
+        check_tool(t)
+        if not set(t.job_kinds) <= own:
+            raise ValueError(f"plugin {p.id}: cleanup tool {t.id} may name only the plugin's own kinds of job")
+        ids.append(t.id)
+    if len(set(ids)) != len(ids):
+        raise ValueError(f"plugin {p.id}: its cleanup tools need unique ids")
+
+
+def _check_files(p: type[Plugin]) -> None:
+    """Its window files (named, unique, .js scripts and .css styles) and the files it ships (relative paths)."""
+    for what, ext, names in (("ui_scripts", ".js", p.ui_scripts), ("ui_styles", ".css", p.ui_styles)):
+        if not isinstance(names, tuple) or not all(
+            isinstance(n, str) and UI_FILE.fullmatch(n) and n.endswith(ext) and ".." not in n for n in names
+        ):
+            raise ValueError(f"plugin {p.id}: {what} must be file names in its package ending in {ext}")
+        if len(set(names)) != len(names):
+            raise ValueError(f"plugin {p.id}: {what} names a file twice")
+    if not isinstance(p.shipped, tuple) or not all(
+        isinstance(x, tuple)
+        and len(x) == 2
+        and all(isinstance(y, str) and SHIPPED.fullmatch(y) and ".." not in y.split("/") for y in x)
+        for x in p.shipped
+    ):
+        raise ValueError(f"plugin {p.id}: shipped must be (source, folder in the app) pairs of relative paths")
+
+
+# The parts of API 2 a plugin from a folder declares by saying "api": 2 in its manifest (external.py refuses an
+# "api": 1 plugin that uses one, so what it relies on is never quietly ignored by a Pomona that has API 1 only)
+API2_HOOKS = ("album_checks", "holds_folder", "folder_moved", "program_folder", "selfcheck")
+API2_KIND = ("lane", "offered", "paths", "describe", "songs", "blocks_update")
+
+
+def api2_parts(p: Plugin) -> list[str]:
+    """The parts of plugin API 2 a plugin uses (none for a plugin written for API 1)."""
+    cls = type(p)
+    parts = [what for what in ("routes", "cleanup_tools", "ui_scripts", "ui_styles") if getattr(cls, what)]
+    plain = {f.name: f.default for f in fields(JobKind)}
+    parts += sorted({f"a job kind's {f}" for j in cls.jobs for f in API2_KIND if getattr(j, f) != plain[f]})
+    if any(s.validate is not None for s in cls.settings):
+        parts.append("a setting's validate")
+    parts += [h for h in API2_HOOKS if getattr(cls, h) is not getattr(Plugin, h)]
+    return parts
+
+
+def _check_kind(p: type[Plugin], j: JobKind) -> None:
+    where = f"plugin {p.id}: job kind {j.name}"
+    if not isinstance(j.lane, str) or (j.lane and not NAME.fullmatch(j.lane)):
+        raise ValueError(f"{where}: its lane must be a short lower-case name")
+    if not isinstance(j.blocks_update, str) or len(j.blocks_update) > MAX_TEXT:
+        raise ValueError(f"{where}: blocks_update must be text")
+    for what in ("paths", "describe", "songs"):
+        if getattr(j, what) is not None and not callable(getattr(j, what)):
+            raise ValueError(f"{where}: {what} must be a function")
+    if j.offered and j.paths is None:
+        raise ValueError(f"{where}: a kind the window may start must name the paths its params hold (paths)")
+    if not isinstance(j.aliases, tuple) or not all(isinstance(a, str) and NAME.fullmatch(a) for a in j.aliases):
+        raise ValueError(f"{where}: its aliases must be short lower-case names")
+
+
+def _check_route(p: type[Plugin], r: Route) -> None:
+    where = f"plugin {p.id}: route {r.name!r}"
+    if not isinstance(r.name, str) or not NAME.fullmatch(r.name):
+        raise ValueError(f"{where}: its name must be a short lower-case name")
+    if r.method not in ("GET", "POST") or not callable(r.run):
+        raise ValueError(f"{where}: needs a method (GET or POST) and a function to run")
+    if r.paths is not None and not callable(r.paths):
+        raise ValueError(f"{where}: paths must be a function")
+    if r.method == "POST" and (r.file or r.parts):
+        raise ValueError(f"{where}: only a GET route serves a file or takes extra path segments")
+    if not isinstance(r.parts, tuple) or len(r.parts) > MAX_PARTS:
+        raise ValueError(f"{where}: it takes at most {MAX_PARTS} extra path segments")
+    for part in r.parts:
+        try:
+            re.compile(part)
+        except (re.error, TypeError) as e:
+            raise ValueError(f"{where}: a segment's pattern doesn't compile: {e}") from None

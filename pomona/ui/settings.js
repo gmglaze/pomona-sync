@@ -2,17 +2,18 @@
    Settings), each reachable directly: openSettings("import") opens Settings, Import and filing, from any view.
    A group is registered with settingsGroup(id, {label, section, html(cur), bind(el, cur)}): cur is GET
    /api/settings ({settings, rules, plugins, data_folder}). The app's own groups are below; each enabled plugin gets
-   a group of its own, drawn from the settings it declares (pluginGroup), and a plugin with more to show can register
-   its own group the same way. The section modules (filing.js, devices.js, explicit.js) keep their html(st) and
-   bind(el) and are drawn inside their groups. Loaded after app.js. */
+   a group of its own, drawn from the settings it declares (pluginGroup), and a plugin with more to show registers its
+   own group the same way from its window script, in place of that one (as Explicit content does). A plugin's group
+   shows only while it is on. The section modules (filing.js, devices.js) keep their html(st) and bind(el) and are
+   drawn inside their groups. Loaded after app.js. */
 "use strict";
 
 const SET = {group: "general", cur: null, drawn: null};
-const SET_GROUPS = new Map();      // id -> {label, section, html(cur), bind(el, cur)}
+const SET_GROUPS = new Map();      // id -> {label, section, plugin, html(cur), bind(el, cur)}
 const SET_SECTIONS = ["Pomona", "Plugins", ""];
-function settingsGroup(id, g) { SET_GROUPS.set(id, {section: "Pomona", ...g}); }
-/* Settings, on a group (its id: general, appearance, ipods, import, explicit, updates, automation, plugins, about,
-   or plugin:<id>); without one, the group shown last */
+function settingsGroup(id, g) { SET_GROUPS.set(id, {section: "Pomona", ...g, plugin: scriptPlugin()}); }
+/* Settings, on a group (its id: general, appearance, ipods, import, updates, automation, plugins, about, a plugin's
+   own, such as explicit, or plugin:<id>); without one, the group shown last */
 function openSettings(group) {
   if (typeof group === "string" && group) SET.group = group;
   SET.drawn = null;
@@ -94,13 +95,6 @@ settingsGroup("import", {
     setRules(el);
     if (typeof filingSettings === "object") filingSettings.bind(el);
   },
-});
-settingsGroup("explicit", {
-  label: "Explicit content",
-  html: ({settings: st, rules: ru}) => `<h2>Explicit content</h2>
-    ${setTog(ru, "lyrics", "Screen published lyrics for explicit words", "Counts only; lyrics are never stored or shown.")}
-    ${typeof explicitSettings === "object" ? explicitSettings.html(st) : ""}`,
-  bind(el) { setRules(el); if (typeof explicitSettings === "object") explicitSettings.bind(el); },
 });
 settingsGroup("updates", {
   label: "Updates",
@@ -243,11 +237,20 @@ function pluginGroup(p) {
 }
 
 /* ---------- the view ---------- */
+/* The groups shown: the app's own, and a plugin's only while it is on */
+function setShown(cur) {
+  const on = new Set((cur.plugins || []).filter(p => p.enabled).map(p => p.id));
+  return [...SET_GROUPS].filter(([, g]) => !g.plugin || on.has(g.plugin));
+}
 function settingsNav(cur) {
-  for (const p of cur.plugins || []) { if (p.enabled) SET_GROUPS.set("plugin:" + p.id, pluginGroup(p)); else SET_GROUPS.delete("plugin:" + p.id); }
-  if (!SET_GROUPS.has(SET.group)) SET.group = "general";
+  const own = new Set([...SET_GROUPS.values()].map(g => g.plugin).filter(Boolean));   // plugins with a group of their own
+  for (const p of cur.plugins || []) {
+    if (p.enabled && !own.has(p.id)) SET_GROUPS.set("plugin:" + p.id, pluginGroup(p)); else SET_GROUPS.delete("plugin:" + p.id);
+  }
+  const shown = setShown(cur);
+  if (!shown.some(([id]) => id === SET.group)) SET.group = "general";
   return `<nav class="setnav" aria-label="Settings groups">${SET_SECTIONS.map(sec => {
-    const ids = [...SET_GROUPS].filter(([, g]) => g.section === sec);
+    const ids = shown.filter(([, g]) => g.section === sec);
     return ids.length ? `${sec ? `<div class="grp">${esc(sec)}</div>` : '<div class="grp gap"></div>'}${ids.map(([id, g]) => `<a href="#" data-g="${esc(id)}" class="${id === SET.group ? "on" : ""}"${id === SET.group ? ' aria-current="page"' : ""}>${esc(g.label)}</a>`).join("")}` : "";
   }).join("")}</nav>`;
 }

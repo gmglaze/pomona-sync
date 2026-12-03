@@ -70,3 +70,29 @@ def test_songs_counted_for_the_activity_badge(tmp_path):
         == 1
     )
     assert jobs.Job("remove", "x", {"ids": [1, 2]}).tracks == 2
+
+
+def test_a_job_shows_it_ended_only_once_its_report_is_written(monkeypatch):
+    # 3 Dec 2026: the state went to done before the report was written, so whoever saw a job end (History, a plugin's
+    # plan, a test) could look for its report too early; in tests it landed in the next test's data folder
+    seen = []
+    real = jobs.Job.report
+
+    def report(self, state=None):
+        seen.append((self.state, state))
+        real(self, state)
+
+    def boom():
+        raise ValueError("no")
+
+    monkeypatch.setattr(jobs.Job, "report", report)
+    m = jobs.Manager(wait_for_device=False, keep_queue=False)
+    monkeypatch.setattr(m, "_job_runner", lambda job: lambda: {"ok": True})
+    ok = m.run_now(jobs.Job("keep", "Check what the iPod keeps", {}, device=False))
+    monkeypatch.setattr(m, "_job_runner", lambda job: boom)
+    bad = m.run_now(jobs.Job("keep", "Check what the iPod keeps", {}, device=False))
+    assert seen == [("running", "done"), ("running", "failed")]  # written while it still showed running
+    for j, state in ((ok, "done"), (bad, "failed")):
+        rep = json.loads((config.REPORTS / f"keep_{j.uid}.json").read_text(encoding="utf-8"))
+        assert j.state == state and rep["state"] == state
+    assert bad.error == "ValueError: no" and rep["error"] == "ValueError: no"

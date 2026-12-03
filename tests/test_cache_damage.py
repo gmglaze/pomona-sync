@@ -10,7 +10,8 @@ import logging
 import pytest
 
 from helpers_logic import FakeClock, FakeHTTP, fixture_json
-from pomona.core import catalog, fsutil, lyricscheck, pacing
+from pomona.core import catalog, fsutil, pacing
+from pomona.plugins.explicit_content import lyricscheck
 
 
 @pytest.fixture(autouse=True)
@@ -42,6 +43,7 @@ def cut_off(f):
         json.loads(f.read_text(encoding="utf-8"))
 
 
+@pytest.mark.explicit_off  # no settings.json beside the cache it reads
 def test_a_cut_off_catalogue_entry_is_looked_up_again_and_rewritten(tmp_path, monkeypatch, caplog, writes):
     http = FakeHTTP(lambda url: {"resultCount": 1, "results": [{"n": len(http.calls)}]})
     monkeypatch.setattr(catalog.urllib.request, "urlopen", http)
@@ -83,6 +85,7 @@ def test_an_entry_of_the_wrong_shape_counts_as_damaged_too(tmp_path, monkeypatch
     assert len(http.calls) == 4 and json.loads(f.read_text(encoding="utf-8"))["found"] is False
 
 
+@pytest.mark.explicit_off  # no settings.json beside the cache it reads
 def test_a_catalogue_entry_of_the_wrong_shape_is_asked_again(tmp_path, monkeypatch):
     http = FakeHTTP(lambda url: {"resultCount": 0, "results": []})
     monkeypatch.setattr(catalog.urllib.request, "urlopen", http)

@@ -1,6 +1,6 @@
-"""The audio worker's boundary (pomona/explicit/worker.py): its setup from Settings, the JSON-over-subprocess protocol
-run against a fake worker this test writes (no ML), every answer checked before it is used, and the real worker
-script's own word handling, which must match Pomona's."""
+"""The audio worker's boundary (pomona/plugins/explicit_content/explicit/worker.py): its setup from Settings, the
+JSON-over-subprocess protocol run against a fake worker this test writes (no ML), every answer checked before it is
+used, and the real worker script's own word handling, which must match Pomona's."""
 
 import importlib.util
 import json
@@ -11,7 +11,7 @@ import pytest
 
 from helpers_explicit import POL, install_fake_worker
 from pomona import config
-from pomona.explicit import policy, service, worker
+from pomona.plugins.explicit_content.explicit import policy, service, worker
 
 ROOT = __import__("pathlib").Path(__file__).resolve().parent.parent
 
@@ -258,7 +258,7 @@ def test_the_real_worker_answers_a_request_it_cannot_take(real_worker, tmp_path)
 def test_the_worker_does_not_inherit_the_apps_python_path(monkeypatch, tmp_path):
     """The installed app sets PYTHONPATH to its own folder; a worker on another Python that inherited it imported the
     app's 3.15 modules and stopped ("Module use of python315.dll conflicts with this version of Python")."""
-    from pomona.explicit import worker as wk
+    from pomona.plugins.explicit_content.explicit import worker as wk
 
     base = {
         "PATH": "C:\\bin",
@@ -295,7 +295,7 @@ def _ffmpeg_folder(tmp_path, names=("ffmpeg.exe", "ffprobe.exe")):
 
 
 def test_the_ffmpeg_folder_setting_sends_both_tools_by_full_path(tmp_path):
-    from pomona.explicit import worker as wk
+    from pomona.plugins.explicit_content.explicit import worker as wk
 
     d = _ffmpeg_folder(tmp_path)
     w = wk.Worker("py", "w.py", str(tmp_path), 5.0, str(d))
@@ -306,7 +306,7 @@ def test_the_ffmpeg_folder_setting_sends_both_tools_by_full_path(tmp_path):
 
 
 def test_ffmpeg_tools_needs_both_and_takes_names_without_exe(tmp_path):
-    from pomona.explicit import worker as wk
+    from pomona.plugins.explicit_content.explicit import worker as wk
 
     assert wk.ffmpeg_tools(str(_ffmpeg_folder(tmp_path, ("ffmpeg.exe",)))) == {}
     other = tmp_path / "other"
@@ -317,7 +317,7 @@ def test_ffmpeg_tools_needs_both_and_takes_names_without_exe(tmp_path):
 
 
 def test_setup_says_when_the_ffmpeg_folder_lacks_ffmpeg(tmp_path):
-    from pomona.explicit import worker as wk
+    from pomona.plugins.explicit_content.explicit import worker as wk
 
     py, script = tmp_path / "python.exe", tmp_path / "w.py"
     py.write_bytes(b"")
@@ -342,7 +342,7 @@ def test_setup_says_when_the_ffmpeg_folder_lacks_ffmpeg(tmp_path):
 def test_the_ffmpeg_folder_setting_is_checked_like_the_other_paths(tmp_path):
     from pomona import config
 
-    assert config._check_setting("explicit_ffmpeg", "") == ""
-    assert config._check_setting("explicit_ffmpeg", str(tmp_path)) == str(tmp_path)
+    assert config.save_settings({"explicit_ffmpeg": ""})["explicit_ffmpeg"] == ""  # the plugin's, kept at the top
+    assert config.save_settings({"explicit_ffmpeg": str(tmp_path)})["explicit_ffmpeg"] == str(tmp_path)
     with pytest.raises(ValueError, match="ffmpeg folder must be the full path"):
-        config._check_setting("explicit_ffmpeg", "relative\\ffmpeg")
+        config.save_settings({"explicit_ffmpeg": "relative\\ffmpeg"})

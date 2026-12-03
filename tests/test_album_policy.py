@@ -12,7 +12,9 @@ from conftest import jpeg, make_track
 from pomona import config, jobs
 from pomona.core import albumcheck, albumpolicy, tagclean
 from pomona.core.albumpolicy import GENERAL, AlbumPolicy
+from pomona.jobs import album
 from pomona.plugins.example import POLICY
+from pomona.plugins.explicit_content.explicit import albumchecks
 
 ART = jpeg((600, 600))
 
@@ -118,12 +120,14 @@ def test_the_checks_skip_apple_and_the_lyrics_for_its_albums(tmp_path, monkeypat
     lm_song(src, "01 Song.mp3", "Song", "01")
     asked = []
     monkeypatch.setattr(albumcheck, "_ask_catalogue", lambda *a: asked.append("apple") or (None, None))
-    monkeypatch.setattr(albumcheck, "_lyrics_screen", lambda *a: asked.append("lyrics"))
-    said = []
-    opts, checks = albumcheck.decide(src, config.rules(), cache_dir=tmp_path, log=said.append, policy=lambda aa: POLICY)
+    monkeypatch.setattr(albumchecks, "_lyrics_screen", lambda *a: asked.append("lyrics"))
+    said, them = [], album.contributors()
+    opts, checks = albumcheck.decide(
+        src, config.rules(), cache_dir=tmp_path, log=said.append, policy=lambda aa: POLICY, contributors=them
+    )
     assert asked == [] and checks["policy"] == "example" and opts["keep_titles"] and opts["rename_marked"] is False
     assert said[0].startswith("example album policy:")
-    _opts, checks = albumcheck.decide(src, config.rules(), cache_dir=tmp_path, log=said.append)
+    _opts, checks = albumcheck.decide(src, config.rules(), cache_dir=tmp_path, log=said.append, contributors=them)
     assert asked == ["apple", "lyrics"] and "policy" not in checks
 
 
@@ -145,7 +149,7 @@ def test_a_send_of_its_album_asks_for_the_policy_by_folder_and_album_artist(exam
 
 def test_keep_explicit_marks_its_songs_its_way(example, places):
     from pomona.core import tagwriteback
-    from pomona.explicit import mark, record, service
+    from pomona.plugins.explicit_content.explicit import mark, record, service
 
     music, _ = places
     f = lm_song(music / "own" / "EXAMPLE Release 1", "01 Squats.mp3", "BP137_01 Squats", "01")

@@ -13,7 +13,7 @@ from conftest import jpeg, make_track
 from helpers_explicit import POL, SALT, WORDS, full_pass, install_fake_worker, sing, window_reads
 from pomona import config, jobs
 from pomona.core import tagclean, tagwriteback
-from pomona.explicit import install, pipeline, policy, record, service, worker
+from pomona.plugins.explicit_content.explicit import install, pipeline, policy, record, service, worker
 
 LINES = ["alba brio cello dune", "ember fable gleam harbor", "isle jade f*** lumen", "mosaic nimbus opal prism"]
 DUR = 31.346
@@ -302,7 +302,8 @@ def _roots(tmp_path):
 def test_the_scan_job_without_the_worker_reports_s2_for_every_song(tmp_path, monkeypatch, album):
     _roots(tmp_path)
     monkeypatch.setattr(
-        "pomona.core.lyricscheck.lines", lambda *a, **k: {"found": False, "instrumental": False, "lines": []}
+        "pomona.plugins.explicit_content.lyricscheck.lines",
+        lambda *a, **k: {"found": False, "instrumental": False, "lines": []},
     )
     original(album.parent, "04. Nova Bright - Second Song.mp3", "Second Song")
     j = jobs.Manager().run_now(jobs.Job("explicit_scan", "Scan", {"folder": str(album.parent)}, device=False))
@@ -316,7 +317,8 @@ def test_the_scan_job_with_the_worker_leaves_words_to_listen_to(tmp_path, monkey
     fake(tmp_path, monkeypatch)
     monkeypatch.setattr(service.pipeline.secrets, "token_hex", lambda n: SALT)
     monkeypatch.setattr(
-        "pomona.core.lyricscheck.lines", lambda *a, **k: {"found": True, "instrumental": False, "lines": LINES}
+        "pomona.plugins.explicit_content.lyricscheck.lines",
+        lambda *a, **k: {"found": True, "instrumental": False, "lines": LINES},
     )
     j = jobs.Manager().run_now(
         jobs.Job("explicit_scan", "Scan", {"folder": str(album.parent), "files": [album.name]}, device=False)
@@ -384,7 +386,8 @@ def test_a_render_that_fails_its_checks_installs_nothing(tmp_path, monkeypatch, 
 def test_a_running_explicit_job_can_be_cancelled(tmp_path, monkeypatch, album):
     install_fake_worker(tmp_path, monkeypatch, mode="slow")
     monkeypatch.setattr(
-        "pomona.core.lyricscheck.lines", lambda *a, **k: {"found": False, "instrumental": False, "lines": []}
+        "pomona.plugins.explicit_content.lyricscheck.lines",
+        lambda *a, **k: {"found": False, "instrumental": False, "lines": []},
     )
     m = jobs.Manager()
     j = m.submit(jobs.Job("explicit_scan", "Scan", {"folder": str(album.parent)}, device=False))
@@ -399,19 +402,19 @@ def test_a_running_explicit_job_can_be_cancelled(tmp_path, monkeypatch, album):
 
 
 def test_explicit_jobs_run_one_at_a_time_on_their_own_thread(monkeypatch):
+    from pomona.plugins.explicit_content import jobs as kind
+
     m = jobs.Manager()
     seen = []
-    monkeypatch.setitem(
-        jobs.kinds.LOCAL,
-        "explicit_clean",
-        lambda mgr, job: seen.append(__import__("threading").current_thread().name) or {},
+    monkeypatch.setattr(
+        kind, "clean", lambda mgr, job: seen.append(__import__("threading").current_thread().name) or {}
     )
-    j = m.submit(jobs.Job("explicit_clean", "Clean", {}, device=False))
+    j = m.submit(jobs.Job("explicit_clean", "Clean", {}, device=False))  # its old name still queues it
     end = time.time() + 5
     while j.state != "done" and time.time() < end:
         time.sleep(0.05)
-    assert seen and seen[0].startswith("explicit")
-    assert jobs._songs_in("explicit_clean", {"tracks": ["a", "b"]}) == 2
+    assert j.kind == "explicit.clean" and seen and seen[0].startswith("plugin-explicit.audio")  # the plugin's lane
+    assert jobs._songs_in("explicit.clean", {"tracks": ["a", "b"]}) == 2
 
 
 # ---- refusals and failures along the way ----------------------------------------------------------------------------
@@ -483,7 +486,7 @@ def test_a_cancelled_job_stops_before_the_next_song(tmp_path, monkeypatch, album
     install_fake_worker(tmp_path, monkeypatch)
     j = jobs.Job("explicit_scan", "Scan", {"folder": str(album.parent)}, device=False)
     j.cancelled = True
-    from pomona.jobs.kinds import explicit as kind
+    from pomona.plugins.explicit_content import jobs as kind
 
     assert kind.scan(None, j)["tracks"] == [] and j.log[-1].endswith("cancelled")
     rec = record.new("ab" * 32, album)

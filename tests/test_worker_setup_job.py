@@ -1,8 +1,8 @@
-"""Set up audio scan as a whole (pomona/workersetup/job.py and the explicit_setup job): the six steps in order with the
-lines Activity shows, a second run that skips everything done, ffmpeg missing, the user's own worker settings left
-alone unless they agreed, a cancel that keeps what was done, a step that stops the job, and the job on the
-manager's explicit thread with its verdict, its report and its cancel. Fake seams throughout: nothing is installed
-or downloaded."""
+"""Set up audio scan as a whole (pomona/plugins/explicit_content/workersetup/job.py and the explicit.setup job): the six
+steps in order with the lines Activity shows, a second run that skips everything done, ffmpeg missing, the user's own
+worker settings left alone unless they agreed, a cancel that keeps what was done, a step that stops the job, and the job
+on the manager's explicit thread with its verdict, its report and its cancel. Fake seams throughout: nothing is
+installed or downloaded."""
 
 import json
 import os
@@ -12,9 +12,10 @@ import time
 import pytest
 
 from helpers_workersetup import READY, FakeNet, FakeRun, ffmpeg_folder, tiny_pins
-from pomona import config, jobs, workersetup
-from pomona.explicit import worker
-from pomona.workersetup import Ctx, Seams, SetupError, layout, lockfile, models
+from pomona import config, jobs
+from pomona.plugins.explicit_content import workersetup
+from pomona.plugins.explicit_content.explicit import worker
+from pomona.plugins.explicit_content.workersetup import Ctx, Seams, SetupError, layout, lockfile, models
 
 
 @pytest.fixture
@@ -241,21 +242,22 @@ def manager(rig, monkeypatch):
     return jobs.Manager(fake_device=True)
 
 
-def test_the_job_runs_on_the_explicit_thread_with_its_verdict_and_report(manager):
+def test_the_job_runs_on_the_plugins_lane_with_its_verdict_and_report(manager):
     seen = []
     j = jobs.Job("explicit_setup", "Set up the audio scan", {"python": "", "replace": False}, device=False)
+    assert j.kind == "explicit.setup"  # its old name, as an older queue or script has it
     j.listener = lambda job, line: seen.append(threading.current_thread().name)
     manager.submit(j)
     _wait(j)
-    assert (j.state, j.verdict, j.error) == ("done", "PASS", None) and seen[0].startswith("explicit")
+    assert (j.state, j.verdict, j.error) == ("done", "PASS", None) and seen[0].startswith("plugin-explicit.audio")
     assert j.result["settings"] == "pointed at it" and any("Test worker: ready" in ln for ln in j.log)
-    report = config.REPORTS / f"explicit_setup_{j.uid}.json"
+    report = config.REPORTS / f"explicit.setup_{j.uid}.json"
     t0 = time.monotonic()
     while not report.exists():  # the manager marks the job done just before it writes the report
         assert time.monotonic() - t0 < 5, "no report"
         time.sleep(0.02)
     rep = json.loads(report.read_text(encoding="utf-8"))
-    assert rep["kind"] == "explicit_setup" and rep["verdict"] == "PASS"
+    assert rep["kind"] == "explicit.setup" and rep["verdict"] == "PASS"
 
 
 def test_a_running_setup_job_can_be_cancelled(manager, rig):
@@ -287,6 +289,6 @@ def test_a_setup_that_stops_fails_the_job_with_its_reason_and_no_traceback(manag
     assert j.result is None and "STOPPED: SyncError: The audio scan needs Python 3.14" in j.log[-1]
 
 
-def test_explicit_setup_is_a_slow_local_kind():
-    assert "explicit_setup" in jobs.LOCAL_KINDS and "explicit_setup" in jobs.SLOW_LOCAL_KINDS
-    assert "explicit_setup" not in jobs.DEVICE_KINDS and "explicit_setup" not in jobs.CARRY_KINDS
+def test_explicit_setup_is_a_plugin_kind_that_never_touches_the_ipod():
+    assert "explicit.setup" in jobs.plugin_kinds() and jobs.canonical("explicit_setup") == "explicit.setup"
+    assert "explicit.setup" not in jobs.DEVICE_KINDS and "explicit.setup" not in jobs.CARRY_KINDS

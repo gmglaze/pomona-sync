@@ -60,7 +60,7 @@ jobs:
         run: python -m pip_audit -r requirements-lock.txt --disable-pip --strict --progress-spinner off
       - name: pip-audit of the audio worker's lock, which Set up audio scan installs
         # not --strict: torch's CPU build (+cpu) is on PyTorch's index, not PyPI, so pip-audit skips it and says so
-        run: python -m pip_audit -r pomona/workersetup/worker-lock.txt --disable-pip --progress-spinner off
+        run: python -m pip_audit -r pomona/plugins/explicit_content/workersetup/worker-lock.txt --disable-pip --progress-spinner off
 
   test:
     # Every Python the app supports (pyproject requires-python), on both systems. The installer ships 3.15.

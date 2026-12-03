@@ -95,7 +95,7 @@ def test_a_catalogue_answer_cached_before_the_hash_change_is_still_found(tmp_pat
 def test_a_lyrics_answer_cached_before_the_hash_change_is_still_found(tmp_path):
     import hashlib
 
-    from pomona.core import lyricscheck
+    from pomona.plugins.explicit_content import lyricscheck
 
     key = hashlib.sha1(b"example artist|first song|2").hexdigest()[:20]
     cached = {"found": True, "instrumental": False, "strong": 0, "mild": 0, "labels": [], "match": "cached"}

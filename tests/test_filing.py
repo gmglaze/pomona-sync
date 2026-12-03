@@ -154,30 +154,25 @@ class _Job:
 def test_blockers(tmp_path, job, wb, why):
     (tmp_path / "A").mkdir()
     (tmp_path / "done").mkdir()
-    assert filing.blocker(job, tmp_path / "A", wb, [], lambda f: 0, tmp_path / "done") == why
+    assert filing.blocker(job, tmp_path / "A", wb, [], tmp_path / "done") == why
 
 
 def test_blockers_about_the_folders_other_jobs_and_decisions(tmp_path):
     a, done, job = tmp_path / "A", tmp_path / "done", _Job()
-    assert filing.blocker(job, a, None, [], lambda f: 0, done) == "the folder is no longer there"
+    assert filing.blocker(job, a, None, [], done) == "the folder is no longer there"
     a.mkdir()
-    assert filing.blocker(job, a, None, [], lambda f: 0, done) == f"the done folder ({done}) isn't there"
+    assert filing.blocker(job, a, None, [], done) == f"the done folder ({done}) isn't there"
     done.mkdir()
     scan = _Job(params={"folder": str(a) + os.sep}, title="Scan A for explicit words", state="queued")
-    assert (
-        filing.blocker(job, a, None, [job, scan], lambda f: 0, done)
-        == "another job is using it (Scan A for explicit words)"
-    )
-    assert (
-        filing.blocker(job, a, None, [], lambda f: 2, done)
-        == "2 of its songs wait for an explicit-content decision (Cleanup)"
-    )
-    assert filing.blocker(job, a, None, [job], lambda f: 0, done) == ""
+    assert filing.blocker(job, a, None, [job, scan], done) == "another job is using it (Scan A for explicit words)"
+    held = "2 of its songs wait for an explicit-content decision (Cleanup)"
+    assert filing.blocker(job, a, None, [], done, lambda f: held) == held  # a gate holds it
+    assert filing.blocker(job, a, None, [job], done) == ""
 
 
 # ---- the explicit-content records follow the songs ------------------------------------------------------------------
 def _record(sha, file, decided):
-    from pomona.explicit import service
+    from pomona.plugins.explicit_content.explicit import service
 
     rec = {
         "version": 1,
@@ -205,7 +200,7 @@ def test_songs_waiting_for_an_explicit_decision_keep_the_album_in_new(library, s
 
 
 def test_the_explicit_records_of_a_filed_album_point_at_its_new_place(library, sim_ipod):
-    from pomona.explicit import service
+    from pomona.plugins.explicit_content.explicit import service
 
     src = album_folder(library / "new" / "Album One", ["First Song"])
     song = next(src.glob("*.mp3"))

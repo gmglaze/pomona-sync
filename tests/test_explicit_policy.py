@@ -7,7 +7,7 @@ import re
 import pytest
 
 from helpers_explicit import POL, SALT, full_pass, lyrics, sing
-from pomona.explicit import align, policy, record, reference
+from pomona.plugins.explicit_content.explicit import align, policy, record, reference
 
 # ---- the policy ---------------------------------------------------------------------------------------------------
 
@@ -199,7 +199,7 @@ def test_s2_asks_nothing_with_the_lyrics_screen_off_or_no_name():
 
 def test_lyricscheck_lines_never_caches_and_reports_a_failure(monkeypatch, tmp_path):
     from helpers_logic import FakeHTTP
-    from pomona.core import lyricscheck
+    from pomona.plugins.explicit_content import lyricscheck
 
     entry = {
         "id": 1,

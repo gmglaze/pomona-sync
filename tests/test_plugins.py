@@ -21,6 +21,9 @@ from pomona.plugins.runtime import FolderWatch, Runtime
 from sim import album_folder
 from sim.media import jpeg
 
+# The plugin framework's own tests: Pomona's own Explicit content plugin is registered but stays off
+pytestmark = pytest.mark.explicit_off
+
 
 def _zip(path: Path, album: str = "EXAMPLE Release 1", artist: str = "EX TEST") -> Path:
     src = album_folder(path.parent / "_src" / album, ["Warm Up", "Squats"], album=album, album_artist=artist)
@@ -738,7 +741,8 @@ def test_the_view_has_every_plugin_and_for_one_that_is_on_its_status_and_plans(e
         assert ex["watches"] and ex["claims_drops"] and len(ex["proposals"]) == 1
         assert [s["key"] for s in ex["settings"]] == ["watch", "music", "album_artist"]
         config.save_settings({"plugins": {"example": {"settings": {"music": ""}}}})
-        assert app.plugins.view()[0]["status"]["needs"] == ["Set its music folder in Settings, Example."]
+        views = {v["id"]: v for v in app.plugins.view()}
+        assert views["example"]["status"]["needs"] == ["Set its music folder in Settings, Example."]
     finally:
         REGISTRY.unregister("bare")
 
@@ -761,7 +765,8 @@ def test_the_api_lists_the_plugins_and_takes_go_skip_and_look(example, places, a
     assert code == 200 and out["jobs"] == [] and out["claimed"][0]["proposal"]["state"] == "waiting"
     pid = out["claimed"][0]["proposal"]["id"]
     got = json.loads(req("/api/plugins", headers={"X-Token": app.token})[2])
-    assert got["plugins"][0]["proposals"][0]["id"] == pid
+    got = {p["id"]: p for p in got["plugins"]}  # Pomona's own (Explicit content, off here) are listed too
+    assert got["example"]["proposals"][0]["id"] == pid
     st = json.loads(req("/api/status", headers={"X-Token": app.token})[2])
     assert st["plugins"] == [{"id": "example", "name": "Example", "waiting": 1, "busy": 0, "problem": False}]
     code, out = _post(req, app, "/api/plugin_skip", {"plugin": "example", "id": pid})
@@ -776,7 +781,7 @@ def test_the_api_lists_the_plugins_and_takes_go_skip_and_look(example, places, a
     code, out = _post(req, app, "/api/plugin_go", {"plugin": "example", "id": "<script>"})
     assert code == 400 and "which plan" in out["error"]
     settings = json.loads(req("/api/settings", headers={"X-Token": app.token})[2])
-    assert settings["plugins"][0]["id"] == "example" and settings["plugins"][0]["enabled"] is True
+    assert {p["id"]: p["enabled"] for p in settings["plugins"]} == {"explicit": False, "example": True}
 
 
 def test_a_plans_picture_comes_from_the_plugins_own_folder_and_nowhere_else(example, places, api, monkeypatch):
@@ -789,7 +794,8 @@ def test_a_plans_picture_comes_from_the_plugins_own_folder_and_nowhere_else(exam
     pid = out["claimed"][0]["proposal"]["id"]
     url = f"/api/plugin_art?plugin=example&id={pid}"
     got = json.loads(req("/api/plugins", headers={"X-Token": app.token})[2])
-    assert got["plugins"][0]["proposals"][0]["art"] is False  # the Example plugin gives no pictures
+    [ex] = [p for p in got["plugins"] if p["id"] == "example"]  # Pomona's own plugins are listed too
+    assert ex["proposals"][0]["art"] is False  # the Example plugin gives no pictures
     assert req(url, headers={"X-Token": app.token})[0] == 404
     host = app.plugins.host(example)
     jpg = host.state_dir / "covers" / "one.jpg"
@@ -798,7 +804,7 @@ def test_a_plans_picture_comes_from_the_plugins_own_folder_and_nowhere_else(exam
     answer = {"f": jpg}
     monkeypatch.setattr(type(example), "art", lambda self, host, prop: answer["f"])
     got = json.loads(req("/api/plugins", headers={"X-Token": app.token})[2])
-    assert got["plugins"][0]["proposals"][0]["art"] is True
+    assert next(p for p in got["plugins"] if p["id"] == "example")["proposals"][0]["art"] is True
     with urllib.request.urlopen(f"http://127.0.0.1:{port}{url}&t={app.token}", timeout=10) as r:  # as an <img> asks
         assert r.status == 200 and r.headers["Content-Type"] == "image/jpeg" and r.read() == jpg.read_bytes()
     assert req(url)[0] == 403  # still not without the token
@@ -822,7 +828,7 @@ def test_a_plans_picture_comes_from_the_plugins_own_folder_and_nowhere_else(exam
 def test_the_example_plugin_is_registered_only_when_asked(monkeypatch):
     from pomona import plugins
 
-    assert plugins.BUILTIN == () and REGISTRY.get("example") is None
+    assert [c.id for c in plugins.BUILTIN] == ["explicit"] and REGISTRY.get("example") is None
     monkeypatch.setenv("POMONA_EXAMPLE_PLUGIN", "1")
     plugins.register_builtin()
     try:

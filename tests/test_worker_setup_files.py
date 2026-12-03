@@ -15,8 +15,8 @@ from pathlib import Path
 import pytest
 
 from helpers_workersetup import FakeNet, Response
-from pomona.workersetup import Seams, SetupError, download, layout, lockfile, seams
-from pomona.workersetup.errors import Cancelled
+from pomona.plugins.explicit_content.workersetup import Seams, SetupError, download, layout, lockfile, seams
+from pomona.plugins.explicit_content.workersetup.errors import Cancelled
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = bytes(range(256)) * 40  # 10240 bytes
@@ -181,7 +181,9 @@ def _tool():
 def test_the_lock_was_made_by_the_lock_tool_with_its_flags():
     t = _tool()
     header = layout.LOCK.read_text(encoding="utf-8").splitlines()[1].strip("# ").strip()
-    assert header == " ".join(t.args())
+    # The lock was made when it lived in pomona/workersetup. Its bytes are how an installed worker is known to be
+    # current (packages.py), so the move left it as it was; the tool's next run writes the new folder.
+    assert header.replace("pomona/workersetup/", f"{Path(t.OUT).parent.as_posix()}/") == " ".join(t.args())
     assert t.args(upgrade=True)[-1] == "--upgrade" and (ROOT / t.IN).is_file() and (ROOT / t.OUT) == layout.LOCK
     listed = [ln for ln in (ROOT / t.IN).read_text().splitlines() if ln and not ln.startswith("#")]
     assert listed == ["numpy", "faster-whisper", "demucs", "torch"]

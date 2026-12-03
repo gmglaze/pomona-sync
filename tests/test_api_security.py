@@ -194,6 +194,22 @@ def test_the_page_has_no_inline_script_or_event_handlers():
         assert "javascript:" not in text.lower(), name
 
 
+def test_the_window_scripts_of_pomonas_own_plugins_keep_the_same_rule():
+    """A plugin's window scripts run in the same page under the same CSP (loaded from /static/plugins/<id>/), so
+    they carry no on...= handlers or javascript: URLs either, though they live outside the UI folder."""
+    from pomona.plugins import BUILTIN, REGISTRY, registry
+
+    checked = []
+    for cls in BUILTIN:
+        pkg = registry.home(REGISTRY.get(cls.id) or cls())
+        for name in (*cls.ui_scripts, *cls.ui_styles):
+            text = (pkg / name).read_text(encoding="utf-8")
+            assert not re.findall(r"<[a-zA-Z][^<>]*\son[a-z]+\s*=", text), name
+            assert "javascript:" not in text.lower() and "eval(" not in text, name
+            checked.append(name)
+    assert "ui/explicit.js" in checked and "ui/flagged.js" in checked
+
+
 # ---- paths: the library roots, or what was picked, dropped or handed over this run (decision P1) ---------------
 
 
@@ -227,15 +243,16 @@ def _path_requests(folder: Path):
         ("/api/replace", {"id": "5", "file": str(song)}),
         ("/api/fix_covers", {"images": {"5": str(image), "6": str(image)}}),
         ("/api/reveal", {"path": str(song)}),
-        ("/api/explicit_scan", {"folder": str(folder)}),
-        ("/api/explicit_scan", {"folder": str(folder), "files": [song.name]}),
+        ("/api/plugin_job", {"kind": "explicit.scan", "folder": str(folder)}),  # a plugin's kind names its paths
+        ("/api/plugin_job", {"kind": "explicit_scan", "folder": str(folder), "files": [song.name]}),  # its old name
+        ("/api/plugin/explicit/songs", {"folder": str(folder), "files": [song.name]}),  # a plugin's route, too
         ("/api/plugin_folder", {"action": "look", "folder": str(folder)}),  # Settings, Add a plugin folder
     ]
 
 
 def _quiet(app):
     app.jobs.previews.submit = lambda *a, **k: None  # checks are accepted but never run
-    app.jobs.slow.submit = lambda *a, **k: None
+    app.jobs._pool_for = lambda kind: types.SimpleNamespace(submit=lambda *a, **k: None)  # nor do plugin jobs
 
 
 def test_paths_outside_the_library_roots_are_refused(api, places):
