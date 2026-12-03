@@ -206,9 +206,14 @@ class App:
             return {"job": self.submit("refresh", {"device": udid})}
         if group is None:
             raise ValueError("that album has nothing wrong on this iPod any more")
-        if action == "keep" and group["kind"] == "cloud":
+        if action == "keep" and (group["kind"] == "cloud" or not group["synced"]):
             health.keep(udid, key)
             return {"ok": True}
+        if action in ("remove", "fix") and not group["synced"]:
+            raise ValueError(
+                "these songs weren't put on the iPod by a computer, so no sync can change them: delete them on the "
+                "iPod, and hide them in your Apple account's purchases so they don't come back"
+            )
         if action == "remove":
             return {"job": self.submit("remove", {"device": udid, "ids": [s["id"] for s in group["songs"]]})}
         if action == "fix" and group["kind"] == "lost":

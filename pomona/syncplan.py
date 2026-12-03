@@ -36,11 +36,20 @@ META = (
 )
 
 
+def _ours(rows: Iterable[IpodRow]) -> list[IpodRow]:
+    """The songs a computer synced: one with sync id 0 (bought from a store and added by the iPod itself, or added
+    on it) can't be updated, replaced or removed by any computer, so a plan never pairs with it (3 Dec 2026: a store
+    album the owner also keeps as his own MP3s would otherwise have been planned as updates to songs no sync can
+    name)."""
+    return [r for r in rows if r["sync_id"]]
+
+
 def ipod_album(dbdir: Path, album: str, album_artist: str | None) -> list[IpodRow]:
-    """Tracks of the album on the iPod (exact name, then case-insensitive), with their audio format."""
-    rows = plan.find_items(dbdir, album=album, album_artist=album_artist)
+    """Tracks of the album on the iPod (exact name, then case-insensitive), with their audio format: the ones a
+    computer synced (_ours)."""
+    rows = _ours(plan.find_items(dbdir, album=album, album_artist=album_artist))
     if not rows:
-        rows = [t for t in plan.find_items(dbdir, album=None) if _album_key(t) == _key(album, album_artist)]
+        rows = [t for t in _ours(plan.find_items(dbdir, album=None)) if _album_key(t) == _key(album, album_artist)]
     return _with_format(dbdir, rows)
 
 
@@ -101,7 +110,7 @@ def renamed_album(
     if not cleaned:
         return None
     here = _key(cleaned[0]["album"], cleaned[0]["album_artist"])
-    everything = plan.find_items(dbdir, album=None)
+    everything = _ours(plan.find_items(dbdir, album=None))
     groups: dict[tuple[str, str], list[IpodRow]] = {}
     for t in everything:
         groups.setdefault(_album_key(t), []).append(t)
@@ -153,7 +162,7 @@ def former_album(
     names.discard(name_key(cleaned[0]["album"]))
     here = _key(cleaned[0]["album"], cleaned[0]["album_artist"])
     groups: dict[tuple[str, str], list[IpodRow]] = {}
-    for t in plan.find_items(dbdir, album=None):
+    for t in _ours(plan.find_items(dbdir, album=None)):
         if name_key(t["album"]) in names and _album_key(t) != here:
             groups.setdefault(_album_key(t), []).append(t)
     if not groups:

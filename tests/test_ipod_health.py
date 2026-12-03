@@ -74,11 +74,14 @@ def _lose(sim_ipod, track, keep_path=False):
     sim_ipod.tree.remove(track["path"])
 
 
-def _bought(sim_ipod, track):
-    """A store purchase never downloaded: a store id and no file."""
+def _bought(sim_ipod, track, synced=False):
+    """A store purchase never downloaded: a store id and no file; added by the iPod itself from the owner's account
+    (no sync id, as on a real iPod), or synced by a computer once (synced)."""
     _lose(sim_ipod, track)
     with sim_ipod.db.edit() as e:
         e.c.execute("update item_store set store_item_id=915794181 where item_pid=?", (track["item_pid"],))
+        if not synced:
+            e.c.execute("update item_store set sync_id=0 where item_pid=?", (track["item_pid"],))
 
 
 def test_a_library_read_finds_songs_that_cant_play_and_spare_files(sim_ipod, tmp_path):
@@ -128,14 +131,15 @@ def test_the_window_offers_to_send_a_lost_album_again_and_that_puts_it_right(sim
     assert app.health_view({})["problems"] == []
 
 
-def test_a_store_album_is_removed_or_kept_as_the_owner_says_never_sent(sim_ipod, tmp_path):
+def test_a_store_album_a_computer_synced_is_removed_or_kept_as_the_owner_says_never_sent(sim_ipod, tmp_path):
     _, a = _sent(sim_ipod, tmp_path)
-    _bought(sim_ipod, a[0])
-    _bought(sim_ipod, a[1])
+    _bought(sim_ipod, a[0], synced=True)
+    _bought(sim_ipod, a[1], synced=True)
     app = server.App(watch=False)
     passed(app.jobs.run_now(jobs.Job("refresh", "Read", {})))
     (g,) = app.health_view({})["problems"]
-    assert g["kind"] == "cloud" and g["folder"] is None
+    assert g["kind"] == "cloud" and g["folder"] is None and g["synced"] is True
+    assert g["artist"] == "Example Artist" and g["album"] == "Album One"
     with pytest.raises(ValueError, match="can't fix"):
         app.health_act({"action": "fix", "key": g["key"]})
     held = []
@@ -144,6 +148,44 @@ def test_a_store_album_is_removed_or_kept_as_the_owner_says_never_sent(sim_ipod,
     assert held[0].kind == "remove" and sorted(held[0].params["ids"]) == sorted(s["id"] for s in g["songs"])
     app.health_act({"action": "keep", "key": g["key"]})
     assert app.health_view({})["problems"] == []
+
+
+def test_a_store_album_the_ipod_added_itself_is_never_sent_to_a_sync_to_remove(sim_ipod, tmp_path):
+    """3 Dec 2026: Remove on a store album the iPod had added itself failed with "-10 of the selected tracks are no
+    longer on the iPod": its 11 songs had no sync id, so all were "0". Each now has an id of its own, the window
+    says how to remove them on the iPod and in the account, and a remove job asked for one says why it can't."""
+    _, a = _sent(sim_ipod, tmp_path)
+    for t in a:
+        _bought(sim_ipod, t)
+    app = server.App(watch=False)
+    passed(app.jobs.run_now(jobs.Job("refresh", "Read", {})))
+    (g,) = app.health_view({})["problems"]
+    ids = [s["id"] for s in g["songs"]]
+    assert g["synced"] is False and len(set(ids)) == 3 and all(i.startswith("p") for i in ids)
+    held = []
+    app.jobs.submit = lambda j: held.append(j) or j
+    for action in ("remove", "fix"):
+        with pytest.raises(ValueError, match="weren't put on the iPod by a computer"):
+            app.health_act({"action": action, "key": g["key"]})
+    assert held == []
+    del app.jobs.submit
+    j = app.jobs.run_now(jobs.Job("remove", "Remove", {"ids": ids}))
+    assert j.state == "failed" and "3 of these songs weren't put on the iPod by a computer" in j.error
+    assert sim_ipod.sessions == [] or all(o.get("pid") != 0 for s in sim_ipod.sessions for o in s.ops[1:])
+    app.health_act({"action": "keep", "key": g["key"]})  # Hide here
+    assert app.health_view({})["problems"] == []
+
+
+def test_a_send_never_pairs_with_songs_the_ipod_added_itself(sim_ipod, tmp_path):
+    """The owner buys an album, makes his own MP3s of it and sends them while the iPod still shows the purchase
+    under the same name. No sync can name the purchase's songs, so the plan never pairs with them, and the send
+    stops before anything is written, saying what to do, rather than making a second album of that name."""
+    sim_ipod.add_album(album="Album One", tracks=[{"title": "First Song of Album One", "sync_id": 0}])
+    titles = ["First Song of Album One", "Second Song of Album One"]
+    src = album_folder(tmp_path / "Album One", titles, album="Album One")
+    j, _ = run("send", {"folder": str(src)})
+    assert j.state == "failed" and "store purchase the iPod added itself" in j.error, j.error
+    assert sim_ipod.sessions == []
 
 
 def test_hands_off_sends_a_lost_album_again_by_itself_once_a_day(sim_ipod, tmp_path):

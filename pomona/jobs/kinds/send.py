@@ -188,6 +188,12 @@ class Send(DeviceJob):
             ops += plan.plan_deletes(db, ip_rows)[1:]
             self.expect_gone = {t["sync_id"] for t in ip_rows}
         elif any(a[1] == rep["album"] and a[2] == rep["album_artist"] and a[4] > 0 for a in db["albums"]):
+            if not self.ip_rows:  # only songs no computer synced hold that name: the iPod's own store purchase
+                raise SyncError(
+                    f"'{rep['album']}' is already on the iPod as a store purchase the iPod added itself, which no "
+                    "computer can change: delete it on the iPod and hide it in your Apple account's purchases, "
+                    "then send this folder again"
+                )
             raise SyncError(f"'{rep['album']}' is already on the iPod")
         ins, a2, _meta = plan.plan_inserts(
             db, self._prepared().rows, art_alloc=self.alloc, carry=carry, store=self.files

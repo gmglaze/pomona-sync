@@ -152,7 +152,10 @@ label.opt{display:flex;gap:9px;align-items:flex-start;padding:9px 0;color:var(--
 #modal{width:min(520px,92vw);background:var(--panel);border:1px solid var(--line2);border-radius:16px;padding:22px 24px;box-shadow:0 20px 60px rgba(0,0,0,.4)}
 .warnline.click{cursor:pointer} .warnline.click:hover{text-decoration:underline}
 .hl-list{display:flex;flex-direction:column;gap:10px;max-height:52vh;overflow:auto;margin:10px 0}
-.hl-row{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--line);border-radius:var(--r);padding:10px 12px}
+.hl-row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;border:1px solid var(--line);border-radius:var(--r);padding:10px 12px}
+.cl-cards.hl-cards{display:flex;flex-direction:column;max-width:900px} .hl-cards .hl-list{max-height:none;overflow:visible} .hl-row .hl-how{flex-basis:100%;margin-top:0}
+.hl-row .mini{width:44px;height:44px;border-radius:6px;flex:none;overflow:hidden;background:linear-gradient(150deg,var(--cov1),var(--cov2))} .hl-row .mini img{width:100%;height:100%;object-fit:cover;display:block}
+.hl-how{margin-top:8px;padding:10px 12px;border-radius:8px;background:var(--tint,rgba(255,255,255,.04));font-size:12.5px;color:var(--text)} .hl-how ol{margin:6px 0 0 18px;padding:0} .hl-how li{margin:3px 0;color:var(--muted)}
 .hl-what{flex:1;min-width:0} .hl-what b{display:block} .hl-what small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
 .hl-btns{display:flex;gap:6px;flex:none}
 #modal h3{font:600 19px var(--head);margin:0 0 8px} #modal p{color:var(--muted);margin:6px 0} #modal .btns{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}

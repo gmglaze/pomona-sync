@@ -10,7 +10,9 @@ Kinds of problem, per album:
          their album again puts them right (a send replaces a song whose file is missing, keeping its plays); with
          "Import without review" on, Pomona does that by itself when it knows the album's folder (Refresh.after).
   cloud  store purchases never downloaded to the iPod (no file, a store id): they play only from the owner's account
-         online. Removed or kept as the owner says, never by Pomona itself.
+         online. One a computer synced can be removed; one the iPod added itself from the owner's account (no sync
+         id) can't be by any computer (3 Dec 2026: iTunes couldn't either), so the window says how to remove it on
+         the iPod and to hide it in the account's purchases so it stays gone. Never changed by Pomona itself.
 Spare files (in the music folders, named by no song) take space only; they are counted, not touched.
 
 Where this was first seen: an iPod that fell asleep in the middle of a send kept one song with no file, and three
@@ -122,8 +124,10 @@ def tried(udid: str, keys: Iterable[str]) -> None:
 
 # ---- what the window shows -----------------------------------------------------------------------------------------
 def problems(udid: str, songs: Iterable[Mapping[str, Any]], h: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
-    """The albums with songs that can't play: kind (lost or cloud), key, album, album artist and the songs (id,
-    title, track number), lost before cloud, then by album artist and album."""
+    """The albums with songs that can't play: kind (lost or cloud), key, album, album artist, artist (the album
+    artist, else the first song's), a cover token, whether a sync can act on every song (synced: a computer put
+    them there; Send again and Remove need that) and the songs (id, title, track number), lost before cloud, then
+    by artist and album."""
     h = load(udid) if h is None else h
     gone, kept = h.get("gone") or {}, set(h.get("kept") or [])
     groups: dict[tuple[str, str], dict[str, Any]] = {}
@@ -143,15 +147,18 @@ def problems(udid: str, songs: Iterable[Mapping[str, Any]], h: Mapping[str, Any]
                 "key": key,
                 "album": s.get("album") or "",
                 "album_artist": s.get("album_artist") or "",
+                "artist": s.get("album_artist") or s.get("artist") or "",
+                "art": None,
+                "synced": True,
                 "songs": [],
             },
         )
+        g["art"] = g["art"] or s.get("art")
+        g["synced"] = g["synced"] and s.get("synced", True) is not False
         g["songs"].append({"id": str(s["id"]), "title": s.get("title") or "", "track": s.get("track") or 0})
     for g in groups.values():
         g["songs"].sort(key=lambda x: x["track"])
-    return sorted(
-        groups.values(), key=lambda g: (g["kind"] != "lost", g["album_artist"].casefold(), g["album"].casefold())
-    )
+    return sorted(groups.values(), key=lambda g: (g["kind"] != "lost", g["artist"].casefold(), g["album"].casefold()))
 
 
 def summary(udid: str, songs: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
@@ -175,5 +182,8 @@ def due(udid: str, found: Iterable[Mapping[str, Any]], folders: Mapping[str, str
     return [
         (g["key"], folders[g["key"]])
         for g in found
-        if g["kind"] == "lost" and g["key"] in folders and now - float(tried_at.get(g["key"]) or 0) > RETRY_AFTER
+        if g["kind"] == "lost"
+        and g["synced"]
+        and g["key"] in folders
+        and now - float(tried_at.get(g["key"]) or 0) > RETRY_AFTER
     ]

@@ -72,8 +72,10 @@ def build_snapshot(
     for r in rows:
         tok = str(r[16]) if r[16] is not None else None
         s = {
-            "id": str(r[0]),
+            # the sync id names a song to the sync; one no computer synced has none (0), so its own id is the iPod's
+            "id": str(r[0]) if r[0] else f"p{r[1]}",
             "pid": str(r[1]),
+            "synced": bool(r[0]),
             "title": r[2] or "",
             "artist": r[3] or "",
             "album": r[4] or "",
