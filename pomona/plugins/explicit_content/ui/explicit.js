@@ -1,7 +1,7 @@
 /* Explicit content plugin, window script: its Cleanup tool (the listening queue) and its Settings group. Loaded from
    /static/plugins/explicit/ while the plugin is on, after Pomona's own scripts, and built on their helpers (api, esc, $,
    $$, icons, toast, modal, pick, setView, S, T; cleanupUI, cleanupBody, cleanupRefresh; settingsGroup, setTog,
-   setRules; jobFinished). Its routes are /api/plugin/explicit/<name>. Words are shown only masked ("f***"); the
+   setRules, setSave; jobFinished). Its routes are /api/plugin/explicit/<name>. Words are shown only masked ("f***"); the
    lyrics and the transcript are never in anything the API sends. No inline handlers: the Content-Security-Policy
    allows none. */
 "use strict";
@@ -54,7 +54,7 @@ function renderExplicit(el) {
     </div>
     ${setup.ready ? "" : `<div class="note amber xp-setup">${esc(xpSentence(setup.note || "the audio scan isn't set up"))} Without it a scan checks Apple's flag and the lyrics only. <a href="#" id="xp-setup">Open Settings</a></div>`}
     ${d.tracks.length ? groups.map(([title, f]) => { const ts = d.tracks.filter(f); return ts.length ? `<h3 class="xp-group">${esc(title)} <span class="dim small">${ts.length}</span></h3>${ts.map(xpTrack).join("")}` : ""; }).join("")
-      : `<div class="empty"><i data-i="ear" style="width:44px;height:44px"></i><b>Nothing scanned yet</b><span>Scan an album folder to check its songs for explicit words.</span></div>`}`;
+      : `<div class="empty"><i data-i="ear" style="width:44px;height:44px"></i><b>Nothing scanned yet</b><span>Songs an import flags as maybe explicit show up here to scan. Or scan an album folder yourself.</span></div>`}`;
   icons(el);
   xpMarkPlaying(el);
 }
@@ -325,10 +325,11 @@ function xsFinished(j) {
 /* ---------- Settings, Explicit content: the lyrics screen and the audio scan (its own group, in place of the one
    settings.js would draw from its declared settings) ---------- */
 const explicitSettings = {
-  html(st) {
+  html(st, auto) {
     const path = (id, label, help, value, ph) => `<div class="set-row xp-path"><span>${label}<small>${help}</small><input type="text" id="${id}" value="${esc(value || "")}" placeholder="${esc(ph)}" spellcheck="false"></span></div>`;
     return `<h3 class="set-h">Audio scan</h3>
       <label class="set-row"><span>Scan the audio for explicit words<small>Off by default. Needs the audio worker: Set up audio scan gets it for you. Without it a scan checks Apple's flag and the lyrics only.</small></span><input type="checkbox" id="xp-on" ${st.explicit_scan ? "checked" : ""}></label>
+      <label class="set-row"><span>Scan flagged songs on their own<small>When an import flags songs as maybe explicit, scan them in the background as soon as it does, so their results wait in Cleanup, Explicit content. Off: each scan waits there for your Go. Needs the audio scan on and set up.</small></span><input type="checkbox" id="xp-auto" ${auto ? "checked" : ""}></label>
       <div class="set-row xs-row"><span>Set up audio scan<small id="xs-line">Checking what's there…</small></span><button class="primary" id="xs-go">Set up audio scan</button><button class="hidden" id="xs-rm">Remove</button></div>
       <div id="xs-more"></div>
       <p class="xs-own" id="xs-models"></p>
@@ -342,6 +343,11 @@ const explicitSettings = {
   bind(m) {
     const save = async changes => { try { await api("settings", {settings: changes}); XP.data = null; xsLoad(m); } catch (e) { toast(e.message, "bad"); } };
     $("#xp-on", m).onchange = e => save({explicit_scan: e.target.checked});
+    // the plugin's hands-off: its plans (scans of flagged songs) go straight through
+    $("#xp-auto", m).onchange = async e => {
+      try { await setSave({plugins: {explicit: {hands_off: e.target.checked}}}); }
+      catch (err) { e.target.checked = !e.target.checked; toast(err.message, "bad"); }
+    };
     [["xp-py", "explicit_python"], ["xp-script", "explicit_worker"], ["xp-models", "explicit_models"], ["xp-ffmpeg", "explicit_ffmpeg"]].forEach(([id, key]) => {
       $(`#${id}`, m).onchange = e => save({[key]: e.target.value.trim()});
     });
@@ -362,9 +368,9 @@ const explicitSettings = {
 };
 settingsGroup("explicit", {
   label: "Explicit content", section: "Plugins",
-  html: ({settings: st, rules: ru}) => `<h2>Explicit content</h2>
+  html: ({settings: st, rules: ru, plugins: pl}) => `<h2>Explicit content</h2>
     ${setTog(ru, "lyrics", "Screen published lyrics for explicit words", "Counts only; lyrics are never stored or shown.")}
-    ${explicitSettings.html(st)}`,
+    ${explicitSettings.html(st, ((pl || []).find(x => x.id === "explicit") || {}).hands_off)}`,
   bind(el) { setRules(el); explicitSettings.bind(el); },
 });
 jobFinished([XS_SETUP, XS_REMOVE], xsFinished);

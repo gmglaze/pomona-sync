@@ -44,6 +44,7 @@ from .registry import (
     first_start,
     folder_moved,
     holds_folder,
+    placed_tools,
     program_folders,
 )
 from .registry import home as _home
@@ -107,6 +108,7 @@ __all__ = [
     "first_start",
     "folder_moved",
     "holds_folder",
+    "placed_tools",
     "program_folders",
     "register_builtin",
     "selfcheck",

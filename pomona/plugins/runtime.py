@@ -911,6 +911,8 @@ class Runtime:
                 "busy": sum(1 for x in items if x.state == APPROVED),
                 "problem": bool(self._problems.get(p.id)),
             }
+            if p.place != "sidebar":  # API 2 only: the window gives it no page of its own (Plugin.place)
+                v["place"] = p.place
             if p.ui_scripts or p.ui_styles:  # API 2 only, so a plugin written for API 1 is shown as it was
                 at = f"/static/plugins/{p.id}/"
                 v |= {"scripts": [at + n for n in p.ui_scripts], "styles": [at + n for n in p.ui_styles]}

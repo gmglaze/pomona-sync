@@ -16,7 +16,8 @@ The limits a plugin keeps (anything past them is refused, and the hook's failure
                           in proposals.json and become its job's params
   MAX_PENDING (20)        pieces of work one plugin has waiting in Host.submit at once
   MAX_ART (2 MB)          a plan's picture (the art hook): a JPEG or PNG file in the plugin's own folder
-  watch_every             0, or at least 5 seconds"""
+  watch_every             0, or at least 5 seconds
+  place                   "sidebar", or "cleanup" for a plugin with cleanup_tools (API 2)"""
 
 from __future__ import annotations
 
@@ -311,8 +312,13 @@ class Plugin:
     # API 2, Pomona's own plugins only: folders under the data folder it owns besides <data>/plugins/<id> (Host.data),
     # kept where they were before the feature became a plugin; its file routes serve only from these and its own
     data_folders: ClassVar[tuple[str, ...]] = ()
-    # API 2: tools it adds to the Cleanup view while it is on, after Pomona's own (cleanup/registry.py)
+    # API 2: tools it adds to the Cleanup view while it is on, after Pomona's own (cleanup/registry.py); a tool may take
+    # the place of some of Pomona's own (CleanupTool.replaces)
     cleanup_tools: ClassVar[tuple[CleanupTool, ...]] = ()
+    # API 2: where the window shows it. "sidebar": a page of its own in the sidebar, with its plans. "cleanup": no page
+    # of its own; its first Cleanup tool is its place, and the Cleanup view shows its plans there, with Go and Skip,
+    # above the tool's own screen (3 Dec 2026: Explicit content belongs in Cleanup, not beside it)
+    place: ClassVar[Literal["sidebar", "cleanup"]] = "sidebar"
     # API 2: files in its package the window loads while it is on, at /static/plugins/<id>/<file> (for a plugin from a
     # folder, files of its package, so counted in the SHA-256 the owner trusted). Scripts use app.js's extension
     # points: cleanupUI, settingsGroup, reviewBlock and jobFinished.
@@ -427,10 +433,15 @@ def check_plugin(p: type[Plugin]) -> None:
 
 
 def _check_tools(p: type[Plugin]) -> None:
-    """Its Cleanup tools: each described properly (cleanup/registry.py), with unique ids, owning only its own kinds."""
+    """Its Cleanup tools: each described properly (cleanup/registry.py), with unique ids, owning only its own kinds;
+    and its place in the window, which for Cleanup needs a tool to show itself in."""
+    if p.place not in ("sidebar", "cleanup"):
+        raise ValueError(f'plugin {p.id}: place must be "sidebar" or "cleanup"')
     if not isinstance(p.cleanup_tools, tuple):
         raise ValueError(f"plugin {p.id}: cleanup_tools must be a tuple of CleanupTool")
     if not p.cleanup_tools:
+        if p.place == "cleanup":
+            raise ValueError(f"plugin {p.id}: a plugin placed in Cleanup needs a Cleanup tool to show itself in")
         return
     from ..cleanup.registry import CleanupTool, check_tool  # only when it has some: the Cleanup view's own modules
 
@@ -475,6 +486,8 @@ def api2_parts(p: Plugin) -> list[str]:
     """The parts of plugin API 2 a plugin uses (none for a plugin written for API 1)."""
     cls = type(p)
     parts = [what for what in ("routes", "cleanup_tools", "ui_scripts", "ui_styles") if getattr(cls, what)]
+    if cls.place != "sidebar":
+        parts.append("place")
     plain = {f.name: f.default for f in fields(JobKind)}
     parts += sorted({f"a job kind's {f}" for j in cls.jobs for f in API2_KIND if getattr(j, f) != plain[f]})
     if any(s.validate is not None for s in cls.settings):

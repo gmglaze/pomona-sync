@@ -324,6 +324,9 @@ label.opt{display:flex;gap:9px;align-items:flex-start;padding:9px 0;color:var(--
 .pl-prop .what .small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pl-prop .chip{flex:none}
 .pl-prop .btns{display:flex;gap:8px;flex:none}
+/* A plugin placed in Cleanup: its plans above its tool's screen, and the screens of the tools it took the place of under it */
+.pl-cl{margin:0 0 18px} .pl-cl>p{margin:-4px 0 10px} .pl-cl .plc .hd{cursor:default} .pl-cl .plc .what small{white-space:normal}
+.cl-with{margin-top:22px;padding-top:16px;border-top:1px solid var(--line)}
 .pl-prop>.note{margin:8px 0 0}
 .pl-body{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
 .pl-steps{margin:8px 0 0;padding:0 6px 0 0;list-style:none;display:flex;flex-direction:column;gap:6px;counter-reset:step;max-height:340px;overflow:auto}

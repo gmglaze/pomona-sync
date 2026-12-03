@@ -257,3 +257,89 @@ def test_a_cleanup_tool_may_not_take_another_tools_id():
     with pytest.raises(ValueError, match="another's id"):
         REGISTRY.register(type("H", (Hooked,), {"cleanup_tools": (_tool(id=first),)})())
     assert REGISTRY.get("hooked") is None
+
+
+# ---- a plugin placed in Cleanup (Plugin.place) and a tool that takes the place of Pomona's own (replaces) ----------
+# 3 Dec 2026: Explicit content belongs in Cleanup, not beside it; a plugin says so, and its tool can take back a tool of
+# Pomona's own (Explicit flags) into its tab
+
+
+@pytest.mark.parametrize(
+    "attrs, why",
+    [
+        ({"place": "menu"}, 'place must be "sidebar" or "cleanup"'),
+        ({"place": "cleanup"}, "needs a Cleanup tool to show itself in"),
+        ({"place": "cleanup", "cleanup_tools": (_tool(replaces="covers"),)}, "replaces must be a tuple of tool ids"),
+        ({"cleanup_tools": (_tool(replaces=("Bad Id",)),)}, "replaces must be a tuple of tool ids"),
+    ],
+)
+def test_a_place_or_a_replaces_that_doesnt_say_it_properly_is_refused(attrs, why):
+    with pytest.raises(ValueError, match=why):
+        base.check_plugin(type("H", (Hooked,), attrs))
+
+
+def test_a_place_in_cleanup_is_part_of_api_2():
+    assert "place" in base.api2_parts(type("H", (Hooked,), {"place": "cleanup", "cleanup_tools": (_tool(),)})())
+    assert "place" not in base.api2_parts(Hooked())
+
+
+def _with_tool(tool, place="sidebar"):
+    cls = type("Placed", (Hooked,), {"cleanup_tools": (tool,), "place": place})
+    REGISTRY.register(cls())
+    config.save_settings({"plugins": {"hooked": {"enabled": True}}})
+
+
+def test_a_tool_that_replaces_pomonas_own_stands_in_its_place_with_its_badge_jobs_and_screen():
+    own = [t.id for t in cleanup.tools()]
+    assert own[:2] == ["flags", "covers"]
+    try:
+        _with_tool(_tool(replaces=("covers", "nothing_such")), place="cleanup")
+        view = cleanup.view(cleanup.Context(waiting={"hooked": 2}))
+        ids = [t["id"] for t in view]
+        assert ids == ["flags", "tidier", *own[2:]]  # where Covers stood; Covers gone from the tabs
+        t = view[1]
+        assert t["with"] == [{"id": "covers", "ui": "covers", "title": "Covers"}]
+        assert t["jobs"] == ["hooked.tidy", "fix_covers"]  # Covers' job is watched with its own
+        covers_badge = cleanup.registry._entry(cleanup.get("covers"), cleanup.Context())["badge"]
+        assert t["badge"] == 3 + covers_badge + 2  # its own, Covers', and its plugin's 2 plans waiting for Go
+        assert t["plugin"] == "hooked" and cleanup.get("covers").id == "covers"  # still found, for its job
+        assert [x.id for x in cleanup.shown()] == ids
+    finally:
+        REGISTRY.unregister("hooked")
+
+
+def test_a_tool_of_a_plugin_with_a_sidebar_page_comes_after_and_counts_no_plans():
+    try:
+        _with_tool(_tool())
+        view = cleanup.view(cleanup.Context(waiting={"hooked": 5}))
+        assert view[-1]["id"] == "tidier" and view[-1]["badge"] == 3 and "plugin" not in view[-1]
+        assert "with" not in view[-1]
+    finally:
+        REGISTRY.unregister("hooked")
+
+
+def test_the_status_poll_says_where_a_plugin_placed_in_cleanup_lives(tmp_path):
+    from pomona import server
+
+    try:
+        _with_tool(_tool(), place="cleanup")
+        app = server.App(fake=True, watch=False)
+        [st] = [p for p in app.plugins.status() if p["id"] == "hooked"]
+        assert st["place"] == "cleanup"
+        [listed] = [p for p in app.plugins.view() if p["id"] == "hooked"]
+        assert listed["place"] == "cleanup"
+    finally:
+        REGISTRY.unregister("hooked")
+
+
+def test_the_window_gives_a_plugin_placed_in_cleanup_no_sidebar_entry_and_shows_its_plans_in_its_tab():
+    ui = Path(__file__).resolve().parent.parent / "pomona" / "ui"
+    pl, cl, st = ((ui / n).read_text(encoding="utf-8") for n in ("plugins.js", "cleanup.js", "settings.js"))
+    assert 'const list = (all || []).filter(p => p.place !== "cleanup");' in pl  # renderPluginNav
+    assert "async function pluginPlans(el, id, force)" in pl and "function openPlugin(pid)" in pl
+    assert 'act("plugin_go", {}' in pl and 'act("plugin_skip", {}' in pl  # Go and Skip from the tab
+    assert '<button class="lnk plc-set">Start them on their own</button>' in pl  # reads as a link
+    assert "function cleanupOpen(id)" in cl and "CL.tools.find(t => t.plugin === pid)" in pl
+    assert "openPlugin(p.id)" in st and "Off: each plan waits in its Cleanup tab for Go." in st
+    app_js = (ui / "app.js").read_text(encoding="utf-8")
+    assert "() => openPlugin(pid)" in app_js and 'setView("plugin:" + pid)' not in app_js

@@ -7,7 +7,10 @@
    opens to show its jobs and its steps, and stays as you left it, open or closed; each group (waiting, under way,
    done, skipped) folds away too, and a plan its plugin has a picture for (a release's cover) shows it. The page is
    drawn again only when something on it changed, and keeps its place when it is. Loaded after app.js; built on its helpers (api, esc, $, $$, icons, toast, poll, setView,
-   openSettings, S). */
+   openSettings, S).
+
+   A plugin placed in Cleanup (Plugin.place "cleanup", 3 Dec 2026) has no sidebar entry and no page: its plans show in
+   its Cleanup tab, above the tool's own screen (pluginPlans, which cleanup.js calls), and openPlugin opens that tab. */
 "use strict";
 
 ICONS.plug = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0V8zM12 17v4"/></svg>';
@@ -25,14 +28,15 @@ const PL_GROUPS = [["waiting", "Waiting for your Go", x => x.state === "waiting"
                    ["finished", "Done and stopped", x => ["done", "failed", "stopped"].includes(x.state), false],
                    ["skipped", "Skipped", x => x.state === "skipped", false]];
 
-/* The sidebar's entries, from the status poll: one per plugin that is on */
-function renderPluginNav(list) {
+/* The sidebar's entries, from the status poll: one per plugin that is on, but those placed in Cleanup */
+function renderPluginNav(all) {
   const nav = $("#nav"); if (!nav) return;
-  const sig = JSON.stringify(list || []);
+  const list = (all || []).filter(p => p.place !== "cleanup");
+  const sig = JSON.stringify(list);
   if (sig === PL.navSig) return;
   PL.navSig = sig;
   $$("a[data-plugin]", nav).forEach(a => a.remove());
-  for (const p of list || []) {
+  for (const p of list) {
     const a = document.createElement("a");
     a.dataset.view = "plugin:" + p.id; a.dataset.plugin = p.id;
     if (S.view === a.dataset.view) a.classList.add("on");
@@ -186,3 +190,54 @@ async function renderPlugin(el, id, again) {
 
 /* While a plugin's page shows, it follows its plans */
 setInterval(() => { if (S.view.startsWith("plugin:") && document.visibilityState === "visible" && !PL.busy) renderPlugin($("#view"), S.view.slice(7), true); }, 3000);
+
+/* ---------- a plugin placed in Cleanup: its plans in its tab, and the way to it ---------- */
+const PLC = {sig: new Map()};
+/* Its plans waiting for Go, under way or stopped, each with Go and Skip (Go again once stopped); a line says whether
+   they wait for Go or go straight through (its hands-off) and where to change that. Drawn again only when they
+   change; force: draw now, as the tab was just drawn. */
+async function pluginPlans(el, id, force) {
+  if (force) PLC.sig.delete(id);
+  const list = await loadPlugins(force);
+  if (!el || !el.isConnected) return;
+  const p = (list || []).find(x => x.id === id);
+  const props = p && p.enabled ? (p.proposals || []).filter(x => ["waiting", "approved", "failed", "stopped"].includes(x.state)) : [];
+  const sig = JSON.stringify([props.map(x => [x.id, x.state, x.note, (x.jobs || []).map(j => j.state)]), p && p.hands_off]);
+  if (PLC.sig.get(id) === sig) return;
+  PLC.sig.set(id, sig);
+  if (!props.length) { el.innerHTML = ""; return; }
+  const has = st => props.some(x => x.state === st);
+  const head = has("waiting") ? "Waiting for your Go" : has("approved") ? "Under way" : "Stopped";
+  el.innerHTML = `<section class="pl-cl"><h3 class="xp-group">${head} <span class="dim small">${props.length}</span></h3>
+    <p class="dim small">${p.hands_off ? "These start on their own as they are found (hands-off)." : 'Each waits for your Go. <button class="lnk plc-set">Start them on their own</button>'}</p>
+    ${props.map(pr => {
+      const [label, col] = PL_STATE[pr.state] || [pr.state, ""], busy = (pr.jobs || []).some(j => j.state === "running");
+      return `<div class="pl-prop plc${pr.state === "waiting" ? " att" : ""}" data-id="${esc(pr.id)}"><div class="hd">
+        <div class="what"><b>${esc(pr.title)}</b><small>${esc(pr.summary)}</small></div>
+        ${pr.state === "waiting" ? "" : `<span class="chip ${col}">${busy ? '<span class="spin sm"></span>' : ""}${esc(label)}</span>`}
+        <div class="btns">${plButtons(pr)}</div></div>${pr.note ? `<div class="note ${pr.state === "failed" ? "red" : ""}">${esc(pr.note)}</div>` : ""}</div>`;
+    }).join("")}</section>`;
+  icons(el);
+  const set = $(".plc-set", el);
+  if (set) set.onclick = () => openSettings(SET_GROUPS.has(id) ? id : "plugin:" + id);   // its own group, or the generic one
+  $$(".pl-prop", el).forEach(row => {
+    const pid = row.dataset.id, pr = props.find(x => x.id === pid);
+    const act = async (path, body, said) => {
+      try { const r = await api(path, {plugin: id, id: pid, ...body}); (r.jobs || []).forEach(j => S.watching.add(j.id)); if (said) toast(said); poll(); }
+      catch (e) { toast(e.message, "bad"); }
+      PL.at = 0; pluginPlans(el, id, true); if (typeof cleanupRefresh === "function") cleanupRefresh();
+    };
+    const go = $(".pl-go", row), skip = $(".pl-skip", row), back = $(".pl-back", row);
+    if (go) go.onclick = () => { go.disabled = true; act("plugin_go", {}, `Going ahead with "${pr.title}": Activity shows it.`); };
+    if (skip) skip.onclick = () => { skip.disabled = true; act("plugin_skip", {}, `Skipped "${pr.title}".`); };
+    if (back) back.onclick = () => { back.disabled = true; act("plugin_skip", {undo: true}); };
+  });
+}
+/* A plugin's place in the window: its page, or for one placed in Cleanup the tab of its tool there */
+function openPlugin(pid) {
+  const p = (PL.data || []).find(x => x.id === pid) || ((S.status || {}).plugins || []).find(x => x.id === pid);
+  const tool = p && p.place === "cleanup" && typeof cleanupOpen === "function" ? (CL.tools.find(t => t.plugin === pid) || {}).id : null;
+  if (tool) return cleanupOpen(tool);
+  if (p && p.place === "cleanup") return setView("cleanup");
+  setView("plugin:" + pid);
+}

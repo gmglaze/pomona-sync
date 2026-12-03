@@ -422,7 +422,7 @@ function dropSaid(r) {
     const plans = cs.filter(c => c.proposal), waiting = plans.filter(c => c.proposal.state === "waiting").length;
     plans.forEach(c => (c.proposal.jobs || []).forEach(j => S.watching.add(j.id)));
     toast(waiting ? `${cs[0].plugin_name}: ${plural(waiting, "plan")} ready, waiting for your Go. Click to see.` : `${cs[0].plugin_name} is taking ${plural(cs.length, "item")}.`,
-      waiting ? "warn" : "ok", () => setView("plugin:" + pid));
+      waiting ? "warn" : "ok", () => openPlugin(pid));   // plugins.js: its page, or its Cleanup tab
   });
   if ((r.skipped || []).length) toast(`Skipped ${r.skipped.map(s => `${s.name} (${s.why})`).join("; ")}`, "bad");
   poll();

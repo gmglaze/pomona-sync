@@ -369,6 +369,7 @@ def view(plugin: Plugin, c: Config) -> dict[str, object]:
         "hands_off": c.hands_off,
         "drop_go": c.drop_go,
         "watches": bool(plugin.watch_every),
+        "place": plugin.place,
         "claims_drops": plugin.claims_drops,
         "source": REGISTRY.source(plugin.id),
         "off": REGISTRY.off(plugin.id),
@@ -446,7 +447,12 @@ def program_folders(program: str) -> list[str]:
 
 def cleanup_tools() -> list[CleanupTool]:
     """The Cleanup tools of the plugins switched on, in registry order."""
-    return [t for p, _c in enabled() for t in p.cleanup_tools]
+    return [t for _p, t in placed_tools()]
+
+
+def placed_tools() -> list[tuple[Plugin, CleanupTool]]:
+    """Each Cleanup tool of the plugins switched on, with its plugin (whose place says whether its plans show there)."""
+    return [(p, t) for p, _c in enabled() for t in p.cleanup_tools]
 
 
 # ---- window files (Plugin.ui_scripts, ui_styles) and what the installed app carries (Plugin.shipped, selfcheck) ----
