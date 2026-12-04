@@ -787,7 +787,7 @@ def test_the_api_lists_the_plugins_and_takes_go_skip_and_look(example, places, a
     code, out = _post(req, app, "/api/plugin_go", {"plugin": "example", "id": "<script>"})
     assert code == 400 and "which plan" in out["error"]
     settings = json.loads(req("/api/settings", headers={"X-Token": app.token})[2])
-    assert {p["id"]: p["enabled"] for p in settings["plugins"]} == {"explicit": False, "tags": False, "example": True}
+    assert {p["id"]: p["enabled"] for p in settings["plugins"]} == {"explicit": False, "tags": False, "phones": False, "example": True}
 
 
 def test_a_plans_picture_comes_from_the_plugins_own_folder_and_nowhere_else(example, places, api, monkeypatch):
@@ -834,7 +834,7 @@ def test_a_plans_picture_comes_from_the_plugins_own_folder_and_nowhere_else(exam
 def test_the_example_plugin_is_registered_only_when_asked(monkeypatch):
     from pomona import plugins
 
-    assert [c.id for c in plugins.BUILTIN] == ["explicit", "tags"] and REGISTRY.get("example") is None
+    assert [c.id for c in plugins.BUILTIN] == ["explicit", "tags", "phones"] and REGISTRY.get("example") is None
     monkeypatch.setenv("POMONA_EXAMPLE_PLUGIN", "1")
     plugins.register_builtin()
     try:

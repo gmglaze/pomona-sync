@@ -33,6 +33,7 @@ FENCED = (
     "pomona.plugins.explicit_content.lyricscheck",
     "pomona.plugins.explicit_content",
     "pomona.plugins.tag_cleanup",
+    "pomona.plugins.phone_sync",
 )
 ALLOWED = ("pomona.plugins",)
 
