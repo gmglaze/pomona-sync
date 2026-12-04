@@ -197,6 +197,9 @@ const PLC = {sig: new Map()};
    they wait for Go or go straight through (its hands-off) and where to change that. Drawn again only when they
    change; force: draw now, as the tab was just drawn. */
 async function pluginPlans(el, id, force) {
+  // a plugin whose Cleanup screen draws its plans itself (its UI module's plans(el, force)) does so
+  const tool = CL.tools.find(t => t.plugin === id), mod = tool && CL.ui[tool.ui];
+  if (mod && typeof mod.plans === "function") return mod.plans(el, force);
   if (force) PLC.sig.delete(id);
   const list = await loadPlugins(force);
   if (!el || !el.isConnected) return;

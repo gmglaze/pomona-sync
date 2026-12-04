@@ -210,7 +210,102 @@ setInterval(async () => {
   } catch (e) { console.warn(e); } finally { XP.busy = false; }
 }, 4000);
 if (T) xpLoad().catch(() => {});
-cleanupUI("explicit", {icon: "ear", render: renderExplicit});
+/* ---------- The albums imports flagged: a tile each, above the words (3 Dec 2026) ----------
+   Drawn where the Cleanup view puts a plugin's plans (plugins.js pluginPlans hands them to this module's plans): one
+   tile per album whose songs an import flagged and that still waits in its folder, with its cover (from the folder:
+   /api/imports/<uid>/art), artist, album and year, and each flagged song's number, title, why, where it stands and
+   what the scan found (the words heard, masked, and how sure it was). Scan (the plan's Go, or a scan of the songs not
+   scanned yet), Skip, and Listen (to the song in the queue below). Plans that no album here is for show plainly. */
+const XF = {sig: "", busy: false};
+const XF_ST = {not_scanned: ["Not scanned", ""], scanning: ["Scanning", "teal"], failed: ["Scan stopped", "red"],
+  listen: ["Words to listen to", "amber"], approved: ["Approved, clean copy next", "teal"], nothing: ["Nothing heard", "green"],
+  not_explicit: ["Not explicit", "green"], cleaned: ["Cleaned", "green"], kept: ["Kept explicit", "green"],
+  gone: ["Moved or gone", ""], unreadable: ["Couldn't be read", "red"]};
+const XF_SCAN = new Set(["not_scanned", "failed"]);
+async function xfPlans(el, force) {
+  if (XF.busy && !force) return;
+  XF.busy = true;
+  let d;
+  try { d = await api("plugin/explicit/flagged"); } catch (e) { console.warn(e); return; } finally { XF.busy = false; }
+  if (!el || !el.isConnected) return;
+  const sig = JSON.stringify(d);
+  if (!force && sig === XF.sig && el.firstChild) return;
+  XF.sig = sig;
+  if (!d.albums.length && !d.other.length) { el.innerHTML = ""; return; }
+  const hint = !d.ready ? 'The audio scan is off or not set up, so these wait. <button class="lnk" data-xf="settings">Settings</button>'
+    : d.hands_off ? "They are scanned on their own as imports flag them."
+    : 'Each waits for Scan. <button class="lnk" data-xf="settings">Scan them on their own</button>';
+  el.innerHTML = `<section class="xf"><h3 class="xp-group">Flagged by imports <span class="dim small">${d.albums.length}</span></h3>
+    <p class="dim small xf-hint">${hint}</p>${d.albums.map(a => xfAlbum(a, d.ready)).join("")}${d.other.map(xfOther).join("")}</section>`;
+  icons(el);
+  $$("[data-xf]", el).forEach(b => b.onclick = () => xfAct(el, b, d));
+}
+function xfAlbum(a, ready) {
+  const todo = a.songs.filter(s => XF_SCAN.has(s.status)), plan = a.plan;
+  const busy = a.songs.some(s => s.status === "scanning") || (plan && plan.state === "approved");
+  const listen = a.songs.filter(s => s.status === "listen");
+  const n = k => `${k} song${k === 1 ? "" : "s"}`;
+  const btns = [
+    plan && plan.state === "waiting" ? `<button class="primary" data-xf="go" data-id="${esc(plan.id)}">Scan ${n(todo.length || a.songs.length)}</button><button data-xf="skip" data-id="${esc(plan.id)}">Skip</button>`
+      : todo.length && ready && !busy ? `<button class="primary" data-xf="scan" data-uid="${esc(a.uid)}">${todo.some(s => s.status === "failed") ? "Scan again" : `Scan ${n(todo.length)}`}</button>` : "",
+    busy ? '<span class="chip teal"><span class="spin sm"></span>Scanning</span>' : "",
+    listen.length ? `<button data-xf="listen" data-sha="${esc(listen[0].sha || "")}">Listen</button>` : "",
+  ].join("");
+  const whys = [...new Set(a.songs.map(s => xfCap(s.why)).filter(Boolean))];
+  const one = whys.length === 1 ? whys[0] : "";
+  const who = [a.album_artist, a.year].filter(Boolean).map(esc).join(" &middot; ");
+  return `<div class="xf-alb" data-uid="${esc(a.uid)}">
+    <div class="cover xf-cover"><div class="ph">${esc((a.album || "?").trim().charAt(0).toUpperCase())}</div><img loading="lazy" src="/api/imports/${encodeURIComponent(a.uid)}/art?s=160&t=${encodeURIComponent(T)}" data-optional alt=""></div>
+    <div class="xf-main">
+      <div class="xf-hd"><div class="xf-name"><b>${esc(a.album)}</b><span>${who}</span>
+        <small>${n(a.songs.length)} flagged${one ? `: ${esc(one.charAt(0).toLowerCase() + one.slice(1))}` : ""}${plan && plan.note && ["failed", "stopped"].includes(plan.state) ? ` &middot; <span class="red">${esc(plan.note)}</span>` : ""}</small></div>
+        <div class="btns">${btns}</div></div>
+      <div class="xf-songs">${a.songs.map(s => xfSong(s, !one)).join("")}</div>
+    </div></div>`;
+}
+function xfSong(s, why) {
+  const [label, col] = XF_ST[s.status] || [s.status, ""];
+  const heard = s.words ? `${s.words} word${s.words === 1 ? "" : "s"} heard${s.masked.length ? ` (${s.masked.map(esc).join(", ")})` : ""}`
+    : s.scanned && s.status !== "scanning" ? "none heard" : "";
+  const sure = s.p !== null && s.p !== undefined ? `<b class="xf-p" title="The scan's highest word probability">${Math.round(s.p * 100)}% sure</b>` : "";
+  return `<div class="xf-song"><span class="num dim">${s.n ? String(s.n).padStart(2, "0") : ""}</span>
+    <span class="xf-t">${esc(s.title)}${why && s.why ? `<small class="dim">${esc(xfCap(s.why))}</small>` : ""}</span>
+    <span class="xf-heard dim">${heard}${heard && sure ? " &middot; " : ""}${sure}</span>
+    <span class="chip ${col}">${s.status === "scanning" ? '<span class="spin sm"></span>' : ""}${esc(label)}${s.status === "listen" && s.pending ? ` (${s.pending})` : ""}</span></div>`;
+}
+const xfCap = t => t ? t.charAt(0).toUpperCase() + t.slice(1) : "";
+function xfOther(p) {
+  const [label, col] = (typeof PL_STATE !== "undefined" && PL_STATE[p.state]) || [p.state, ""];
+  return `<div class="xf-alb xf-plain"><div class="xf-main"><div class="xf-hd"><div class="xf-name"><b>${esc(p.title)}</b><small>${esc(p.summary)}</small></div>
+    <div class="btns">${p.state === "waiting" ? `<button class="primary" data-xf="go" data-id="${esc(p.id)}">Scan</button>` : `<span class="chip ${col}">${esc(label)}</span>`}
+    ${["waiting", "failed", "stopped"].includes(p.state) ? `<button data-xf="skip" data-id="${esc(p.id)}">Skip</button>` : ""}</div></div></div></div>`;
+}
+async function xfAct(el, b, d) {
+  const what = b.dataset.xf;
+  if (what === "settings") return openSettings("explicit");
+  if (what === "listen") {   // the song in the listening queue below
+    const row = $(`.xp-track[data-sha="${CSS.escape(b.dataset.sha)}"]`);
+    if (row) { row.scrollIntoView({behavior: "smooth", block: "start"}); row.classList.add("xf-flash"); setTimeout(() => row.classList.remove("xf-flash"), 1600); }
+    return;
+  }
+  b.disabled = true;
+  try {
+    if (what === "go") { const r = await api("plugin_go", {plugin: "explicit", id: b.dataset.id}); (r.jobs || []).forEach(j => S.watching.add(j.id)); toast("Scanning the flagged songs: Activity shows it."); }
+    else if (what === "skip") { await api("plugin_skip", {plugin: "explicit", id: b.dataset.id}); toast("Skipped."); }
+    else if (what === "scan") {
+      const a = d.albums.find(x => x.uid === b.dataset.uid);
+      const files = a.songs.filter(s => XF_SCAN.has(s.status)).map(s => s.now || s.file);
+      const j = await api("plugin_job", {kind: "explicit.scan", folder: a.folder, files});
+      S.watching.add(j.id); toast(`${j.title}…`);
+    }
+    poll();
+  } catch (e) { b.disabled = false; toast(e.message, "bad"); return; }
+  if (typeof PL !== "undefined") PL.at = 0;
+  setTimeout(() => xfPlans(el, true), 500);
+  if (typeof cleanupRefresh === "function") cleanupRefresh();
+}
+
+cleanupUI("explicit", {icon: "ear", render: renderExplicit, plans: xfPlans});
 
 /* ---------- Settings: Set up audio scan and Remove (the explicit.setup and explicit.remove_worker jobs) ---------- */
 /* GET /api/plugin/explicit/setup says where setup puts the worker, whose worker Settings name ("empty", "ours" or "theirs"),
