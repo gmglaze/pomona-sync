@@ -85,6 +85,7 @@ settingsGroup("import", {
   label: "Import and filing",
   html: ({settings: st, rules: ru}) => `<h2>Import and filing</h2>
     <label class="set-row"><span>Import without review<small>Drops and Import go straight onto the iPod, unless something needs a look. Off: every import opens the review first.</small></span><input type="checkbox" id="s-imp" ${st.import_without_review !== false ? "checked" : ""}></label>
+    <label class="set-row"><span>Remove store purchases once their MP3 copy is on the iPod<small>For music you buy, download and convert to MP3: after each library read, a store song with an MP3 song of the same title by the same artist on that iPod is removed. Songs the iPod added itself from your account can't be removed by a computer; Cleanup, Can't play, says how.</small></span><input type="checkbox" id="s-store" ${st.remove_converted_store ? "checked" : ""}></label>
     ${setTog(ru, "write_back", "Write cleaned tags back to my files", "After a verified send; the old tags are kept for an exact restore.")}
     ${setTog(ru, "catalog", "Check albums against Apple's catalogue", "Official titles, explicit flags, missing tracks.")}
     ${setTog(ru, "fetch_cover", "Use Apple's cover when an album has none", "Exact album matches only.")}
@@ -92,6 +93,7 @@ settingsGroup("import", {
     <p class="xs-own">Zips you drop are extracted into the incoming folder (into Pomona's own unzipped folder when none is set), then imported. The zip itself is kept.</p>`,
   bind(el) {
     $("#s-imp", el).onchange = e => { S.settings.import_without_review = e.target.checked; setSave({import_without_review: e.target.checked}); };
+    $("#s-store", el).onchange = e => { S.settings.remove_converted_store = e.target.checked; setSave({remove_converted_store: e.target.checked}); };
     setRules(el);
     if (typeof filingSettings === "object") filingSettings.bind(el);
   },

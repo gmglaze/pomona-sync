@@ -28,7 +28,8 @@ async function renderHealth(el) {
   const btns = g => !g.synced ? '<button data-a="how">How to remove</button><button data-a="keep">Hide here</button>'
     : g.kind === "lost" ? `${g.folder ? '<button class="primary" data-a="fix">Send again</button>' : '<button data-a="choose">Choose folder…</button>'}<button data-a="remove">Remove</button>`
     : '<button data-a="keep">Keep</button><button data-a="remove">Remove</button>';
-  const note = g => g.kind === "lost" && g.synced ? `<small class="dim">${g.folder ? `Sending it again from ${esc(folderName(g.folder))} gives the songs their files back, plays kept.` : "Pomona doesn't know this album's folder: choose it to send the album again."}</small>` : "";
+  const note = g => g.kind === "lost" && g.synced ? `<small class="dim">${g.folder ? `Sending it again from ${esc(folderName(g.folder))} gives the songs their files back, plays kept.` : "Pomona doesn't know this album's folder: choose it to send the album again."}</small>`
+    : g.kind === "cloud" && g.converted ? `<small class="green">Your MP3 copy is on the iPod${g.synced ? (S.settings.remove_converted_store ? ": Pomona removes these after the next library read." : ": remove these, or switch on removing store purchases with an MP3 copy in Settings, Import and filing.") : ": remove these on the iPod as below."}</small>` : "";
   const row = g => `<div class="hl-row" data-key="${esc(g.key)}">${cover(g)}
       <div class="hl-what"><b>${title(g)}</b><small>${songs(g)}</small>${note(g)}</div>
       <div class="hl-btns">${btns(g)}</div>${g.synced ? "" : how}</div>`;

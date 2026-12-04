@@ -138,6 +138,7 @@ DEFAULTS: JSONObject = {  # settings.json without the user's changes
     "shown_device": "",  # the iPod the window showed last: it opens on it again (devices/main.py last_shown)
     "wifi_sync": False,  # reach the main iPod over Wi-Fi when it isn't plugged in (devices/main.reachable)
     "file_done": False,  # move a finished album's folder from file_from to file_to (pomona/filing.py)
+    "remove_converted_store": False,  # remove store purchases with an MP3 copy on the iPod (devices/health.py)
     "file_from": "",  # the incoming folder: albums in it are filed once finished
     "file_to": "",  # the done folder
     "plugins": {},  # each plugin's switches and settings, by its id (pomona/plugins/registry.py)
@@ -209,7 +210,14 @@ def _check_setting(k: str, v: object) -> object:
         if v not in THEMES:
             raise ValueError(f"must be one of {', '.join(THEMES)}")
         return v
-    if k in ("show_plays", "automation_inbox", "import_without_review", "wifi_sync", "file_done"):
+    if k in (
+        "show_plays",
+        "automation_inbox",
+        "import_without_review",
+        "wifi_sync",
+        "file_done",
+        "remove_converted_store",
+    ):
         if not isinstance(v, bool):
             raise ValueError("must be true or false")
         return v
