@@ -1,0 +1,26 @@
+{
+  "voice": "af_heart",
+  "speed": 1.0,
+  "chapters": [
+    {"id": "library", "title": "Your library",
+     "say": "This is Pomona. It shows the music on your iPod touch the way the iPod itself has it: every album, with its cover. Open one to see its songs, and how often you've played them."},
+    {"id": "new", "title": "New arrivals",
+     "say": "Albums waiting in your music folder show up under New, until they're on the iPod."},
+    {"id": "drop", "title": "Drop an album in",
+     "say": "To add one, drop its folder on the window. Pomona tidies the tags, checks the album, and sends it in one pass. No iTunes needed."},
+    {"id": "checked", "title": "Checked on the iPod",
+     "say": "Activity shows every step. After each send, Pomona reads the iPod back, to make sure every song arrived with its cover."},
+    {"id": "history", "title": "What changed",
+     "say": "History keeps what each import changed: tidy track numbers, a four-digit year, one cover at the right size, and leftover tags taken out. Your own files get the clean tags too, and the old ones are saved."},
+    {"id": "cleanup", "title": "Cleanup",
+     "say": "Cleanup gathers anything on the iPod that needs a look: songs without covers, duplicates, and songs that can't play."},
+    {"id": "settings", "title": "Settings",
+     "say": "In Settings, you choose how hands-off Pomona is, and where finished albums are filed."},
+    {"id": "themes", "title": "Five themes",
+     "say": "And pick the look you like. There are five themes."},
+    {"id": "plugins", "title": "Plugins",
+     "say": "Plugins add more when you want it: clean versions of explicit songs, fixes for odd titles, and copying folders to your Android phone."},
+    {"id": "outro", "title": "Get Pomona",
+     "say": "Pomona is free and open source, for Windows. Download it from this page."}
+  ]
+}

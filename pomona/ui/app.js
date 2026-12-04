@@ -14,6 +14,7 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "
 const mmss = ms => { const s = Math.round((ms || 0) / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 const hrs = ms => { const m = Math.round((ms || 0) / 60000); return m >= 60 ? `${Math.floor(m / 60)} hr ${m % 60} min` : `${m} min`; };
 const gb = b => (b / 1e9).toFixed(b > 1e10 ? 0 : 1) + " GB";
+const size = b => b >= 1e9 ? gb(b) : Math.max(1, Math.round(b / 1e6)) + " MB";  // an album: 29 MB, not 0.0 GB
 const day = iso => iso ? new Date(iso).toLocaleDateString(undefined, {day: "numeric", month: "short", year: "numeric"}) : "";
 
 const ICONS = {
@@ -274,7 +275,7 @@ function renderAlbum(el) {
     <button class="ghost" id="back" style="margin:-8px 0 12px -8px"><i data-i="back"></i>Albums</button>
     <div class="hero">${coverHtml(a.art, a.album)}
       <div><div class="kick">Album on the iPod</div><h2>${esc(a.album)}${a.explicit ? ' <span class="e" title="Has explicit songs">E</span>' : ""}</h2><div class="by">${esc(a.album_artist)}</div>
-        <div class="facts">${[a.genre, a.year, `${a.tracks} songs`, hrs(a.ms), gb(a.size), a.added ? "added " + day(a.added) : ""].filter(Boolean).map(esc).join(" · ")}</div>
+        <div class="facts">${[a.genre, a.year, `${a.tracks} songs`, hrs(a.ms), size(a.size), a.added ? "added " + day(a.added) : ""].filter(Boolean).map(esc).join(" · ")}</div>
         <div class="sum">${a.missing_art ? `<span class="chip amber">${a.missing_art} without cover</span>` : ""}
           ${(a.duplicate_numbers || []).length ? `<span class="chip red">duplicate track numbers ${a.duplicate_numbers.join(", ")}</span>` : ""}</div>
         <div class="actions"><button id="upd"><i data-i="folder"></i>Update from folder</button>

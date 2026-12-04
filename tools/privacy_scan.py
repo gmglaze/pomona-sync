@@ -2,7 +2,7 @@
 
 Generic checks, always on:
   - device and library files: iPod database copies, tag backups, music files (only the silent test fixture is allowed)
-  - files over 2 MB
+  - files over 2 MB (the download page's video tour, by its path, up to LARGE's limit)
   - Windows user paths (C:\\Users\\<name>\\...), e-mail addresses, and token-shaped secrets
 
 Extra private patterns: one regular expression per line in the file named by POMONA_PRIVATE_PATTERNS
@@ -19,6 +19,11 @@ from pathlib import Path
 
 MAX_BYTES = 2 * 1024 * 1024
 ALLOWED_BINARIES = {"tests/fixtures/silence.mp3"}
+# Files allowed past MAX_BYTES, each by its path and up to its own limit: the download page's video tour (made by
+# tools/site/record.py from the demo library; Cloudflare Pages serves files up to 25 MiB).
+LARGE = {"site/media/pomona-tour.mp4": 20 * 1024 * 1024}
+# Compressed pictures, fonts and video: no text to read (a run of their bytes can look like a word by chance).
+MEDIA = (".ico", ".png", ".jpg", ".jpeg", ".webp", ".woff2", ".mp4")
 BAD_NAMES = re.compile(
     r"(?i)(\.sqlitedb(-wal|-shm)?$|^itunescdb$|^itunesprefs|^artworkdb$|\.tagbak$|\.(mp3|m4a|flac|wav|aac)$|"
     r"(^|/)(backups|reports|snapshot)/|ipod_backup_)"
@@ -71,10 +76,11 @@ def scan(root: Path) -> list:
         if rel not in ALLOWED_BINARIES and BAD_NAMES.search(rel):
             hits.append(f"{rel}: device, library or music file")
             continue
-        if p.stat().st_size > MAX_BYTES:
-            hits.append(f"{rel}: larger than 2 MB")
+        size, most = p.stat().st_size, LARGE.get(rel, MAX_BYTES)
+        if size > most:
+            hits.append(f"{rel}: larger than {most // (1024 * 1024)} MB")
             continue
-        if rel in ALLOWED_BINARIES or p.suffix.lower() in (".ico", ".png", ".jpg", ".jpeg", ".woff2"):
+        if rel in ALLOWED_BINARIES or p.suffix.lower() in MEDIA:
             continue
         text = p.read_text(encoding="utf-8", errors="replace")
         for rx, what in extra if rel == SELF else GENERIC + extra:
