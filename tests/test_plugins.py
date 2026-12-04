@@ -720,10 +720,16 @@ def test_a_plugin_reads_the_albums_an_ipod_has_from_its_last_read_library(exampl
     monkeypatch.setattr("pomona.devices.main.main", lambda: (udid, "Main"))
     app.jobs.fake = False
     assert host.ipod_albums() == [] and not (dstore.root() / udid).exists()  # never read: nothing, nothing made
-    snap = {"albums": [{"album": "Album One", "album_artist": "Example Artist", "tracks": 3, "plays": 9}]}
+    snap = {"albums": [{"id": 7, "album": "Album One", "album_artist": "Example Artist", "tracks": 3, "plays": 9}]}
+    snap["songs"] = [
+        {"album_id": 7, "track": n, "title": f"Song {n}", "artist": "Example Artist", "plays": 3} for n in (3, 1, 2)
+    ]
     library.save_snapshot(snap, dstore.dirs(udid))
     assert host.ipod_albums() == [{"album": "Album One", "album_artist": "Example Artist", "tracks": 3}]
     assert host.ipod_albums("not an id/..") == [] and host.ipod_albums(udid) == host.ipod_albums()
+    [a] = host.ipod_albums(songs=True)  # with its songs, for a plugin to compare with its folder
+    assert a["tracks"] == 3 and [s["track"] for s in a["songs"]] == [1, 2, 3]
+    assert all(set(s) == {"track", "title", "artist"} and s["title"] and s["artist"] for s in a["songs"])
 
 
 # ---- (f) the window ---------------------------------------------------------------------------------------------
