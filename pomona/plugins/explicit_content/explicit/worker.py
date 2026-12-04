@@ -102,7 +102,45 @@ def setup(
     missing += ["ffmpeg and ffprobe in the ffmpeg folder"] if ff and not ffmpeg_tools(ff) else []
     if missing:
         return None, f"audio scan not set up: the {', '.join(missing)} can't be found"
+    have = script_version(Path(script))
+    if have is not None and _ver(have) < _ver(NEEDS_WORKER):
+        # found before a scan spends its long first steps, not after (3 Dec 2026: a 1.0 script stopped at S6)
+        return (
+            None,
+            f"audio scan not set up: the worker script is version {have}, this Pomona needs {NEEDS_WORKER}; {FIX_OLD}",
+        )
     return Worker(py, script, models, timeout, ff), ""
+
+
+NEEDS_WORKER = "1.1"  # the version of tools/explicit_worker.py this Pomona needs (its WORKER): its renders
+FIX_OLD = "press Set up audio scan, or copy tools/explicit_worker.py again"
+_VERSION_LINE = re.compile(rb'^WORKER\s*=\s*"(\d+(?:\.\d+){0,3})"', re.M)
+_seen_versions: dict[str, tuple[int, int, str | None]] = {}  # path -> (mtime_ns, size, version): read once per change
+
+
+def script_version(path: Path) -> str | None:
+    """The worker script's version (its WORKER line), read from the file without running it; None when it has no
+    such line (a script of the owner's own, which is then trusted to answer as the protocol says)."""
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    key = str(path)
+    got = _seen_versions.get(key)
+    if got and got[:2] == (st.st_mtime_ns, st.st_size):
+        return got[2]
+    try:
+        with path.open("rb") as f:
+            m = _VERSION_LINE.search(f.read(64 << 10))
+    except OSError:
+        return None
+    ver = m.group(1).decode() if m else None
+    _seen_versions[key] = (st.st_mtime_ns, st.st_size, ver)
+    return ver
+
+
+def _ver(v: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in v.split("."))
 
 
 # ---- one request ---------------------------------------------------------------------------------------------------

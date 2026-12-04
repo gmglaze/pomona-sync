@@ -40,6 +40,29 @@ def test_paths_that_dont_exist_are_named(tmp_path):
     assert w is None and "Python, worker script, model folder can't be found" in why
 
 
+def test_a_worker_script_older_than_pomona_is_refused_before_a_scan_starts(tmp_path, monkeypatch):
+    """3 Dec 2026: a script copied before vocal_reverse existed listened to a whole song and stopped at S6. Its
+    WORKER line says it is too old, so setup says so before any work, and Set up audio scan is the fix."""
+    install_fake_worker(tmp_path, monkeypatch)
+    script = __import__("pathlib").Path(config.settings()["explicit_worker"])
+    body = script.read_text(encoding="utf-8")
+    assert worker.setup(config.settings())[0] is not None  # no WORKER line: a script of the owner's own, trusted
+    script.write_text('WORKER = "1.0"\n' + body, encoding="utf-8")
+    w, why = worker.setup(config.settings())
+    assert w is None and "worker script is version 1.0" in why and f"needs {worker.NEEDS_WORKER}" in why
+    assert "Set up audio scan" in why and service.setup_view() == {"on": True, "ready": False, "note": why}
+    time.sleep(0.01)
+    script.write_text(f'WORKER = "{worker.NEEDS_WORKER}"\n' + body, encoding="utf-8")  # copied again: read afresh
+    assert worker.setup(config.settings())[0] is not None
+    script.write_text('WORKER = "9.12"\n' + body, encoding="utf-8")  # newer than needed is fine (numbers, not text)
+    assert worker.setup(config.settings())[0] is not None
+
+
+def test_pomona_ships_the_worker_version_it_needs():
+    """The script the app ships and copies is never older than what the app asks of a worker."""
+    assert worker.script_version(ROOT / "tools" / "explicit_worker.py") == worker.NEEDS_WORKER
+
+
 @pytest.mark.parametrize(
     "key, value",
     [

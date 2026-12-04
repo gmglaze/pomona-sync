@@ -67,7 +67,7 @@ def flagged(host: Host, body: dict[str, Any]) -> JSONObject:
     from .. import registry
     from .explicit import service
 
-    active = [j.params for j in _jobs(host) if j.kind == f"{PREFIX}scan" and j.state in jobs.ACTIVE]
+    active = [(j.params, j.started) for j in _jobs(host) if j.kind == f"{PREFIX}scan" and j.state in jobs.ACTIVE]
     scanning, st = service.scanning_in(active), service.store()
     plans = sorted((p for p in host.proposals() if p.kind == "scan"), key=lambda p: p.created, reverse=True)
     albums, used = [], set()
@@ -100,7 +100,7 @@ def flagged(host: Host, body: dict[str, Any]) -> JSONObject:
 
 
 def _flagged_song(
-    folder: Path, name: str, st: Any, scanning: Callable[[Path], bool], reasons: list[str]
+    folder: Path, name: str, st: Any, scanning: Callable[[Path], float | None], reasons: list[str]
 ) -> dict[str, Any]:
     """One flagged song for an album tile: its number, title and year from its tags, why it was flagged (the
     import's reason that names its number), where it stands, and what a scan heard in it."""
@@ -121,7 +121,8 @@ def _flagged_song(
     why = why.split("may be explicit: ", 1)[-1] if "may be explicit: " in why else why.split(": ", 1)[-1]
     rec = st.load(now["sha"]) if now["sha"] else None
     heard = [c for c in (rec or {}).get("candidates") or [] if c.get("status") != "expected-unlocated"]
-    ps = [float(c["p_max"]) for c in heard if isinstance(c.get("p_max"), (int, float))]
+    ev = [c["evidence"] for c in heard if isinstance(c.get("evidence"), dict)]  # what the scan's reads made of each
+    best = max((e for e in ev if _num(e.get("p_max")) and e["p_max"] > 0), key=lambda e: e["p_max"], default=None)
     return {
         "file": name,
         "now": now["now"],
@@ -136,8 +137,17 @@ def _flagged_song(
         "scanned": rec is not None,
         "words": len(heard),
         "masked": [str(c.get("masked") or "") for c in heard][:4],
-        "p": round(max(ps), 2) if ps else None,
+        "p": round(float(best["p_max"]), 2) if best else None,  # the surest word's: its probability and its reads
+        "reads": [best["reads_agreeing"], best["reads_run"]] if best and _counts(best) else None,
     }
+
+
+def _num(v: object) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _counts(e: dict[str, Any]) -> bool:
+    return all(isinstance(e.get(k), int) and _num(e.get(k)) for k in ("reads_agreeing", "reads_run"))
 
 
 # ---- the listening queue and its decisions ----------------------------------------------------------------------
@@ -187,7 +197,7 @@ def songs(host: Host, body: dict[str, Any]) -> JSONObject:
     files = body.get("files")
     if not isinstance(files, list) or not files or len(files) > MAX_SONGS:
         raise ValueError(f"files must name the songs (at most {MAX_SONGS})")
-    scans = [j.params for j in _jobs(host) if j.kind == "explicit.scan" and j.state in jobs.ACTIVE]
+    scans = [(j.params, j.started) for j in _jobs(host) if j.kind == "explicit.scan" and j.state in jobs.ACTIVE]
     return service.songs(Path(str(body["folder"])), [str(f) for f in files], service.scanning_in(scans))
 
 

@@ -4,6 +4,7 @@ the paths a clean job will write (so the API checks them before it starts one, a
 and where a song stands (the review sheet's and History's flagged songs, and filing)."""
 
 import collections
+import math
 import os
 import threading
 import time
@@ -374,7 +375,10 @@ def _now_at(path: Path) -> Path | None:
     return None
 
 
-def _status(rec: TrackRecord | None, marker: str | None, scanning: bool) -> str:
+def _status(rec: TrackRecord | None, marker: str | None, since: float | None) -> str:
+    """since: when the scan jobs that name this song started (scanning_in), None when none does. A song such a job
+    already tried, whose record it left stopped (failed, or waiting for the worker), is not scanning any more though the
+    job goes on with the album's other songs (3 Dec 2026: two songs stopped at S6 kept their spinner)."""
     if marker == "CLEAN":
         return "cleaned"  # the file is a clean version (the clean copy made from it, or one of the owner's)
     state = rec["state"] if rec else None
@@ -387,12 +391,13 @@ def _status(rec: TrackRecord | None, marker: str | None, scanning: bool) -> str:
         return "not_explicit" if decided else "nothing"
     if state in ("review", "approved"):
         return {"review": "listen", "approved": "approved"}[state]
-    if scanning:
+    tried = rec is not None and state in ("failed", "needs_worker") and since is not None and rec["updated"] >= since
+    if since is not None and not tried:
         return "scanning"
     return "failed" if state == "failed" else "not_scanned"
 
 
-def song(path: Path, st: Store | None = None, scanning: Callable[[Path], bool] = lambda p: False) -> JSONObject:
+def song(path: Path, st: Store | None = None, scanning: Scanning = lambda p: None) -> JSONObject:
     """Where one song stands: its status (SETTLED, OPEN, or "gone" for a file that is not there any more), its
     record's id, the words waiting for a listen, and its name now when Keep explicit or a clean version renamed it.
     A record found at another place than it names, which is no longer there, is pointed at this one."""
@@ -414,7 +419,8 @@ def song(path: Path, st: Store | None = None, scanning: Callable[[Path], bool] =
             if rec is not None:
                 rec["file"], rec["name"] = str(now), now.name
                 st.save(rec)
-    status = _status(rec, marker, scanning(now) or scanning(path))
+    times = [t for t in (scanning(now), scanning(path)) if t is not None]
+    status = _status(rec, marker, max(times) if times else None)
     out.update(
         now=now.name if now != path else None,
         status=status,
@@ -429,13 +435,24 @@ def _key(p: str | Path) -> str:
     return os.path.normcase(os.path.normpath(os.fspath(p)))
 
 
-def scanning_in(params: Iterable[Mapping[str, object]]) -> Callable[[Path], bool]:
-    """Whether a song is named by one of these explicit_scan jobs' params (a whole folder, or some of its files)."""
-    named: list[tuple[str, set[str] | None]] = []
-    for p in params:
+Scanning = Callable[[Path], "float | None"]  # when the scan jobs naming a song started; None: none names it
+
+
+def scanning_in(scans: Iterable[tuple[Mapping[str, object], float | None]]) -> Scanning:
+    """For a song, when the active explicit_scan jobs that name it (by their params: a whole folder, or some of its
+    files) started: the latest start, infinity for one still queued, None when none names it. These scans are each
+    job's (params, started)."""
+    named: list[tuple[str, set[str] | None, float]] = []
+    for p, started in scans:
         files = p.get("files")
-        named.append((_key(str(p.get("folder") or "")), set(map(str, files)) if isinstance(files, list) else None))
-    return lambda f: any(_key(f.parent) == folder and (names is None or f.name in names) for folder, names in named)
+        names = set(map(str, files)) if isinstance(files, list) else None
+        named.append((_key(str(p.get("folder") or "")), names, math.inf if started is None else float(started)))
+
+    def since(f: Path) -> float | None:
+        times = [t for folder, names, t in named if _key(f.parent) == folder and (names is None or f.name in names)]
+        return max(times) if times else None
+
+    return since
 
 
 def setup_view() -> JSONObject:
@@ -444,7 +461,7 @@ def setup_view() -> JSONObject:
     return {"on": config.settings().get("explicit_scan") is True, "ready": w is not None, "note": why or None}
 
 
-def songs(folder: Path, names: Sequence[str], scanning: Callable[[Path], bool] = lambda p: False) -> JSONObject:
+def songs(folder: Path, names: Sequence[str], scanning: Scanning = lambda p: None) -> JSONObject:
     """POST /api/explicit_songs: where each of these songs of the folder stands, and the audio scan's set-up."""
     st = store()
     out = [song(Path(folder) / n, st, scanning) for n in names]
