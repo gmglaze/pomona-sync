@@ -25,13 +25,14 @@ SERIOUS = (
     messages.ContinueOutsideLoop,
     messages.BreakOutsideLoop,
 )
-# The explicit-content packages, and the modules (by their exact names) allowed to import them besides themselves:
+# Pomona's own plugins' packages, and the modules (by their exact names) allowed to import them besides themselves:
 # only the plugins package, which registers the plugin (BUILTIN)
 FENCED = (
     "pomona.plugins.explicit_content.explicit",
     "pomona.plugins.explicit_content.workersetup",
     "pomona.plugins.explicit_content.lyricscheck",
     "pomona.plugins.explicit_content",
+    "pomona.plugins.tag_cleanup",
 )
 ALLOWED = ("pomona.plugins",)
 

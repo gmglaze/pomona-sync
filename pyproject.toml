@@ -44,7 +44,7 @@ include = ["pomona*"]
 
 [tool.setuptools.package-data]
 pomona = [
-  "default_rules.json", "ui/*", "plugins/explicit_content/ui/*",
+  "default_rules.json", "ui/*", "plugins/explicit_content/ui/*", "plugins/tag_cleanup/ui/*",
   "plugins/explicit_content/workersetup/worker-lock.txt", "plugins/explicit_content/workersetup/worker-requirements.in",
 ]
 

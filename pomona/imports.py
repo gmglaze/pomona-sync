@@ -233,6 +233,50 @@ def folders(manager: jobs.Manager) -> dict[str, str]:
     return out
 
 
+_extra_cache: dict[Path, tuple[int, int, object]] = {}  # report -> (mtime_ns, size, its checks' extra)
+
+
+def _extra(p: Path) -> object:
+    """A report's checks' extra (what each plugin's album_checks kept under its id), read once per change."""
+    try:
+        st = p.stat()
+    except OSError:
+        return None
+    with _cache_lock:
+        hit = _extra_cache.get(p)
+    if hit and hit[:2] == (st.st_mtime_ns, st.st_size):
+        return hit[2]
+    rep = _read(p) or {}
+    result = rep.get("result") if isinstance(rep.get("result"), dict) else rep
+    checks = result.get("checks") if isinstance(result, dict) else None
+    extra = checks.get("extra") if isinstance(checks, dict) else None
+    with _cache_lock:
+        _extra_cache[p] = (st.st_mtime_ns, st.st_size, extra)
+    return extra
+
+
+def reported(key: str) -> list[tuple[Entry, Any]]:
+    """What a plugin's album_checks kept under its id (key) in the reports of the imports on disk, newest first and
+    the latest import of a folder only, each with History's summary of its import. Read from the reports alone, with
+    no job manager (a Cleanup tool's badge asks), cached by file like History's (Tag cleanup, 4 Dec 2026)."""
+    rows: list[tuple[Entry, Path]] = []
+    for p in config.REPORTS.glob("send_*.json"):
+        if UID.fullmatch(p.stem[len("send_") :]) and (e := _from_disk(p)) is not None:
+            rows.append((e, p))
+    rows.sort(key=lambda r: (r[0]["created"] or 0.0, r[0]["uid"]), reverse=True)
+    out: list[tuple[Entry, Any]] = []
+    seen: set[str] = set()
+    for e, p in rows:
+        key_ = os.path.normcase(os.path.normpath(e["folder"])) if e["folder"] else ""
+        if not key_ or key_ in seen:
+            continue
+        seen.add(key_)
+        extra = _extra(p)
+        if isinstance(extra, dict) and extra.get(key) is not None:
+            out.append((e, extra[key]))
+    return out
+
+
 def folder_of(manager: jobs.Manager, uid: str) -> str | None:
     """The folder an import worked on, by its job's uid (History's summaries), or None for one History doesn't know."""
     return next((e["folder"] or None for e in _all(manager) if e["uid"] == uid), None)

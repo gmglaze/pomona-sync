@@ -159,7 +159,7 @@ class Send(DeviceJob):
             "album_artist": prep.rep["album_artist"],
             "concerns": found,
             "review": album.review(self.job, prep, self.pl, self.folder, ip.bdir.name, found),
-            "checks": {k: prep.checks.get(k) for k in ("flags", "notes")},
+            "checks": {k: prep.checks.get(k) for k in ("flags", "notes", "extra")},  # extra: each plugin's own
         }
 
     def _prepared(self) -> album.Prepared:
@@ -377,5 +377,5 @@ class Send(DeviceJob):
             "problems": self.problems,
             "write_back": self.wb,
             "tag_report": self._prepared().rep,
-            "checks": {k: self._prepared().checks.get(k) for k in ("flags", "notes")},
+            "checks": {k: self._prepared().checks.get(k) for k in ("flags", "notes", "extra")},
         }

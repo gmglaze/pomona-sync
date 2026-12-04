@@ -39,13 +39,18 @@ def _on() -> bool:
     return any(p.id == "explicit" for p, _c in registry.enabled())
 
 
+def _first_start() -> list[str]:
+    """What the first start decided for this plugin (Pomona's other own plugins decide for themselves)."""
+    return [line for line in registry.first_start() if line.startswith("Explicit content")]
+
+
 # ---- switching an existing install over ----------------------------------------------------------------------------
 
 
 def test_a_new_install_starts_with_it_off_decided_once():
-    assert registry.first_start() == ["Explicit content starts switched off"]
+    assert _first_start() == ["Explicit content starts switched off"]
     assert _stored()["plugins"]["explicit"] == {"enabled": False} and not _on()
-    assert registry.first_start() == []  # decided: the owner's switch from now on
+    assert _first_start() == []  # decided: the owner's switch from now on
 
 
 def _sent_before():
@@ -82,7 +87,7 @@ def _records():
 )
 def test_an_install_that_used_it_before_starts_with_it_on(sign, why):
     sign()
-    assert registry.first_start() == [f"Explicit content starts switched on: {why}"]
+    assert _first_start() == [f"Explicit content starts switched on: {why}"]
     assert _stored()["plugins"]["explicit"] == {"enabled": True} and _on()
 
 
@@ -91,14 +96,14 @@ def test_the_owners_switch_stands_whatever_the_signs_say(owner):
     _switch(owner)
     _sent_before()
     _scan_on()
-    assert registry.first_start() == [] and _on() is owner
+    assert _first_start() == [] and _on() is owner
 
 
 @pytest.mark.parametrize("text", ["{not json", "[1, 2]", "null"])
 def test_nothing_is_decided_while_the_settings_cant_be_read(text):
     _sent_before()
     config.SETTINGS.write_text(text, encoding="utf-8")
-    assert registry.first_start() == []
+    assert _first_start() == []
     assert config.SETTINGS.read_text(encoding="utf-8") == text  # never written over
 
 
