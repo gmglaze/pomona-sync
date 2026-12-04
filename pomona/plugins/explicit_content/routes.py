@@ -120,7 +120,9 @@ def _flagged_song(
     why = next((r for r in reasons if n is not None and r.split(" ", 1)[0].lstrip("0") == str(n)), "")
     why = why.split("may be explicit: ", 1)[-1] if "may be explicit: " in why else why.split(": ", 1)[-1]
     rec = st.load(now["sha"]) if now["sha"] else None
-    heard = [c for c in (rec or {}).get("candidates") or [] if c.get("status") != "expected-unlocated"]
+    # the words the scan kept: not one the lyrics have that it couldn't place, nor one it threw out as a misread (a
+    # loop, a short tail window, under the gate): 3 Dec 2026, a dropped misread at 0.99 showed as "99% sure"
+    heard = [c for c in (rec or {}).get("candidates") or [] if c.get("status") not in ("expected-unlocated", "dropped")]
     ev = [c["evidence"] for c in heard if isinstance(c.get("evidence"), dict)]  # what the scan's reads made of each
     best = max((e for e in ev if _num(e.get("p_max")) and e["p_max"] > 0), key=lambda e: e["p_max"], default=None)
     return {
