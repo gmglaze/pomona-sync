@@ -31,7 +31,7 @@ STRONG = {
     "f-word": r"f+u+c+k\w*|motherf\w*|mothaf\w*",
     "s-word": r"sh[i1]t\w*|bullsh[i1]t\w*",
     "b-word": r"b[i1]tch\w*",
-    "n-word": r"n[i1]gg(a|as|az|er|ers)\b",
+    "n-word": r"n[i1]gg(a|ah|as|az|uh|uhs|er|ers|ez)\b|n[i1]g(a|ah|as|az)\b|n[i1]kk(a|as|az)\b",  # as the scan's
     "c-word": r"c[u]nt\w*",
     "p-word": r"puss(y|ies)\b",
     "d-word": r"d[i1]ck(s|head)?\b",

@@ -31,7 +31,11 @@ The rule table, first match wins (rule names are recorded with each candidate):
   single_read      no lyrics, heard once                             suspect
   heard            anything else                                     suspect
 
-Then every expected word of a class to clean that no confirmed or suspect candidate covers becomes a candidate
+Then each expected word of a class to clean that no confirmed or suspect candidate covers is matched to a word of the
+same label heard within align.near_s of its window that the lyrics didn't place (rule not_in_lyrics) and no other
+expected word took: the window was off, the word is the same one, and that candidate is confirmed (rule
+"predicted_near"). 3 Dec 2026: a window extrapolated 4.4 s late left the heard word a suspect and listed the expected
+one again as a false positive. Every expected word still not covered becomes a candidate
 "expected-unlocated" at its predicted window (rule "expected"), for the listening queue; one with no window is listed
 as unplaced, and one in a stanza this version drops is left out. A candidate of a class the policy keeps (mild_keep)
 gets action "keep": listed, never cleaned. Ambiguous candidates (suspect) go to the listening queue: the design's
@@ -251,6 +255,7 @@ def _expected_candidates(
     out: list[Candidate] = []
     unplaced: list[LyricEntry] = []
     live = [c for c in found if c["status"] != "dropped"]
+    taken: set[int] = set()  # the heard words an expected word took (by id)
     for e in al.expected:
         if pol.action(e.cls) != "clean" or e.section == "dropped":
             continue
@@ -267,6 +272,15 @@ def _expected_candidates(
             continue
         a, b = e.window
         if any(c["cls"] == e.cls and a - al.slack_s <= c["t0"] <= b + al.slack_s for c in live):
+            continue
+        near = _near(live, taken, e.label, a, b, pol.near_s)
+        if near is not None:
+            taken.add(id(near))
+            gap = min(abs(near["t0"] - a), abs(near["t0"] - b))
+            near["status"], near["rule"] = "confirmed", "predicted_near"
+            near["reason"] = f"heard {gap:.1f} s from where the lyrics have it (stanza {e.stanza})"
+            near["evidence"]["lyric"] = "predicted"
+            near["evidence"]["flags"]["lyric_predicted"] = True
             continue
         flags: Flags = {
             "loop": False,
@@ -302,6 +316,21 @@ def _expected_candidates(
             }
         )
     return out, unplaced
+
+
+def _near(live: list[Candidate], taken: set[int], label: str, a: float, b: float, near_s: float) -> Candidate | None:
+    """The heard word of this label nearest the window [a, b], within near_s of it, that the lyrics didn't place and
+    no other expected word took; None when there is none."""
+
+    def gap(c: Candidate) -> float:
+        return 0.0 if a <= c["t0"] <= b else min(abs(c["t0"] - a), abs(c["t0"] - b))
+
+    free = [
+        c
+        for c in live
+        if c["rule"] == "not_in_lyrics" and c["label"] == label and id(c) not in taken and gap(c) <= near_s
+    ]
+    return min(free, key=gap, default=None)
 
 
 def reconcile(

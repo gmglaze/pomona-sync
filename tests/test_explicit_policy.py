@@ -75,6 +75,41 @@ def test_words_are_classified_plain_or_masked(token, want):
     assert POL.classify(token) == want
 
 
+# 3 Dec 2026: the scan didn't listen for the n-word at all, though the lyrics screen counted it. It is strong (always
+# cleaned) however it is used, in the spellings lyrics and the ASR use, and in masked forms.
+N_SPELLINGS = ["nigga", "Niggas", "NIGGAZ", "nigger", "niggers", "nigguh", "niga", "nigas", "nikka", "nikkas", "n1gga"]
+N_MASKED = ["n***a", "n****", "ni**a", "n*gga", "n**gas"]
+
+
+@pytest.mark.parametrize("token", N_SPELLINGS + N_MASKED)
+def test_the_n_word_is_strong_in_every_spelling(token):
+    assert POL.classify(token) == ("n-word", "strong")
+
+
+@pytest.mark.parametrize("token", ["niger", "night", "nigh", "nikki", "nickel", "knickers", "nag", "nice", "n*"])
+def test_words_near_the_n_word_are_left_alone(token):
+    assert POL.classify(token) is None
+
+
+def test_a_label_may_list_several_spellings_and_the_worker_gets_them_all():
+    p = policy.load({"explicit_pipeline": {"words": {"zz-word": "zork*|zirk"}, "classes": {"strong": ["zz-word"]}}})
+    assert not p.problems
+    assert [p.classify(w) for w in ("zork", "zorkish", "zirk", "z***", "z**k")] == [("zz-word", "strong")] * 5
+    assert p.classify("zirks") is None  # no * on that spelling: only the word itself
+    w = next(x for x in p.worker_words() if x["label"] == "zz-word")
+    assert re.fullmatch(w["plain"], "zirk") and re.fullmatch(w["plain"], "zorks")
+    assert not re.fullmatch(w["plain"], "zirks")
+    assert re.fullmatch(w["masked"], "z***") and not re.fullmatch(w["masked"], "zork")  # masked needs a star
+    n = next(x for x in POL.worker_words() if x["label"] == "n-word")
+    assert all(re.fullmatch(n["plain"], policy.norm(t)) for t in N_SPELLINGS)
+
+
+@pytest.mark.parametrize("bad", ["zork||zirk", "|zork", "zork|", "zork|*", "z*rk", "a|b|c|d|e|f|g|h|i"])
+def test_a_spelling_list_it_cannot_use_is_reported(bad):
+    p = policy.load({"explicit_pipeline": {"words": {"zz-word": bad}, "classes": {"strong": ["zz-word", "f-word"]}}})
+    assert p.problems and [r.label for r in p.words if r.cls == "strong"] == ["f-word"]
+
+
 def test_the_worker_gets_the_same_patterns_as_regular_expressions():
     ww = POL.worker_words()
     assert [w["label"] for w in ww] == [r.label for r in POL.words]
