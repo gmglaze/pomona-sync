@@ -77,6 +77,12 @@ DEFAULT_WORDS: dict[str, str] = {
     "c-word": "cunt*",
     # the n-word in every spelling lyrics and the ASR use, however it is used (3 Dec 2026: not listened for before)
     "n-word": "nigg*|niga*|nikka*",
+    # the import's lyrics screen counted these strong and the scan didn't listen for them (4 Dec 2026)
+    "p-word": "pussy|pussies",
+    "d-word": "dick|dicks|dickhead*",
+    "ck-word": "cock|cocks|cocksucker*",
+    "wh-word": "whore*|hoe|hoes|slut*",
+    "ah-word": "asshole*",
     "gd-word": "goddamn*",
     "dm-word": "damn",
     "hl-word": "hell",
@@ -84,7 +90,10 @@ DEFAULT_WORDS: dict[str, str] = {
     "as-word": "ass",
 }
 DEFAULT_CLASSES: dict[str, list[str]] = {
-    "strong": ["mf-word", "f-word", "s-word", "bs-word", "b-word", "c-word", "n-word"],
+    "strong": [
+        *("mf-word", "f-word", "s-word", "bs-word", "b-word", "c-word", "n-word"),
+        *("p-word", "d-word", "ck-word", "wh-word", "ah-word"),
+    ],
     "mild_clean": ["gd-word"],
     "mild_keep": ["dm-word", "hl-word", "ps-word", "as-word"],
 }
@@ -277,10 +286,12 @@ class Policy:
         if not w or not w[0].isalpha():
             return None
         masked = "*" in w
-        for r in self.words:
-            if (r.masked if masked else r.plain).fullmatch(w):
-                return r.label, r.cls
-        return None
+        if not masked:
+            return next(((r.label, r.cls) for r in self.words if r.plain.fullmatch(w)), None)
+        fits = [r for r in self.words if r.masked.fullmatch(w)]
+        if len({r.cls for r in fits}) > 1:
+            return None  # "d***": damn (kept) or the d-word (cleaned); a mask that fits both says neither for sure
+        return (fits[0].label, fits[0].cls) if fits else None
 
     def cls_of(self, label: str) -> Cls | None:
         return next((r.cls for r in self.words if r.label == label), None)

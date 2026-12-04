@@ -159,7 +159,7 @@ def test_below_the_sub_gate_is_not_a_hit_at_all():
 
 # ---- the policy: mild words kept, the stronger class cleaned -----------------------------------------------------
 
-MIXED = ["alba f*** brio cello", "dune p***** ember fable", "gleam g****** harbor isle", "jade d*** kite lumen"]
+MIXED = ["alba f*** brio cello", "dune p***** ember fable", "gleam g****** harbor isle", "jade d**n kite lumen"]
 
 
 def test_the_policy_keeps_mild_words_and_cleans_the_stronger_classes():
@@ -169,7 +169,7 @@ def test_the_policy_keeps_mild_words_and_cleans_the_stronger_classes():
         "f***": ("strong", "clean", "confirmed"),
         "p*****": ("mild_keep", "keep", "confirmed"),
         "g******": ("mild_clean", "clean", "confirmed"),
-        "d***": ("mild_keep", "keep", "confirmed"),
+        "d***": ("mild_keep", "keep", "confirmed"),  # heard as "d**n": "d***" alone may be the d-word too
     }
 
 

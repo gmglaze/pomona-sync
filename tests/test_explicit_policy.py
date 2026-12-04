@@ -55,13 +55,14 @@ def test_the_defaults_are_the_design_policy():
         ("b****", ("b-word", "strong")),
         ("m***********", ("mf-word", "strong")),
         ("g******", ("gd-word", "mild_clean")),
-        ("d***", ("dm-word", "mild_keep")),
-        ("h***", ("hl-word", "mild_keep")),
+        ("d***", None),  # damn or the d-word, hell or hoes: a mask that fits words of two strengths is neither
+        ("h***", None),
         ("p*****", ("ps-word", "mild_keep")),
         ("a**", ("as-word", "mild_keep")),
         ("f***!", ("f-word", "strong")),
         ("'f***'", ("f-word", "strong")),
-        ("d**k", None),  # stars must fit the pattern's letters
+        ("d**k", ("d-word", "strong")),  # stars fit the pattern's letters: only the d-word's
+        ("d**n", ("dm-word", "mild_keep")),
         ("a*", None),
         ("***", None),
         ("fable", None),
@@ -89,6 +90,35 @@ def test_the_n_word_is_strong_in_every_spelling(token):
 @pytest.mark.parametrize("token", ["niger", "night", "nigh", "nikki", "nickel", "knickers", "nag", "nice", "n*"])
 def test_words_near_the_n_word_are_left_alone(token):
     assert POL.classify(token) is None
+
+
+# 4 Dec 2026: the import's lyrics screen counted these as strong and the scan didn't listen for them; the owner agreed
+# they are strong words to clean
+FIVE = {
+    "p-word": ["pussy", "pussies", "p****"],
+    "d-word": ["dick", "dicks", "dickhead"],
+    "ck-word": ["cock", "cocks", "cocksucker"],
+    "wh-word": ["whore", "whores", "hoe", "hoes", "slut", "sluts"],
+    "ah-word": ["asshole", "assholes", "a******"],
+}
+
+
+@pytest.mark.parametrize("label, token", [(k, t) for k, ts in FIVE.items() for t in ts])
+def test_the_words_the_lyrics_screen_counts_strong_are_strong_in_the_scan(label, token):
+    assert POL.classify(token) == (label, "strong")
+
+
+@pytest.mark.parametrize("token", ["pushy", "pussycat", "dickens", "dickinson", "cocktail", "cocky", "shoe", "whoever"])
+def test_words_that_only_start_like_them_are_left_alone(token):
+    assert POL.classify(token) is None
+
+
+def test_a_mask_that_fits_words_of_two_strengths_is_neither():
+    """ "d***" may be damn (kept) or the d-word (cleaned), "h***" hell or hoes: neither is counted from a mask alone.
+    A mask that fits words of one strength still counts ("s***", "c***")."""
+    assert POL.classify("d***") is None and POL.classify("h***") is None
+    assert POL.classify("damn") == ("dm-word", "mild_keep") and POL.classify("hell") == ("hl-word", "mild_keep")
+    assert POL.classify("s***") == ("s-word", "strong") and POL.classify("c***") == ("c-word", "strong")
 
 
 def test_a_label_may_list_several_spellings_and_the_worker_gets_them_all():

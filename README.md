@@ -12,7 +12,7 @@ first, so it lands as a single album with its cover, track numbers and explicit 
 
 ## Install
 
-- **Installer:** download the latest `Pomona-Setup.exe` from [Releases](https://github.com/gmglaze/pomona-sync/releases/latest).
+- **Installer:** download the latest `Pomona-Setup.exe` from [pomona-sync.pages.dev](https://pomona-sync.pages.dev) or [Releases](https://github.com/gmglaze/pomona-sync/releases/latest).
 - **From source:** install Python 3.14 or newer, then double-click `Pomona.bat`. The first run creates a private
   environment in `%LOCALAPPDATA%\Pomona\venv`. `install_shortcuts.bat` adds Desktop, Start menu and Send to shortcuts.
 

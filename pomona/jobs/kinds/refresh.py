@@ -7,12 +7,14 @@ is gone is found; with "Import without review" on, an album with such songs whos
 again by itself, which gives those songs their files back (3 Dec 2026)."""
 
 import logging
+import time
 from pathlib import PureWindowsPath as PurePath  # the folders are the PC's
 
 from ... import config, jobs
 from ...devices import health, main, rules
 from ...devices.session import Ipod
 from ..pipeline import DeviceJob, db_stamp, snapshot
+from . import remove
 
 log = logging.getLogger(__name__)
 
@@ -58,6 +60,8 @@ class Refresh(DeviceJob):
         out: dict[str, object] = {}
         if fixing := self._put_right(udid):
             out["put_right"] = fixing
+        if gone := self._remove_converted(udid):
+            out["store_removed"] = gone
         r = rules.load(udid)
         if not (r.keep and r.auto):
             return out
@@ -65,6 +69,35 @@ class Refresh(DeviceJob):
             return out
         self.manager.submit(jobs.Job("keep", f"Check what {main.label(udid)} keeps", {}, device=False, udid=udid))
         return {**out, "keep": True}
+
+    def _remove_converted(self, udid: str) -> int:
+        """With "Remove store purchases once their MP3 copy is on the iPod" on: remove the store songs a computer
+        synced whose MP3 copy is on this iPod (health.converted), in one job, once a day at most for the same songs.
+        The ones the iPod added itself can't be removed by a sync; the window says their copy is there."""
+        if not config.settings().get("remove_converted_store"):
+            return 0
+        songs = (self.manager.library_of(udid) or {}).get("songs") or []
+        tried_at = health.load(udid).get("tried") or {}
+        now = time.time()
+        ids = [
+            str(s["id"])
+            for s in health.converted(songs)
+            if remove.SYNC_ID.fullmatch(str(s["id"]))
+            and now - float(tried_at.get(f"store:{s['id']}") or 0) > health.RETRY_AFTER
+        ]
+        if not ids or any(
+            j.kind == "remove" and j.udid == udid and j.state in jobs.ACTIVE for j in self.manager.list_jobs()
+        ):
+            return 0
+        health.tried(udid, [f"store:{i}" for i in ids])
+        n = len(ids)
+        self.manager.submit(
+            jobs.Job(
+                "remove", f"Remove {n} store purchase{'s' if n > 1 else ''} with an MP3 copy", {"ids": ids}, udid=udid
+            )
+        )
+        log.info("store purchases: %d with an MP3 copy removed by themselves from %s", n, main.label(udid))
+        return n
 
     def _put_right(self, udid: str) -> list[str]:
         """With "Import without review" on: send again each album with songs that lost their file whose folder

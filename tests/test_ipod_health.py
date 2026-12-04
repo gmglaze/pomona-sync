@@ -206,3 +206,80 @@ def test_hands_off_sends_a_lost_album_again_by_itself_once_a_day(sim_ipod, tmp_p
     assert not [h for h in held if h.kind == "send"]  # tried within the day: not again
     config.save_settings({"import_without_review": False})
     passed(m.run_now(jobs.Job("refresh", "Read", {})))
+
+
+# ---- store purchases with an MP3 copy (4 Dec 2026) -----------------------------------------------------------------
+def _store(sim_ipod, titles, album="Album One (iTunes)", synced=True, downloaded=False):
+    """Store purchases on the iPod: a store id, synced by a computer (a sync id) or added by the iPod itself (none),
+    downloaded (a file) or not."""
+    specs = [{"title": t, **({} if synced else {"sync_id": 0})} for t in titles]
+    tracks = sim_ipod.add_album(album=album, tracks=specs)
+    for t in tracks:
+        if not downloaded:
+            _lose(sim_ipod, t)
+        with sim_ipod.db.edit() as e:
+            e.c.execute("update item_store set store_item_id=915794181 where item_pid=?", (t["item_pid"],))
+            if not synced:
+                e.c.execute("update item_store set sync_id=0 where item_pid=?", (t["item_pid"],))
+    return tracks
+
+
+def _song(i, title, artist="Example Artist", store=None, path="iTunes_Control/Music/F00/x.mp3", album_artist=None):
+    return {"id": str(i), "title": title, "artist": artist, "album_artist": album_artist, "store": store, "path": path}
+
+
+def test_a_store_song_is_converted_once_its_mp3_copy_is_on_the_ipod():
+    songs = [
+        _song(1, "First Song", store=91),  # its copy: same title, same artist
+        _song(2, "Second Song (feat. Guest)", store=92),  # the copy has the marker, not the guest
+        _song(3, "Third Song", store=93),  # no copy
+        _song(4, "Fourth Song", store=94, artist="Someone Else"),  # a copy by another artist is not its copy
+        _song(11, "First Song"),
+        _song(12, "Second Song EXPLICIT", album_artist="Example Artist", artist="Example Artist feat. Guest"),
+        _song(14, "Fourth Song"),
+        _song(15, "Third Song", path=""),  # no file: not a copy
+        _song(16, "Third Song", store=99),  # another store song: not a copy
+    ]
+    assert sorted(s["id"] for s in health.converted(songs)) == ["1", "2"]
+    assert health.song_key("Second Song EXPLICIT", "Example Artist") == health.song_key("second song", "EXAMPLE ARTIST")
+
+
+def test_store_purchases_with_an_mp3_copy_are_removed_after_a_read_when_switched_on(sim_ipod, tmp_path):
+    """The owner buys an album, downloads it, converts it to MP3s and sends those (here under another album name);
+    the store songs are no longer wanted. With the setting on, a library read removes the ones a computer synced,
+    downloaded or not, once a day at most; the ones the iPod added itself it can't, and the window says the copy is
+    there. Off (the default), nothing is removed."""
+    _sent(sim_ipod, tmp_path)
+    mine = [t["title"] for t in sim_ipod.tracks("Album One")]
+    synced = _store(sim_ipod, mine[:2])  # never downloaded
+    kept = _store(sim_ipod, mine[2:], album="Album One (Downloaded)", downloaded=True)  # downloaded, with a file
+    _store(sim_ipod, mine[:1], album="Album One (On the iPod)", synced=False)  # the iPod added it itself
+    m = jobs.Manager()
+    held = []
+    m.submit = lambda j: held.append(j) or j
+    passed(m.run_now(jobs.Job("refresh", "Read", {})))
+    assert not [h for h in held if h.kind == "remove"]  # off by default
+    config.save_settings({"remove_converted_store": True})
+    j = m.run_now(jobs.Job("refresh", "Read", {}))
+    passed(j)
+    [rm] = [h for h in held if h.kind == "remove"]
+    assert sorted(rm.params["ids"]) == sorted(str(t["sync_id"]) for t in synced + kept)
+    assert rm.title == "Remove 3 store purchases with an MP3 copy" and j.result["store_removed"] == 3
+    held.clear()
+    passed(m.run_now(jobs.Job("refresh", "Read", {})))
+    assert not [h for h in held if h.kind == "remove"]  # tried within the day: not again
+    del m.submit
+    passed(m.run_now(rm))
+    assert sim_ipod.tracks("Album One (iTunes)") == [] and sim_ipod.tracks("Album One (Downloaded)") == []
+    assert [t["title"] for t in sim_ipod.tracks("Album One")] == mine  # the MP3s stay
+    app = server.App(watch=False)
+    passed(app.jobs.run_now(jobs.Job("refresh", "Read", {})))
+    (g,) = app.health_view({})["problems"]  # the one the iPod added itself
+    assert g["kind"] == "cloud" and g["synced"] is False and g["converted"] is True
+
+
+def test_the_setting_is_a_switch():
+    config.save_settings({"remove_converted_store": True})
+    assert config.settings()["remove_converted_store"] is True
+    with pytest.raises(ValueError, match="true or false"):
+        config.save_settings({"remove_converted_store": "yes"})
