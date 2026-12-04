@@ -459,6 +459,12 @@ def test_watch_looks_at_a_phone_once_then_waits(phone, monkeypatch):
     assert prop is not None and prop.owner_only
     plugin.watch(host)
     assert len(host.submitted) == 1  # nothing changed here, and it was looked at just now
+    _write(Path(settings["source"]) / "Aero/Aero 139/cover.jpg", 9, 5)  # a file changed inside: the 10-minute look
+    plugin.watch(host)
+    assert len(host.submitted) == 1
+    (Path(settings["source"]) / "Aero/Aero 140").mkdir()  # a new release: a look at once
+    plugin.watch(host)
+    assert len(host.submitted) == 2
     st = plugin.status(host)
     assert st.line.startswith("Keeps Aero, Boxing, Stretch on your phones")
     assert "Pixel 4a plugged in (its folder not confirmed yet): 3 files to copy" in st.doing

@@ -51,15 +51,17 @@ def _copy(ctx: JobContext) -> dict[str, object]:
     return copy.run(ctx, adb)
 
 
-def _folders_now(opts: options.Options) -> tuple[tuple[str, float], ...]:
-    """The folders in the kept folders, with their times: cheap (one level), and it changes when a release is added."""
-    out: list[tuple[str, float]] = []
+def _folders_now(opts: options.Options) -> tuple[str, ...]:
+    """The folders in the kept folders, by name: cheap (one level), and it changes when a release is added or goes.
+    Names only: Windows may update a folder's time in its parent's listing a moment late, which would read as a
+    change; a file changed inside a folder is found by the look every REPLAN seconds."""
+    out: list[str] = []
     if opts.source is None:
         return ()
     for f in opts.folders:
         try:
             with os.scandir(opts.source / f) as it:
-                out.extend((f"{f}/{e.name}", e.stat().st_mtime) for e in it if e.is_dir() and not tree.skipped(e.name))
+                out.extend(f"{f}/{e.name}" for e in it if e.is_dir() and not tree.skipped(e.name))
         except OSError:
             continue
     return tuple(sorted(out))
@@ -90,7 +92,7 @@ class PhoneSync(Plugin):
         self._devices: list[Device] = []
         self._problem = ""  # why the last look couldn't ask adb
         self._looked: dict[str, float] = {}  # serial -> when it last got a look
-        self._folders: tuple[tuple[str, float], ...] = ()
+        self._folders: tuple[str, ...] = ()
         self._found: dict[str, str] = {}  # serial -> what its last look said
 
     # ---- the look ----
