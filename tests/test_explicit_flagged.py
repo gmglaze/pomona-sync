@@ -172,7 +172,8 @@ def test_the_cover_route_serves_an_imports_cover_by_its_uid_and_nothing_else(inc
     j = _send(incoming, auto=True)
     code, headers, _ = req(f"/api/imports/{j.uid}/art?s=64", headers={"X-Token": app.token})
     assert code == 200 and headers["Content-Type"] == "image/jpeg"
-    assert (config.CACHE / "import_art" / f"{j.uid}_64.jpg").is_file()  # made small once, kept
+    [kept] = (config.CACHE / "import_art").glob("*_64.jpg")  # made small once, kept under a name from its folder
+    assert j.uid not in kept.name
     assert req(f"/api/imports/{j.uid}/art")[0] == 403  # the token, as for every route
     for bad in ("20990101_000000_abcdef", "../../etc", "x" * 30):
         assert req(f"/api/imports/{bad}/art", headers={"X-Token": app.token})[0] == 404

@@ -5,6 +5,7 @@ app.port. Paths on disk are used only inside the library roots or when picked, d
 
 import functools
 import gzip
+import hashlib
 import json
 import logging
 import mimetypes
@@ -285,14 +286,17 @@ class App:
     def import_art(self, uid: str, size: int = 0) -> Path | None:
         """The cover of an import's folder (GET /api/imports/<uid>/art), for an album not on the iPod, such as one
         stopped for review: imports.cover, found by the import's uid in History, so no path comes from the request;
-        made a small square (size 40..360, 120 by default) and kept in the cache until the folder's cover changes."""
+        made a small square (size 40..360, 120 by default) and kept in the cache, under a name made from the folder,
+        until the folder's cover changes."""
         folder = imports.folder_of(self.jobs, uid)
         found = imports.cover(Path(folder)) if folder and Path(folder).is_dir() else None
         if found is None:
             return None
         data, changed = found
         side = max(40, min(360, int(size or 120)))
-        out = config.CACHE / "import_art" / f"{re.sub(r'[^0-9_a-f]', '', uid)}_{side}.jpg"
+        # named by the folder History has for it, never by anything in the request
+        key = hashlib.sha256(os.path.normcase(str(folder)).encode("utf-8")).hexdigest()[:24]
+        out = config.CACHE / "import_art" / f"{key}_{side}.jpg"
         try:
             if not out.exists() or out.stat().st_mtime < changed:
                 out.parent.mkdir(parents=True, exist_ok=True)
