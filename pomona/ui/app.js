@@ -94,8 +94,10 @@ function coverHtml(tok, label, extra = "") {
    poll says it is on, so the Content-Security-Policy's script-src 'self' holds and a plugin switched off loads nothing
    (its styles go when it is switched off; its scripts stay until the window is opened again, but what they added is
    used only while it is on). Besides cleanupUI (cleanup.js) and settingsGroup (settings.js), a script may add:
-     reviewBlock(id, {html(review), mount(el)})  a block in the review sheet and in History's import that needs the
-                                                 owner: html draws it from the review, mount fills it once on screen
+     reviewBlock(id, {html(review), mount(el), route(review, uid)})
+                                                 a block in the review sheet and in History's import that needs the
+                                                 owner: html draws it from the review, mount fills it once on screen;
+                                                 route, when given, may take a Review elsewhere first (openReview)
      jobFinished(kinds, fn)                      fn(job) when a watched job of one of those kinds ends */
 const PLUGIN_UI = {blocks: new Map(), finished: [], files: new Set()};
 const scriptPlugin = () => (document.currentScript && document.currentScript.dataset.plugin) || "";   // "" for Pomona's own
@@ -107,6 +109,16 @@ function reviewBlocks(r) {
   return shownBlocks().map(b => { try { return b.html(r) || ""; } catch (e) { console.warn(e); return ""; } }).join("");
 }
 function mountReviewBlocks(el) { for (const b of shownBlocks()) if (b.mount) try { b.mount(el); } catch (e) { console.warn(e); } }
+/* A review the owner opens (History's Review, the toast of an import that stopped for review). A plugin's block may
+   take it where the work is first, returning true (Explicit content: the album's tile in Cleanup while its flagged
+   songs wait, a fresh check once they are settled); else the sheet opens on the review as it was (3 Dec 2026) */
+async function openReview(review, uid) {
+  for (const b of shownBlocks()) {
+    if (!b.route) continue;
+    try { if (await b.route(review, uid)) return; } catch (e) { console.warn(e); }
+  }
+  openSheet(review);
+}
 function pluginFiles(list) {
   const on = new Set();
   for (const p of list || []) {
@@ -607,7 +619,7 @@ async function importFinished(j) {
     const e = await api("imports").then(l => l.find(x => x.job === j.id), () => null);
     toast(`Couldn't import ${what}: ${(e && e.reasons[0]) || (j.error || "").replace(/^\w+: /, "")}`, "bad", () => setView("imports"));
   }
-  else if (j.verdict === "REVIEW") toast(`${what} needs you: ${((r.concerns || [])[0] || {}).reason || "have a look"}. Click to review.`, "warn", () => r.review && openSheet(r.review));
+  else if (j.verdict === "REVIEW") toast(`${what} needs you: ${((r.concerns || [])[0] || {}).reason || "have a look"}. Click to review.`, "warn", () => r.review && openReview(r.review));
   else if (j.verdict === "CHECK") toast(`${what} was sent, but the iPod didn't show all of it. See History.`, "bad", () => setView("imports"));
   else toast(importOutcome(what, r), "ok");
   if (S.view === "imports") loadImports();
@@ -623,9 +635,11 @@ function importOutcome(what, r) {
   if (r.plan && r.plan.mode === "new") return `${what} is on the iPod${c.add ? ` (${plural(c.add, "song")})` : ""}.`;
   return `${what} is updated on the iPod${did ? `: ${did}` : ""}${did && same ? `; ${same} unchanged` : ""}.`;
 }
+/* The album's cover on the iPod, else (not sent yet: stopped for review, failed) the one in its folder */
 function impCover(e) {
   const a = e.album && S.lib.albums.find(x => x.album === e.album && x.album_artist === e.album_artist);
-  return `<div class="mini">${a && a.art ? `<img loading="lazy" src="${artUrl(a.art)}&s=64" data-optional alt="">` : ""}</div>`;
+  const src = a && a.art ? `${artUrl(a.art)}&s=64` : e.folder ? `/api/imports/${encodeURIComponent(e.uid)}/art?s=64&t=${encodeURIComponent(T)}` : "";
+  return `<div class="mini">${src ? `<img loading="lazy" src="${src}" data-optional alt="">` : ""}</div>`;
 }
 function impFiled(e) {         // filing (pomona/filing.py): the folder moved to done, or why it stayed
   const f = e.filed;
@@ -717,7 +731,7 @@ function renderImports(el) {
     const uid = row.dataset.uid, e = IMP.list.find(x => x.uid === uid);
     $(".hd", row).onclick = () => impToggle(uid);
     const rv = $(".rv", row), dm = $(".dm", row);
-    if (rv) rv.onclick = async () => { const d = IMP.detail.get(uid) || await api("imports/" + uid); if (d.review) openSheet(d.review); else toast("Nothing to review: import it again.", "bad"); };
+    if (rv) rv.onclick = async () => { const d = IMP.detail.get(uid) || await api("imports/" + uid); if (d.review) openReview(d.review, uid); else toast("Nothing to review: import it again.", "bad"); };
     if (dm) dm.onclick = async () => { await api("dismiss", {uid}); e.attention = false; poll(); loadImports(); };
   });
 }

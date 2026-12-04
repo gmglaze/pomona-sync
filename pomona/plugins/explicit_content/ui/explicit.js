@@ -216,7 +216,8 @@ if (T) xpLoad().catch(() => {});
    /api/imports/<uid>/art), artist, album and year, and each flagged song's number, title, why, where it stands and
    what the scan found (the words heard, masked, and how sure it was). Scan (the plan's Go, or a scan of the songs not
    scanned yet), Skip, and Listen (to the song in the queue below). Plans that no album here is for show plainly. */
-const XF = {sig: "", busy: false};
+const XF = {sig: "", busy: false, focus: null};   // focus: {uid, folder} of the tile to bring into view once drawn
+const XF_DONE = new Set(["nothing", "not_explicit", "cleaned", "kept", "gone"]);   // nothing left to do for the song
 const XF_ST = {not_scanned: ["Not scanned", ""], scanning: ["Scanning", "teal"], failed: ["Scan stopped", "red"],
   listen: ["Words to listen to", "amber"], approved: ["Approved, clean copy next", "teal"], nothing: ["Nothing heard", "green"],
   not_explicit: ["Not explicit", "green"], cleaned: ["Cleaned", "green"], kept: ["Kept explicit", "green"],
@@ -239,18 +240,46 @@ async function xfPlans(el, force) {
     <p class="dim small xf-hint">${hint}</p>${d.albums.map(a => xfAlbum(a, d.ready)).join("")}${d.other.map(xfOther).join("")}</section>`;
   icons(el);
   $$("[data-xf]", el).forEach(b => b.onclick = () => xfAct(el, b, d));
+  xfFocus(el, d);
+}
+/* Bring the tile History's Review or the send sheet asked for into view (by its import, else its folder) */
+function xfFocus(el, d) {
+  const f = XF.focus;
+  if (!f) return;
+  XF.focus = null;
+  const key = x => String(x || "").replace(/[\\/]+$/, "").toLowerCase();
+  const a = d.albums.find(x => (f.uid && x.uid === f.uid) || (f.folder && key(x.folder) === key(f.folder)));
+  const tile = a && $(`.xf-alb[data-uid="${CSS.escape(a.uid)}"]`, el);
+  if (!tile) return;
+  tile.scrollIntoView({behavior: "smooth", block: "start"});
+  tile.classList.add("xf-flash"); setTimeout(() => tile.classList.remove("xf-flash"), 1800);
+}
+/* Open this album's tile in Cleanup, Explicit content (from History's Review or the send sheet) */
+function xfOpen(uid, folder) {
+  XF.focus = {uid: uid || null, folder: folder || null}; XF.sig = "";
+  if (typeof cleanupOpen === "function") cleanupOpen("explicit"); else setView("cleanup");
+}
+/* Review and send: the folder checked afresh (its clean versions changed it, and the check takes Apple's titles as
+   this version has them), then the sheet opens on that check as for any import (app.js finished) */
+async function xfCheck(folder, files) {
+  const j = await api("preview", {folder, ...(files && files.length ? {files} : {})});
+  S.watching.add(j.id); toast(`Checking ${String(folder).split(/[\\/]/).pop()} again before you send it…`); poll();
 }
 function xfAlbum(a, ready) {
   const todo = a.songs.filter(s => XF_SCAN.has(s.status)), plan = a.plan;
   const busy = a.songs.some(s => s.status === "scanning") || (plan && plan.state === "approved");
   const listen = a.songs.filter(s => s.status === "listen");
   const n = k => `${k} song${k === 1 ? "" : "s"}`;
+  const done = a.songs.every(s => XF_DONE.has(s.status));
   const btns = [
     plan && plan.state === "waiting" ? `<button class="primary" data-xf="go" data-id="${esc(plan.id)}">Scan ${n(todo.length || a.songs.length)}</button><button data-xf="skip" data-id="${esc(plan.id)}">Skip</button>`
       : todo.length && ready && !busy ? `<button class="primary" data-xf="scan" data-uid="${esc(a.uid)}">${todo.some(s => s.status === "failed") ? "Scan again" : `Scan ${n(todo.length)}`}</button>` : "",
     busy ? '<span class="chip teal"><span class="spin sm"></span>Scanning</span>' : "",
     listen.length ? `<button data-xf="listen" data-sha="${esc(listen[0].sha || "")}">Listen</button>` : "",
+    a.review ? `<button ${done ? 'class="primary" ' : ""}data-xf="send" data-uid="${esc(a.uid)}" title="Checks the folder again, then shows what sending changes">Review and send</button>` : "",
   ].join("");
+  const where = a.review ? (done ? "Settled: ready for you to review and send" : "Stopped for review: sent when you say so")
+    : (done ? "Sent: its folder is filed next" : "Sent: its folder is filed once these are settled");
   const whys = [...new Set(a.songs.map(s => xfCap(s.why)).filter(Boolean))];
   const one = whys.length === 1 ? whys[0] : "";
   const who = [a.album_artist, a.year].filter(Boolean).map(esc).join(" &middot; ");
@@ -258,7 +287,8 @@ function xfAlbum(a, ready) {
     <div class="cover xf-cover"><div class="ph">${esc((a.album || "?").trim().charAt(0).toUpperCase())}</div><img loading="lazy" src="/api/imports/${encodeURIComponent(a.uid)}/art?s=160&t=${encodeURIComponent(T)}" data-optional alt=""></div>
     <div class="xf-main">
       <div class="xf-hd"><div class="xf-name"><b>${esc(a.album)}</b><span>${who}</span>
-        <small>${n(a.songs.length)} flagged${one ? `: ${esc(one.charAt(0).toLowerCase() + one.slice(1))}` : ""}${plan && plan.note && ["failed", "stopped"].includes(plan.state) ? ` &middot; <span class="red">${esc(plan.note)}</span>` : ""}</small></div>
+        <small>${n(a.songs.length)} flagged${one ? `: ${esc(one.charAt(0).toLowerCase() + one.slice(1))}` : ""}${plan && plan.note && ["failed", "stopped"].includes(plan.state) ? ` &middot; <span class="red">${esc(plan.note)}</span>` : ""}</small>
+        <small class="xf-where${done ? " green" : ""}">${where}</small></div>
         <div class="btns">${btns}</div></div>
       <div class="xf-songs">${a.songs.map(s => xfSong(s, !one)).join("")}</div>
     </div></div>`;
@@ -294,6 +324,7 @@ async function xfAct(el, b, d) {
   try {
     if (what === "go") { const r = await api("plugin_go", {plugin: "explicit", id: b.dataset.id}); (r.jobs || []).forEach(j => S.watching.add(j.id)); toast("Scanning the flagged songs: Activity shows it."); }
     else if (what === "skip") { await api("plugin_skip", {plugin: "explicit", id: b.dataset.id}); toast("Skipped."); }
+    else if (what === "send") { await xfCheck(d.albums.find(x => x.uid === b.dataset.uid).folder); }
     else if (what === "scan") {
       const a = d.albums.find(x => x.uid === b.dataset.uid);
       const files = a.songs.filter(s => XF_SCAN.has(s.status)).map(s => s.now || s.file);

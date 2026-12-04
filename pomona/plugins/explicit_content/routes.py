@@ -83,6 +83,7 @@ def flagged(host: Host, body: dict[str, Any]) -> JSONObject:
                 "folder": imp["folder"],
                 "album": imp["album"] or folder.name,
                 "album_artist": imp["album_artist"],
+                "review": imp["review"],  # waiting for the owner to send it (Review and send), else sent and held
                 "year": next((s.pop("year") for s in songs if s.get("year")), None),
                 "songs": [{k: v for k, v in s.items() if k != "year"} for s in songs],
                 "plan": {"id": plan.id, "state": plan.state, "note": plan.note} if plan else None,

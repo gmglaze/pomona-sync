@@ -264,6 +264,7 @@ class Flagged(TypedDict):
     album_artist: str | None
     files: list[str]
     reasons: list[str]
+    review: bool  # stopped for review, waiting for the owner to send it; else sent, its folder held from filing
 
 
 def flagged(manager: jobs.Manager) -> list[Flagged]:
@@ -296,6 +297,7 @@ def flagged(manager: jobs.Manager) -> list[Flagged]:
                     "album_artist": e["album_artist"],
                     "files": files,
                     "reasons": reasons,
+                    "review": e["outcome"] == "review",
                 }
             )
     return out

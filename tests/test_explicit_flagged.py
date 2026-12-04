@@ -38,6 +38,7 @@ def test_a_send_kept_in_its_folder_names_its_flagged_songs_and_their_reasons(inc
     [got] = imports.flagged(jobs.Manager())
     assert got["uid"] == j.uid and got["folder"] == str(incoming) and got["files"] == [LOUD]
     assert got["album"] == "Album One" and any("Loud Song" in r for r in got["reasons"])
+    assert got["review"] is False  # sent: nothing to send, its folder waits to be filed
 
 
 def test_an_import_stopped_for_review_names_its_flagged_songs_from_its_review(incoming, sim_ipod):  # noqa: F811
@@ -235,6 +236,41 @@ def test_the_tab_gets_each_flagged_album_with_its_songs_where_they_stand_and_wha
     assert imports.dismiss(app.jobs, j.uid)  # the album no longer waits: its plan stays in sight, plainly
     d = got()
     assert d["albums"] == [] and [p["id"] for p in d["other"]] == [plan["id"]]
+
+
+def test_review_goes_to_the_album_tile_first_then_a_fresh_check_and_the_sheet():
+    """3 Dec 2026: History's Review opened the send sheet, with its own copy of the flagged songs, while the work on
+    them is in the album's tile in Cleanup. Now Review (and the toast of an import that stopped for review) goes to
+    the tile while a flagged song waits; once they are settled the tile and Review check the folder again (it has
+    clean versions now, and the check takes Apple's titles) and open the sheet on that check. The sheet's part is one
+    line with Open in Explicit. History's cover comes from the folder when the album isn't on the iPod yet."""
+    root = Path(__file__).resolve().parent.parent / "pomona"
+    app_js = (root / "ui" / "app.js").read_text(encoding="utf-8")
+    own = root / "plugins" / "explicit_content" / "ui"
+    fx, xp = (own / "flagged.js").read_text(encoding="utf-8"), (own / "explicit.js").read_text(encoding="utf-8")
+    assert "async function openReview(review, uid) {" in app_js and "if (await b.route(review, uid)) return;" in app_js
+    assert "if (d.review) openReview(d.review, uid);" in app_js and "r.review && openReview(r.review)" in app_js
+    assert "openSheet(d.review)" not in app_js and "r.review && openSheet(" not in app_js  # both go through openReview
+    assert "/api/imports/${encodeURIComponent(e.uid)}/art?s=64" in app_js  # History's cover from the folder
+    route = fx[fx.index("async function fxRoute(") :]
+    assert "!FX_DONE.has(x.status))) { XP.data = null; xfOpen(uid, r.folder); return true; }" in route
+    assert "await xfCheck(r.folder, r.files);" in route
+    assert 'api("preview", {folder, ...(files && files.length ? {files} : {})})' in xp  # a check, never a send
+    assert 'data-xf="send" data-uid="${esc(a.uid)}"' in xp and "Review and send</button>" in xp
+    assert 'else if (what === "send") { await xfCheck(' in xp and "xfFocus(el, d);" in xp
+    assert "Stopped for review: sent when you say so" in xp and "Sent: its folder is filed once these are settled" in xp
+
+
+def test_the_tab_says_which_albums_wait_for_a_send(incoming, sim_ipod, tmp_path, monkeypatch, api):  # noqa: F811
+    import json
+
+    app, _port, req = api
+    install_fake_worker(tmp_path, monkeypatch)
+    _send(incoming, auto=True)
+    [imp] = imports.flagged(app.jobs)
+    assert imp["review"] is True  # stopped for review: waits for the owner to send it
+    code, _h, text = req("/api/plugin/explicit/flagged", headers={"X-Token": app.token})
+    assert code == 200 and json.loads(text)["albums"][0]["review"] is True
 
 
 def test_the_tab_draws_album_tiles_where_the_cleanup_view_puts_its_plans():

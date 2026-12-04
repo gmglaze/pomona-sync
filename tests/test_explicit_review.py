@@ -768,11 +768,12 @@ def test_the_window_has_the_review_workflow(api):
     assert own["scripts"] == ["/static/plugins/explicit/ui/explicit.js", "/static/plugins/explicit/ui/flagged.js"]
     assert own["styles"] == ["/static/plugins/explicit/ui/explicit.css"]
     fx = req("/static/plugins/explicit/ui/flagged.js")[2]
-    assert 'api("plugin/explicit/songs"' in fx and '{kind: "explicit.scan"' in fx and "Open the listening queue" in fx
+    assert 'api("plugin/explicit/songs"' in fx and 'data-fx-act="open">Open in Explicit</button>' in fx
     assert 'data-fx-act="settings"' in fx and "The audio scan is off in Settings." in fx
+    assert "explicit.scan" not in fx  # scanning is the album tile's, in Cleanup (3 Dec 2026)
     app_js = req("/static/app.js")[2]
     assert app_js.count("reviewBlocks(") == 3 and app_js.count("mountReviewBlocks(") == 3  # the sheet and History
-    assert 'reviewBlock("explicit", {html: fxBlock, mount: fxMount});' in fx
+    assert 'reviewBlock("explicit", {html: fxBlock, mount: fxMount, route: fxRoute});' in fx
     assert "The folder stayed where it is: ${esc(d.filed.why)}" in app_js  # History says why, in its words
     xp = req("/static/plugins/explicit/ui/explicit.js")[2]
     assert '"keep_explicit"' in xp and '"undo_keep"' in xp and "Keep explicit" in xp and 'kept: ["Kept explicit"' in xp
