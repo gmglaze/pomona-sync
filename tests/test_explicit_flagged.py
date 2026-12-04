@@ -224,6 +224,13 @@ def test_the_tab_gets_each_flagged_album_with_its_songs_where_they_stand_and_wha
     [s] = got()["albums"][0]["songs"]
     assert (s["status"], s["scanned"], s["words"], s["masked"]) == ("listen", True, 2, ["s***", "f***"])
     assert (s["p"], s["reads"]) == (0.93, [5, 5])  # the surest word's probability and how many reads heard it
+    c3 = cand("c3")
+    c3["status"], c3["masked"], c3["evidence"]["p_max"] = "dropped", "b****", 0.988  # a misread the scan threw out
+    c4 = cand("c4")
+    c4["status"], c4["evidence"]["p_max"] = "expected-unlocated", 0.99  # in the lyrics, never placed in the audio
+    rec_for(incoming / LOUD, "review", cands=[c1, c3, c4])
+    [s] = got()["albums"][0]["songs"]
+    assert (s["words"], s["masked"], s["p"], s["reads"]) == (1, ["s***"], 0.62, [2, 6])  # only what the scan kept
     assert s["sha"] and s["pending"] >= 1  # its record: Listen goes to it in the queue
     assert imports.dismiss(app.jobs, j.uid)  # the album no longer waits: its plan stays in sight, plainly
     d = got()
