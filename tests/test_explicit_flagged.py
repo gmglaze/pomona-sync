@@ -218,10 +218,12 @@ def test_the_tab_gets_each_flagged_album_with_its_songs_where_they_stand_and_wha
     plan = got()["albums"][0]["plan"]
     assert plan["state"] == "waiting" and plan["id"]  # Scan and Skip on the tile are its Go and Skip
     c1, c2 = cand("c1"), cand("c2")
-    c1["p_max"], c2["p_max"], c2["masked"] = 0.62, 0.931, "f***"
+    c1["evidence"]["p_max"], c2["evidence"]["p_max"], c2["masked"] = 0.62, 0.931, "f***"  # where a scan keeps it
+    c2["evidence"]["reads_agreeing"], c2["evidence"]["reads_run"] = 5, 5
     rec_for(incoming / LOUD, "review", cands=[c1, c2])
     [s] = got()["albums"][0]["songs"]
-    assert (s["status"], s["scanned"], s["words"], s["masked"], s["p"]) == ("listen", True, 2, ["s***", "f***"], 0.93)
+    assert (s["status"], s["scanned"], s["words"], s["masked"]) == ("listen", True, 2, ["s***", "f***"])
+    assert (s["p"], s["reads"]) == (0.93, [5, 5])  # the surest word's probability and how many reads heard it
     assert s["sha"] and s["pending"] >= 1  # its record: Listen goes to it in the queue
     assert imports.dismiss(app.jobs, j.uid)  # the album no longer waits: its plan stays in sight, plainly
     d = got()
@@ -237,3 +239,5 @@ def test_the_tab_draws_album_tiles_where_the_cleanup_view_puts_its_plans():
     assert "/api/imports/${encodeURIComponent(a.uid)}/art?s=160" in js  # the album's cover
     assert "% sure</b>" in js and 'data-xf="listen" data-sha=' in js and ".xp-track[data-sha=" in js
     assert 'api("plugin_job", {kind: "explicit.scan", folder: a.folder, files})' in js
+    assert 's.status === "failed" && s.note ? `<small class="red">${esc(xpSentence(s.note))}</small>`' in js  # why
+    assert "heard in ${s.reads[0]} of ${s.reads[1]} reads" in js

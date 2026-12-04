@@ -579,8 +579,31 @@ def test_filing_stays_when_the_flagged_songs_cant_be_checked(tmp_path, monkeypat
 
 def test_scanning_in_reads_the_scan_jobs(tmp_path):
     a, b = tmp_path / "A", tmp_path / "B"
-    busy = service.scanning_in([{"folder": str(a), "files": ["x.mp3"]}, {"folder": str(b)}])
-    assert busy(a / "x.mp3") and not busy(a / "y.mp3") and busy(b / "anything.mp3") and not busy(tmp_path / "x.mp3")
+    since = service.scanning_in([({"folder": str(a), "files": ["x.mp3"]}, 100.0), ({"folder": str(b)}, None)])
+    assert since(a / "x.mp3") == 100.0 and since(a / "y.mp3") is None and since(tmp_path / "x.mp3") is None
+    assert since(b / "anything.mp3") == float("inf")  # queued: it has tried nothing yet
+    both = service.scanning_in([({"folder": str(a)}, 100.0), ({"folder": str(a)}, 200.0)])
+    assert both(a / "x.mp3") == 200.0  # the later job will try it again
+
+
+def test_a_song_its_running_scan_already_stopped_on_is_not_shown_scanning(incoming):
+    """3 Dec 2026: a scan of four songs stopped at S6 on the first two and went on with the others; the two kept
+    their spinner until the whole job ended. A stop the job made shows at once, with its note; a stop from before the
+    job (it will try the song again) and a song it is part way through still show scanning."""
+    f = incoming / "02 Loud Song.mp3"
+    params = {"folder": str(incoming), "files": [f.name]}
+    started = time.time()
+    rec = rec_for(f, "failed", cands=[], note="audio scan stopped after S6: ValueError: unknown render")
+    assert rec["updated"] >= started
+    st = service.song(f, scanning=service.scanning_in([(params, started)]))
+    assert (st["status"], st["note"]) == ("failed", "audio scan stopped after S6: ValueError: unknown render")
+    assert service.song(f, scanning=service.scanning_in([(params, time.time() + 5)]))["status"] == "scanning"
+    assert service.song(f, scanning=service.scanning_in([(params, None)]))["status"] == "scanning"  # queued
+    rec_for(f, "needs_worker", cands=[], note="audio scan not set up")
+    assert service.song(f, scanning=service.scanning_in([(params, started)]))["status"] == "not_scanned"
+    rec_for(f, "referenced", cands=[])  # part way: the job saves its record at S2 and goes on
+    assert service.song(f, scanning=service.scanning_in([(params, started)]))["status"] == "scanning"
+    assert service.song(f)["status"] == "not_scanned"  # no job: an interrupted scan waits for another
 
 
 # ---- filing waits for the flagged songs ------------------------------------------------------------------------------

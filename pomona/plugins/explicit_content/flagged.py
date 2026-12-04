@@ -32,7 +32,7 @@ def plans(host: Host) -> list[Proposal]:
     if config.settings().get("explicit_scan") is not True or service.worker_setup()[0] is None:
         return []
     manager = host.runtime.manager
-    scans = [j.params for j in manager.list_jobs() if j.kind == "explicit.scan" and j.state in jobs.ACTIVE]
+    scans = [(j.params, j.started) for j in manager.list_jobs() if j.kind == "explicit.scan" and j.state in jobs.ACTIVE]
     scanning = service.scanning_in(scans)
     out = []
     for imp in imports.flagged(manager):

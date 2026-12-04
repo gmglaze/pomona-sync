@@ -267,9 +267,11 @@ function xfSong(s, why) {
   const [label, col] = XF_ST[s.status] || [s.status, ""];
   const heard = s.words ? `${s.words} word${s.words === 1 ? "" : "s"} heard${s.masked.length ? ` (${s.masked.map(esc).join(", ")})` : ""}`
     : s.scanned && s.status !== "scanning" ? "none heard" : "";
-  const sure = s.p !== null && s.p !== undefined ? `<b class="xf-p" title="The scan's highest word probability">${Math.round(s.p * 100)}% sure</b>` : "";
+  const reads = s.reads ? `, heard in ${s.reads[0]} of ${s.reads[1]} reads` : "";
+  const sure = s.p !== null && s.p !== undefined ? `<b class="xf-p" title="The scan's highest word probability${reads}">${Math.round(s.p * 100)}% sure</b>` : "";
+  const stop = s.status === "failed" && s.note ? `<small class="red">${esc(xpSentence(s.note))}</small>` : "";
   return `<div class="xf-song"><span class="num dim">${s.n ? String(s.n).padStart(2, "0") : ""}</span>
-    <span class="xf-t">${esc(s.title)}${why && s.why ? `<small class="dim">${esc(xfCap(s.why))}</small>` : ""}</span>
+    <span class="xf-t">${esc(s.title)}${why && s.why ? `<small class="dim">${esc(xfCap(s.why))}</small>` : ""}${stop}</span>
     <span class="xf-heard dim">${heard}${heard && sure ? " &middot; " : ""}${sure}</span>
     <span class="chip ${col}">${s.status === "scanning" ? '<span class="spin sm"></span>' : ""}${esc(label)}${s.status === "listen" && s.pending ? ` (${s.pending})` : ""}</span></div>`;
 }
