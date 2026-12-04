@@ -183,9 +183,10 @@ class Host:
 
         return store.FAKE if self.runtime.manager.fake else main.main()[0]
 
-    def ipod_albums(self, udid: str = "") -> list[dict[str, object]]:
+    def ipod_albums(self, udid: str = "", songs: bool = False) -> list[dict[str, object]]:
         """The albums on an iPod (the main one by default) as Pomona last read its library: each {"album",
-        "album_artist", "tracks"}. [] for an iPod not read yet (or none known)."""
+        "album_artist", "tracks"}, and with songs, its songs too ("songs": [{"track", "title", "artist"}], in track
+        order: a plugin compares them with its folder, 4 Dec 2026). [] for an iPod not read yet (or none known)."""
         from .. import library
         from ..devices import store
 
@@ -196,10 +197,22 @@ class Host:
             snap = library.load_snapshot(store.Dirs(store.check(udid), fsutil.within(store.root(), udid)))
         except ValueError:  # not an iPod's id
             return []
-        return [
-            {"album": a.get("album") or "", "album_artist": a.get("album_artist") or "", "tracks": a.get("tracks") or 0}
-            for a in (snap or {}).get("albums") or []
-        ]
+        by_album: dict[object, list[dict[str, object]]] = {}
+        if songs:
+            for s in (snap or {}).get("songs") or []:
+                row = {"track": s.get("track") or 0, "title": s.get("title") or "", "artist": s.get("artist") or ""}
+                by_album.setdefault(s.get("album_id"), []).append(row)
+        out: list[dict[str, object]] = []
+        for a in (snap or {}).get("albums") or []:
+            row = {
+                "album": a.get("album") or "",
+                "album_artist": a.get("album_artist") or "",
+                "tracks": a.get("tracks") or 0,
+            }
+            if songs:
+                row["songs"] = sorted(by_album.get(a.get("id"), []), key=lambda r: int(str(r["track"] or 0)))
+            out.append(row)
+        return out
 
     def folder_watch(self, name: str, folder: str | Path, patterns: tuple[str, ...] = ("*",)) -> FolderWatch:
         """The watch of one folder, kept between looks (a new one when the folder setting changes)."""
