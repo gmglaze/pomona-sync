@@ -23,8 +23,9 @@ replacement offered (repeat_prev, donor, repeat_next) that has a usable source; 
 under substitute_default_above, and above it the first other technique (vocal_reverse by default). Pitch shift is
 not offered: it does not mask a word.
 
-Words. The wordlist is compact patterns, one per label: letters, and a trailing * for any ending. A label names a word
-without spelling it ("f-word"); records, the window and the logs only ever show a label and a masked form ("f***").
+Words. The wordlist is compact patterns, one per label: letters, and a trailing * for any ending; a label may list
+several spellings, separated by | ("abc*|abd*"). A label names a word without spelling it ("f-word"); records, the
+window and the logs only ever show a label and a masked form ("f***").
 A token matches its label's pattern plainly, or in a masked form a lyrics site or the ASR printed ("f**k", "s***":
 the first letter, and stars or the pattern's own letters for the rest). Each label belongs to one class:
 
@@ -74,6 +75,8 @@ DEFAULT_WORDS: dict[str, str] = {
     "bs-word": "bullshit*",
     "b-word": "bitch*",
     "c-word": "cunt*",
+    # the n-word in every spelling lyrics and the ASR use, however it is used (3 Dec 2026: not listened for before)
+    "n-word": "nigg*|niga*|nikka*",
     "gd-word": "goddamn*",
     "dm-word": "damn",
     "hl-word": "hell",
@@ -81,7 +84,7 @@ DEFAULT_WORDS: dict[str, str] = {
     "as-word": "ass",
 }
 DEFAULT_CLASSES: dict[str, list[str]] = {
-    "strong": ["mf-word", "f-word", "s-word", "bs-word", "b-word", "c-word"],
+    "strong": ["mf-word", "f-word", "s-word", "bs-word", "b-word", "c-word", "n-word"],
     "mild_clean": ["gd-word"],
     "mild_keep": ["dm-word", "hl-word", "ps-word", "as-word"],
 }
@@ -137,6 +140,7 @@ DEFAULTS: JSONObject = {
         "word_s": 0.3,  # a word's length when a window is extrapolated from one side
         "section_kept_min": 0.3,  # a stanza with at least this share of its words matched is in this version
         "min_coverage": 0.15,  # below this share of the lyrics matched, the lyrics don't say where words are
+        "near_s": 6.0,  # a word heard this near where the lyrics put the same word, unclaimed, is that word
     },
     "worker_timeout_s": 3600,
     "to_delete": "beside",  # the original goes to <album's parent>/_to_delete/<album>/; "inside": <album>/_to_delete/
@@ -148,7 +152,7 @@ STOPWORDS = frozenset(
     | {"it's", "its", "me", "my", "no", "not", "of", "oh", "on", "or", "so", "that", "the", "this", "to", "up", "we"}
     | {"what", "when", "with", "ya", "yeah", "you", "your", "you're", "la", "na", "da"}
 )
-_PATTERN = re.compile(r"[a-z']+\*?")
+_PATTERN = re.compile(r"[a-z']+\*?(?:\|[a-z']+\*?){0,7}")  # up to 8 spellings
 _LABEL = re.compile(r"[a-z0-9][a-z0-9-]{0,23}")
 _LEET = str.maketrans({"1": "i", "0": "o", "3": "e", "@": "a", "$": "s"})
 _KEEP = re.compile(r"[^\w'*]")
@@ -195,11 +199,17 @@ def token_key(normed: str, label: str | None, salt: str) -> str:
 
 
 def _regexes(pattern: str) -> tuple[str, str]:
-    """The plain and the masked regular expression of a compact pattern ("abc*": abc and any ending)."""
-    stem, open_end = pattern.rstrip("*"), pattern.endswith("*")
-    plain = re.escape(stem) + (r"[\w']*" if open_end else "")
-    masked = r"(?=.*\*)" + re.escape(stem[0]) + "".join(f"[*{re.escape(c)}]" for c in stem[1:])
-    return plain, masked + (r"[\w*']*" if open_end else "")
+    """The plain and the masked regular expression of a compact pattern ("abc*": abc and any ending; "abc*|abd": either
+    spelling)."""
+    plain, masked = [], []
+    for one in pattern.split("|"):
+        stem, open_end = one.rstrip("*"), one.endswith("*")
+        plain.append(re.escape(stem) + (r"[\w']*" if open_end else ""))
+        m = re.escape(stem[0]) + "".join(f"[*{re.escape(c)}]" for c in stem[1:])
+        masked.append(m + (r"[\w*']*" if open_end else ""))
+    if len(plain) == 1:
+        return plain[0], r"(?=.*\*)" + masked[0]
+    return "(?:" + "|".join(plain) + ")", r"(?=.*\*)(?:" + "|".join(masked) + ")"
 
 
 def _rule(label: str, cls: Cls, pattern: str) -> WordRule:
@@ -252,6 +262,7 @@ class Policy:
     min_block: int
     max_gap: int
     max_span_s: float
+    near_s: float
     slack_s: float
     word_s: float
     section_kept_min: float
@@ -360,9 +371,12 @@ def _words(r: _Reader, user_classes: Mapping[str, object]) -> tuple[WordRule, ..
     out: list[WordRule] = []
     for cls in CLASSES:
         for label in (lb for lb, c in assigned.items() if c == cls):
-            pattern = words.get(label)
-            if not isinstance(pattern, str) or not _PATTERN.fullmatch(pattern) or not pattern.strip("*'"):
-                r.problems.append(f"explicit_pipeline.words.{label} must be letters with an optional * at the end")
+            got = words.get(label)
+            pattern = got if isinstance(got, str) else ""
+            if not _PATTERN.fullmatch(pattern) or not all(one.strip("*'") for one in pattern.split("|")):
+                r.problems.append(
+                    f"explicit_pipeline.words.{label} must be letters with an optional * at the end (spellings: a|b)"
+                )
                 continue
             out.append(_rule(label, cls, pattern))
     return tuple(out)
@@ -436,6 +450,7 @@ def load(rules: Mapping[str, object] | None = None) -> Policy:
         min_block=r.whole("align.min_block", 1, 10),
         max_gap=r.whole("align.max_gap_tokens", 1, 50),
         max_span_s=r.num("align.max_span_s", 1, 60),
+        near_s=r.num("align.near_s", 0, 30),
         slack_s=r.num("align.slack_s", 0, 2),
         word_s=r.num("align.word_s", 0.05, 2),
         section_kept_min=r.num("align.section_kept_min", 0, 1),
