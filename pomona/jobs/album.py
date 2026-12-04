@@ -264,7 +264,7 @@ def review(
         "cover": _cover(prep),
         "tracks": _tracks(prep),
         "plan": pl,
-        "checks": {k: checks.get(k) for k in ("flags", "notes", "titles", "explicit")},
+        "checks": {k: checks.get(k) for k in ("flags", "notes", "titles", "explicit", "extra")},
         "catalog": cat.get("collection") if (cat := checks.get("catalog")) else None,
         "snapshot_from": snapshot_from,
         "concerns": found,

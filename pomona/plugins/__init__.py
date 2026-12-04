@@ -49,8 +49,9 @@ from .registry import (
 )
 from .registry import home as _home
 from .registry import selfcheck as _selfcheck
+from .tag_cleanup import TagCleanup
 
-BUILTIN: tuple[type[Plugin], ...] = (ExplicitContent,)  # the plugins every Pomona has (each off until switched on)
+BUILTIN: tuple[type[Plugin], ...] = (ExplicitContent, TagCleanup)  # every Pomona has these (each off until on)
 
 
 def register_builtin() -> None:
