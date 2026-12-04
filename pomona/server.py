@@ -282,6 +282,26 @@ class App:
             log.debug("small cover not saved: %s", e)
             return cached
 
+    def import_art(self, uid: str, size: int = 0) -> Path | None:
+        """The cover of an import's folder (GET /api/imports/<uid>/art), for an album not on the iPod, such as one
+        stopped for review: imports.cover, found by the import's uid in History, so no path comes from the request;
+        made a small square (size 40..360, 120 by default) and kept in the cache until the folder's cover changes."""
+        folder = imports.folder_of(self.jobs, uid)
+        found = imports.cover(Path(folder)) if folder and Path(folder).is_dir() else None
+        if found is None:
+            return None
+        data, changed = found
+        side = max(40, min(360, int(size or 120)))
+        out = config.CACHE / "import_art" / f"{re.sub(r'[^0-9_a-f]', '', uid)}_{side}.jpg"
+        try:
+            if not out.exists() or out.stat().st_mtime < changed:
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.write_bytes(library._thumb(data, side, quality=82))
+        except OSError as e:
+            log.debug("import cover not cached: %s", e)
+            return None
+        return out
+
     def submit(self, kind: str, body: JSONObject, source: str | None = None) -> JobView:
         """Queue a job the API offers; source (e.g. "automation") is shown after its title in Activity. An import is
         what a drop or Import does: with "Import without review" on, a send that goes straight onto the iPod unless
@@ -582,6 +602,10 @@ def _api_get(app: App, path: str, q: dict) -> Reply | None:
     if m:
         j = app.jobs.get_job(int(m.group(1)))
         return Reply(200, j.view(full=True)) if j else Reply(404, {"error": "no such job"})
+    m = re.fullmatch(r"/api/imports/(\d{8}_\d{6}_[0-9a-f]{6})/art", path)  # its folder's cover; ?s= its size
+    if m:
+        f = app.import_art(m.group(1), int((q.get("s") or ["0"])[0] or 0))
+        return Reply(200, f.read_bytes(), "image/jpeg", cache=True) if f else Reply(404, {"error": "no cover"})
     m = re.fullmatch(r"/api/imports/(\d{8}_\d{6}_[0-9a-f]{6})", path)  # one import, by its job's uid (contract C2)
     if m:
         d = imports.detail(app.jobs, m.group(1))

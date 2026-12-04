@@ -133,3 +133,106 @@ def test_the_settings_group_has_the_switch_that_starts_scans_on_their_own():
     assert 'id="xp-auto"' in js and "Scan flagged songs on their own" in js
     assert "setSave({plugins: {explicit: {hands_off: e.target.checked}}})" in js
     assert "Songs an import flags as maybe explicit show up here to scan." in js
+
+
+# ---- the album tiles: GET /api/plugin/explicit/flagged and an import's cover (3 Dec 2026) ----------------------------
+def _cover_in(folder):
+    from mutagen.id3 import APIC, ID3
+
+    from conftest import jpeg
+
+    for f in folder.glob("*.mp3"):
+        t = ID3(str(f))
+        t.add(APIC(encoding=3, mime="image/jpeg", type=3, desc="", data=jpeg()))
+        t.save(str(f))
+
+
+def test_an_imports_folder_cover_is_its_first_songs_front_cover_else_an_image_in_the_folder(incoming, sim_ipod):  # noqa: F811
+    j = _send(incoming, auto=True)
+    m = jobs.Manager()
+    assert imports.folder_of(m, j.uid) == str(incoming) and imports.folder_of(m, "20990101_000000_abcdef") is None
+    for f in incoming.glob("*.mp3"):  # no cover in the tags
+        from mutagen.id3 import ID3
+
+        t = ID3(str(f))
+        t.delall("APIC")
+        t.save(str(f))
+    assert imports.cover(incoming) is None
+    (incoming / "scan.png").write_bytes(b"\x89PNG small")
+    (incoming / "Cover.jpg").write_bytes(b"\xff\xd8 the cover")
+    assert imports.cover(incoming)[0] == b"\xff\xd8 the cover"  # cover, folder or front first
+    _cover_in(incoming)
+    data, _when = imports.cover(incoming)
+    assert data.startswith(b"\xff\xd8") and data != b"\xff\xd8 the cover"  # the songs' own cover comes first
+
+
+def test_the_cover_route_serves_an_imports_cover_by_its_uid_and_nothing_else(incoming, sim_ipod, api):  # noqa: F811
+    app, _port, req = api
+    _cover_in(incoming)
+    j = _send(incoming, auto=True)
+    code, headers, _ = req(f"/api/imports/{j.uid}/art?s=64", headers={"X-Token": app.token})
+    assert code == 200 and headers["Content-Type"] == "image/jpeg"
+    assert (config.CACHE / "import_art" / f"{j.uid}_64.jpg").is_file()  # made small once, kept
+    assert req(f"/api/imports/{j.uid}/art")[0] == 403  # the token, as for every route
+    for bad in ("20990101_000000_abcdef", "../../etc", "x" * 30):
+        assert req(f"/api/imports/{bad}/art", headers={"X-Token": app.token})[0] == 404
+
+
+def test_the_tab_gets_each_flagged_album_with_its_songs_where_they_stand_and_what_the_scan_heard(
+    incoming,  # noqa: F811
+    sim_ipod,
+    tmp_path,
+    monkeypatch,
+    api,
+):
+    import json
+
+    from test_explicit_review import cand
+
+    app, _port, req = api
+    install_fake_worker(tmp_path, monkeypatch)
+    j = _send(incoming, auto=True)
+
+    def got():
+        code, _h, text = req("/api/plugin/explicit/flagged", headers={"X-Token": app.token})
+        assert code == 200
+        return json.loads(text)
+
+    d = got()
+    assert d["ready"] is True and d["hands_off"] is False and d["other"] == []
+    [a] = d["albums"]
+    assert a["uid"] == j.uid and a["folder"] == str(incoming) and a["album"] == "Album One" and a["plan"] is None
+    [s] = a["songs"]
+    assert (s["file"], s["n"], s["title"], s["status"], s["scanned"], s["words"], s["p"]) == (
+        LOUD,
+        2,
+        "Loud Song",
+        "not_scanned",
+        False,
+        0,
+        None,
+    )
+    assert "lyrics" in s["why"] and "may be explicit" not in s["why"]  # the reason, without the song's name
+    assert app.plugins.look("explicit") == 1
+    plan = got()["albums"][0]["plan"]
+    assert plan["state"] == "waiting" and plan["id"]  # Scan and Skip on the tile are its Go and Skip
+    c1, c2 = cand("c1"), cand("c2")
+    c1["p_max"], c2["p_max"], c2["masked"] = 0.62, 0.931, "f***"
+    rec_for(incoming / LOUD, "review", cands=[c1, c2])
+    [s] = got()["albums"][0]["songs"]
+    assert (s["status"], s["scanned"], s["words"], s["masked"], s["p"]) == ("listen", True, 2, ["s***", "f***"], 0.93)
+    assert s["sha"] and s["pending"] >= 1  # its record: Listen goes to it in the queue
+    assert imports.dismiss(app.jobs, j.uid)  # the album no longer waits: its plan stays in sight, plainly
+    d = got()
+    assert d["albums"] == [] and [p["id"] for p in d["other"]] == [plan["id"]]
+
+
+def test_the_tab_draws_album_tiles_where_the_cleanup_view_puts_its_plans():
+    ui = Path(__file__).resolve().parent.parent / "pomona"
+    js = (ui / "plugins" / "explicit_content" / "ui" / "explicit.js").read_text(encoding="utf-8")
+    pl = (ui / "ui" / "plugins.js").read_text(encoding="utf-8")
+    assert 'cleanupUI("explicit", {icon: "ear", render: renderExplicit, plans: xfPlans});' in js
+    assert 'if (mod && typeof mod.plans === "function") return mod.plans(el, force);' in pl
+    assert "/api/imports/${encodeURIComponent(a.uid)}/art?s=160" in js  # the album's cover
+    assert "% sure</b>" in js and 'data-xf="listen" data-sha=' in js and ".xp-track[data-sha=" in js
+    assert 'api("plugin_job", {kind: "explicit.scan", folder: a.folder, files})' in js

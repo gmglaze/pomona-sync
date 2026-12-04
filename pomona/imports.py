@@ -233,6 +233,30 @@ def folders(manager: jobs.Manager) -> dict[str, str]:
     return out
 
 
+def folder_of(manager: jobs.Manager, uid: str) -> str | None:
+    """The folder an import worked on, by its job's uid (History's summaries), or None for one History doesn't know."""
+    return next((e["folder"] or None for e in _all(manager) if e["uid"] == uid), None)
+
+
+def cover(folder: Path) -> tuple[bytes, float] | None:
+    """(the cover of an album folder, when it last changed) for an album that isn't on the iPod: the first song's front
+    cover in its tag, else an image file in the folder (cover, folder or front first, else the biggest), or None."""
+    from .core import cover as covers
+
+    for f in sorted(folder.glob("*.mp3"))[:3]:
+        got = covers.front_cover(f)
+        if got:
+            return got, f.stat().st_mtime
+    imgs = [p for ext in ("*.jpg", "*.jpeg", "*.png") for p in folder.glob(ext) if 0 < p.stat().st_size <= MAX_IMAGE]
+    if not imgs:
+        return None
+    pick = min(imgs, key=lambda p: (p.stem.lower() not in ("cover", "folder", "front"), -p.stat().st_size))
+    return pick.read_bytes(), pick.stat().st_mtime
+
+
+MAX_IMAGE = 8_000_000  # an image file bigger than this in an album folder isn't its cover
+
+
 class Flagged(TypedDict):
     uid: str
     folder: str

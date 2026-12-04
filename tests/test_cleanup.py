@@ -324,6 +324,7 @@ def test_the_explicit_routes_are_the_plugins_now():
     assert "flag_explicit" in server.API_JOB_KINDS and "flag_explicit" in inbox.JOB_KINDS  # the base app's
     assert [(r.name, r.method) for r in explicit_routes.ROUTES] == [
         ("queue", "GET"),
+        ("flagged", "GET"),
         ("setup", "GET"),
         ("probe", "GET"),
         ("decide", "POST"),
@@ -383,7 +384,8 @@ def test_the_cleanup_view_has_its_title_a_tab_per_tool_and_mounts_their_modules(
     # a plugin placed in Cleanup: its plans above its tool's screen, the replaced tools' screens under it
     assert '<div id="cl-plans"></div>' in cl and '<div id="cl-tool"></div>' in cl and 'class="cl-with"' in cl
     assert 'pluginPlans($("#cl-plans", el), t.plugin, true)' in cl and "function cleanupOpen(id)" in cl
-    assert 'cleanupUI("explicit", {icon: "ear", render: renderExplicit});' in _own("explicit.js")
+    # its album tiles are drawn where the view puts its plans (plugins.js pluginPlans)
+    assert 'cleanupUI("explicit", {icon: "ear", render: renderExplicit, plans: xfPlans});' in _own("explicit.js")
     assert 'cleanupUI("flags", {icon: "check", render: renderFlags});' in _ui("flags.js")
     assert 'cleanupUI("covers", {icon: "album", render: renderCovers});' in _ui("covers.js")
     assert 'cleanupUI("duplicates", {icon: "copy", render: renderDuplicates});' in _ui("duplicates.js")

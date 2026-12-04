@@ -16,7 +16,9 @@ only the window called them, and its scripts moved with the plugin."""
 
 from __future__ import annotations
 
+import logging
 import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -26,6 +28,7 @@ from ..base import Params, Route
 if TYPE_CHECKING:
     from ..runtime import Host
 
+log = logging.getLogger(__name__)
 PREFIX = "explicit."  # the plugin's kinds of job, as the queue knows them
 SETUP_JOBS = {"explicit.setup": "set up", "explicit.remove_worker": "removed"}
 MAX_SONGS = 500  # songs one POST songs may ask about
@@ -51,6 +54,90 @@ def folder_paths(body: Params) -> list[object]:
 
 def _jobs(host: Host) -> list[Any]:
     return [j for j in host.runtime.manager.list_jobs() if str(j.kind).startswith(PREFIX)]
+
+
+# ---- the albums imports flagged, for the tab's album tiles --------------------------------------------------------
+def flagged(host: Host, body: dict[str, Any]) -> JSONObject:
+    """The albums whose songs an import flagged as maybe explicit and that still wait in their folder
+    (imports.flagged), newest first: each with its year and each flagged song's number, title, why it was flagged,
+    where it stands now and what a scan found (the words heard, masked, and the scan's best probability); the scan
+    plan for it, the newest, when there is one; and this plugin's plans still waiting, under way or stopped that no
+    album here is for, so none counted in the tab's badge is out of sight. For its Cleanup tab (3 Dec 2026)."""
+    from ... import config, imports, jobs
+    from .. import registry
+    from .explicit import service
+
+    active = [j.params for j in _jobs(host) if j.kind == f"{PREFIX}scan" and j.state in jobs.ACTIVE]
+    scanning, st = service.scanning_in(active), service.store()
+    plans = sorted((p for p in host.proposals() if p.kind == "scan"), key=lambda p: p.created, reverse=True)
+    albums, used = [], set()
+    for imp in imports.flagged(host.runtime.manager):
+        folder = Path(imp["folder"])
+        songs = [_flagged_song(folder, f, st, scanning, imp["reasons"]) for f in imp["files"]]
+        plan = next((p for p in plans if p.params.get("folder") == imp["folder"]), None)
+        if plan:
+            used.add(plan.id)
+        albums.append(
+            {
+                "uid": imp["uid"],
+                "folder": imp["folder"],
+                "album": imp["album"] or folder.name,
+                "album_artist": imp["album_artist"],
+                "year": next((s.pop("year") for s in songs if s.get("year")), None),
+                "songs": [{k: v for k, v in s.items() if k != "year"} for s in songs],
+                "plan": {"id": plan.id, "state": plan.state, "note": plan.note} if plan else None,
+            }
+        )
+    other = [
+        {"id": p.id, "title": p.title, "summary": p.summary, "state": p.state, "note": p.note}
+        for p in plans
+        if p.id not in used and p.state in ("waiting", "approved", "failed", "stopped")
+    ]
+    ready = config.settings().get("explicit_scan") is True and service.worker_setup()[0] is not None
+    me = registry.REGISTRY.get("explicit")
+    hands_off = bool(me and registry.config_of(me).hands_off)
+    return {"albums": albums, "other": other, "ready": ready, "hands_off": hands_off}
+
+
+def _flagged_song(
+    folder: Path, name: str, st: Any, scanning: Callable[[Path], bool], reasons: list[str]
+) -> dict[str, Any]:
+    """One flagged song for an album tile: its number, title and year from its tags, why it was flagged (the
+    import's reason that names its number), where it stands, and what a scan heard in it."""
+    from mutagen.id3 import ID3
+
+    from .explicit import service
+
+    now = service.song(folder / name, st, scanning)
+    n, title, year = None, Path(name).stem, None
+    try:
+        tags = ID3(str(folder / (now["now"] or name)))
+        n = int(str(tags["TRCK"].text[0]).split("/")[0]) if "TRCK" in tags else None
+        title = str(tags["TIT2"].text[0]) if "TIT2" in tags else title
+        year = str(tags["TDRC"].text[0])[:4] if "TDRC" in tags else None
+    except Exception as e:  # noqa: BLE001 - mutagen raises many kinds of error on a missing or damaged tag; its name shows
+        log.debug("tags of %s not read for its tile: %s: %s", name, type(e).__name__, e)
+    why = next((r for r in reasons if n is not None and r.split(" ", 1)[0].lstrip("0") == str(n)), "")
+    why = why.split("may be explicit: ", 1)[-1] if "may be explicit: " in why else why.split(": ", 1)[-1]
+    rec = st.load(now["sha"]) if now["sha"] else None
+    heard = [c for c in (rec or {}).get("candidates") or [] if c.get("status") != "expected-unlocated"]
+    ps = [float(c["p_max"]) for c in heard if isinstance(c.get("p_max"), (int, float))]
+    return {
+        "file": name,
+        "now": now["now"],
+        "n": n,
+        "title": title,
+        "year": year,
+        "why": why,
+        "status": now["status"],
+        "sha": now["sha"],  # its record: the listening queue's entry for it
+        "pending": now["pending"],
+        "note": now["note"],
+        "scanned": rec is not None,
+        "words": len(heard),
+        "masked": [str(c.get("masked") or "") for c in heard][:4],
+        "p": round(max(ps), 2) if ps else None,
+    }
 
 
 # ---- the listening queue and its decisions ----------------------------------------------------------------------
@@ -164,6 +251,7 @@ def remove_worker(host: Host, body: dict[str, Any]) -> JSONObject:
 
 ROUTES = (
     Route("queue", "GET", queue),
+    Route("flagged", "GET", flagged),
     Route("setup", "GET", setup_view),
     # an excerpt: its track's SHA-256 and its file name (record.PROBE_NAME checks it again)
     Route("probe", "GET", probe, file=True, parts=(r"[0-9a-f]{64}", r"[A-Za-z0-9][A-Za-z0-9_.-]{0,80}\.mp3")),

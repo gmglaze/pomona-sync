@@ -29,3 +29,26 @@
 #xs-more input{display:block;width:100%;margin-top:6px;background:var(--input);border:1px solid var(--line2);border-radius:8px;padding:6px 9px;font:12.5px Consolas,"Cascadia Mono",monospace}
 .xs-acts{display:flex;gap:8px;margin-top:8px}
 #xs-more a{color:var(--accent)}
+
+/* The albums imports flagged (xfPlans): a tile each, cover beside, the flagged songs as rows (3 Dec 2026) */
+.xf{margin:0 0 6px} .xf .xf-hint{margin:-4px 0 12px}
+.xf-alb{display:flex;gap:16px;align-items:flex-start;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;margin-bottom:12px}
+.xf-cover{width:96px;flex:none;border-radius:8px}
+.xf-cover .ph{font-size:30px}
+.xf-main{flex:1;min-width:0}
+.xf-hd{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
+.xf-name{display:flex;flex-direction:column;gap:2px;min-width:0}
+.xf-name b{font:600 16px var(--head)} .xf-name span{color:var(--muted)} .xf-name small{color:var(--muted);margin-top:2px}
+.xf-hd .btns{display:flex;gap:8px;align-items:center;flex:none}
+.xf-songs{margin-top:10px;border-top:1px solid var(--line)}
+.xf-song{display:grid;grid-template-columns:28px minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
+.xf-song:last-child{border-bottom:0}
+.xf-song .num{font-variant-numeric:tabular-nums;text-align:right}
+.xf-t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.xf-t small{display:block;white-space:normal}
+.xf-heard{font-size:12.5px;text-align:right;white-space:nowrap}
+.xf-p{color:var(--text);font-weight:600}
+.xf-song .chip{justify-self:end;white-space:nowrap}
+.xf-plain{padding:12px 16px}
+.xp-track.xf-flash{outline:2px solid var(--accent);outline-offset:2px;transition:outline-color .3s}
+@media (max-width:760px){.xf-song{grid-template-columns:24px minmax(0,1fr) auto}.xf-heard{grid-column:2/4;grid-row:2;text-align:left;white-space:normal}.xf-heard:empty{display:none}.xf-song .chip{grid-row:1;grid-column:3}}
