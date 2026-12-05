@@ -1,21 +1,46 @@
 // The tour's track list: each track (and each "Play this part") plays the video from that chapter, and the track
 // playing now is marked. Chapter times are written into the page by tools/site/page.py. No cookies, no tracking.
+//
+// The host (Cloudflare Pages) doesn't answer range requests, and without them a browser can't jump into a video it
+// hasn't fully read. So the video (under 4 MB) is read whole once the tour comes into view, or on the first play,
+// and played from memory, where every jump works, the player's own scrubber included.
 (function () {
   var video = document.getElementById("tour-video");
   if (!video) return;
   var tracks = Array.prototype.slice.call(document.querySelectorAll(".tracks button[data-ch]"));
   var at = {};
   tracks.forEach(function (b) { at[b.dataset.ch] = parseFloat(b.dataset.t) || 0; });
+
+  var whole = null;  // a promise: the video read whole and playing from memory (or the attempt given up)
+  function loadWhole() {
+    if (whole) return whole;
+    var src = video.currentSrc || (video.querySelector("source") || {}).src;
+    whole = fetch(src)
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.blob(); })
+      .then(function (blob) {
+        return new Promise(function (done) {
+          var t = video.currentTime, playing = !video.paused;
+          video.addEventListener("loadedmetadata", function () {
+            try { video.currentTime = t; } catch (e) { /* stays at the start */ }
+            if (playing) { var p = video.play(); if (p && p.catch) p.catch(function () {}); }
+            done();
+          }, { once: true });
+          video.src = URL.createObjectURL(blob);
+        });
+      })
+      .catch(function () { /* plays from the network as before: jumps may start from the top */ });
+    return whole;
+  }
+
   function play(id) {
     if (!(id in at)) return;
-    var go = function () {
-      try { video.currentTime = at[id]; } catch (e) { /* the video can't seek: it plays from where it is */ }
+    loadWhole().then(function () {
+      try { video.currentTime = at[id]; } catch (e) { /* plays from where it is */ }
       var p = video.play();
       if (p && p.catch) p.catch(function () {});
-    };
-    if (video.readyState >= 1) go();
-    else { video.addEventListener("loadedmetadata", go, { once: true }); video.load(); }
+    });
   }
+
   tracks.forEach(function (b) { b.addEventListener("click", function () { play(b.dataset.ch); }); });
   document.querySelectorAll("[data-play]").forEach(function (el) {
     el.addEventListener("click", function (e) {
@@ -25,11 +50,18 @@
       play(el.dataset.play);
     });
   });
+
   var player = video.parentNode;
-  video.addEventListener("play", function () { player.classList.add("playing"); });
+  video.addEventListener("play", function () { player.classList.add("playing"); loadWhole(); });
   video.addEventListener("timeupdate", function () {
     var now = null;
     tracks.forEach(function (b) { if (video.currentTime + 0.05 >= at[b.dataset.ch]) now = b; });
     tracks.forEach(function (b) { b.setAttribute("aria-current", b === now ? "true" : "false"); });
   });
+  if ("IntersectionObserver" in window) {
+    var seen = new IntersectionObserver(function (es) {
+      if (es.some(function (e) { return e.isIntersecting; })) { seen.disconnect(); loadWhole(); }
+    }, { rootMargin: "300px" });
+    seen.observe(document.getElementById("tour"));
+  }
 })();
