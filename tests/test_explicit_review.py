@@ -781,3 +781,65 @@ def test_the_window_has_the_review_workflow(api):
     for path in (ui / "app.js", ui / "app.css", *(ui.parent / "plugins" / "explicit_content" / "ui").iterdir()):
         text, name = path.read_text(encoding="utf-8"), path.name
         assert chr(0x2014) not in text and chr(0x2013) not in text, name
+
+
+def test_a_scan_again_shows_each_scanned_song_scanning_until_it_redoes_it(tmp_path):
+    """5 Dec 2026: a Scan again of four scanned songs showed a spinner only on the one being worked on, so it looked
+    done after the first. Each scanned song a Scan again names now spins from the moment it is queued until the job
+    has redone it; a scan that isn't a Scan again leaves scanned songs as they stand, as it doesn't scan them."""
+    album = tmp_path / "Music" / "Album One"
+    heard = song(album, "02 Heard.mp3", repeat=2)
+    rec_for(heard, "review")
+    kept = song(album, "03 Kept.mp3", repeat=3)
+    rec_for(kept, "kept", kept={"by": "human", "at": 1.0, "was": "review", "marked": None, "job": None})
+    names = [heard.name, kept.name]
+
+    def scans(started, rescan=True):
+        return service.scanning_in([({"folder": str(album), "files": names, "rescan": rescan}, started)])
+
+    later = time.time() + 5
+    assert service.song(heard, scanning=scans(later))["status"] == "scanning"
+    assert service.song(heard, scanning=scans(None))["status"] == "scanning"  # queued
+    assert service.song(heard, scanning=scans(later, rescan=False))["status"] == "listen"
+    assert service.song(heard, scanning=scans(time.time() - 5))["status"] == "listen"  # redone since the job started
+    assert service.song(kept, scanning=scans(later))["status"] == "kept"  # a scan never takes a kept song up again
+    since = scans(100.0, rescan=False)
+    assert since(heard) == 100.0 and since(heard, again=True) is None
+
+
+def test_a_clean_copy_pomona_made_stands_where_its_song_stands(tmp_path, monkeypatch):
+    """5 Dec 2026: a Scan again of a cleaned song found a new word, but its tile still said cleaned, as the file in the
+    album is the clean copy: it stands where the song it was made from stands, and Listen opens that song."""
+    album = tmp_path / "Music" / "Album One"
+    original = song(tmp_path / "Music" / "_to_delete" / "Album One", "07 Loud Song EXPLICIT.mp3", repeat=7)
+    copy = song(album, "07 Loud Song CLEAN.mp3", "Loud Song CLEAN", repeat=8)
+    own = song(album, "08 Radio Edit CLEAN.mp3", "Radio Edit CLEAN", repeat=9)  # a clean version of the owner's
+    made = {"file": str(copy), "original_moved_to": str(original)}
+    rec = rec_for(original, "installed", cands=[cand(decision="approve")], output=made)
+    got = service.song(copy)
+    assert (got["status"], got["sha"], got["pending"]) == ("cleaned", rec["sha"], 0)
+    rec["state"], rec["candidates"] = "review", [cand(decision="approve"), cand("c2")]
+    service.store().save(rec)
+    got = service.song(copy)
+    assert (got["status"], got["sha"], got["pending"]) == ("listen", rec["sha"], 1)
+    rec["state"] = "approved"
+    service.store().save(rec)
+    assert service.song(copy)["status"] == "approved"
+    rec["state"] = "installed"
+    service.store().save(rec)
+    again = service.scanning_in([({"folder": str(album), "files": [copy.name], "rescan": True}, time.time() + 5)])
+    assert service.song(copy, scanning=again)["status"] == "scanning"
+    rec["state"] = "referenced"  # part way through the scan again
+    service.store().save(rec)
+    assert service.song(copy, scanning=again)["status"] == "scanning"
+    assert service.song(own)["status"] == "cleaned" and service.song(own)["sha"] is None
+    rec["state"] = "installed"
+    service.store().save(rec)
+    plain = song(album, "09 Plain.mp3", repeat=10)
+    reads = []
+    real = pipeline.made_index
+    monkeypatch.setattr(pipeline, "made_index", lambda st: reads.append(1) or real(st))
+    got = service.songs(album, [copy.name, own.name, plain.name])["songs"]
+    assert [s["status"] for s in got] == ["cleaned", "cleaned", "not_scanned"] and len(reads) == 1  # one read
+    service.songs(album, [plain.name])
+    assert len(reads) == 1  # none for songs with no clean copy among them

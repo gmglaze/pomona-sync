@@ -19,6 +19,7 @@ carries on from what it has, and a decision is kept when the same audio is scann
 this module only as keys (protocol.py), and the lyric tokens live only for one scan_track call: neither is saved.
 BB1 and BB2 (language models for messy names and ambiguous evidence) are not part of phase 1."""
 
+import os
 import secrets
 import time
 from collections.abc import Callable, Mapping
@@ -78,6 +79,9 @@ def scan_track(ctx: Context, path: Path, rescan: bool = False) -> TrackRecord:
     made = made_from(ctx.store, path)
     if made is not None:
         _settle_copy(ctx.store, path, made)
+        if made["state"] in ("referenced", "failed", "needs_worker"):  # a scan again cut off part way: Pomona closed
+            made["state"], made["note"] = "installed", "a scan again stopped part way; its clean copy is as it was"
+            ctx.store.save(made)
         if not rescan:
             return made
         path = Path(made["file"])
@@ -95,16 +99,23 @@ def scan_track(ctx: Context, path: Path, rescan: bool = False) -> TrackRecord:
 
 
 def made_from(store: Store, path: Path) -> TrackRecord | None:
-    """The record of the song a clean copy Pomona made at this path came from (installed, its output this file); None
-    for any other file. Only files marked CLEAN are looked up."""
+    """The record of the song a clean copy Pomona made at this path came from (its output this file), whatever it is
+    doing now (a scan again takes it through the scan's states); None for any other file. Only files marked CLEAN are
+    looked up."""
     if install.name_marker(path.name) != "CLEAN":
         return None
-    key = _key(path)
-    for rec in store.all():
-        out = rec.get("output")
-        if rec["state"] in ("installed", "review", "approved") and out and _key(out["file"]) == key:
-            return rec
-    return None
+    return made_index(store).get(path_key(path))
+
+
+def made_index(store: Store) -> dict[str, TrackRecord]:
+    """Each clean copy Pomona made, by its path (path_key), and the record of the song it was made from: the newest when
+    two name it. One read of the store for a whole album's songs."""
+    out: dict[str, TrackRecord] = {}
+    for rec in store.all():  # newest first
+        made = rec.get("output")
+        if made:
+            out.setdefault(path_key(made["file"]), rec)
+    return out
 
 
 def _settle_copy(store: Store, copy: Path, made: TrackRecord) -> None:
@@ -117,9 +128,8 @@ def _settle_copy(store: Store, copy: Path, made: TrackRecord) -> None:
     store.save(rec)
 
 
-def _key(p: str | Path) -> str:
-    import os
-
+def path_key(p: str | Path) -> str:
+    """A path as Windows compares them: case and separators aside."""
     return os.path.normcase(os.path.normpath(os.fspath(p)))
 
 
@@ -431,7 +441,7 @@ def clean_track(ctx: Context, rec: TrackRecord, backup_dir: Path) -> TrackRecord
     verify = worker.rendered(ans, out, {e["tech"] for e in plan})
     rec["stage"] = "S8"
     before = rec.get("output")
-    if before and _key(before["original_moved_to"]) == _key(src):
+    if before and path_key(before["original_moved_to"]) == path_key(src):
         again = install.replace_clean(Path(before["file"]), out, data, ctx.pol.to_delete)
         replaced = [*before.get("replaced", []), again["replaced_to"]]
         output: Output = {

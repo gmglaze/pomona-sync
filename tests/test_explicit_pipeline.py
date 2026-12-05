@@ -601,3 +601,14 @@ def test_a_scan_again_that_stops_leaves_a_cleaned_song_as_it_was(tmp_path, monke
     again = pipeline.scan_track(ctx, copy, rescan=True)
     assert again["state"] == "installed" and "scan again stopped" in again["note"]
     assert again["output"] == rec["output"] and copy.read_bytes() == before
+
+
+def test_a_cleaned_song_left_part_way_through_a_scan_again_is_put_back(tmp_path, monkeypatch, album):
+    """Pomona closed during a scan again: the song's record is left part way (referenced). The next scan of its clean
+    copy puts it back as cleaned, so its tile doesn't ask for a scan that would never come."""
+    ctx, rec, copy = _cleaned(tmp_path, monkeypatch, album)
+    rec["state"] = "referenced"
+    ctx.store.save(rec)
+    got = pipeline.scan_track(ctx, copy)
+    assert got["state"] == "installed" and "stopped part way" in got["note"]
+    assert service.song(copy)["status"] == "cleaned"

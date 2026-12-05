@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -27,6 +26,7 @@ from ..base import Params, Route
 
 if TYPE_CHECKING:
     from ..runtime import Host
+    from .explicit.service import Made, Scanning
 
 log = logging.getLogger(__name__)
 PREFIX = "explicit."  # the plugin's kinds of job, as the queue knows them
@@ -69,11 +69,12 @@ def flagged(host: Host, body: dict[str, Any]) -> JSONObject:
 
     active = [(j.params, j.started) for j in _jobs(host) if j.kind == f"{PREFIX}scan" and j.state in jobs.ACTIVE]
     scanning, st = service.scanning_in(active), service.store()
+    made = service.made_lookup(st)
     plans = sorted((p for p in host.proposals() if p.kind == "scan"), key=lambda p: p.created, reverse=True)
     albums, used = [], set()
     for imp in imports.flagged(host.runtime.manager):
         folder = Path(imp["folder"])
-        songs = [_flagged_song(folder, f, st, scanning, imp["reasons"]) for f in imp["files"]]
+        songs = [_flagged_song(folder, f, st, scanning, made, imp["reasons"]) for f in imp["files"]]
         plan = next((p for p in plans if p.params.get("folder") == imp["folder"]), None)
         if plan:
             used.add(plan.id)
@@ -101,7 +102,7 @@ def flagged(host: Host, body: dict[str, Any]) -> JSONObject:
 
 
 def _flagged_song(
-    folder: Path, name: str, st: Any, scanning: Callable[[Path], float | None], reasons: list[str]
+    folder: Path, name: str, st: Any, scanning: Scanning, made: Made, reasons: list[str]
 ) -> dict[str, Any]:
     """One flagged song for an album tile: its number, title and year from its tags, why it was flagged (the
     import's reason that names its number), where it stands, and what a scan heard in it."""
@@ -109,7 +110,7 @@ def _flagged_song(
 
     from .explicit import service
 
-    now = service.song(folder / name, st, scanning)
+    now = service.song(folder / name, st, scanning, made)
     n, title, year = None, Path(name).stem, None
     try:
         tags = ID3(str(folder / (now["now"] or name)))
