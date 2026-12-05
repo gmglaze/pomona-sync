@@ -95,6 +95,16 @@ def no_leftover_device_jobs(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_apple_driver(monkeypatch):
+    """No test reads this computer's Apple driver: on a PC with iTunes a test's first good send would otherwise copy
+    the real driver into its data folder. A test that needs versions sets appledriver.versions itself."""
+    from pomona.devices import appledriver
+
+    monkeypatch.setattr(appledriver, "versions", lambda refresh=False: {})
+    yield
+
+
+@pytest.fixture(autouse=True)
 def no_background_housekeeping(monkeypatch):
     """The window start-up test starts the full app; its daily housekeeping thread would outlive it."""
     import threading

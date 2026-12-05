@@ -190,6 +190,7 @@ ul.entries>li{margin:7px 0}
 </nav>
 <h2 id="unreleased">Unreleased</h2>
 <ul class="entries" id="unreleased-list">
+<li><b>Sends stop when iOS or Apple's driver changed.</b> Each iPod remembers the versions its last good send used: its iOS (version and build) and, on this PC, the Apple Mobile Device Service and Apple's USB and network drivers. If any of them changed since, a send (or any job that writes) stops before writing anything and says what changed; the iPod card shows the same, with <b>Trust these versions</b> to go ahead. Reading the iPod is never stopped. A version Pomona can't read at the moment is not taken for a change. After each good send, Pomona keeps a copy of the driver it used (once per set of versions) in its data folder, under <code>apple-driver</code>, with each file's SHA-256, so an update that breaks syncing can be put back. <code>pomona apple-driver</code> shows the versions and each iPod's last good ones; <code>--copy DIR</code> copies the driver now in use.</li>
 <li><b>Download page and Apple's trademark guidelines.</b> The headline no longer carries an Apple product name in its largest type: it is about the albums, and the line beside it names <b>Pomona Music Sync</b> first, "for iPod touch" after. The page no longer makes Apple product names possessive ("the music database on the iPod", not "the iPod's").</li>
 </ul>
 <h2 id="v1.9.0">1.9.0 (4 Dec 2026)</h2>

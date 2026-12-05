@@ -184,6 +184,7 @@ function renderDevice() {
   else if (d.error) warn = `<div class="warnline"><i data-i="alert"></i>${esc(d.error)}</div>`;
   if (st.rules_problem) warn += `<div class="warnline"><i data-i="alert"></i>Your tag rules aren't being used: ${esc(st.rules_problem)}. Fix the file, or delete it to go back to the defaults.</div>`;
   warn += healthLine(st.health);
+  warn += versionsLine(st.versions);
   const used = sp.total ? Math.round(100 * (sp.total - sp.free) / sp.total) : null;
   $("#device").innerHTML = `
     <div class="row"><span class="dot ${d.connected ? (st.itunes_running ? "warn" : "on") : ""}"></span><b>${esc(name)}</b></div>
@@ -192,7 +193,18 @@ function renderDevice() {
     ${warn}${unplugLine(st, d)}`;
   icons($("#device"));
   const hl = $("#health-line"); if (hl) hl.onclick = openHealth;
+  const tv = $("#trust-versions"); if (tv) tv.onclick = async e => {
+    e.preventDefault();
+    try { await api("trust_versions", {}); toast("Trusted: sends go ahead with these versions.", "ok"); poll(); }
+    catch (err) { toast(err.message, "bad"); }
+  };
   $("#snapinfo").textContent = snap.taken ? `Library read ${new Date(snap.taken).toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"})}` : "Library not read yet";
+}
+/* ---------- the versions the shown iPod last synced well with (pomona/devices/knowngood.py): iOS and Apple's driver
+   on this PC. When either changed, sends stop before writing until the user trusts the new versions ---------- */
+function versionsLine(v) {
+  if (!v || !v.changes || !v.changes.length) return "";
+  return `<div class="warnline"><i data-i="alert"></i><span>Changed since the last good send: ${v.changes.map(esc).join("; ")}. Sends stop before writing until you trust them. <a href="#" id="trust-versions">Trust these versions</a></span></div>`;
 }
 /* ---------- the iPod's health (pomona/devices/health.py): songs that can't play, found on every library read. The
    line on the iPod card opens Cleanup's Can't play tab (health.js) ---------- */

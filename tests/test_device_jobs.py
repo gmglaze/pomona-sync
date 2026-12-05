@@ -493,3 +493,71 @@ def test_a_song_itunes_synced_stays_the_same_bytes_after_its_tags_are_written_ba
     assert sorted(t["file_size"] for t in sim_ipod.tracks("Album One")) == sorted(before.values())
     j = _preview(src)
     assert j.result["plan"]["counts"] == {"same": 2}, j.result["plan"]["actions"]
+
+
+# ---- the versions a send was proven with (pomona/devices/knowngood.py) -----------------------------------------
+
+
+def _driver(monkeypatch, **versions):
+    from pomona.devices import appledriver
+
+    monkeypatch.setattr(appledriver, "versions", lambda refresh=False: dict(versions))
+
+
+def test_a_good_send_records_the_ios_and_driver_it_used(sim_ipod, tmp_path, monkeypatch):
+    from pomona.devices import appledriver, knowngood
+
+    _driver(monkeypatch, usb="6.0.9999.69", service="20.0.1.47")
+    kept = []
+    monkeypatch.setattr(appledriver, "keep_copy", lambda dest, found=None, **k: kept.append(found))
+    j, _ = run("send", {"folder": str(album_folder(tmp_path / "Album One", ["First Song"]))})
+    passed(j)
+    rec = knowngood.load(sim_ipod.serial)
+    assert rec["good"] == {"ios": "15.8.3 (19H386)", "usb": "6.0.9999.69", "service": "20.0.1.47"}
+    assert rec["job"] == j.uid and kept == [{"usb": "6.0.9999.69", "service": "20.0.1.47"}]
+
+
+def test_a_changed_ios_or_driver_stops_a_send_before_writing_until_trusted(sim_ipod, tmp_path, monkeypatch):
+    from pomona.devices import knowngood
+
+    _driver(monkeypatch, usb="6.0.9999.69")
+    passed(run("send", {"folder": str(album_folder(tmp_path / "Album One", ["First Song"]))})[0])
+    sim_ipod.product_version, sim_ipod.build_version = "15.8.8", "19H412"  # an iOS update
+    _driver(monkeypatch, usb="486.0.0.0")  # and a driver update from Windows Update
+    src = album_folder(tmp_path / "Album Two", ["Other Song"], album="Album Two")
+    db_before, sessions, writes = sim_ipod.database_files(), len(sim_ipod.sessions), len(sim_ipod.tree.host_writes())
+    j, _ = run("send", {"folder": str(src)})
+    assert j.state == "failed" and "Stopped before writing" in j.error
+    assert "iOS 15.8.3 (19H386) to 15.8.8 (19H412)" in j.error
+    assert "Apple USB driver 6.0.9999.69 to 486.0.0.0" in j.error
+    assert sim_ipod.database_files() == db_before and len(sim_ipod.tree.host_writes()) == writes
+    assert len(sim_ipod.sessions) == sessions
+    passed(run("refresh", {})[0])  # reading is never stopped
+    device = json.loads((sim_ipod.dirs.snapshot / "library.json").read_text(encoding="utf-8"))["device"]
+    assert knowngood.view(sim_ipod.serial, device)["changes"]  # the iPod card says what changed
+    knowngood.trust(sim_ipod.serial, knowngood.current(device))
+    passed(run("send", {"folder": str(src)})[0])
+    rec = knowngood.load(sim_ipod.serial)
+    assert rec["good"] == {"ios": "15.8.8 (19H412)", "usb": "486.0.0.0"} and "trusted" not in rec
+    assert knowngood.view(sim_ipod.serial, device)["changes"] == []
+
+
+def test_a_version_that_cant_be_read_is_not_taken_for_a_change(sim_ipod, tmp_path, monkeypatch):
+    _driver(monkeypatch, usb="6.0.9999.69", service="20.0.1.47")
+    passed(run("send", {"folder": str(album_folder(tmp_path / "Album One", ["First Song"]))})[0])
+    _driver(monkeypatch, usb="6.0.9999.69")  # the service's version not read this time
+    passed(run("send", {"folder": str(album_folder(tmp_path / "Album Two", ["Other"], album="Album Two"))})[0])
+
+
+def test_trust_versions_from_the_window(sim_ipod, tmp_path, monkeypatch):
+    from pomona import server
+
+    _driver(monkeypatch, usb="6.0.9999.69")
+    passed(run("send", {"folder": str(album_folder(tmp_path / "Album One", ["First Song"]))})[0])
+    _driver(monkeypatch, usb="486.0.0.0")
+    app = server.App(watch=False)
+    app.jobs.shown = sim_ipod.serial
+    app.jobs.snapshot = app.jobs.library_of(sim_ipod.serial)
+    assert app.status()["versions"]["changes"] == ["Apple USB driver 6.0.9999.69 to 486.0.0.0"]
+    assert app.trust_versions({"device": sim_ipod.serial})["changes"] == []
+    assert app.status()["versions"]["changes"] == []
