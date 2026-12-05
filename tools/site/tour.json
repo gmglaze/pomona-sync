@@ -1,6 +1,7 @@
 {
   "voice": "af_heart",
   "speed": 1.0,
+  "sounds": {"ˈaɪ pˈɑːd": "ˈaɪpɑd"},
   "chapters": [
     {"id": "library", "title": "Your library",
      "say": "This is Pomona. It shows the music on your iPod touch the way the iPod itself has it: every album, with its cover. Open one to see its songs, and how often you've played them."},

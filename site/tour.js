@@ -1,5 +1,6 @@
 // The tour's track list: each track (and each "Play this part") plays the video from that chapter, and the track
 // playing now is marked. Chapter times are written into the page by tools/site/page.py. No cookies, no tracking.
+// Captions start off; the button under the player shows or hides them (the player's own menu does too).
 //
 // The host (Cloudflare Pages) doesn't answer range requests, and without them a browser can't jump into a video it
 // hasn't fully read. So the video (under 4 MB) is read whole once the tour comes into view, or on the first play,
@@ -11,6 +12,26 @@
   var at = {};
   tracks.forEach(function (b) { at[b.dataset.ch] = parseFloat(b.dataset.t) || 0; });
 
+  var cc = document.getElementById("tour-cc"), captionsOn = false;
+  function captions(on) {
+    captionsOn = on;
+    Array.prototype.forEach.call(video.textTracks || [], function (t) {
+      if (t.kind === "captions" || t.kind === "subtitles") t.mode = on ? "showing" : "hidden";
+    });
+    if (cc) {
+      cc.setAttribute("aria-pressed", on ? "true" : "false");
+      cc.querySelector("span").textContent = on ? "Hide captions" : "Show captions";
+    }
+  }
+  if (cc) cc.addEventListener("click", function () { captions(!captionsOn); });
+  if (video.textTracks && video.textTracks.addEventListener) {
+    video.textTracks.addEventListener("change", function () {  // turned on or off in the player's own menu
+      var on = Array.prototype.some.call(video.textTracks, function (t) { return t.kind === "captions" && t.mode === "showing"; });
+      if (on !== captionsOn) captions(on);
+    });
+  }
+  captions(false);
+
   var whole = null;  // a promise: the video read whole and playing from memory (or the attempt given up)
   function loadWhole() {
     if (whole) return whole;
@@ -21,6 +42,7 @@
         return new Promise(function (done) {
           var t = video.currentTime, playing = !video.paused;
           video.addEventListener("loadedmetadata", function () {
+            captions(captionsOn);  // a new source can reset the track
             try { video.currentTime = t; } catch (e) { /* stays at the start */ }
             if (playing) { var p = video.play(); if (p && p.catch) p.catch(function () {}); }
             done();
