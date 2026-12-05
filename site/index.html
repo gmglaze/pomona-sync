@@ -56,37 +56,40 @@
   <div class="wrap">
     <div class="tour-head">
       <h2>Watch Pomona at work</h2>
-      <p>A narrated tour with captions, a minute and a half long. Pick a track to jump to that part.</p>
+      <p>A narrated tour, a minute and a half long. Pick a track to jump to that part.</p>
     </div>
     <div class="tour-grid">
+      <div class="screen">
       <div class="player">
         <button class="big-play" type="button" data-play="library" aria-label="Play the tour"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><path d="M9 5.5v19L25 15z" fill="currentColor"/></svg></button>
         <video id="tour-video" controls preload="metadata" playsinline poster="media/pomona-tour.jpg" width="1600" height="1042">
           <source src="media/pomona-tour.mp4" type="video/mp4">
-          <track kind="captions" src="media/pomona-tour.vtt" srclang="en" label="English" default>
+          <track kind="captions" src="media/pomona-tour.vtt" srclang="en" label="English">
           <track kind="chapters" src="media/pomona-tour-chapters.vtt" srclang="en" label="Chapters">
           Your browser can't play this video. <a href="media/pomona-tour.mp4">Download it</a> instead.
         </video>
+      </div>
+      <div class="player-bar"><button class="btn quiet cc" id="tour-cc" type="button" aria-pressed="false"><svg width="20" height="16" viewBox="0 0 20 16" aria-hidden="true"><rect x="1" y="1" width="18" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8.6 6.2a2.4 2.4 0 1 0 0 3.6M14.6 6.2a2.4 2.4 0 1 0 0 3.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span>Show captions</span></button></div>
       </div>
       <div class="tracks" aria-label="Chapters">
         <div class="side">
           <h3>Side A: getting music on</h3>
           <ol>
             <li><button data-ch="library" data-t="0.4"><span class="t-no">1</span><span class="t-name">Your library</span><span class="t-time">0:00</span></button></li>
-            <li><button data-ch="new" data-t="12.0"><span class="t-no">2</span><span class="t-name">New arrivals</span><span class="t-time">0:12</span></button></li>
-            <li><button data-ch="drop" data-t="17.3"><span class="t-no">3</span><span class="t-name">Drop an album in</span><span class="t-time">0:17</span></button></li>
-            <li><button data-ch="checked" data-t="31.5"><span class="t-no">4</span><span class="t-name">Checked on the iPod</span><span class="t-time">0:31</span></button></li>
-            <li><button data-ch="history" data-t="40.0"><span class="t-no">5</span><span class="t-name">What changed</span><span class="t-time">0:40</span></button></li>
+            <li><button data-ch="new" data-t="11.9"><span class="t-no">2</span><span class="t-name">New arrivals</span><span class="t-time">0:11</span></button></li>
+            <li><button data-ch="drop" data-t="16.9"><span class="t-no">3</span><span class="t-name">Drop an album in</span><span class="t-time">0:16</span></button></li>
+            <li><button data-ch="checked" data-t="30.3"><span class="t-no">4</span><span class="t-name">Checked on the iPod</span><span class="t-time">0:30</span></button></li>
+            <li><button data-ch="history" data-t="38.7"><span class="t-no">5</span><span class="t-name">What changed</span><span class="t-time">0:38</span></button></li>
           </ol>
         </div>
         <div class="side">
           <h3>Side B: looking after it</h3>
           <ol>
-            <li><button data-ch="cleanup" data-t="53.8"><span class="t-no">6</span><span class="t-name">Cleanup</span><span class="t-time">0:53</span></button></li>
-            <li><button data-ch="settings" data-t="61.8"><span class="t-no">7</span><span class="t-name">Settings</span><span class="t-time">1:01</span></button></li>
-            <li><button data-ch="themes" data-t="67.4"><span class="t-no">8</span><span class="t-name">Five themes</span><span class="t-time">1:07</span></button></li>
-            <li><button data-ch="plugins" data-t="76.5"><span class="t-no">9</span><span class="t-name">Plugins</span><span class="t-time">1:16</span></button></li>
-            <li><button data-ch="outro" data-t="85.7"><span class="t-no">10</span><span class="t-name">Get Pomona</span><span class="t-time">1:25</span></button></li>
+            <li><button data-ch="cleanup" data-t="52.4"><span class="t-no">6</span><span class="t-name">Cleanup</span><span class="t-time">0:52</span></button></li>
+            <li><button data-ch="settings" data-t="60.2"><span class="t-no">7</span><span class="t-name">Settings</span><span class="t-time">1:00</span></button></li>
+            <li><button data-ch="themes" data-t="65.8"><span class="t-no">8</span><span class="t-name">Five themes</span><span class="t-time">1:05</span></button></li>
+            <li><button data-ch="plugins" data-t="74.9"><span class="t-no">9</span><span class="t-name">Plugins</span><span class="t-time">1:14</span></button></li>
+            <li><button data-ch="outro" data-t="84.1"><span class="t-no">10</span><span class="t-name">Get Pomona</span><span class="t-time">1:24</span></button></li>
           </ol>
         </div>
       </div>

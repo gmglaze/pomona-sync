@@ -93,6 +93,9 @@ h3 { font-weight: 720; font-stretch: 86%; font-size: 25px; line-height: 1.15; }
 .big-play svg { margin-left: 4px; }
 .big-play:hover { background: var(--amber-hi); }
 .player.playing .big-play { display: none; }
+.player-bar { display: flex; justify-content: flex-end; margin-top: 12px; }
+.btn.cc { padding: 9px 14px; font-size: 15px; gap: 8px; }
+.btn.cc[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: var(--paper); }
 .tracks { font-stretch: 92%; }
 .side + .side { margin-top: 26px; }
 .side h3 { font-size: 15px; font-weight: 650; font-stretch: 100%; color: var(--muted); margin-bottom: 6px; }

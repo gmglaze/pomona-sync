@@ -1,79 +1,79 @@
 WEBVTT
 
-00:00:00.650 --> 00:00:01.604
+00:00:00.650 --> 00:00:01.589
 This is Pomona.
 
-00:00:01.604 --> 00:00:05.993
+00:00:01.589 --> 00:00:05.910
 It shows the music on your iPod touch the way the iPod itself has it:
 
-00:00:05.993 --> 00:00:07.774
+00:00:05.910 --> 00:00:07.663
 every album, with its cover.
 
-00:00:07.774 --> 00:00:11.590
+00:00:07.663 --> 00:00:11.420
 Open one to see its songs, and how often you've played them.
 
-00:00:12.290 --> 00:00:16.830
+00:00:12.120 --> 00:00:16.490
 Albums waiting in your music folder show up under New, until they're on the iPod.
 
-00:00:17.530 --> 00:00:20.397
+00:00:17.190 --> 00:00:20.057
 To add one, drop its folder on the window.
 
-00:00:20.397 --> 00:00:24.970
+00:00:20.057 --> 00:00:24.630
 Pomona tidies the tags, checks the album, and sends it in one pass.
 
-00:00:24.970 --> 00:00:26.130
+00:00:24.630 --> 00:00:25.790
 No iTunes needed.
 
-00:00:31.720 --> 00:00:33.469
+00:00:30.550 --> 00:00:32.261
 Activity shows every step.
 
-00:00:33.469 --> 00:00:36.429
+00:00:32.261 --> 00:00:35.157
 After each send, Pomona reads the iPod back,
 
-00:00:36.429 --> 00:00:39.590
+00:00:35.157 --> 00:00:38.250
 to make sure every song arrived with its cover.
 
-00:00:40.300 --> 00:00:42.841
+00:00:38.950 --> 00:00:41.491
 History keeps what each import changed:
 
-00:00:42.841 --> 00:00:47.206
+00:00:41.491 --> 00:00:45.856
 tidy track numbers, a four-digit year, one cover at the right size,
 
-00:00:47.206 --> 00:00:49.030
+00:00:45.856 --> 00:00:47.680
 and leftover tags taken out.
 
-00:00:49.030 --> 00:00:53.330
+00:00:47.680 --> 00:00:51.980
 Your own files get the clean tags too, and the old ones are saved.
 
-00:00:54.030 --> 00:00:57.507
+00:00:52.690 --> 00:00:56.047
 Cleanup gathers anything on the iPod that needs a look:
 
-00:00:57.507 --> 00:01:01.300
+00:00:56.047 --> 00:00:59.710
 songs without covers, duplicates, and songs that can't play.
 
-00:01:02.000 --> 00:01:04.766
+00:01:00.410 --> 00:01:03.176
 In Settings, you choose how hands-off Pomona is,
 
-00:01:04.766 --> 00:01:06.840
+00:01:03.176 --> 00:01:05.250
 and where finished albums are filed.
 
-00:01:07.660 --> 00:01:09.049
+00:01:06.070 --> 00:01:07.459
 And pick the look you like.
 
-00:01:09.049 --> 00:01:10.180
+00:01:07.459 --> 00:01:08.590
 There are five themes.
 
-00:01:16.750 --> 00:01:18.964
+00:01:15.130 --> 00:01:17.344
 Plugins add more when you want it:
 
-00:01:18.964 --> 00:01:22.545
+00:01:17.344 --> 00:01:20.925
 clean versions of explicit songs, fixes for odd titles,
 
-00:01:22.545 --> 00:01:25.280
+00:01:20.925 --> 00:01:23.660
 and copying folders to your Android phone.
 
-00:01:25.990 --> 00:01:28.884
+00:01:24.360 --> 00:01:27.254
 Pomona is free and open source, for Windows.
 
-00:01:28.884 --> 00:01:30.660
+00:01:27.254 --> 00:01:29.030
 Download it from this page.
