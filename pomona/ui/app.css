@@ -155,6 +155,8 @@ label.opt{display:flex;gap:9px;align-items:flex-start;padding:9px 0;color:var(--
 #modal-wrap{position:fixed;inset:0;background:var(--scrim);z-index:60;display:flex;align-items:center;justify-content:center}
 #modal{width:min(520px,92vw);background:var(--panel);border:1px solid var(--line2);border-radius:16px;padding:22px 24px;box-shadow:0 20px 60px rgba(0,0,0,.4)}
 .warnline.click{cursor:pointer} .warnline.click:hover{text-decoration:underline}
+.device .warnline a{color:inherit;text-decoration:underline}
+.steps-list{margin:10px 0 14px 20px;padding:0} .steps-list li{margin:7px 0}
 .hl-list{display:flex;flex-direction:column;gap:10px;max-height:52vh;overflow:auto;margin:10px 0}
 .hl-row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;border:1px solid var(--line);border-radius:var(--r);padding:10px 12px}
 .cl-cards.hl-cards{display:flex;flex-direction:column;max-width:900px} .hl-cards .hl-list{max-height:none;overflow:visible} .hl-row .hl-how{flex-basis:100%;margin-top:0}

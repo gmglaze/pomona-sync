@@ -25,6 +25,8 @@ from typing import TYPE_CHECKING, Any
 
 from .. import library
 from ..core import plan
+from ..core.atcsync import SyncError
+from ..core.ipodsession import not_set_up
 from ..core.models import Afc, Asset, LibraryStats, Operation, SyncSummary
 from ..devices import store
 from ..devices.session import Ipod
@@ -102,6 +104,8 @@ async def run(manager: Manager, job: Job, kind: type[DeviceJob]) -> dict[str, ob
     k = kind(manager, job)
     k.prepare()
     async with manager._ipod(job, backup=k.backup) as ip:
+        if k.backup and not getattr(ip, "set_up", True):  # a job that writes, to a device no computer has synced
+            raise SyncError(not_set_up(getattr(ip, "kind", "iPod")))
         todo = await k.plan(ip)
         if isinstance(todo, Ops):
             k.session = await ip.run(todo.ops, todo.assets)
@@ -178,7 +182,8 @@ async def space(ip: Ipod) -> dict[str, int]:
 
 async def snapshot(manager: Manager, dbdir: Path, ip: Ipod) -> LibraryStats:
     """Build and save this iPod's library snapshot from a copy of its database; returns its stats."""
-    snap = library.build_snapshot(dbdir, device=ip.device, space=await space(ip))
+    device = {**ip.device, "SetUp": getattr(ip, "set_up", True)}  # False: never synced from a computer (read only)
+    snap = library.build_snapshot(dbdir, device=device, space=await space(ip))
     library.save_snapshot(snap, store.dirs(ip.serial))
     manager.set_library(ip.serial, snap)
     return snap["stats"]

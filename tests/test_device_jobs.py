@@ -272,6 +272,49 @@ def test_an_anchor_mismatch_stops_before_any_write(tmp_path, monkeypatch):
     assert (dev.dirs.backups / f"ipod_backup_{j.uid}" / "MediaLibrary.sqlitedb").exists()  # the backup came first
 
 
+def _never_synced(tmp_path, monkeypatch):
+    """An iPhone whose music has only come from the store: none of the files a computer's first sync writes (seen on
+    an iPhone on iOS 27, 4 Dec 2026)."""
+    import sim
+    from pomona.core.ipodsession import SYNC_FILES
+
+    album = {"album": "Store Album", "album_artist": "Store Artist", "tracks": ["One"]}
+    dev = sim.build_device(tmp_path, albums=[album])
+    dev.product_type, dev.name = "iPhone18,1", "Test iPhone"
+    for f in SYNC_FILES:
+        dev.tree.remove(f)
+    return sim.plug_in(monkeypatch, dev)
+
+
+def test_a_device_never_synced_from_a_computer_is_read_and_marked_read_only(tmp_path, monkeypatch):
+    dev = _never_synced(tmp_path, monkeypatch)
+    j, _ = run("refresh", {})
+    passed(j)
+    snap = json.loads((dev.dirs.snapshot / "library.json").read_text(encoding="utf-8"))
+    assert snap["device"]["SetUp"] is False and snap["device"]["ProductType"] == "iPhone18,1"
+    assert [a["album"] for a in snap["albums"]] == ["Store Album"]
+    assert dev.tree.host_writes() == [] and dev.sessions == []
+    assert any("no music synced from a computer yet; read only" in line for line in j.log)
+
+
+def test_nothing_is_sent_to_a_device_never_synced_from_a_computer(tmp_path, monkeypatch):
+    dev = _never_synced(tmp_path, monkeypatch)
+    src = album_folder(tmp_path / "Album Two", ["Other Song"], album="Album Two")
+    db_before = dev.database_files()
+    j, _ = run("send", {"folder": str(src)})
+    assert j.state == "failed"
+    assert "this iPhone has never had music synced from a computer" in j.error and "Apple Devices" in j.error
+    _nothing_written(dev, db_before)
+    assert dev.sessions == []
+
+
+def test_an_ipod_synced_before_is_set_up(sim_ipod):
+    sim_ipod.add_album(tracks=["First Song"])
+    j, _ = run("refresh", {})
+    passed(j)
+    assert json.loads((sim_ipod.dirs.snapshot / "library.json").read_text(encoding="utf-8"))["device"]["SetUp"] is True
+
+
 def test_a_non_empty_staging_folder_stops_before_any_write(sim_ipod, tmp_path):
     sim_ipod.add_album(tracks=["First Song"])
     sim_ipod.leave_in_staging()

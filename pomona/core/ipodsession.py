@@ -26,6 +26,26 @@ FILES = [
     "iTunes_Control/iTunes/iTunesPrefs.plist",
     "iTunes_Control/Artwork/ArtworkDB",
 ]
+# Written by a computer's first music sync (iTunes or the Apple Devices app): a device whose music has only ever come
+# from the store or the cloud has none of them (an iPhone on iOS 27, 4 Dec 2026). Its music can be read without them;
+# nothing is written to it until it has them (Ipod.set_up), as a sync's anchor and library id come from them.
+SYNC_FILES = frozenset(FILES[3:])
+OPTIONAL = SYNC_FILES | {FILES[1], FILES[2]}  # and the database's journal files, absent while it is checkpointed
+
+
+def kind_of(product_type: object) -> str:
+    """The kind of device (iPhone, iPad or iPod) from its product type ("iPhone18,1"): what messages call it."""
+    t = str(product_type or "")
+    return "iPhone" if t.startswith("iPhone") else "iPad" if t.startswith("iPad") else "iPod"
+
+
+def not_set_up(kind: str) -> str:
+    """Why nothing can be sent to a device no computer has synced music to, and what to do."""
+    return (
+        f"this {kind} has never had music synced from a computer, so it lacks the files a sync works from "
+        f"(iTunesCDB). Sync it once with the Apple Devices app or iTunes (Music, Sync music, one album), "
+        f"then read it again here: after that, Pomona can send to it."
+    )
 
 
 CALL_LIMIT = 120.0  # seconds any one call to the iPod's file service may take: a read, a piece of an upload, a rename
@@ -66,6 +86,8 @@ async def pull(afc: Afc, d: Path) -> None:
     await asyncio.to_thread(shutil.rmtree, part, True)
     await asyncio.to_thread(part.mkdir, parents=True)
     for f in FILES:
+        if f in OPTIONAL and not await afc.exists(f):
+            continue
         data = await _read_whole(afc, f)
         await asyncio.to_thread((part / Path(f).name).write_bytes, data)
     await asyncio.to_thread(_swap_in, part, d)
@@ -122,6 +144,8 @@ class Ipod:
     libid: str
     artdb_next: int  # ArtworkDB's next record id
     anchor: str
+
+    set_up = True  # a computer has synced music to it (its sync files are there): writes allowed (_open)
 
     def __init__(self, backup_dir: Path, log: Log = print) -> None:
         self.bdir, self.log = Path(backup_dir), log
@@ -193,6 +217,11 @@ class Ipod:
         await pull(self.afc, self.bdir)
         self.log(f"backup saved to {self.bdir.name}")
         self.db = plan.read_db(self.bdir)
+        if not (self.bdir / "iTunesCDB").is_file():  # never synced from a computer: read only
+            self.set_up = False
+            self.libid, self.artdb_next, self.anchor = "", 0, self.db["anchor"]  # unused: run() refuses
+            self.log(f"{self.kind} {self.device['DeviceName']}: no music synced from a computer yet; read only")
+            return
         cdb = itunescdb_info((self.bdir / "iTunesCDB").read_bytes())
         self.libid = library_id_from_prefs((self.bdir / "iTunesPrefs").read_bytes())
         self.artdb_next = struct.unpack_from("<I", (self.bdir / "ArtworkDB").read_bytes(), 0x1C)[0]
@@ -219,7 +248,13 @@ class Ipod:
             host_version="12.13.12.3",
         )
 
+    @property
+    def kind(self) -> str:
+        return kind_of((getattr(self, "device", None) or {}).get("ProductType"))
+
     async def run(self, ops: list[Operation], assets: dict[str, Asset]) -> SyncSummary:
+        if not self.set_up:  # pipeline.run refuses first; this is the last line before anything is written
+            raise SyncError(not_set_up(self.kind))
         async with self.session() as s:
             return await s.run(ops, assets, revision=int(self.anchor) + 1)
 

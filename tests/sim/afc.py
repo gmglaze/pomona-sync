@@ -117,7 +117,11 @@ class Tree:
 
 
 class PieceReads:
-    """fopen, fread and fclose over a test double's own get_file_contents, so core/afcread.read_file can read it."""
+    """fopen, fread and fclose over a test double's own get_file_contents, so core/afcread.read_file can read it. Every
+    file is there unless the double says otherwise (exists), the optional ones ipodsession.pull asks about too."""
+
+    async def exists(self, path):
+        return True
 
     async def fopen(self, path, mode="r"):
         self._open = getattr(self, "_open", {})

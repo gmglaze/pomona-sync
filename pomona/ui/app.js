@@ -184,6 +184,7 @@ function renderDevice() {
   else if (d.error) warn = `<div class="warnline"><i data-i="alert"></i>${esc(d.error)}</div>`;
   if (st.rules_problem) warn += `<div class="warnline"><i data-i="alert"></i>Your tag rules aren't being used: ${esc(st.rules_problem)}. Fix the file, or delete it to go back to the defaults.</div>`;
   warn += healthLine(st.health);
+  if (dev.SetUp === false) warn += `<div class="warnline"><i data-i="alert"></i><span>No music synced from a computer yet: Pomona shows its music but can't send to it. <a href="#" id="setup-how">How to set it up</a></span></div>`;
   const used = sp.total ? Math.round(100 * (sp.total - sp.free) / sp.total) : null;
   $("#device").innerHTML = `
     <div class="row"><span class="dot ${d.connected ? (st.itunes_running ? "warn" : "on") : ""}"></span><b>${esc(name)}</b></div>
@@ -192,7 +193,25 @@ function renderDevice() {
     ${warn}${unplugLine(st, d)}`;
   icons($("#device"));
   const hl = $("#health-line"); if (hl) hl.onclick = openHealth;
+  const how = $("#setup-how"); if (how) how.onclick = e => { e.preventDefault(); setupHow(deviceKind(dev.ProductType), name); };
+  const rb = $("#btn-refresh"), label = `Read ${deviceKind(dev.ProductType)} again`;   // the guide above names this button
+  if (rb && rb.textContent !== label) { rb.innerHTML = `<i data-i="refresh"></i>${label}`; icons(rb); }
   $("#snapinfo").textContent = snap.taken ? `Library read ${new Date(snap.taken).toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"})}` : "Library not read yet";
+}
+/* ---------- a device no computer has synced music to (pomona/core/ipodsession.py, SYNC_FILES): Pomona reads it but
+   can't send to it until Apple's own sync has made the files a sync works from, once ---------- */
+const deviceKind = t => /^iPhone/.test(t || "") ? "iPhone" : /^iPad/.test(t || "") ? "iPad" : "iPod";
+function setupHow(kind, name) {
+  modal(`<h3>Set up ${esc(name)} for music from this PC</h3>
+    <p>This ${kind} has never had music synced from a computer, so it lacks the files a sync works from. Apple's own sync makes them, once:</p>
+    <ol class="steps-list">
+      <li>On the ${kind}: Settings, Apps, Music. If <b>Sync Library</b> is on, turn it off: music sync from a computer needs it off. This takes the songs Sync Library brought (Apple Music and your iCloud music library) off the ${kind}.</li>
+      <li>On this PC, open the <b>Apple Devices</b> app (or iTunes) with the ${kind} plugged in.</li>
+      <li>In Music, turn on <b>Sync music</b>, choose <b>Selected artists, albums, genres and playlists</b>, tick one album, and Sync.</li>
+      <li>Close the Apple app, then press <b>Read ${kind} again</b> here. From then on, Pomona sends to it.</li>
+    </ol>
+    <p class="dim small">Apple's sync puts that one album on the ${kind}; Pomona then looks after the rest.</p>
+    <div class="btns"><button class="primary" id="mo">Close</button></div>`, m => { $("#mo", m).onclick = closeModal; });
 }
 /* ---------- the iPod's health (pomona/devices/health.py): songs that can't play, found on every library read. The
    line on the iPod card opens Cleanup's Can't play tab (health.js) ---------- */
