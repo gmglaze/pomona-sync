@@ -12,7 +12,12 @@ Kinds of problem, per album:
   cloud  store purchases never downloaded to the iPod (no file, a store id): they play only from the owner's account
          online. One a computer synced can be removed; one the iPod added itself from the owner's account (no sync
          id) can't be by any computer (3 Dec 2026: iTunes couldn't either), so the window says how to remove it on
-         the iPod and to hide it in the account's purchases so it stays gone. Never changed by Pomona itself.
+         the iPod and to hide it in the account's purchases so it stays gone.
+Store purchases with an MP3 copy (4 Dec 2026): the owner downloads what he buys and converts it to an MP3 album, so a
+store song (downloaded or not) is no longer wanted once a song of the same title by the same artist, with a file and
+no store id, is on that iPod (converted). With "Remove store purchases once their MP3 copy is on the iPod" on,
+Pomona removes those a computer synced after a library read (jobs/kinds/refresh.py); the others it can't, and the
+window says their copy is there.
 Spare files (in the music folders, named by no song) take space only; they are counted, not touched.
 
 Where this was first seen: an iPod that fell asleep in the middle of a send kept one song with no file, and three
@@ -43,6 +48,30 @@ RETRY_AFTER = 24 * 3600  # seconds before Pomona tries again by itself to put ri
 def album_key(album: object, album_artist: object) -> str:
     """One album, as health.json and the API name it: album and album artist, case folded."""
     return f"{str(album or '').casefold()}\x1f{str(album_artist or '').casefold()}"
+
+
+_MARKER = re.compile(r"\s+(?:EXPLICIT|CLEAN)$")
+_FEAT = re.compile(r"\s*[\(\[](?:feat|ft|featuring)\.?\s[^\)\]]*[\)\]]", re.I)
+_PUNCT = re.compile(r"[^\w]+")
+
+
+def song_key(title: object, artist: object) -> str:
+    """One song, as an MP3 copy and a store purchase are matched: its title without an EXPLICIT or CLEAN marker or a
+    featured artist, and its artist, case folded, punctuation and spacing dropped."""
+    t = _FEAT.sub("", _MARKER.sub("", str(title or "").strip()))
+    return f"{_PUNCT.sub('', t.casefold())}\x1f{_PUNCT.sub('', str(artist or '').casefold())}"
+
+
+def _artists(s: Mapping[str, Any]) -> set[str]:
+    return {str(a) for a in (s.get("album_artist"), s.get("artist")) if a}
+
+
+def converted(songs: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """The store purchases (a store id, a file or not) with an MP3 copy on the same iPod: a song with a file, no store
+    id and the same title by the same artist (album artist or artist, either side)."""
+    songs = list(songs)
+    copies = {song_key(s.get("title"), a) for s in songs if not s.get("store") and has_file(s) for a in _artists(s)}
+    return [s for s in songs if s.get("store") and any(song_key(s.get("title"), a) in copies for a in _artists(s))]
 
 
 def has_file(song: Mapping[str, Any]) -> bool:
@@ -131,6 +160,8 @@ def problems(udid: str, songs: Iterable[Mapping[str, Any]], h: Mapping[str, Any]
     h = load(udid) if h is None else h
     gone, kept = h.get("gone") or {}, set(h.get("kept") or [])
     groups: dict[tuple[str, str], dict[str, Any]] = {}
+    songs = list(songs)
+    copied = {str(s["id"]) for s in converted(songs)}
     for s in songs:
         if has_file(s):
             was = gone.get(str(s["id"]))
@@ -150,9 +181,11 @@ def problems(udid: str, songs: Iterable[Mapping[str, Any]], h: Mapping[str, Any]
                 "artist": s.get("album_artist") or s.get("artist") or "",
                 "art": None,
                 "synced": True,
+                "converted": True,  # every song has its MP3 copy on the iPod (store purchases only)
                 "songs": [],
             },
         )
+        g["converted"] = g["converted"] and kind == "cloud" and str(s["id"]) in copied
         g["art"] = g["art"] or s.get("art")
         g["synced"] = g["synced"] and s.get("synced", True) is not False
         g["songs"].append({"id": str(s["id"]), "title": s.get("title") or "", "track": s.get("track") or 0})

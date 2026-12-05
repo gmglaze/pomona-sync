@@ -1,0 +1,1505 @@
+[
+ {
+  "id": "OpenGoldbergVariations",
+  "album": "The Open Goldberg Variations",
+  "album_artist": "Kimiko Ishizaka",
+  "genre": "Classical",
+  "year": 2012,
+  "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "source": "https://archive.org/details/OpenGoldbergVariations",
+  "tracks": [
+   {
+    "track": 1,
+    "title": "Aria",
+    "artist": "Kimiko Ishizaka",
+    "seconds": 300
+   },
+   {
+    "track": 2,
+    "title": "Variatio 1 a 1 Clav.",
+    "artist": "Kimiko Ishizaka",
+    "seconds": 115
+   },
+   {
+    "track": 3,
+    "title": "Variatio 2 a 1 Clav.",
+    "artist": "Kimiko Ishizaka",
+    "seconds": 124
+   },
+   {
+    "track": 4,
+    "title": "Variatio 3 a 1 Clav. Canone all Unisuono",
+    "artist": "Kimiko Ishizaka",
+    "seconds": 117
+   },
+   {
+    "track": 5,
+    "title": "Variatio 4 a 1 Clav.",
+    "artist": "Kimiko Ishizaka",
+    "seconds": 69
+   },
+   {
+    "track": 6,
+    "title": "Variatio 5 a 1 ovvero 2 Clav.",
+    "artist": "Kimiko Ishizaka",
+    "seconds": 94
+   },
+   {
+    "track": 7,
+    "title": "Variatio 6 a 1 Clav. Canone alla Seconda",
+    "artist": "Kimiko Ishizaka",
+    "seconds": 98
+   },
+   {
+    "track": 8,
+    "title": "Variatio 7 a 1 ovvero 2 Clav.",
+    "artist": "Kimiko Ishizaka",
+    "seconds": 132
+   },
+   {
+    "track": 9,
+    "title": "Variatio 8 a 2 Clav.",
+    "artist": "Kimiko Ishizaka",
+    "seconds": 117
+   },
+   {
+    "track": 10,
+    "title": "Variatio 9 a 1 Clav. Canone alla Terza",
+    "artist": "Kimiko Ishizaka",
+    "seconds": 126
+   },
+   {
+    "track": 11,
+    "title": "Variatio 10 a 1 Clav. Fughetta",
+    "artist": "Kimiko Ishizaka",
+    "seconds": 106
+   },
+   {
+    "track": 12,
+    "title": "Variatio 11 a 2 Clav.",
+    "artist": "Kimiko Ishizaka",
+    "seconds": 129
+   },
+   {
+    "track": 13,
+    "title": "Variatio 12 Canone alla Quarta",
+    "artist": "Kimiko Ishizaka",
+    "seconds": 136
+   },
+   {
+    "track": 14,
+    "title": "Variatio 13 a 2 Clav.",
+    "artist": "Kimiko Ishizaka",
+    "seconds": 254
+   },
+   {
+    "track": 15,
+    "title": "Variatio 14 a 2 Clav.",
+    "artist": "Kimiko Ishizaka",
+    "seconds": 137
+   },
+   {
+    "track": 16,
+    "title": "Kimiko Ishizaka - J.S. Bach- -Open- Goldberg Variations, BWV 988 (Piano) - 16 Variatio 15 a 1 Clav. Canone alla Quinta",
+    "artist": "Kimiko Ishizaka",
+    "seconds": 273
+   }
+  ],
+  "cover_url": "https://archive.org/download/OpenGoldbergVariations/Kimiko%20Ishizaka%20-%20J.S.%20Bach-%20-Open-%20Goldberg%20Variations%2C%20BWV%20988%20%28Piano%29%20-%20OGV-CD2-0.png"
+ },
+ {
+  "id": "bach-well-tempered-clavier-book-1",
+  "album": "Bach: Well-Tempered Clavier, Book 1",
+  "album_artist": "Kimiko Ishizaka",
+  "genre": "Classical",
+  "year": 2015,
+  "license": "https://creativecommons.org/publicdomain/mark/1.0/",
+  "source": "https://archive.org/details/bach-well-tempered-clavier-book-1",
+  "tracks": [
+   {
+    "track": 1,
+    "title": "Prelude No. 1 in C major, BWV 846",
+    "artist": "Kimiko Ishizaka",
+    "seconds": 163
+   },
+   {
+    "track": 2,
+    "title": "Fugue No. 1 in C major, BWV 846",
+    "artist": "Kimiko Ishizaka",
+    "seconds": 116
+   },
+   {
+    "track": 3,
+    "title": "Prelude No. 2 in C minor, BWV 847",
+    "artist": "Kimiko Ishizaka",
+    "seconds": 107
+   },
+   {
+    "track": 4,
+    "title": "Fugue No. 2 in C minor, BWV 847",
+    "artist": "Kimiko Ishizaka",
+    "seconds": 116
+   },
+   {
+    "track": 5,
+    "title": "Prelude No. 3 in C-sharp major, BWV 848",
+    "artist": "Kimiko Ishizaka",
+    "seconds": 75
+   },
+   {
+    "track": 6,
+    "title": "Fugue No. 3 in C-sharp major, BWV 848",
+    "artist": "Kimiko Ishizaka",
+    "seconds": 155
+   },
+   {
+    "track": 7,
+    "title": "Prelude No. 4 in C-sharp minor, BWV 849",
+    "artist": "Kimiko Ishizaka",
+    "seconds": 178
+   },
+   {
+    "track": 8,
+    "title": "Fugue No. 4 in C-sharp minor, BWV 849",
+    "artist": "Kimiko Ishizaka",
+    "seconds": 161
+   },
+   {
+    "track": 9,
+    "title": "Prelude No. 5 in D major, BWV 850",
+    "artist": "Kimiko Ishizaka",
+    "seconds": 93
+   },
+   {
+    "track": 10,
+    "title": "Fugue No. 5 in D major, BWV 850",
+    "artist": "Kimiko Ishizaka",
+    "seconds": 108
+   },
+   {
+    "track": 11,
+    "title": "Prelude No. 6 in D minor, BWV 851",
+    "artist": "Kimiko Ishizaka",
+    "seconds": 98
+   },
+   {
+    "track": 12,
+    "title": "Fugue No. 6 in D minor, BWV 851",
+    "artist": "Kimiko Ishizaka",
+    "seconds": 129
+   },
+   {
+    "track": 13,
+    "title": "Prelude No. 7 in E-flat major, BWV 852",
+    "artist": "Kimiko Ishizaka",
+    "seconds": 214
+   },
+   {
+    "track": 14,
+    "title": "Fugue No. 7 in E-flat major, BWV 852",
+    "artist": "Kimiko Ishizaka",
+    "seconds": 109
+   },
+   {
+    "track": 15,
+    "title": "Prelude No. 8 in E-flat minor, BWV 853",
+    "artist": "Kimiko Ishizaka",
+    "seconds": 238
+   },
+   {
+    "track": 16,
+    "title": "Fugue No. 8 in D-sharp minor, BWV 853",
+    "artist": "Kimiko Ishizaka",
+    "seconds": 235
+   }
+  ],
+  "cover_url": "https://archive.org/download/bach-well-tempered-clavier-book-1/cover.jpg"
+ },
+ {
+  "id": "Big_Buck_Bunny-13302",
+  "album": "Big Buck Bunny (Original Film Score)",
+  "album_artist": "Jan Morgenstern",
+  "genre": "Soundtrack",
+  "year": 2008,
+  "license": "https://creativecommons.org/licenses/by-nc-nd/3.0/",
+  "source": "https://archive.org/details/Big_Buck_Bunny-13302",
+  "tracks": [
+   {
+    "track": 1,
+    "title": "Prelude",
+    "artist": "Jan Morgenstern",
+    "seconds": 32
+   },
+   {
+    "track": 2,
+    "title": "All Ears",
+    "artist": "Jan Morgenstern",
+    "seconds": 91
+   },
+   {
+    "track": 3,
+    "title": "Shock and Gnaw",
+    "artist": "Jan Morgenstern",
+    "seconds": 148
+   },
+   {
+    "track": 4,
+    "title": "Death Becomes Fur",
+    "artist": "Jan Morgenstern",
+    "seconds": 75
+   },
+   {
+    "track": 5,
+    "title": "Daikaiju RA-BI-TO",
+    "artist": "Jan Morgenstern",
+    "seconds": 80
+   },
+   {
+    "track": 6,
+    "title": "Hare Force",
+    "artist": "Jan Morgenstern",
+    "seconds": 69
+   },
+   {
+    "track": 7,
+    "title": "High as a Kite / End Crabbits",
+    "artist": "Jan Morgenstern",
+    "seconds": 128
+   },
+   {
+    "track": 8,
+    "title": "The Rabbit Diaries",
+    "artist": "Jan Morgenstern",
+    "seconds": 32
+   },
+   {
+    "track": 9,
+    "title": "Extras",
+    "artist": "Jan Morgenstern",
+    "seconds": 32
+   },
+   {
+    "track": 10,
+    "title": "Trailer Music",
+    "artist": "Jan Morgenstern",
+    "seconds": 37
+   }
+  ],
+  "cover_url": "https://archive.org/download/Big_Buck_Bunny-13302/Big_Buck_Bunny-13302.jpg",
+  "crop": "right"
+ },
+ {
+  "id": "Sintel_Original_Film_Score-9838",
+  "album": "Sintel (Original Film Score)",
+  "album_artist": "Jan Morgenstern",
+  "genre": "Soundtrack",
+  "year": 2010,
+  "license": "https://creativecommons.org/licenses/by-nc-nd/3.0/",
+  "source": "https://archive.org/details/Sintel_Original_Film_Score-9838",
+  "tracks": [
+   {
+    "track": 1,
+    "title": "Snow Fight",
+    "artist": "Jan Morgenstern",
+    "seconds": 108
+   },
+   {
+    "track": 2,
+    "title": "Finding Scales / Chicken Run",
+    "artist": "Jan Morgenstern",
+    "seconds": 87
+   },
+   {
+    "track": 3,
+    "title": "The Ziggurat",
+    "artist": "Jan Morgenstern",
+    "seconds": 79
+   },
+   {
+    "track": 4,
+    "title": "Expedition",
+    "artist": "Jan Morgenstern",
+    "seconds": 94
+   },
+   {
+    "track": 5,
+    "title": "Dragon Blood Tree",
+    "artist": "Jan Morgenstern",
+    "seconds": 47
+   },
+   {
+    "track": 6,
+    "title": "Cave Fight / Lament",
+    "artist": "Jan Morgenstern",
+    "seconds": 146
+   },
+   {
+    "track": 7,
+    "title": "I Move On (Sintel's Song)",
+    "artist": "Jan Morgenstern / Performed by Helena Fix",
+    "seconds": 169
+   },
+   {
+    "track": 8,
+    "title": "Circling Dragons",
+    "artist": "Jan Morgenstern",
+    "seconds": 29
+   },
+   {
+    "track": 9,
+    "title": "Trailer Music",
+    "artist": "Jan Morgenstern",
+    "seconds": 45
+   }
+  ],
+  "cover_url": "https://archive.org/download/Sintel_Original_Film_Score-9838/Sintel_Original_Film_Score-9838.jpg",
+  "crop": "right"
+ },
+ {
+  "id": "JanMorgenstern-ElephantsDream",
+  "album": "Elephants Dream (Original Film Score)",
+  "album_artist": "Jan Morgenstern",
+  "genre": "Soundtrack",
+  "year": 2006,
+  "license": "https://creativecommons.org/licenses/by-nc-nd/3.0/",
+  "source": "https://archive.org/details/JanMorgenstern-ElephantsDream",
+  "tracks": [
+   {
+    "track": 1,
+    "title": "The Wires",
+    "artist": "Jan Morgenstern",
+    "seconds": 75
+   },
+   {
+    "track": 2,
+    "title": "Typewriter Dance",
+    "artist": "Jan Morgenstern",
+    "seconds": 71
+   },
+   {
+    "track": 3,
+    "title": "The Safest Place",
+    "artist": "Jan Morgenstern",
+    "seconds": 45
+   },
+   {
+    "track": 4,
+    "title": "Emo Creates",
+    "artist": "Jan Morgenstern",
+    "seconds": 60
+   },
+   {
+    "track": 5,
+    "title": "End Title",
+    "artist": "Jan Morgenstern",
+    "seconds": 91
+   },
+   {
+    "track": 6,
+    "title": "Teaser Music",
+    "artist": "Jan Morgenstern",
+    "seconds": 75
+   },
+   {
+    "track": 7,
+    "title": "Ambience",
+    "artist": "Jan Morgenstern",
+    "seconds": 110
+   }
+  ],
+  "cover_url": "https://archive.org/download/JanMorgenstern-ElephantsDream/cover.jpg",
+  "crop": "left"
+ },
+ {
+  "id": "Directionless_EP-8295",
+  "album": "Directionless EP",
+  "album_artist": "Broke For Free",
+  "genre": "Electronic",
+  "year": 2011,
+  "license": "https://creativecommons.org/licenses/by/3.0/",
+  "source": "https://archive.org/details/Directionless_EP-8295",
+  "tracks": [
+   {
+    "track": 1,
+    "title": "Night Owl",
+    "artist": "Broke For Free",
+    "seconds": 194
+   },
+   {
+    "track": 2,
+    "title": "My Always Mood",
+    "artist": "Broke For Free",
+    "seconds": 189
+   },
+   {
+    "track": 3,
+    "title": "Day Bird",
+    "artist": "Broke For Free",
+    "seconds": 223
+   },
+   {
+    "track": 4,
+    "title": "My Luck",
+    "artist": "Broke For Free",
+    "seconds": 323
+   },
+   {
+    "track": 5,
+    "title": "Mell's Parade",
+    "artist": "Broke For Free",
+    "seconds": 198
+   },
+   {
+    "track": 6,
+    "title": "Only Instrumental",
+    "artist": "Broke For Free",
+    "seconds": 159
+   }
+  ],
+  "cover_url": "https://archive.org/download/Directionless_EP-8295/Directionless_EP-8295.jpg"
+ },
+ {
+  "id": "ChrisZabriskieDirectToVideo",
+  "album": "Direct To Video",
+  "album_artist": "Chris Zabriskie",
+  "genre": "Electronic",
+  "year": 2015,
+  "license": "https://creativecommons.org/licenses/by/3.0/",
+  "source": "https://archive.org/details/ChrisZabriskieDirectToVideo",
+  "tracks": [
+   {
+    "track": 1,
+    "title": "Direct to Video",
+    "artist": "Chris Zabriskie",
+    "seconds": 345
+   },
+   {
+    "track": 2,
+    "title": "What Does Anybody Know About Anything",
+    "artist": "Chris Zabriskie",
+    "seconds": 257
+   },
+   {
+    "track": 3,
+    "title": "I Don't See the Branches, I See the Leaves",
+    "artist": "Chris Zabriskie",
+    "seconds": 616
+   },
+   {
+    "track": 4,
+    "title": "I Want to Fall in Love on Snapchat",
+    "artist": "Chris Zabriskie",
+    "seconds": 245
+   },
+   {
+    "track": 5,
+    "title": "But Enough About Me, Bill Paxton",
+    "artist": "Chris Zabriskie",
+    "seconds": 434
+   },
+   {
+    "track": 6,
+    "title": "God Be With You Till We Meet Again",
+    "artist": "Chris Zabriskie",
+    "seconds": 285
+   },
+   {
+    "track": 7,
+    "title": "It's Always Too Late to Start Over",
+    "artist": "Chris Zabriskie",
+    "seconds": 300
+   }
+  ],
+  "cover_url": "https://archive.org/download/ChrisZabriskieDirectToVideo/cover.jpg"
+ },
+ {
+  "id": "Divider-10058",
+  "album": "Divider",
+  "album_artist": "Chris Zabriskie",
+  "genre": "Ambient",
+  "year": 2011,
+  "license": "https://creativecommons.org/licenses/by-nc/3.0/",
+  "source": "https://archive.org/details/Divider-10058",
+  "tracks": [
+   {
+    "track": 1,
+    "title": "Heliograph",
+    "artist": "Chris Zabriskie",
+    "seconds": 339
+   },
+   {
+    "track": 2,
+    "title": "Candlepower",
+    "artist": "Chris Zabriskie",
+    "seconds": 340
+   },
+   {
+    "track": 3,
+    "title": "CGI Snake",
+    "artist": "Chris Zabriskie",
+    "seconds": 391
+   },
+   {
+    "track": 4,
+    "title": "Wonder Cycle",
+    "artist": "Chris Zabriskie",
+    "seconds": 346
+   },
+   {
+    "track": 5,
+    "title": "Oxygen Garden",
+    "artist": "Chris Zabriskie",
+    "seconds": 363
+   },
+   {
+    "track": 6,
+    "title": "Divider",
+    "artist": "Chris Zabriskie",
+    "seconds": 202
+   }
+  ],
+  "cover_url": "https://archive.org/download/Divider-10058/Divider-10058.jpg"
+ },
+ {
+  "id": "adrift-among-infinite-stars",
+  "album": "Adrift Among Infinite Stars",
+  "album_artist": "Scott Buckley",
+  "genre": "Soundtrack",
+  "year": 2022,
+  "license": "https://creativecommons.org/licenses/by/4.0/",
+  "source": "https://archive.org/details/adrift-among-infinite-stars",
+  "tracks": [
+   {
+    "track": 1,
+    "title": "Adrift Among Infinite Stars",
+    "artist": "Scott Buckley",
+    "seconds": 405
+   }
+  ],
+  "cover_url": "https://archive.org/download/adrift-among-infinite-stars/Adrift-Wide-01.jpg",
+  "crop": "centre"
+ },
+ {
+  "id": "Scott_Buckley-permafrost",
+  "album": "Permafrost",
+  "album_artist": "Scott Buckley",
+  "genre": "Soundtrack",
+  "year": 2022,
+  "license": "https://creativecommons.org/licenses/by/4.0/",
+  "source": "https://archive.org/details/Scott_Buckley-permafrost",
+  "tracks": [
+   {
+    "track": 1,
+    "title": "Permafrost",
+    "artist": "Scott Buckley",
+    "seconds": 448
+   }
+  ],
+  "cover_url": "https://archive.org/download/Scott_Buckley-permafrost/Permafrost-wide.jpg",
+  "crop": "centre",
+  "place": "new"
+ },
+ {
+  "id": "Komiku-Poupis_incredible_adventures",
+  "album": "Poupi's Incredible Adventures!",
+  "album_artist": "Komiku",
+  "genre": "Video Game",
+  "year": 2018,
+  "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "source": "https://archive.org/details/Komiku-Poupis_incredible_adventures",
+  "tracks": [
+   {
+    "track": 1,
+    "title": "Opening !",
+    "artist": "Komiku",
+    "seconds": 45
+   },
+   {
+    "track": 2,
+    "title": "Poupi's Theme",
+    "artist": "Komiku",
+    "seconds": 52
+   },
+   {
+    "track": 3,
+    "title": "Time for the walk of the day",
+    "artist": "Komiku",
+    "seconds": 110
+   },
+   {
+    "track": 4,
+    "title": "The weekly fair",
+    "artist": "Komiku",
+    "seconds": 80
+   },
+   {
+    "track": 5,
+    "title": "Surfing",
+    "artist": "Komiku",
+    "seconds": 99
+   },
+   {
+    "track": 6,
+    "title": "Fetch Land",
+    "artist": "Komiku",
+    "seconds": 64
+   },
+   {
+    "track": 7,
+    "title": "Run against the universe",
+    "artist": "Komiku",
+    "seconds": 64
+   },
+   {
+    "track": 8,
+    "title": "Fetch Contest",
+    "artist": "Komiku",
+    "seconds": 43
+   },
+   {
+    "track": 9,
+    "title": "Fetch Dance",
+    "artist": "Komiku",
+    "seconds": 29
+   },
+   {
+    "track": 10,
+    "title": "Fetch Fever",
+    "artist": "Komiku",
+    "seconds": 22
+   },
+   {
+    "track": 11,
+    "title": "WIN",
+    "artist": "Komiku",
+    "seconds": 2
+   },
+   {
+    "track": 12,
+    "title": "Bicycle",
+    "artist": "Komiku",
+    "seconds": 26
+   },
+   {
+    "track": 13,
+    "title": "Good Fellow",
+    "artist": "Komiku",
+    "seconds": 33
+   },
+   {
+    "track": 14,
+    "title": "Fracture of the universe will happen soon",
+    "artist": "Komiku",
+    "seconds": 92
+   },
+   {
+    "track": 15,
+    "title": "Cat City",
+    "artist": "Komiku",
+    "seconds": 128
+   },
+   {
+    "track": 16,
+    "title": "Disco Cat",
+    "artist": "Komiku",
+    "seconds": 61
+   }
+  ],
+  "cover_url": "https://archive.org/download/Komiku-Poupis_incredible_adventures/a0606555560_16.jpg",
+  "place": "new"
+ },
+ {
+  "id": "Monplaisir-RelaxingUkulele",
+  "album": "Relaxing Ukulele",
+  "album_artist": "Monplaisir",
+  "genre": "Acoustic",
+  "year": 2017,
+  "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "source": "https://archive.org/details/Monplaisir-RelaxingUkulele",
+  "tracks": [
+   {
+    "track": 1,
+    "title": "Red Hair, Blue Sky",
+    "artist": "Monplaisir",
+    "seconds": 136
+   },
+   {
+    "track": 2,
+    "title": "Sincere Love",
+    "artist": "Monplaisir",
+    "seconds": 101
+   },
+   {
+    "track": 3,
+    "title": "Time Gap",
+    "artist": "Monplaisir",
+    "seconds": 115
+   },
+   {
+    "track": 4,
+    "title": "First",
+    "artist": "Monplaisir",
+    "seconds": 110
+   },
+   {
+    "track": 5,
+    "title": "Stay Quiet",
+    "artist": "Monplaisir",
+    "seconds": 133
+   },
+   {
+    "track": 6,
+    "title": "On the road, looking at your feet",
+    "artist": "Monplaisir",
+    "seconds": 118
+   },
+   {
+    "track": 7,
+    "title": "Floating Temple",
+    "artist": "Monplaisir",
+    "seconds": 166
+   },
+   {
+    "track": 8,
+    "title": "Hop",
+    "artist": "Monplaisir",
+    "seconds": 159
+   }
+  ],
+  "cover_url": "https://archive.org/download/Monplaisir-RelaxingUkulele/cover.jpg",
+  "place": "new"
+ },
+ {
+  "id": "Grab_Bag-12446",
+  "album": "Grab Bag",
+  "album_artist": "Jahzzar",
+  "genre": "Pop",
+  "year": 2012,
+  "license": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": "https://archive.org/details/Grab_Bag-12446",
+  "tracks": [
+   {
+    "track": 1,
+    "title": "Dummy",
+    "artist": "Jahzzar",
+    "seconds": 234
+   },
+   {
+    "track": 2,
+    "title": "Candlelight",
+    "artist": "Jahzzar",
+    "seconds": 308
+   },
+   {
+    "track": 3,
+    "title": "Trust",
+    "artist": "Jahzzar",
+    "seconds": 254
+   },
+   {
+    "track": 4,
+    "title": "Guilty",
+    "artist": "Jahzzar",
+    "seconds": 266
+   },
+   {
+    "track": 5,
+    "title": "Storm",
+    "artist": "Jahzzar",
+    "seconds": 266
+   }
+  ],
+  "cover_url": "https://archive.org/download/Grab_Bag-12446/Grab_Bag-12446.jpg"
+ },
+ {
+  "id": "The_Simple_Life_Part_2_1667-16369",
+  "album": "The Simple Life",
+  "album_artist": "Josh Woodward",
+  "genre": "Singer/Songwriter",
+  "year": 2008,
+  "license": "https://creativecommons.org/licenses/by/4.0/",
+  "source": "https://archive.org/details/The_Simple_Life_Part_2_1667-16369",
+  "tracks": [
+   {
+    "track": 1,
+    "title": "Ships",
+    "artist": "Josh Woodward",
+    "seconds": 122
+   },
+   {
+    "track": 2,
+    "title": "Flutter By, Butterfly",
+    "artist": "Josh Woodward",
+    "seconds": 158
+   },
+   {
+    "track": 3,
+    "title": "On Brevity",
+    "artist": "Josh Woodward",
+    "seconds": 190
+   },
+   {
+    "track": 4,
+    "title": "Shadows in the Moonlight",
+    "artist": "Josh Woodward",
+    "seconds": 266
+   },
+   {
+    "track": 5,
+    "title": "Don't Close Your Eyes",
+    "artist": "Josh Woodward",
+    "seconds": 214
+   },
+   {
+    "track": 6,
+    "title": "Me and Billy Barnum",
+    "artist": "Josh Woodward",
+    "seconds": 211
+   },
+   {
+    "track": 7,
+    "title": "I Wanna Know",
+    "artist": "Josh Woodward",
+    "seconds": 158
+   },
+   {
+    "track": 8,
+    "title": "Good to Go",
+    "artist": "Josh Woodward",
+    "seconds": 189
+   },
+   {
+    "track": 9,
+    "title": "Memorized",
+    "artist": "Josh Woodward",
+    "seconds": 266
+   },
+   {
+    "track": 10,
+    "title": "The Mission",
+    "artist": "Josh Woodward",
+    "seconds": 229
+   },
+   {
+    "track": 11,
+    "title": "Afterglow",
+    "artist": "Josh Woodward",
+    "seconds": 208
+   }
+  ],
+  "cover_url": "https://archive.org/download/The_Simple_Life_Part_2_1667-16369/The_Simple_Life_Part_2_1667-16369.jpg"
+ },
+ {
+  "id": "Crawford_Street-17897",
+  "album": "Crawford Street",
+  "album_artist": "Josh Woodward",
+  "genre": "Rock",
+  "year": 2005,
+  "license": "https://creativecommons.org/licenses/by/4.0/",
+  "source": "https://archive.org/details/Crawford_Street-17897",
+  "tracks": [
+   {
+    "track": 1,
+    "title": "Fight the Sea",
+    "artist": "Josh Woodward",
+    "seconds": 277
+   },
+   {
+    "track": 2,
+    "title": "Cherry",
+    "artist": "Josh Woodward",
+    "seconds": 251
+   },
+   {
+    "track": 3,
+    "title": "Can't Take Our Love Away",
+    "artist": "Josh Woodward",
+    "seconds": 226
+   },
+   {
+    "track": 4,
+    "title": "Big Disco Ball",
+    "artist": "Josh Woodward",
+    "seconds": 236
+   },
+   {
+    "track": 5,
+    "title": "The Pawnbroker's Stepdaughter",
+    "artist": "Josh Woodward",
+    "seconds": 246
+   },
+   {
+    "track": 6,
+    "title": "The Spirit World",
+    "artist": "Josh Woodward",
+    "seconds": 229
+   },
+   {
+    "track": 7,
+    "title": "Shower Scene",
+    "artist": "Josh Woodward",
+    "seconds": 131
+   },
+   {
+    "track": 8,
+    "title": "Swimming to Cambodia",
+    "artist": "Josh Woodward",
+    "seconds": 220
+   },
+   {
+    "track": 9,
+    "title": "Twelve Monkeys",
+    "artist": "Josh Woodward",
+    "seconds": 194
+   },
+   {
+    "track": 10,
+    "title": "Hey Ruth",
+    "artist": "Josh Woodward",
+    "seconds": 200
+   },
+   {
+    "track": 11,
+    "title": "Thanks For Coming",
+    "artist": "Josh Woodward",
+    "seconds": 229
+   },
+   {
+    "track": 12,
+    "title": "Sundown",
+    "artist": "Josh Woodward",
+    "seconds": 256
+   },
+   {
+    "track": 13,
+    "title": "Frannie",
+    "artist": "Josh Woodward",
+    "seconds": 182
+   },
+   {
+    "track": 14,
+    "title": "Waiting Takes Time",
+    "artist": "Josh Woodward",
+    "seconds": 185
+   }
+  ],
+  "cover_url": "https://archive.org/download/Crawford_Street-17897/Crawford_Street-17897.jpg"
+ },
+ {
+  "id": "Grey_River-17932",
+  "album": "Grey River",
+  "album_artist": "Blue Dot Sessions",
+  "genre": "Americana",
+  "year": 2021,
+  "license": "https://creativecommons.org/licenses/by-nc/4.0/",
+  "source": "https://archive.org/details/Grey_River-17932",
+  "tracks": [
+   {
+    "track": 1,
+    "title": "Slider",
+    "artist": "Blue Dot Sessions",
+    "seconds": 132
+   },
+   {
+    "track": 2,
+    "title": "Tossed",
+    "artist": "Blue Dot Sessions",
+    "seconds": 186
+   },
+   {
+    "track": 3,
+    "title": "Scraper",
+    "artist": "Blue Dot Sessions",
+    "seconds": 243
+   },
+   {
+    "track": 4,
+    "title": "Transit",
+    "artist": "Blue Dot Sessions",
+    "seconds": 143
+   },
+   {
+    "track": 5,
+    "title": "Wistful",
+    "artist": "Blue Dot Sessions",
+    "seconds": 85
+   }
+  ],
+  "cover_url": "https://archive.org/download/Grey_River-17932/Grey_River-17932.jpg"
+ },
+ {
+  "id": "SCL115",
+  "album": "Calls and Echoes",
+  "album_artist": "Kai Engel",
+  "genre": "Ambient",
+  "year": 2014,
+  "license": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+  "source": "https://archive.org/details/SCL115",
+  "tracks": [
+   {
+    "track": 1,
+    "title": "Prologue",
+    "artist": "Kai Engel",
+    "seconds": 233
+   },
+   {
+    "track": 2,
+    "title": "Calls and Echoes",
+    "artist": "Kai Engel",
+    "seconds": 248
+   },
+   {
+    "track": 3,
+    "title": "Fairytale",
+    "artist": "Kai Engel",
+    "seconds": 316
+   },
+   {
+    "track": 4,
+    "title": "Raining",
+    "artist": "Kai Engel",
+    "seconds": 243
+   },
+   {
+    "track": 5,
+    "title": "Vintage Frames",
+    "artist": "Kai Engel",
+    "seconds": 214
+   },
+   {
+    "track": 6,
+    "title": "The Flames of Rome",
+    "artist": "Kai Engel",
+    "seconds": 212
+   },
+   {
+    "track": 7,
+    "title": "Phantasm",
+    "artist": "Kai Engel",
+    "seconds": 171
+   },
+   {
+    "track": 8,
+    "title": "When the Lights Came On",
+    "artist": "Kai Engel",
+    "seconds": 204
+   },
+   {
+    "track": 9,
+    "title": "Embracing The Sunrise",
+    "artist": "Kai Engel",
+    "seconds": 239
+   }
+  ],
+  "cover_url": "https://archive.org/download/SCL115/cover.jpg"
+ },
+ {
+  "id": "SCL155",
+  "album": "Rain Catcher",
+  "album_artist": "Kai Engel",
+  "genre": "Ambient",
+  "year": 2014,
+  "license": "https://creativecommons.org/licenses/by-nc/4.0/",
+  "source": "https://archive.org/details/SCL155",
+  "tracks": [
+   {
+    "track": 1,
+    "title": "Prelude - Bells in Heavy Clouds",
+    "artist": "Kai Engel",
+    "seconds": 167
+   },
+   {
+    "track": 2,
+    "title": "(I Am) Climbing on Air",
+    "artist": "Kai Engel",
+    "seconds": 185
+   },
+   {
+    "track": 3,
+    "title": "Smiles Throughout the Sky",
+    "artist": "Kai Engel",
+    "seconds": 82
+   },
+   {
+    "track": 4,
+    "title": "Fading Rays' Waltz",
+    "artist": "Kai Engel",
+    "seconds": 242
+   },
+   {
+    "track": 5,
+    "title": "Twinkling Stars Won't Answer Me",
+    "artist": "Kai Engel",
+    "seconds": 146
+   },
+   {
+    "track": 6,
+    "title": "Interlude - In Anxious Shadows",
+    "artist": "Kai Engel",
+    "seconds": 184
+   },
+   {
+    "track": 7,
+    "title": "A Note is My Gift",
+    "artist": "Kai Engel",
+    "seconds": 166
+   },
+   {
+    "track": 8,
+    "title": "Back to Lighted Streets",
+    "artist": "Kai Engel",
+    "seconds": 207
+   },
+   {
+    "track": 9,
+    "title": "Encore - Tender",
+    "artist": "Kai Engel",
+    "seconds": 82
+   }
+  ],
+  "cover_url": "https://archive.org/download/SCL155/cover.gif"
+ },
+ {
+  "id": "lee-rosevere-promise",
+  "album": "Promise",
+  "album_artist": "Lee Rosevere",
+  "genre": "Ambient",
+  "year": 2017,
+  "license": "https://creativecommons.org/licenses/by-nc/4.0/",
+  "source": "https://archive.org/details/lee-rosevere-promise",
+  "tracks": [
+   {
+    "track": 1,
+    "title": "What did i miss",
+    "artist": "Lee Rosevere",
+    "seconds": 124
+   },
+   {
+    "track": 2,
+    "title": "Life is strange",
+    "artist": "Lee Rosevere",
+    "seconds": 137
+   },
+   {
+    "track": 3,
+    "title": "Early Evening",
+    "artist": "Lee Rosevere",
+    "seconds": 147
+   },
+   {
+    "track": 4,
+    "title": "Chasing Fireflies",
+    "artist": "Lee Rosevere",
+    "seconds": 149
+   },
+   {
+    "track": 5,
+    "title": "Feelings, Memories, Dreams",
+    "artist": "Lee Rosevere",
+    "seconds": 145
+   },
+   {
+    "track": 6,
+    "title": "Mini Fireworks",
+    "artist": "Lee Rosevere",
+    "seconds": 137
+   },
+   {
+    "track": 7,
+    "title": "Morning Sun",
+    "artist": "Lee Rosevere",
+    "seconds": 165
+   },
+   {
+    "track": 8,
+    "title": "New Places",
+    "artist": "Lee Rosevere",
+    "seconds": 249
+   }
+  ],
+  "cover_url": "https://archive.org/download/lee-rosevere-promise/A_LeeRosevere_Promise_front.jpg"
+ },
+ {
+  "id": "enrmp262_rolemusic_-_straw_fields",
+  "album": "Straw Fields",
+  "album_artist": "Rolemusic",
+  "genre": "Jazz",
+  "year": 2011,
+  "license": "https://creativecommons.org/licenses/by/4.0/",
+  "source": "https://archive.org/details/enrmp262_rolemusic_-_straw_fields",
+  "tracks": [
+   {
+    "track": 1,
+    "title": "Spell",
+    "artist": "rolemusic",
+    "seconds": 137
+   },
+   {
+    "track": 2,
+    "title": "Leafless Quince Tree",
+    "artist": "rolemusic",
+    "seconds": 195
+   },
+   {
+    "track": 3,
+    "title": "Straw Fields",
+    "artist": "rolemusic",
+    "seconds": 238
+   },
+   {
+    "track": 4,
+    "title": "Yellow Dust",
+    "artist": "rolemusic",
+    "seconds": 113
+   },
+   {
+    "track": 5,
+    "title": "Poppies",
+    "artist": "rolemusic",
+    "seconds": 143
+   }
+  ],
+  "cover_url": "https://archive.org/download/enrmp262_rolemusic_-_straw_fields/00_0enrmp262.jpg",
+  "place": "ipod-no-covers"
+ },
+ {
+  "id": "Vol_4_Satie_Rearranged_Furniture_Music-13281",
+  "album": "Satie: Rearranged Furniture Music",
+  "album_artist": "Chad Crouch",
+  "genre": "Classical",
+  "year": 2009,
+  "license": "https://creativecommons.org/licenses/by-nc/3.0/",
+  "source": "https://archive.org/details/Vol_4_Satie_Rearranged_Furniture_Music-13281",
+  "tracks": [
+   {
+    "track": 1,
+    "title": "Gymnopedie 1",
+    "artist": "Chad Crouch",
+    "seconds": 272
+   },
+   {
+    "track": 2,
+    "title": "Gymnopedie 2",
+    "artist": "Chad Crouch",
+    "seconds": 214
+   },
+   {
+    "track": 3,
+    "title": "Gymnopedie 3",
+    "artist": "Chad Crouch",
+    "seconds": 130
+   },
+   {
+    "track": 4,
+    "title": "Gnossienne 1",
+    "artist": "Chad Crouch",
+    "seconds": 244
+   },
+   {
+    "track": 5,
+    "title": "Gnossienne 2",
+    "artist": "Chad Crouch",
+    "seconds": 120
+   },
+   {
+    "track": 6,
+    "title": "Gnossienne 3",
+    "artist": "Chad Crouch",
+    "seconds": 147
+   },
+   {
+    "track": 7,
+    "title": "Gnossienne 4",
+    "artist": "Chad Crouch",
+    "seconds": 202
+   },
+   {
+    "track": 8,
+    "title": "Gnossienne 5",
+    "artist": "Chad Crouch",
+    "seconds": 227
+   },
+   {
+    "track": 9,
+    "title": "Sarabande 1",
+    "artist": "Chad Crouch",
+    "seconds": 416
+   },
+   {
+    "track": 10,
+    "title": "Sarabande 2",
+    "artist": "Chad Crouch",
+    "seconds": 266
+   },
+   {
+    "track": 11,
+    "title": "Sarabande 3",
+    "artist": "Chad Crouch",
+    "seconds": 249
+   }
+  ],
+  "cover_url": "https://archive.org/download/Vol_4_Satie_Rearranged_Furniture_Music-13281/Vol_4_Satie_Rearranged_Furniture_Music-13281.jpg"
+ },
+ {
+  "id": "TheBlackDot",
+  "album": "The Black Dot",
+  "album_artist": "Rolemusic",
+  "genre": "Electronic",
+  "year": 2017,
+  "license": "https://creativecommons.org/licenses/by/4.0/",
+  "source": "https://archive.org/details/TheBlackDot",
+  "tracks": [
+   {
+    "track": 1,
+    "title": "The White Kitty",
+    "artist": "rolemusic",
+    "seconds": 199
+   },
+   {
+    "track": 2,
+    "title": "The White Frame",
+    "artist": "rolemusic",
+    "seconds": 184
+   },
+   {
+    "track": 3,
+    "title": "The White",
+    "artist": "rolemusic",
+    "seconds": 142
+   },
+   {
+    "track": 4,
+    "title": "The Black Kitty",
+    "artist": "rolemusic",
+    "seconds": 428
+   },
+   {
+    "track": 5,
+    "title": "The Black Frame",
+    "artist": "rolemusic",
+    "seconds": 291
+   },
+   {
+    "track": 6,
+    "title": "The Black",
+    "artist": "rolemusic",
+    "seconds": 389
+   },
+   {
+    "track": 7,
+    "title": "The Great Madeja",
+    "artist": "rolemusic",
+    "seconds": 251
+   },
+   {
+    "track": 8,
+    "title": "Jugar Street",
+    "artist": "rolemusic",
+    "seconds": 238
+   },
+   {
+    "track": 9,
+    "title": "The Little Broth",
+    "artist": "rolemusic",
+    "seconds": 267
+   }
+  ],
+  "cover_url": "https://archive.org/download/TheBlackDot/00_cover_art.png"
+ },
+ {
+  "id": "Collider",
+  "album": "Collider",
+  "album_artist": "Chud011 & Rolemusic",
+  "genre": "Chiptune",
+  "year": 2014,
+  "license": "https://creativecommons.org/licenses/by/4.0/",
+  "source": "https://archive.org/details/Collider",
+  "tracks": [
+   {
+    "track": 1,
+    "title": "Quantum Field Theory.",
+    "artist": "Chud011",
+    "seconds": 207
+   },
+   {
+    "track": 2,
+    "title": "Phonon",
+    "artist": "Chud011 & rolemusic",
+    "seconds": 145
+   },
+   {
+    "track": 3,
+    "title": "Enthalpy",
+    "artist": "rolemusic",
+    "seconds": 337
+   },
+   {
+    "track": 4,
+    "title": "Lepton",
+    "artist": "rolemusic",
+    "seconds": 184
+   },
+   {
+    "track": 5,
+    "title": "Spinor Field",
+    "artist": "Chud011 & rolemusic",
+    "seconds": 202
+   },
+   {
+    "track": 6,
+    "title": "Afocal System",
+    "artist": "Chud011",
+    "seconds": 193
+   }
+  ],
+  "cover_url": "https://archive.org/download/Collider/00_collider_cover_art.png"
+ },
+ {
+  "id": "TalesOfADeadFish",
+  "album": "Tales of a Dead Fish",
+  "album_artist": "The Freak Fandango Orchestra",
+  "genre": "Folk",
+  "year": 2011,
+  "license": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "source": "https://archive.org/details/TalesOfADeadFish",
+  "tracks": [
+   {
+    "track": 1,
+    "title": "Requiem for a fish",
+    "artist": "The Freak Fandango Orchestra",
+    "seconds": 214
+   },
+   {
+    "track": 2,
+    "title": "Late as usual",
+    "artist": "The Freak Fandango Orchestra",
+    "seconds": 214
+   },
+   {
+    "track": 3,
+    "title": "Balkan Beats",
+    "artist": "The Freak Fandango Orchestra",
+    "seconds": 214
+   },
+   {
+    "track": 4,
+    "title": "No Means No",
+    "artist": "The Freak Fandango Orchestra",
+    "seconds": 214
+   },
+   {
+    "track": 5,
+    "title": "At the Beginning",
+    "artist": "The Freak Fandango Orchestra",
+    "seconds": 214
+   },
+   {
+    "track": 6,
+    "title": "Hitman's Lovesong",
+    "artist": "The Freak Fandango Orchestra",
+    "seconds": 214
+   }
+  ],
+  "cover_url": "https://archive.org/download/TalesOfADeadFish/cover.jpg"
+ }
+]

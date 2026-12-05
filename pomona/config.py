@@ -7,7 +7,7 @@ Everything belongs to the user's data folder, %LOCALAPPDATA%\\Pomona (or POMONA_
   backups\\        iPod database backups taken before every write (about 40 MB each, newest kept)
   reports\\        one JSON report per job, and the old tags of every file written back
   work\\, cache\\, art\\, snapshot\\   working copies, catalogue cache, cover cache, the latest library snapshot
-  worker\\        the explicit-content audio worker, when Set up audio scan made it (pomona/workersetup)
+  worker\\        the Explicit content plugin's audio worker, when Set up audio scan made it
   unzipped\\      zips dropped while no incoming folder is set, extracted (pomona/zips.py)
   plugins\\       each plugin's own files: its plans waiting for Go, its state (pomona/plugins)
 """
@@ -133,17 +133,12 @@ DEFAULTS: JSONObject = {  # settings.json without the user's changes
     "update_minutes": 0,  # 0: 5 minutes on staging, 4 hours on production
     "automation_inbox": False,  # requests as files (pomona/inbox.py): off until switched on
     "import_without_review": True,  # a drop or Import is sent unless something needs the owner (jobs/concerns.py)
-    # The explicit-content audio scan (pomona/explicit): off until switched on, with the worker the user installs.
-    "explicit_scan": False,
-    "explicit_python": "",  # the worker's python.exe
-    "explicit_worker": "",  # tools/explicit_worker.py, wherever the user keeps it
-    "explicit_models": "",  # the folder with the faster-whisper and Demucs models
-    "explicit_ffmpeg": "",  # the folder with ffmpeg and ffprobe; empty: the ones on PATH
     "main_device": "",  # the main iPod's UDID: the only iPod Pomona reads or writes (devices/main.py)
     "main_device_name": "",  # its name, for the window
     "shown_device": "",  # the iPod the window showed last: it opens on it again (devices/main.py last_shown)
     "wifi_sync": False,  # reach the main iPod over Wi-Fi when it isn't plugged in (devices/main.reachable)
     "file_done": False,  # move a finished album's folder from file_from to file_to (pomona/filing.py)
+    "remove_converted_store": False,  # remove store purchases with an MP3 copy on the iPod (devices/health.py)
     "file_from": "",  # the incoming folder: albums in it are filed once finished
     "file_to": "",  # the done folder
     "plugins": {},  # each plugin's switches and settings, by its id (pomona/plugins/registry.py)
@@ -153,17 +148,24 @@ DEFAULTS: JSONObject = {  # settings.json without the user's changes
 _settings_problem: dict[str, str | None] = {"msg": None}  # the last problem logged, so a poll doesn't repeat it
 
 
+def _defaults() -> JSONObject:
+    """DEFAULTS, and the settings Pomona's own plugins keep at the top of settings.json (Setting.stored_as)."""
+    from .plugins import registry
+
+    return {**DEFAULTS, **registry.stored_defaults()}
+
+
 def settings() -> JSONObject:
     try:
-        s = {**DEFAULTS, **json.loads(SETTINGS.read_text(encoding="utf-8"))}
+        s = {**_defaults(), **json.loads(SETTINGS.read_text(encoding="utf-8"))}
     except FileNotFoundError:
-        return dict(DEFAULTS)  # nothing saved yet
+        return _defaults()  # nothing saved yet
     except (OSError, ValueError, TypeError) as e:  # unreadable, not JSON, or not one {...} object
         msg = f"{SETTINGS.name} can't be read ({type(e).__name__}: {e}); the default settings are used"
         if _settings_problem["msg"] != msg:
             log.warning("%s", msg)
             _settings_problem["msg"] = msg
-        return dict(DEFAULTS)
+        return _defaults()
     _settings_problem["msg"] = None
     return s
 
@@ -208,7 +210,14 @@ def _check_setting(k: str, v: object) -> object:
         if v not in THEMES:
             raise ValueError(f"must be one of {', '.join(THEMES)}")
         return v
-    if k in ("show_plays", "automation_inbox", "import_without_review", "explicit_scan", "wifi_sync", "file_done"):
+    if k in (
+        "show_plays",
+        "automation_inbox",
+        "import_without_review",
+        "wifi_sync",
+        "file_done",
+        "remove_converted_store",
+    ):
         if not isinstance(v, bool):
             raise ValueError("must be true or false")
         return v
@@ -233,14 +242,6 @@ def _check_setting(k: str, v: object) -> object:
         return {"k": v["k"], "dir": v["dir"]}
     if k in ("file_from", "file_to"):
         return check_music_folder(v)
-    if k in ("explicit_python", "explicit_worker", "explicit_models", "explicit_ffmpeg"):
-        from .explicit import worker
-
-        return {
-            "explicit_python": worker.check_python,
-            "explicit_worker": worker.check_script,
-            "explicit_ffmpeg": worker.check_ffmpeg,
-        }.get(k, worker.check_models)(v)
     raise ValueError("unknown setting")
 
 
@@ -252,16 +253,18 @@ def save_settings(changes: object) -> JSONObject:
 
     clean: dict[str, object] = {}
     plugs: dict[str, dict[str, object]] = {}
+    theirs = registry.stored_keys()  # Pomona's own plugins' settings kept at the top (Setting.stored_as)
     for k, v in changes.items():
-        if k not in DEFAULTS:
+        if k not in DEFAULTS and k not in theirs:
             continue
         try:
             if k == "plugins":  # each plugin's switches and settings, checked by its own declarations
                 plugs = registry.check_changes(v)
                 continue
-            clean[k] = _check_setting(k, v)
+            clean[k] = theirs[k].check(v) if k in theirs else _check_setting(k, v)
         except ValueError as e:
             raise ValueError(f"setting {k}: {e}") from None
+    clean.update(registry.take_stored(plugs))  # named under the plugin's entry, saved where they are kept
     with _SETTINGS_LOCK:
         s = settings()
         if plugs:  # a change names only what changes: laid over what is stored, plugin by plugin

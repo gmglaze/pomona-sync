@@ -12,7 +12,7 @@ import pytest
 
 from helpers_explicit import POL, full_pass, word
 from pomona import config, jobs
-from pomona.explicit import pipeline, policy, reconcile, record, service, worker
+from pomona.plugins.explicit_content.explicit import pipeline, policy, reconcile, record, service, worker
 from test_explicit_pipeline import ctx_for, fake, original, requests
 
 ALL = list(POL.technique_order)
@@ -425,7 +425,7 @@ def test_a_worker_too_old_for_a_technique_is_told_how_to_update():
 
 
 def test_the_listening_queue_names_every_technique():
-    js = (ROOT / "pomona" / "ui" / "explicit.js").read_text(encoding="utf-8")
+    js = (ROOT / "pomona" / "plugins" / "explicit_content" / "ui" / "explicit.js").read_text(encoding="utf-8")
     names = re.search(r"const XP_TECH = \{(.*?)\};", js, re.S)
     titles = re.search(r"const XP_TECH_TITLE = \{(.*?)\};", js, re.S)
     assert names and titles

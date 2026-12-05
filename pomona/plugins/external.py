@@ -43,14 +43,14 @@ from typing import Literal
 
 from .. import config
 from ..core import fsutil
-from .base import API, NAME, Plugin
+from .base import API, NAME, Plugin, api2_parts
 from .registry import REGISTRY
 
 log = logging.getLogger(__name__)
 
 MANIFEST = "pomona_plugin.json"
 VENDOR = "vendor"
-API_VERSIONS = (API,)  # the plugin API versions this Pomona loads
+API_VERSIONS = (1, API)  # the plugin API versions this Pomona loads (a plugin written for API 1 runs as it did)
 MAX_MANIFEST = 64 << 10
 MAX_FILES = 3000
 MAX_BYTES = 64 << 20
@@ -356,7 +356,35 @@ def _import(folder: Path, m: Manifest) -> Plugin:
     if plugin.id != m.id:
         _forget_modules(top)
         raise Refused(f"its plugin's id is {plugin.id!r}, not {m.id!r} as its manifest says")
+    parts = api2_parts(plugin) if m.api == 1 else []
+    if parts:
+        _forget_modules(top)
+        raise Refused(f'it uses plugin API 2 ({", ".join(parts)}), so its {MANIFEST} must say "api": 2')
+    missing = [n for n in (*plugin.ui_scripts, *plugin.ui_styles) if not _ui_file(folder, top, n)]
+    if missing:
+        _forget_modules(top)
+        raise Refused(f"its window files must be in its package {top}/: {', '.join(missing)} isn't")
     return plugin
+
+
+def _ui_file(folder: Path, top: str, name: str) -> Path | None:
+    """A window file a plugin names, when it is a file of its package (so counted in the SHA-256 the owner trusted)."""
+    pkg = (folder / top).resolve()
+    f = (pkg / name).resolve()
+    return f if pkg.is_dir() and pkg in f.parents and f.is_file() and not (folder / top / name).is_symlink() else None
+
+
+def ui_file(plugin_id: str, name: str) -> Path | None:
+    """A window file of a plugin from a folder (Plugin.ui_scripts, ui_styles), served only while its files are still
+    the ones the owner trusted (verify, which switches it off for the run when they aren't)."""
+    src = REGISTRY.source(plugin_id)
+    with _lock:
+        rec = _folders.get(_norm(src)) if src else None
+    if rec is None or rec.state != "loaded" or not rec.package or not verify(plugin_id):
+        return None
+    p = REGISTRY.get(plugin_id)
+    own = next((n for n in (*p.ui_scripts, *p.ui_styles) if n == name), None) if p else None  # its own copy
+    return _ui_file(Path(rec.folder), rec.package, own) if own else None
 
 
 def _load(rec: Folder) -> Folder:
@@ -392,7 +420,7 @@ def _load(rec: Folder) -> Folder:
         rec.state, rec.why = "failed", f"it raised an error while loading: {type(e).__name__}: {e}"[:300]
         return rec
     try:
-        REGISTRY.register(plugin, source=str(folder))
+        REGISTRY.register(plugin, source=str(folder), api=m.api)
     except ValueError as e:  # it doesn't describe itself as a plugin must (the checks Pomona's own plugins get)
         _forget_modules(m.package)
         rec.state, rec.why = "refused", str(e)[:300]

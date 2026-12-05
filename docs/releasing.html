@@ -152,6 +152,7 @@ ul.entries>li{margin:7px 0}
 <a class="brand" href="index.html">Pomona <span>docs</span></a>
 <a class="page" href="index.html">Home</a>
 <a class="page" href="architecture.html">Architecture</a>
+<a class="page" href="explicit-plugin-design.html">Explicit plugin design</a>
 <a class="page" href="testing.html">Testing</a>
 <a class="page" href="releasing.html" aria-current="page">Releasing</a>
 <a class="page" href="contributing.html">Contributing</a>
@@ -175,6 +176,7 @@ ul.entries>li{margin:7px 0}
 <li><a href="#signed">Signed releases</a></li>
 <li><a href="#privacy-gate">Privacy gate</a></li>
 <li><a href="#lock">The lock file</a></li>
+<li><a href="#site-pictures">The download page's pictures and tour</a></li>
 </ol>
 </nav>
 <h2 id="branches">Branches, staging and releases</h2>
@@ -280,8 +282,8 @@ ul.entries>li{margin:7px 0}
 <thead><tr><th>Branch</th><th>What runs and what it feeds</th></tr></thead>
 <tbody>
 <tr><td><code>session/YYYYMMDD-topic</code></td><td><b>Each piece of work happens on its own branch.</b> Every push runs CI: the privacy scan, the code check, ruff, mypy and bandit, the tests (Python 3.14 and 3.15 on Windows and Linux, with the coverage gate), pip-audit of the lock file, and the Windows build from the lock file. CodeQL scans pushes to <code>stage</code> and <code>main</code>, pull requests, and the whole repo once a week.</td></tr>
-<tr><td><code>stage</code></td><td>Session branches merge into <code>stage</code> by pull request once CI is green. Cloudflare Pages publishes the <code>site/</code> folder from <code>stage</code> as the staging site. A tag like <code>v1.1.0-rc.1</code> on <code>stage</code> builds the installer and publishes a GitHub <b>pre-release</b>, which the staging site offers.</td></tr>
-<tr><td><code>main</code></td><td><code>stage</code> is promoted to <code>main</code> by pull request. Cloudflare Pages publishes <code>main</code> as the production site. A tag like <code>v1.1.0</code> on <code>main</code> builds the installer and publishes the GitHub <b>release</b> that the production site's download button points at. The page needs no edit per release: its script (<code>site/download.js</code>) asks GitHub's API for the newest release (on the staging site, the newest pre-release too) and links its <code>Pomona-Setup.exe</code>; without it the button opens <code>/releases/latest</code>.</td></tr>
+<tr><td><code>stage</code></td><td>Session branches merge into <code>stage</code> by pull request once CI is green. Cloudflare Pages (project <code>pomona-sync</code>, no build command, output <code>site</code>, previews built for <code>stage</code> only) publishes the <code>site/</code> folder from <code>stage</code> as the staging site, <a href="https://stage.pomona-sync.pages.dev">stage.pomona-sync.pages.dev</a>. A tag like <code>v1.1.0-rc.1</code> on <code>stage</code> builds the installer and publishes a GitHub <b>pre-release</b>, which the staging site offers.</td></tr>
+<tr><td><code>main</code></td><td><code>stage</code> is promoted to <code>main</code> by pull request. Cloudflare Pages publishes <code>main</code> as the production site, <a href="https://pomona-sync.pages.dev">pomona-sync.pages.dev</a> (since 4 Dec 2026). A tag like <code>v1.1.0</code> on <code>main</code> builds the installer and publishes the GitHub <b>release</b> that the production site's download button points at. The page needs no edit per release: its script (<code>site/download.js</code>) asks GitHub's API for the newest release (on the staging site, the newest pre-release too) and links its <code>Pomona-Setup.exe</code>; without it the button opens <code>/releases/latest</code>.</td></tr>
 </tbody>
 </table></div>
 <div class="callout decision">
@@ -333,12 +335,12 @@ ul.entries>li{margin:7px 0}
 <pre><code>pip install uv
 uv pip compile requirements-build.txt --python-platform windows --python-version 3.15 --generate-hashes -o requirements-lock.txt --upgrade</code></pre>
 <p>Without <code>--upgrade</code>, uv keeps every pin that still fits and changes only what it must. Commit the result on a session branch; CI's build job proves on Windows that it installs and builds. When refreshing, also move <code>pip-version</code> in both workflows to the current pip.</p>
-<p><b>The audio worker's lock.</b> A second lock ships inside the app: <code>pomona/workersetup/worker-lock.txt</code>, what Set up audio scan installs into the worker's own environment with <code>pip --require-hashes</code>, wheels only (<a href="architecture.html#worker-setup">Architecture</a>). It is resolved for 64-bit Windows and Python 3.14, torch from the PyTorch CPU index and the rest from PyPI, from <code>worker-requirements.in</code> beside it. Refresh it the same way, and before a release:</p>
+<p><b>The audio worker's lock.</b> A second lock ships inside the app: <code>pomona/plugins/explicit_content/workersetup/worker-lock.txt</code>, what Set up audio scan installs into the worker's own environment with <code>pip --require-hashes</code>, wheels only (<a href="architecture.html#worker-setup">Architecture</a>). It is resolved for 64-bit Windows and Python 3.14, torch from the PyTorch CPU index and the rest from PyPI, from <code>worker-requirements.in</code> beside it. Refresh it the same way, and before a release:</p>
 <pre><code>python tools/lock_worker.py --upgrade</code></pre>
 <p>CI's audit job runs pip-audit on it too, without <code>--strict</code>: torch's CPU build is on PyTorch's index, not PyPI, so pip-audit skips it and says so. Copies already set up pick a new lock up when the user presses Set up again; Settings says when this version has changes for the worker.</p>
 <div class="callout decision">
 <span class="label">Dependabot leaves the lock alone</span>
-<p>It would bump pins one at a time without resolving them together. It covers the GitHub Actions, the dev tools in <code>requirements-dev.txt</code> and the ranges in <code>requirements.txt</code>; the worker's lock is in <code>pomona/workersetup</code>, outside the folder it watches.</p>
+<p>It would bump pins one at a time without resolving them together. It covers the GitHub Actions, the dev tools in <code>requirements-dev.txt</code> and the ranges in <code>requirements.txt</code>; the worker's lock is in <code>pomona/plugins/explicit_content/workersetup</code>, outside the folder it watches.</p>
 </div>
 <h3 id="inno">Inno Setup</h3>
 <div class="callout decision">
@@ -351,6 +353,18 @@ uv pip compile requirements-build.txt --python-platform windows --python-version
 <li>Put the version and the <code>Get-FileHash</code> SHA-256 in both variables.</li>
 </ol>
 <p>Inno Setup 7 names its downloads differently (<code>innosetup-&lt;version&gt;-x64.exe</code>) and needs <code>installer/pomona.iss</code> checked, so moving to it is a change of its own.</p>
+
+<h2 id="site-pictures">The download page's pictures and tour</h2>
+<p>The screenshots and the narrated video on the download page are Pomona itself, made by scripts in <code>tools/site/</code> so they can be made again for any release. Nothing there is drawn by hand.</p>
+<ol>
+<li><b>Demo library.</b> <code>tools/site/demo_library.json</code> lists 24 albums released under free licences (Creative Commons or public domain), each with its licence, its Internet Archive page and its cover's address. Popular commercial albums are never shown on the public page: their covers belong to their labels.</li>
+<li><b>Pomona with a pretend iPod.</b> <code>python tools/site/demo.py --theme daylight</code> starts Pomona in test mode against the device simulator (<code>tests/sim</code>) with that library on it (covers fetched once into <code>tools/site/.covers</code>), three albums waiting in a New folder with untidy tags, and one album missing its covers. It prints the window's address (<code>URL</code>) and its data folder (<code>DATA</code>); a path written to <code>drop.txt</code> in that folder is handed to the window as a drop.</li>
+<li><b>Screenshots.</b> <code>python tools/site/shoot.py DATA OUT</code> drives the window in Chrome (Playwright) and saves each view at twice its size; <code>python tools/site/webp.py OUT site/img --themes THEMES</code> makes the page's WebP copies and the themes strip. Test mode's own words (the "test mode" label, the demo's temp folders) are shown as a real install shows them.</li>
+<li><b>Narration.</b> <code>tools/site/tour.json</code> holds the tour's chapters and their words; <code>python tools/site/voice.py --model DIR VOICE</code> speaks them with Kokoro (open weights, Apache 2.0, run locally: <code>kokoro-v1.0.onnx</code> and <code>voices-v1.0.bin</code> in DIR) and records each clip's length. A word the voice says wrong is fixed in <code>tour.json</code>'s <code>sounds</code>, which swaps the voice's own spelling of it in sounds for the right one (it said "iPod" as the letter I, then "pod").</li>
+<li><b>Captions.</b> The page's captions track starts off: <code>site/tour.js</code> shows and hides it from the Show captions button under the player (or the player's own menu). Nothing is drawn into the video itself.</li>
+<li><b>Video.</b> <code>python tools/site/record.py DATA VOICE site/media</code> records the tour in a full-screen Chrome on a virtual display (Xvfb, ffmpeg), each chapter on screen at least as long as its words, and writes the video, its poster, captions, chapters and chapter times.</li>
+<li><b>The page.</b> <code>python tools/site/page.py</code> writes the chapter times and the music credits into <code>site/index.html</code>.</li>
+</ol>
 </main>
 <footer class="foot wrap">
 <p>Last changed 28 Nov 2026, describing the code on <code>stage</code> at 988cc6d. These pages are plain HTML: open them in a browser (github.com shows .html files as source).</p>

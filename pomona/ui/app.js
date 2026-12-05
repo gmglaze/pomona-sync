@@ -14,6 +14,7 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "
 const mmss = ms => { const s = Math.round((ms || 0) / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 const hrs = ms => { const m = Math.round((ms || 0) / 60000); return m >= 60 ? `${Math.floor(m / 60)} hr ${m % 60} min` : `${m} min`; };
 const gb = b => (b / 1e9).toFixed(b > 1e10 ? 0 : 1) + " GB";
+const size = b => b >= 1e9 ? gb(b) : Math.max(1, Math.round(b / 1e6)) + " MB";  // an album: 29 MB, not 0.0 GB
 const day = iso => iso ? new Date(iso).toLocaleDateString(undefined, {day: "numeric", month: "short", year: "numeric"}) : "";
 
 const ICONS = {
@@ -89,6 +90,58 @@ function coverHtml(tok, label, extra = "") {
   return `<div class="cover">${ph}${tok ? `<img loading="lazy" src="${artUrl(tok)}" data-optional alt="">` : ""}${extra}</div>`;
 }
 
+/* ---------- what scripts add: Pomona's own modules, and the window scripts of the plugins switched on ----------
+   A plugin's scripts and styles (Plugin.ui_scripts, ui_styles) are loaded from /static/plugins/<id>/ once the status
+   poll says it is on, so the Content-Security-Policy's script-src 'self' holds and a plugin switched off loads nothing
+   (its styles go when it is switched off; its scripts stay until the window is opened again, but what they added is
+   used only while it is on). Besides cleanupUI (cleanup.js) and settingsGroup (settings.js), a script may add:
+     reviewBlock(id, {html(review), mount(el), route(review, uid)})
+                                                 a block in the review sheet and in History's import that needs the
+                                                 owner: html draws it from the review, mount fills it once on screen;
+                                                 route, when given, may take a Review elsewhere first (openReview)
+     jobFinished(kinds, fn)                      fn(job) when a watched job of one of those kinds ends */
+const PLUGIN_UI = {blocks: new Map(), finished: [], files: new Set()};
+const scriptPlugin = () => (document.currentScript && document.currentScript.dataset.plugin) || "";   // "" for Pomona's own
+const pluginOn = id => !id || !!(S.status && (S.status.plugins || []).some(p => p.id === id));
+function reviewBlock(id, b) { PLUGIN_UI.blocks.set(id, {...b, plugin: scriptPlugin()}); }
+function jobFinished(kinds, fn) { PLUGIN_UI.finished.push({kinds: new Set(kinds), fn}); }
+function shownBlocks() { return [...PLUGIN_UI.blocks.values()].filter(b => pluginOn(b.plugin)); }
+function reviewBlocks(r) {
+  return shownBlocks().map(b => { try { return b.html(r) || ""; } catch (e) { console.warn(e); return ""; } }).join("");
+}
+function mountReviewBlocks(el) { for (const b of shownBlocks()) if (b.mount) try { b.mount(el); } catch (e) { console.warn(e); } }
+/* A review the owner opens (History's Review, the toast of an import that stopped for review). A plugin's block may
+   take it where the work is first, returning true (Explicit content: the album's tile in Cleanup while its flagged
+   songs wait, a fresh check once they are settled); else the sheet opens on the review as it was (3 Dec 2026) */
+async function openReview(review, uid) {
+  for (const b of shownBlocks()) {
+    if (!b.route) continue;
+    try { if (await b.route(review, uid)) return; } catch (e) { console.warn(e); }
+  }
+  openSheet(review);
+}
+function pluginFiles(list) {
+  const on = new Set();
+  for (const p of list || []) {
+    for (const src of p.styles || []) {
+      on.add(src);
+      if (PLUGIN_UI.files.has(src)) continue;
+      const l = document.createElement("link"); l.rel = "stylesheet"; l.href = src; l.dataset.plugin = p.id;
+      document.head.appendChild(l); PLUGIN_UI.files.add(src);
+    }
+    for (const src of p.scripts || []) {
+      if (PLUGIN_UI.files.has(src)) continue;
+      const sc = document.createElement("script"); sc.src = src; sc.dataset.plugin = p.id; sc.async = false;
+      sc.onload = () => render();   // what it added (a Cleanup tool, a Settings group) shows at once
+      document.body.appendChild(sc); PLUGIN_UI.files.add(src);
+    }
+  }
+  for (const l of $$("link[data-plugin]")) {   // a plugin switched off: its styles go
+    const href = l.getAttribute("href");
+    if (!on.has(href)) { l.parentNode.removeChild(l); PLUGIN_UI.files.delete(href); }
+  }
+}
+
 /* ---------- status / device ---------- */
 async function poll() {
   try {
@@ -96,6 +149,7 @@ async function poll() {
     artPoll(st);
     if (typeof renderDevices === "function") renderDevices();
     if (typeof renderPluginNav === "function") renderPluginNav(st.plugins);   // plugins.js
+    pluginFiles(st.plugins);
     impStatus(st);
     const ver = $("#ver"); if (ver && st.version && ver.textContent !== "v" + st.version) ver.textContent = "v" + st.version;
     if (st.pending_paths && st.pending_paths.length) handlePaths(st.pending_paths);
@@ -148,7 +202,7 @@ function healthLine(h) {
   return `<a class="warnline click" id="health-line"><i data-i="alert"></i>${what}${h.lost && h.cloud ? ` (and ${h.cloud} not downloaded)` : ""}. Look</a>`;
 }
 function unplugLine(st, d) {     // the shown iPod: is a job working on it, and is it safe to unplug
-  const local = k => ["preview", "audit", "keep", "unzip"].includes(k) || String(k).startsWith("explicit_") || String(k).includes(".");   // jobs that never touch the iPod (a plugin's are "<id>.<name>")
+  const local = k => ["preview", "audit", "keep", "unzip"].includes(k) || String(k).includes(".");   // jobs that never touch the iPod (a plugin's are "<id>.<name>")
   const mine = j => !j.ipod || !st.shown || j.ipod === st.shown;   // this iPod's jobs (another iPod's are its own)
   const act = (st.active || []).filter(mine), running = act.some(j => j.state === "running" && !local(j.kind)), held = act.filter(j => j.state === "waiting").length;
   const wifi = d.via === "Wi-Fi";
@@ -221,7 +275,7 @@ function renderAlbum(el) {
     <button class="ghost" id="back" style="margin:-8px 0 12px -8px"><i data-i="back"></i>Albums</button>
     <div class="hero">${coverHtml(a.art, a.album)}
       <div><div class="kick">Album on the iPod</div><h2>${esc(a.album)}${a.explicit ? ' <span class="e" title="Has explicit songs">E</span>' : ""}</h2><div class="by">${esc(a.album_artist)}</div>
-        <div class="facts">${[a.genre, a.year, `${a.tracks} songs`, hrs(a.ms), gb(a.size), a.added ? "added " + day(a.added) : ""].filter(Boolean).map(esc).join(" · ")}</div>
+        <div class="facts">${[a.genre, a.year, `${a.tracks} songs`, hrs(a.ms), size(a.size), a.added ? "added " + day(a.added) : ""].filter(Boolean).map(esc).join(" · ")}</div>
         <div class="sum">${a.missing_art ? `<span class="chip amber">${a.missing_art} without cover</span>` : ""}
           ${(a.duplicate_numbers || []).length ? `<span class="chip red">duplicate track numbers ${a.duplicate_numbers.join(", ")}</span>` : ""}</div>
         <div class="actions"><button id="upd"><i data-i="folder"></i>Update from folder</button>
@@ -307,7 +361,7 @@ function renderActivity() {
   el.innerHTML = jobs.length ? jobs.map(j => `<div class="job"><div class="hd">${j.state === "running" ? '<span class="spin"></span>' : ""}
       <b>${esc(j.title)}</b>${j.ipod_name && ((S.status || {}).devices || []).length > 1 ? `<span class="dim small">${esc(j.ipod_name)}</span>` : ""}${j.tracks ? `<span class="dim small">${j.tracks} song${j.tracks > 1 ? "s" : ""}</span>` : ""}<span class="chip ${j.state === "failed" ? "red" : j.verdict === "PASS" ? "green" : j.verdict === "CHECK" || j.state === "waiting" ? "amber" : j.state === "cancelled" ? "" : "teal"}">${esc(j.verdict || j.state)}</span>
       <span class="dim small" style="margin-left:auto">${new Date(j.created * 1000).toLocaleTimeString()}</span>
-      ${["queued", "waiting"].includes(j.state) || (j.state === "running" && String(j.kind).startsWith("explicit_")) || (j.state === "running" && String(j.kind).includes(".")) ? `<button class="rowbtn cancel" data-id="${j.id}" style="opacity:1">Cancel</button>` : ""}</div>
+      ${["queued", "waiting"].includes(j.state) || (j.state === "running" && String(j.kind).includes(".")) ? `<button class="rowbtn cancel" data-id="${j.id}" style="opacity:1">Cancel</button>` : ""}</div>
       ${j.error ? `<div class="note red">${esc(j.error)}</div>` : ""}${(j.log || []).length ? `<pre>${esc(j.log.join("\n"))}</pre>` : `<div class="dim small" style="padding:2px 2px 4px">Waiting its turn.</div>`}</div>`).join("")
     : `<div class="empty"><b>Nothing yet</b><span>Jobs you start appear here with their full log.</span></div>`;
   $$("pre", el).forEach(p => p.scrollTop = p.scrollHeight);
@@ -381,7 +435,7 @@ function dropSaid(r) {
     const plans = cs.filter(c => c.proposal), waiting = plans.filter(c => c.proposal.state === "waiting").length;
     plans.forEach(c => (c.proposal.jobs || []).forEach(j => S.watching.add(j.id)));
     toast(waiting ? `${cs[0].plugin_name}: ${plural(waiting, "plan")} ready, waiting for your Go. Click to see.` : `${cs[0].plugin_name} is taking ${plural(cs.length, "item")}.`,
-      waiting ? "warn" : "ok", () => setView("plugin:" + pid));
+      waiting ? "warn" : "ok", () => openPlugin(pid));   // plugins.js: its page, or its Cleanup tab
   });
   if ((r.skipped || []).length) toast(`Skipped ${r.skipped.map(s => `${s.name} (${s.why})`).join("; ")}`, "bad");
   poll();
@@ -402,7 +456,8 @@ async function finished(j) {
     if (full.state === "done") openSheet(full.result); else toast(`Check failed: ${full.error}`, "bad");
     return;
   }
-  if (["explicit_setup", "explicit_remove_worker"].includes(full.kind) && typeof xsFinished === "function") return xsFinished(full);   // explicit.js
+  const fin = PLUGIN_UI.finished.find(f => f.kinds.has(full.kind));
+  if (fin) return fin.fn(full);
   if (full.kind === "unzip") return unzipFinished(full);
   toast(`${full.title}: ${full.state === "failed" ? full.error : full.verdict}`, full.state === "failed" || full.verdict === "CHECK" ? "bad" : "ok");
   await loadLibrary();
@@ -438,7 +493,7 @@ function openSheet(r) {
         <div class="sum">${chips}</div><div class="dim small" style="margin-top:6px;word-break:break-all">${part ? `${r.files.length} selected song${r.files.length > 1 ? "s" : ""} from ` : ""}${esc(r.folder)}</div></div></div>
     <div class="sh-body">
       ${(r.concerns || []).length ? `<div class="note amber"><b>Worth a look before sending:</b><ul class="why-list">${r.concerns.map(c => `<li>${esc(c.reason)}</li>`).join("")}</ul></div>` : ""}
-      ${typeof fxBlock === "function" ? fxBlock(r) : ""}
+      ${reviewBlocks(r)}
       ${p.renamed_from ? `<div class="note">On the iPod as ${esc(p.renamed_from.album)}. Sending renames it there, keeping dates and plays.</div>` : ""}
       ${!isNew && p.split_on_ipod ? `<div class="note amber">This album is split into several albums on the iPod (an old iTunes first pass). Sending rebuilds it as one album in one go, keeping dates and plays.</div>` : ""}
       ${(checks.flags || []).map(f => `<div class="note amber">${esc(f)}</div>`).join("")}
@@ -455,7 +510,7 @@ function openSheet(r) {
     </div>
     <div class="sh-foot"><span class="grow" id="sh-why"></span><button id="sh-x">Close</button><button class="primary" id="sh-go"><i data-i="device"></i>${isNew ? "Send to iPod" : "Update the iPod"}</button></div>`;
   icons($("#sheet"));
-  if (typeof fxMount === "function") fxMount($("#sheet"));   // flagged.js: where the maybe-explicit songs stand
+  mountReviewBlocks($("#sheet"));
   const go = $("#sh-go"), why = $("#sh-why");
   const nothing = !isNew && !visible.filter(a => a.action !== "keep").length;
   const refresh = () => {
@@ -565,7 +620,7 @@ async function importFinished(j) {
     const e = await api("imports").then(l => l.find(x => x.job === j.id), () => null);
     toast(`Couldn't import ${what}: ${(e && e.reasons[0]) || (j.error || "").replace(/^\w+: /, "")}`, "bad", () => setView("imports"));
   }
-  else if (j.verdict === "REVIEW") toast(`${what} needs you: ${((r.concerns || [])[0] || {}).reason || "have a look"}. Click to review.`, "warn", () => r.review && openSheet(r.review));
+  else if (j.verdict === "REVIEW") toast(`${what} needs you: ${((r.concerns || [])[0] || {}).reason || "have a look"}. Click to review.`, "warn", () => r.review && openReview(r.review));
   else if (j.verdict === "CHECK") toast(`${what} was sent, but the iPod didn't show all of it. See History.`, "bad", () => setView("imports"));
   else toast(importOutcome(what, r), "ok");
   if (S.view === "imports") loadImports();
@@ -581,9 +636,11 @@ function importOutcome(what, r) {
   if (r.plan && r.plan.mode === "new") return `${what} is on the iPod${c.add ? ` (${plural(c.add, "song")})` : ""}.`;
   return `${what} is updated on the iPod${did ? `: ${did}` : ""}${did && same ? `; ${same} unchanged` : ""}.`;
 }
+/* The album's cover on the iPod, else (not sent yet: stopped for review, failed) the one in its folder */
 function impCover(e) {
   const a = e.album && S.lib.albums.find(x => x.album === e.album && x.album_artist === e.album_artist);
-  return `<div class="mini">${a && a.art ? `<img loading="lazy" src="${artUrl(a.art)}&s=64" data-optional alt="">` : ""}</div>`;
+  const src = a && a.art ? `${artUrl(a.art)}&s=64` : e.folder ? `/api/imports/${encodeURIComponent(e.uid)}/art?s=64&t=${encodeURIComponent(T)}` : "";
+  return `<div class="mini">${src ? `<img loading="lazy" src="${src}" data-optional alt="">` : ""}</div>`;
 }
 function impFiled(e) {         // filing (pomona/filing.py): the folder moved to done, or why it stayed
   const f = e.filed;
@@ -622,7 +679,7 @@ function impDetail(d) {
     ${d.problems.length ? `<div class="note amber">${esc(d.problems.join("; "))}</div>` : ""}
     ${d.filed && d.filed.why ? `<div class="note">The folder stayed where it is: ${esc(d.filed.why)}.</div>` : ""}
     ${!sent && d.outcome !== "waiting" && d.outcome !== "running" ? '<div class="dim small">Nothing was sent to the iPod.</div>' : ""}
-    ${d.outcome === "review" && d.review && typeof fxBlock === "function" ? fxBlock(d.review) : ""}
+    ${d.outcome === "review" && d.review ? reviewBlocks(d.review) : ""}
     ${songs ? `<div class="plan">${songs}</div>` : ""}
     ${d.tag_backup ? `<div class="dim small foot">Old tags saved in <span class="path">${esc(d.tag_backup)}</span>. To put them back: <code>${esc(d.restore)}</code></div>` : ""}
     ${d.log.length ? `<details><summary>Log</summary><pre>${esc(d.log.join("\n"))}</pre></details>` : ""}`;
@@ -670,12 +727,12 @@ function renderImports(el) {
   const fin = $("details.imp-sec.done", el);
   if (fin) $("summary", fin).onclick = () => { IMP.doneOpen = !fin.open; };  // the owner's choice holds across refreshes
   icons(el);
-  if (typeof fxMount === "function") fxMount(el);
+  mountReviewBlocks(el);
   $$(".imp-row", el).forEach(row => {
     const uid = row.dataset.uid, e = IMP.list.find(x => x.uid === uid);
     $(".hd", row).onclick = () => impToggle(uid);
     const rv = $(".rv", row), dm = $(".dm", row);
-    if (rv) rv.onclick = async () => { const d = IMP.detail.get(uid) || await api("imports/" + uid); if (d.review) openSheet(d.review); else toast("Nothing to review: import it again.", "bad"); };
+    if (rv) rv.onclick = async () => { const d = IMP.detail.get(uid) || await api("imports/" + uid); if (d.review) openReview(d.review, uid); else toast("Nothing to review: import it again.", "bad"); };
     if (dm) dm.onclick = async () => { await api("dismiss", {uid}); e.attention = false; poll(); loadImports(); };
   });
 }

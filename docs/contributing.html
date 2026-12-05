@@ -152,6 +152,7 @@ ul.entries>li{margin:7px 0}
 <a class="brand" href="index.html">Pomona <span>docs</span></a>
 <a class="page" href="index.html">Home</a>
 <a class="page" href="architecture.html">Architecture</a>
+<a class="page" href="explicit-plugin-design.html">Explicit plugin design</a>
 <a class="page" href="testing.html">Testing</a>
 <a class="page" href="releasing.html">Releasing</a>
 <a class="page" href="contributing.html" aria-current="page">Contributing</a>
@@ -227,7 +228,7 @@ python -m pytest -q --cov=pomona --cov-branch --cov-report=term   <span class="c
 <tr><td>Privacy scan</td><td>anything personal in the repo (<a href="#privacy">Privacy</a> below)</td></tr>
 <tr><td>Code check</td><td>undefined names and similar mistakes (pyflakes)</td></tr>
 <tr><td>Ruff, ruff format</td><td>the lint rules in <code>pyproject.toml</code>, and the code as <code>ruff format</code> writes it</td></tr>
-<tr><td>mypy</td><td>types: strict on <code>pomona/core</code>, <code>pomona/explicit</code>, <code>pomona/cleanup</code> and <code>pomona/workersetup</code>, the default checks on the rest (settings in <code>pyproject.toml</code>)</td></tr>
+<tr><td>mypy</td><td>types: strict on <code>pomona/core</code>, <code>pomona/plugins/explicit_content/explicit</code>, <code>pomona/cleanup</code> and <code>pomona/plugins/explicit_content/workersetup</code>, the default checks on the rest (settings in <code>pyproject.toml</code>)</td></tr>
 <tr><td>bandit</td><td>the security lint (each skip is explained in <code>pyproject.toml</code>)</td></tr>
 <tr><td>pytest</td><td>the suite, with the coverage gate</td></tr>
 </tbody>

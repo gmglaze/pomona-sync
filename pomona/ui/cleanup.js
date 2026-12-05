@@ -13,8 +13,14 @@ const CL = {tools: [], ui: {}, tool: null, at: 0, busy: false, again: false, run
 /* A tool's UI module registers itself under its ui id (the registry's "ui"): {icon, render(el)}. render draws the
    tool into el; the module may draw itself again later into cleanupBody(<tool id>). */
 function cleanupUI(id, mod) { CL.ui[id] = mod; }
-/* Where a tool draws while the Cleanup view shows it; null while it doesn't */
-function cleanupBody(id) { return S.view === "cleanup" && CL.tool === id ? $("#cl-body") : null; }
+/* Where a tool draws while the Cleanup view shows it; null while it doesn't. A tool of Pomona's own that a plugin's
+   tool took the place of (its "with") draws in its own part of that tool's tab. */
+function cleanupBody(id) {
+  if (S.view !== "cleanup") return null;
+  return CL.tool === id ? $("#cl-tool") : $(`.cl-with[data-tool="${CSS.escape(id)}"]`);
+}
+/* Cleanup, on one tool's tab (a plugin placed in Cleanup is opened this way: plugins.js openPlugin) */
+function cleanupOpen(id) { CL.tool = id; if (S.view === "cleanup") renderCleanup($("#view")); else setView("cleanup"); }
 /* A tool's module calls this when the user settled something (and app.js when the library is read again), so the
    badges follow at once */
 function cleanupRefresh() { return clLoad(); }
@@ -58,12 +64,21 @@ function renderCleanup(el) {
   if (!CL.tools.some(t => t.id === CL.tool)) CL.tool = CL.tools.length ? CL.tools[0].id : null;
   const t = CL.tools.find(x => x.id === CL.tool);
   if (!t) { el.innerHTML = `<div class="empty"><b>No cleanup tools</b></div>`; return; }
-  el.innerHTML = `<div class="cl-tabs" role="tablist">${CL.tools.map(clTab).join("")}</div><div id="cl-body"></div>${clLeftover()}`;
+  // a plugin placed in Cleanup: its plans first (plugins.js); then the tool's own screen; then those of the tools of
+  // Pomona's own it took the place of (3 Dec 2026: Explicit content, with the iPod's explicit flags under it)
+  const withs = t.with || [];
+  el.innerHTML = `<div class="cl-tabs" role="tablist">${CL.tools.map(clTab).join("")}</div>
+    <div id="cl-body">${t.plugin ? '<div id="cl-plans"></div>' : ""}<div id="cl-tool"></div>${withs.map(w => `<div class="cl-with" data-tool="${esc(w.id)}"></div>`).join("")}</div>${clLeftover()}`;
   icons(el);
   $$(".cl-tab", el).forEach(b => b.onclick = () => { if (b.dataset.tool !== CL.tool) { CL.tool = b.dataset.tool; renderCleanup(el); } });
-  const mod = CL.ui[t.ui], body = $("#cl-body", el);
-  if (mod) return mod.render(body);
-  body.innerHTML = `<div class="empty"><b>${esc(t.title)}</b><span>This window has no screen for this tool yet.</span></div>`;
+  if (t.plugin && typeof pluginPlans === "function") pluginPlans($("#cl-plans", el), t.plugin, true);
+  for (const w of withs) clDraw(w, $(`.cl-with[data-tool="${CSS.escape(w.id)}"]`, el));
+  return clDraw(t, $("#cl-tool", el));
+}
+function clDraw(t, at) {
+  const mod = CL.ui[t.ui];
+  if (mod) return mod.render(at);
+  at.innerHTML = `<div class="empty"><b>${esc(t.title)}</b><span>This window has no screen for this tool yet.</span></div>`;
 }
 /* Leftover album records: nothing to do about them, so a line under every tool rather than a tool */
 function clLeftover() {
@@ -83,5 +98,7 @@ setInterval(() => {
   const running = ((S.status || {}).active || []).some(j => kinds.has(j.kind));
   if (S.view === "cleanup" || running || CL.running) clLoad();
   CL.running = running;
+  const t = S.view === "cleanup" && CL.tools.find(x => x.id === CL.tool), at = $("#cl-plans");
+  if (t && t.plugin && at && typeof pluginPlans === "function") pluginPlans(at, t.plugin);   // drawn again only when they change
 }, 4000);
 if (T) clLoad();

@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
 
-from .. import config, jobs, library, syncplan
+from .. import config, jobs, library, programs, syncplan
 from ..core import albumcheck, albumpolicy, plan, tagclean, tagwriteback, tempo
 from ..core.atcsync import SyncError
 from ..core.models import (
@@ -24,6 +24,7 @@ from ..core.models import (
     CleanOptions,
     CleanReport,
     Concern,
+    Contributor,
     GenreLookup,
     IpodRow,
     JSONObject,
@@ -107,6 +108,7 @@ def check(
         log=log,
         store=files,
         policy=policy_lookup(Path(job.params.get("folder") or src)),
+        contributors=contributors(),
     )
     if detect := opts.get("detect_bpm"):
         opts["bpm"] = missing_bpms(src, detect, files, log)
@@ -180,20 +182,19 @@ def track_of(f: Path, trck: object) -> int | None:
 
 
 def ffmpeg_path() -> str | None:
-    """The ffmpeg Pomona uses: in the folder Settings name, on PATH, or where winget put it (workersetup)."""
-    from ..workersetup import ffmpeg
-    from ..workersetup.seams import Seams
+    """The ffmpeg Pomona uses: in a folder a plugin switched on names (such as Explicit content's ffmpeg folder), on
+    PATH, or where winget put it (programs)."""
+    from .. import plugins
 
-    found = ffmpeg.find(config.settings(), Seams())
-    if found is None:
-        return None
-    return worker_tools(found.folder) if found.folder else shutil.which("ffmpeg")
+    return programs.ffmpeg(plugins.program_folders("ffmpeg"))
 
 
-def worker_tools(folder: str) -> str | None:
-    from ..explicit import worker
+def contributors() -> list[Contributor]:
+    """The album check contributors for a send, a preview, a replace and an audit: those of the plugins switched on
+    (such as Explicit content's: Apple's flags it doesn't mark and the lyrics screen)."""
+    from .. import plugins
 
-    return worker.ffmpeg_tools(folder).get("ffmpeg")
+    return plugins.album_contributors()
 
 
 def policy_lookup(folder: Path) -> albumcheck.PolicyLookup:
@@ -263,7 +264,7 @@ def review(
         "cover": _cover(prep),
         "tracks": _tracks(prep),
         "plan": pl,
-        "checks": {k: checks.get(k) for k in ("flags", "notes", "titles", "explicit")},
+        "checks": {k: checks.get(k) for k in ("flags", "notes", "titles", "explicit", "extra")},
         "catalog": cat.get("collection") if (cat := checks.get("catalog")) else None,
         "snapshot_from": snapshot_from,
         "concerns": found,

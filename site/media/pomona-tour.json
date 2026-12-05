@@ -1,0 +1,52 @@
+[
+ {
+  "id": "library",
+  "at": 0.4,
+  "title": "Your library"
+ },
+ {
+  "id": "new",
+  "at": 11.87,
+  "title": "New arrivals"
+ },
+ {
+  "id": "drop",
+  "at": 16.94,
+  "title": "Drop an album in"
+ },
+ {
+  "id": "checked",
+  "at": 30.3,
+  "title": "Checked on the iPod"
+ },
+ {
+  "id": "history",
+  "at": 38.7,
+  "title": "What changed"
+ },
+ {
+  "id": "cleanup",
+  "at": 52.44,
+  "title": "Cleanup"
+ },
+ {
+  "id": "settings",
+  "at": 60.16,
+  "title": "Settings"
+ },
+ {
+  "id": "themes",
+  "at": 65.82,
+  "title": "Five themes"
+ },
+ {
+  "id": "plugins",
+  "at": 74.88,
+  "title": "Plugins"
+ },
+ {
+  "id": "outro",
+  "at": 84.11,
+  "title": "Get Pomona"
+ }
+]

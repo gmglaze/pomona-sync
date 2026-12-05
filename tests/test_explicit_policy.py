@@ -7,7 +7,7 @@ import re
 import pytest
 
 from helpers_explicit import POL, SALT, full_pass, lyrics, sing
-from pomona.explicit import align, policy, record, reference
+from pomona.plugins.explicit_content.explicit import align, policy, record, reference
 
 # ---- the policy ---------------------------------------------------------------------------------------------------
 
@@ -55,13 +55,14 @@ def test_the_defaults_are_the_design_policy():
         ("b****", ("b-word", "strong")),
         ("m***********", ("mf-word", "strong")),
         ("g******", ("gd-word", "mild_clean")),
-        ("d***", ("dm-word", "mild_keep")),
-        ("h***", ("hl-word", "mild_keep")),
+        ("d***", None),  # damn or the d-word, hell or hoes: a mask that fits words of two strengths is neither
+        ("h***", None),
         ("p*****", ("ps-word", "mild_keep")),
         ("a**", ("as-word", "mild_keep")),
         ("f***!", ("f-word", "strong")),
         ("'f***'", ("f-word", "strong")),
-        ("d**k", None),  # stars must fit the pattern's letters
+        ("d**k", ("d-word", "strong")),  # stars fit the pattern's letters: only the d-word's
+        ("d**n", ("dm-word", "mild_keep")),
         ("a*", None),
         ("***", None),
         ("fable", None),
@@ -73,6 +74,70 @@ def test_the_defaults_are_the_design_policy():
 )
 def test_words_are_classified_plain_or_masked(token, want):
     assert POL.classify(token) == want
+
+
+# 3 Dec 2026: the scan didn't listen for the n-word at all, though the lyrics screen counted it. It is strong (always
+# cleaned) however it is used, in the spellings lyrics and the ASR use, and in masked forms.
+N_SPELLINGS = ["nigga", "Niggas", "NIGGAZ", "nigger", "niggers", "nigguh", "niga", "nigas", "nikka", "nikkas", "n1gga"]
+N_MASKED = ["n***a", "n****", "ni**a", "n*gga", "n**gas"]
+
+
+@pytest.mark.parametrize("token", N_SPELLINGS + N_MASKED)
+def test_the_n_word_is_strong_in_every_spelling(token):
+    assert POL.classify(token) == ("n-word", "strong")
+
+
+@pytest.mark.parametrize("token", ["niger", "night", "nigh", "nikki", "nickel", "knickers", "nag", "nice", "n*"])
+def test_words_near_the_n_word_are_left_alone(token):
+    assert POL.classify(token) is None
+
+
+# 4 Dec 2026: the import's lyrics screen counted these as strong and the scan didn't listen for them; the owner agreed
+# they are strong words to clean
+FIVE = {
+    "p-word": ["pussy", "pussies", "p****"],
+    "d-word": ["dick", "dicks", "dickhead"],
+    "ck-word": ["cock", "cocks", "cocksucker"],
+    "wh-word": ["whore", "whores", "hoe", "hoes", "slut", "sluts"],
+    "ah-word": ["asshole", "assholes", "a******"],
+}
+
+
+@pytest.mark.parametrize("label, token", [(k, t) for k, ts in FIVE.items() for t in ts])
+def test_the_words_the_lyrics_screen_counts_strong_are_strong_in_the_scan(label, token):
+    assert POL.classify(token) == (label, "strong")
+
+
+@pytest.mark.parametrize("token", ["pushy", "pussycat", "dickens", "dickinson", "cocktail", "cocky", "shoe", "whoever"])
+def test_words_that_only_start_like_them_are_left_alone(token):
+    assert POL.classify(token) is None
+
+
+def test_a_mask_that_fits_words_of_two_strengths_is_neither():
+    """ "d***" may be damn (kept) or the d-word (cleaned), "h***" hell or hoes: neither is counted from a mask alone.
+    A mask that fits words of one strength still counts ("s***", "c***")."""
+    assert POL.classify("d***") is None and POL.classify("h***") is None
+    assert POL.classify("damn") == ("dm-word", "mild_keep") and POL.classify("hell") == ("hl-word", "mild_keep")
+    assert POL.classify("s***") == ("s-word", "strong") and POL.classify("c***") == ("c-word", "strong")
+
+
+def test_a_label_may_list_several_spellings_and_the_worker_gets_them_all():
+    p = policy.load({"explicit_pipeline": {"words": {"zz-word": "zork*|zirk"}, "classes": {"strong": ["zz-word"]}}})
+    assert not p.problems
+    assert [p.classify(w) for w in ("zork", "zorkish", "zirk", "z***", "z**k")] == [("zz-word", "strong")] * 5
+    assert p.classify("zirks") is None  # no * on that spelling: only the word itself
+    w = next(x for x in p.worker_words() if x["label"] == "zz-word")
+    assert re.fullmatch(w["plain"], "zirk") and re.fullmatch(w["plain"], "zorks")
+    assert not re.fullmatch(w["plain"], "zirks")
+    assert re.fullmatch(w["masked"], "z***") and not re.fullmatch(w["masked"], "zork")  # masked needs a star
+    n = next(x for x in POL.worker_words() if x["label"] == "n-word")
+    assert all(re.fullmatch(n["plain"], policy.norm(t)) for t in N_SPELLINGS)
+
+
+@pytest.mark.parametrize("bad", ["zork||zirk", "|zork", "zork|", "zork|*", "z*rk", "a|b|c|d|e|f|g|h|i"])
+def test_a_spelling_list_it_cannot_use_is_reported(bad):
+    p = policy.load({"explicit_pipeline": {"words": {"zz-word": bad}, "classes": {"strong": ["zz-word", "f-word"]}}})
+    assert p.problems and [r.label for r in p.words if r.cls == "strong"] == ["f-word"]
 
 
 def test_the_worker_gets_the_same_patterns_as_regular_expressions():
@@ -199,7 +264,7 @@ def test_s2_asks_nothing_with_the_lyrics_screen_off_or_no_name():
 
 def test_lyricscheck_lines_never_caches_and_reports_a_failure(monkeypatch, tmp_path):
     from helpers_logic import FakeHTTP
-    from pomona.core import lyricscheck
+    from pomona.plugins.explicit_content import lyricscheck
 
     entry = {
         "id": 1,

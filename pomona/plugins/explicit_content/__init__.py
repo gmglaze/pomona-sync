@@ -1,0 +1,297 @@
+"""Explicit content, one of Pomona's own plugins (id "explicit"): everything that decides whether a song is explicit
+and acts on it, reached by the base app only through the plugin API (docs/explicit-plugin-design.html).
+
+  jobs.py      scan, clean and mark (the explicit-content pipeline, explicit/)
+  setup.py     setup and remove_worker (Set up audio scan, workersetup/)
+  routes.py    its routes at /api/plugin/explicit/... (the listening queue, decisions, flagged songs, the worker)
+  cleanup.py   its Cleanup tool
+  ui/          its window scripts and styles: the Cleanup tool, the Settings group, the flagged songs in the review
+               sheet and History
+
+While it is on: the catalogue's flags for an album Apple also sells clean (and for download batches and track by
+track matches) and the lyrics screen (album_checks), the filing gate (holds_folder, folder_moved), the ffmpeg folder
+its settings name (program_folder), and its jobs, routes, Cleanup tool and Settings group. While it is off none of
+these run. What stays in the base app either way: the EXPLICIT added for an album Apple sells only as explicit, the
+marker and ITUNESADVISORY conventions, the iPod's explicit flags (flag_explicit), the badges and the clean versus
+explicit swap.
+
+Its five settings stay where they always were, at the top of settings.json (Setting.stored_as), and its records and
+worker in <data>/explicit and <data>/worker (data_folders). Its job kinds keep their old names as aliases, so a queued
+explicit_scan or an automation script that names one still works. It starts switched on for an install that used it
+before (starts_on), and off for a new one."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from ..base import JobKind, Params, Plugin, Proposal, Setting
+from . import cleanup
+from . import flagged as _flagged
+from . import routes as _routes
+
+if TYPE_CHECKING:
+    from ...core.models import AlbumData, AlbumFindings
+    from ..runtime import Host, JobContext
+
+# Every kind on one thread: a scan never runs on a worker half made, and a mark never renames a song a scan reads
+LANE = "audio"
+
+
+def _check(name: str) -> Callable[[object], object]:
+    """A setting's validator from explicit/worker.py (check_python and the others), imported when it is used."""
+
+    def check(v: object) -> object:
+        from .explicit import worker
+
+        fn: Callable[[object], object] = getattr(worker, name)
+        return fn(v)
+
+    return check
+
+
+def _scan(ctx: JobContext) -> dict[str, object]:
+    from . import jobs
+
+    return jobs.scan(ctx.runtime.manager, ctx.job)
+
+
+def _clean(ctx: JobContext) -> dict[str, object]:
+    from . import jobs
+
+    return jobs.clean(ctx.runtime.manager, ctx.job)
+
+
+def _mark(ctx: JobContext) -> dict[str, object]:
+    from . import jobs
+
+    return jobs.mark(ctx.runtime.manager, ctx.job)
+
+
+def _setup(ctx: JobContext) -> dict[str, object]:
+    from . import setup
+
+    return setup.run(ctx.runtime.manager, ctx.job)
+
+
+def _remove(ctx: JobContext) -> dict[str, object]:
+    from . import setup
+
+    return setup.remove(ctx.runtime.manager, ctx.job)
+
+
+def _count(n: int, word: str) -> str:
+    return f"{n} {word}{'s' if n != 1 else ''}"
+
+
+def _what(params: Params) -> str:
+    """What a scan is about: the folder's name, or "3 songs from <name>"."""
+    what = Path(str(params.get("folder") or "")).name
+    files = params.get("files")
+    return f"{_count(len(files), 'song')} from {what}" if isinstance(files, list) and files else what
+
+
+def _scan_songs(params: Params) -> int:
+    files = params.get("files")
+    if isinstance(files, list) and files:
+        return len(files)
+    return len(list(Path(str(params["folder"])).glob("*.mp3")))
+
+
+def _tracks(params: Params) -> int:
+    t = params.get("tracks")
+    return len(t) if isinstance(t, list) else 0
+
+
+def _clean_paths(params: Params) -> list[object]:
+    """Every original a clean job changes, and the _to_delete folder each one moves to."""
+    from .explicit import service
+
+    return list(service.clean_paths(params))
+
+
+def _clean_title(params: Params) -> str:
+    n = _tracks(params)
+    return f"Make clean versions of {_count(n, 'song') if n else 'the approved songs'}"
+
+
+def _signs() -> str:
+    """Why an install used explicit content before (Plugin.starts_on), or "" for one that didn't: it has imported an
+    album (a send's report, or a tag backup, which is never deleted), the audio scan is switched on, a worker Pomona
+    set up is there, or the pipeline has records."""
+    from ... import config
+    from .workersetup import layout
+
+    reports = config.REPORTS
+    if config.settings().get("explicit_scan") is True:
+        return "the audio scan is switched on"
+    if layout.owned(layout.default()):
+        return "Set up audio scan made a worker"
+    records = config.DATA / "explicit" / "records"
+    if records.is_dir() and any(records.glob("*.json")):
+        return "the explicit-content pipeline has records"
+    backups = reports / "tag_backups"
+    if (reports.is_dir() and any(reports.glob("send_*.json"))) or (
+        backups.is_dir() and any(d.is_dir() for d in backups.iterdir())
+    ):
+        return "it has imported albums before"
+    return ""
+
+
+class ExplicitContent(Plugin):
+    id = "explicit"
+    name = "Explicit content"
+    description = (
+        "Flags songs that may be explicit (Apple's catalogue and the lyrics), finds the explicit words in their audio, "
+        "lets you listen and make clean copies, and keeps an album in the incoming folder until they are settled."
+    )
+    part_of_pomona = True
+    settings = (
+        Setting(
+            "scan",
+            "Scan the audio for explicit words",
+            "Needs the audio worker: Set up audio scan gets it for you.",
+            "bool",
+            False,
+            stored_as="explicit_scan",
+        ),
+        Setting(
+            "python",
+            "Worker's Python",
+            "The python.exe of the worker's own install.",
+            "path",
+            "",
+            validate=_check("check_python"),
+            stored_as="explicit_python",
+        ),
+        Setting(
+            "worker",
+            "Worker script",
+            "explicit_worker.py, wherever you keep it.",
+            "path",
+            "",
+            validate=_check("check_script"),
+            stored_as="explicit_worker",
+        ),
+        Setting(
+            "models",
+            "Model folder",
+            "Holds faster-whisper-base, faster-whisper-small and demucs.",
+            "path",
+            "",
+            validate=_check("check_models"),
+            stored_as="explicit_models",
+        ),
+        Setting(
+            "ffmpeg",
+            "ffmpeg folder",
+            "Holds ffmpeg.exe and ffprobe.exe. Empty: the ffmpeg on PATH.",
+            "path",
+            "",
+            validate=_check("check_ffmpeg"),
+            stored_as="explicit_ffmpeg",
+        ),
+    )
+    jobs = (
+        JobKind(
+            "scan",
+            "Scan for explicit words",
+            _scan,
+            lane=LANE,
+            offered=True,
+            paths=_routes.folder_paths,
+            describe=lambda p: f"Scan {_what(p)} for explicit words",
+            songs=_scan_songs,
+            aliases=("explicit_scan",),
+        ),
+        JobKind(
+            "clean",
+            "Make clean versions",
+            _clean,
+            lane=LANE,
+            offered=True,
+            paths=_clean_paths,
+            describe=_clean_title,
+            songs=_tracks,
+            aliases=("explicit_clean",),
+        ),
+        JobKind("mark", "Mark EXPLICIT", _mark, lane=LANE, songs=_tracks, aliases=("explicit_mark",)),
+        JobKind(
+            "setup",
+            "Set up the audio scan",
+            _setup,
+            lane=LANE,
+            blocks_update="the audio scan setup",
+            aliases=("explicit_setup",),
+        ),
+        JobKind(
+            "remove_worker",
+            "Remove the audio worker",
+            _remove,
+            lane=LANE,
+            blocks_update="the audio worker's removal",
+            aliases=("explicit_remove_worker",),
+        ),
+    )
+    routes = _routes.ROUTES
+    data_folders = ("explicit", "worker")
+    cleanup_tools = (cleanup.TOOL,)
+    place = "cleanup"  # its home is its Cleanup tab, not a page in the sidebar (3 Dec 2026)
+    watch_every = _flagged.WATCH_EVERY  # its look: imports with flagged songs not scanned yet (flagged.py)
+    ui_scripts = ("ui/explicit.js", "ui/flagged.js")
+    ui_styles = ("ui/explicit.css",)
+    shipped = (
+        ("pomona/plugins/explicit_content/workersetup/worker-lock.txt", "pomona/plugins/explicit_content/workersetup"),
+        # beside the setup code in the app, which copies it
+        ("tools/explicit_worker.py", "pomona/plugins/explicit_content/workersetup"),
+    )
+
+    def watch(self, host: Host) -> list[Proposal]:
+        """A plan to scan the songs an import flagged that wait unscanned (flagged.py): Go in its Cleanup tab, or
+        straight through with hands-off on."""
+        return _flagged.plans(host)
+
+    def album_checks(self, album: AlbumData, settings: Mapping[str, object]) -> AlbumFindings | None:
+        """Apple's flags it doesn't mark and the lyrics screen (explicit/albumchecks.py)."""
+        from .explicit import albumchecks
+
+        return albumchecks.check(album)
+
+    def holds_folder(self, folder: Path, flagged: tuple[str, ...], settings: Mapping[str, object]) -> str:
+        """A song waiting for a decision, or a flagged one not settled while the audio scan is set up
+        (explicit/gate.py)."""
+        from .explicit import gate
+
+        return gate.holds(folder, flagged)
+
+    def folder_moved(self, old: Path, new: Path, settings: Mapping[str, object]) -> None:
+        """Its records repointed to the folder's new place."""
+        from .explicit import gate
+
+        gate.moved(old, new)
+
+    def program_folder(self, program: str, settings: Mapping[str, object]) -> str:
+        """Its ffmpeg folder, which tempo detection uses too."""
+        return str(settings.get("ffmpeg") or "") if program == "ffmpeg" else ""
+
+    def starts_on(self) -> str:
+        return _signs()
+
+    def selfcheck(self) -> list[str]:
+        """The modules it runs (the worker setup and the lyrics screen), and the worker's lock and script."""
+        import importlib
+
+        out = []
+        for m in (
+            "pomona.plugins.explicit_content.workersetup",
+            "pomona.plugins.explicit_content.lyricscheck",
+            "pomona.plugins.explicit_content.explicit.service",
+        ):
+            try:
+                importlib.import_module(m)
+            except Exception as e:  # noqa: BLE001 - every import that fails is listed, whatever it raises
+                out.append(f"{m} ({type(e).__name__}: {e})")
+        from .workersetup import layout
+
+        return out + layout.shipped_problems()

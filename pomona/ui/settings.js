@@ -2,17 +2,18 @@
    Settings), each reachable directly: openSettings("import") opens Settings, Import and filing, from any view.
    A group is registered with settingsGroup(id, {label, section, html(cur), bind(el, cur)}): cur is GET
    /api/settings ({settings, rules, plugins, data_folder}). The app's own groups are below; each enabled plugin gets
-   a group of its own, drawn from the settings it declares (pluginGroup), and a plugin with more to show can register
-   its own group the same way. The section modules (filing.js, devices.js, explicit.js) keep their html(st) and
-   bind(el) and are drawn inside their groups. Loaded after app.js. */
+   a group of its own, drawn from the settings it declares (pluginGroup), and a plugin with more to show registers its
+   own group the same way from its window script, in place of that one (as Explicit content does). A plugin's group
+   shows only while it is on. The section modules (filing.js, devices.js) keep their html(st) and bind(el) and are
+   drawn inside their groups. Loaded after app.js. */
 "use strict";
 
 const SET = {group: "general", cur: null, drawn: null};
-const SET_GROUPS = new Map();      // id -> {label, section, html(cur), bind(el, cur)}
+const SET_GROUPS = new Map();      // id -> {label, section, plugin, html(cur), bind(el, cur)}
 const SET_SECTIONS = ["Pomona", "Plugins", ""];
-function settingsGroup(id, g) { SET_GROUPS.set(id, {section: "Pomona", ...g}); }
-/* Settings, on a group (its id: general, appearance, ipods, import, explicit, updates, automation, plugins, about,
-   or plugin:<id>); without one, the group shown last */
+function settingsGroup(id, g) { SET_GROUPS.set(id, {section: "Pomona", ...g, plugin: scriptPlugin()}); }
+/* Settings, on a group (its id: general, appearance, ipods, import, updates, automation, plugins, about, a plugin's
+   own, such as explicit, or plugin:<id>); without one, the group shown last */
 function openSettings(group) {
   if (typeof group === "string" && group) SET.group = group;
   SET.drawn = null;
@@ -84,6 +85,7 @@ settingsGroup("import", {
   label: "Import and filing",
   html: ({settings: st, rules: ru}) => `<h2>Import and filing</h2>
     <label class="set-row"><span>Import without review<small>Drops and Import go straight onto the iPod, unless something needs a look. Off: every import opens the review first.</small></span><input type="checkbox" id="s-imp" ${st.import_without_review !== false ? "checked" : ""}></label>
+    <label class="set-row"><span>Remove store purchases once their MP3 copy is on the iPod<small>For music you buy, download and convert to MP3: after each library read, a store song with an MP3 song of the same title by the same artist on that iPod is removed. Songs the iPod added itself from your account can't be removed by a computer; Cleanup, Can't play, says how.</small></span><input type="checkbox" id="s-store" ${st.remove_converted_store ? "checked" : ""}></label>
     ${setTog(ru, "write_back", "Write cleaned tags back to my files", "After a verified send; the old tags are kept for an exact restore.")}
     ${setTog(ru, "catalog", "Check albums against Apple's catalogue", "Official titles, explicit flags, missing tracks.")}
     ${setTog(ru, "fetch_cover", "Use Apple's cover when an album has none", "Exact album matches only.")}
@@ -91,16 +93,10 @@ settingsGroup("import", {
     <p class="xs-own">Zips you drop are extracted into the incoming folder (into Pomona's own unzipped folder when none is set), then imported. The zip itself is kept.</p>`,
   bind(el) {
     $("#s-imp", el).onchange = e => { S.settings.import_without_review = e.target.checked; setSave({import_without_review: e.target.checked}); };
+    $("#s-store", el).onchange = e => { S.settings.remove_converted_store = e.target.checked; setSave({remove_converted_store: e.target.checked}); };
     setRules(el);
     if (typeof filingSettings === "object") filingSettings.bind(el);
   },
-});
-settingsGroup("explicit", {
-  label: "Explicit content",
-  html: ({settings: st, rules: ru}) => `<h2>Explicit content</h2>
-    ${setTog(ru, "lyrics", "Screen published lyrics for explicit words", "Counts only; lyrics are never stored or shown.")}
-    ${typeof explicitSettings === "object" ? explicitSettings.html(st) : ""}`,
-  bind(el) { setRules(el); if (typeof explicitSettings === "object") explicitSettings.bind(el); },
 });
 settingsGroup("updates", {
   label: "Updates",
@@ -125,7 +121,7 @@ settingsGroup("automation", {
 });
 settingsGroup("plugins", {
   label: "Plugins", section: "Plugins",
-  html: ({plugins, plugin_folders: folders}) => `<h2>Plugins</h2><p class="set-p">Features only some people need. Each is off until you switch it on; once on, it has its own group here and its own page in the sidebar.</p>
+  html: ({plugins, plugin_folders: folders}) => `<h2>Plugins</h2><p class="set-p">Features only some people need. Each is off until you switch it on; once on, it has its own group here and its own page in the sidebar, or a tab in Cleanup.</p>
     ${(plugins || []).length ? plugins.map(p => `<label class="set-row"><span>${esc(p.name)}<small>${esc(p.description)}</small>${plSource(p)}${p.off ? `<small class="pl-off">Switched off for this run: ${esc(p.off)}</small>` : ""}</span><input type="checkbox" class="pl-on" data-p="${esc(p.id)}" ${p.enabled ? "checked" : ""}></label>`).join("")
       : '<div class="empty-line">No plugins yet.</div>'}
     <h3 class="set-h">Plugin folders</h3>
@@ -217,8 +213,8 @@ function pluginField(p, f) {
 function pluginGroup(p) {
   return {
     label: p.name, section: "Plugins",
-    html: () => `<h2>${esc(p.name)}</h2><p class="set-p">${esc(p.description)} <a href="#" class="pl-page">Open its page</a></p>
-      ${p.watches ? `<label class="set-row"><span>Hands-off<small>What it finds on its own goes straight through, without waiting for your Go, including plans it found earlier that are still waiting. Bulk work it marks as yours still waits for Go. Off: each plan waits in its page for Go.</small></span><input type="checkbox" class="pl-fw" data-k="hands_off" ${p.hands_off ? "checked" : ""}></label>` : ""}
+    html: () => `<h2>${esc(p.name)}</h2><p class="set-p">${esc(p.description)} <a href="#" class="pl-page">${p.place === "cleanup" ? "Open it in Cleanup" : "Open its page"}</a></p>
+      ${p.watches ? `<label class="set-row"><span>Hands-off<small>What it finds on its own goes straight through, without waiting for your Go, including plans it found earlier that are still waiting. Bulk work it marks as yours still waits for Go. ${p.place === "cleanup" ? "Off: each plan waits in its Cleanup tab for Go." : "Off: each plan waits in its page for Go."}</small></span><input type="checkbox" class="pl-fw" data-k="hands_off" ${p.hands_off ? "checked" : ""}></label>` : ""}
       ${p.claims_drops ? `<label class="set-row"><span>Act on drops without asking<small>A drop of its files goes straight through. Off: a drop shows its plan and waits for your Go.</small></span><input type="checkbox" class="pl-fw" data-k="drop_go" ${p.drop_go ? "checked" : ""}></label>` : ""}
       ${p.settings.map(f => pluginField(p, f)).join("")}<p class="xs-own pl-line"></p>`,
     bind(el) {
@@ -237,17 +233,26 @@ function pluginGroup(p) {
         const got = await pick("folder"); if (!got) return;
         const f = $(`#${b.dataset.for}`, el); f.value = got; f.onchange();
       });
-      const pg = $(".pl-page", el); if (pg) pg.onclick = e => { e.preventDefault(); setView("plugin:" + p.id); };
+      const pg = $(".pl-page", el); if (pg) pg.onclick = e => { e.preventDefault(); openPlugin(p.id); };
     },
   };
 }
 
 /* ---------- the view ---------- */
+/* The groups shown: the app's own, and a plugin's only while it is on */
+function setShown(cur) {
+  const on = new Set((cur.plugins || []).filter(p => p.enabled).map(p => p.id));
+  return [...SET_GROUPS].filter(([, g]) => !g.plugin || on.has(g.plugin));
+}
 function settingsNav(cur) {
-  for (const p of cur.plugins || []) { if (p.enabled) SET_GROUPS.set("plugin:" + p.id, pluginGroup(p)); else SET_GROUPS.delete("plugin:" + p.id); }
-  if (!SET_GROUPS.has(SET.group)) SET.group = "general";
+  const own = new Set([...SET_GROUPS.values()].map(g => g.plugin).filter(Boolean));   // plugins with a group of their own
+  for (const p of cur.plugins || []) {
+    if (p.enabled && !own.has(p.id)) SET_GROUPS.set("plugin:" + p.id, pluginGroup(p)); else SET_GROUPS.delete("plugin:" + p.id);
+  }
+  const shown = setShown(cur);
+  if (!shown.some(([id]) => id === SET.group)) SET.group = "general";
   return `<nav class="setnav" aria-label="Settings groups">${SET_SECTIONS.map(sec => {
-    const ids = [...SET_GROUPS].filter(([, g]) => g.section === sec);
+    const ids = shown.filter(([, g]) => g.section === sec);
     return ids.length ? `${sec ? `<div class="grp">${esc(sec)}</div>` : '<div class="grp gap"></div>'}${ids.map(([id, g]) => `<a href="#" data-g="${esc(id)}" class="${id === SET.group ? "on" : ""}"${id === SET.group ? ' aria-current="page"' : ""}>${esc(g.label)}</a>`).join("")}` : "";
   }).join("")}</nav>`;
 }

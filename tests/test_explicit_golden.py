@@ -5,7 +5,7 @@ the real tracks did. Each case checks what S4 (alignment) and S5 (the rule table
 import pytest
 
 from helpers_explicit import POL, SALT, WORDS, full_pass, lyrics, run, sing, time_of, window_reads, word
-from pomona.explicit import align, policy, reconcile, reference
+from pomona.plugins.explicit_content.explicit import align, policy, reconcile, reference
 
 DUR = 120.0
 HOOK = ["alba brio cello dune", "takka takka takka ember", "fable f*** gleam harbor", ""]
@@ -159,7 +159,7 @@ def test_below_the_sub_gate_is_not_a_hit_at_all():
 
 # ---- the policy: mild words kept, the stronger class cleaned -----------------------------------------------------
 
-MIXED = ["alba f*** brio cello", "dune p***** ember fable", "gleam g****** harbor isle", "jade d*** kite lumen"]
+MIXED = ["alba f*** brio cello", "dune p***** ember fable", "gleam g****** harbor isle", "jade d**n kite lumen"]
 
 
 def test_the_policy_keeps_mild_words_and_cleans_the_stronger_classes():
@@ -169,7 +169,7 @@ def test_the_policy_keeps_mild_words_and_cleans_the_stronger_classes():
         "f***": ("strong", "clean", "confirmed"),
         "p*****": ("mild_keep", "keep", "confirmed"),
         "g******": ("mild_clean", "clean", "confirmed"),
-        "d***": ("mild_keep", "keep", "confirmed"),
+        "d***": ("mild_keep", "keep", "confirmed"),  # heard as "d**n": "d***" alone may be the d-word too
     }
 
 
@@ -200,6 +200,62 @@ def test_an_expected_word_nobody_heard_gets_a_predicted_window_from_its_neighbou
     assert a <= t and t + 0.3 <= b and b - a < 1.2
     e = al.expected[0]
     assert e.window is not None and not e.heard and e.section == "kept" and unplaced == []
+
+
+# 3 Dec 2026: the lyrics put a word 4.4 s after where the scan heard it. The heard one was left a suspect ("the lyrics
+# don't have it here") and the expected one listed again at its window: one word, shown twice, one of them nothing.
+NEAR = ["alba brio cello dune ember fable", "gleam harbor isle jade kite lumen", "mosaic nimbus opal prism quill rune"]
+NEAR += ["sable f*** tidal umber vale wisp", "yarrow zephyr amber birch coral delta"]
+
+
+def _heard_early(lines, t, shift, as_word="f***"):
+    """The ASR misses the word at t and hears as_word shift seconds earlier, where the lyrics have another word."""
+    tl = dict(sing(lines))
+    early = max(x for x in tl if x <= t - shift)
+
+    def hear(win, t0, w):
+        if t0 == t:
+            return ("fold", 0.8)
+        return (as_word, 0.9) if t0 == early else (w, 0.9)
+
+    return hear, early
+
+
+def test_a_word_heard_a_few_seconds_from_where_the_lyrics_put_it_is_that_word():
+    t = time_of(NEAR, 3, 1)
+    hear, early = _heard_early(NEAR, t, 4.0)
+    cands, unplaced, _ = run(NEAR, hear, DUR)
+    c = only(cands, early)
+    assert (c["status"], c["rule"], c["evidence"]["lyric"]) == ("confirmed", "predicted_near", "predicted")
+    assert c["reason"].startswith("heard 3.") and c["reason"].endswith(" s from where the lyrics have it (stanza 1)")
+    assert c["evidence"]["flags"]["lyric_predicted"]
+    assert by_time(cands, t) == [] and unplaced == [] and len(cands) == 1  # not listed a second time
+
+
+def test_a_word_heard_further_off_or_of_another_label_stays_apart():
+    t = time_of(NEAR, 3, 1)
+    hear, early = _heard_early(NEAR, t, POL.near_s + 1.5)
+    cands, _, _ = run(NEAR, hear, DUR)
+    assert only(cands, early)["rule"] == "not_in_lyrics" and only(cands, t)["status"] == "expected-unlocated"
+    hear, early = _heard_early(NEAR, t, 2.0, as_word="s***")
+    cands, _, _ = run(NEAR, hear, DUR)
+    assert only(cands, early)["status"] != "confirmed" and only(cands, t)["status"] == "expected-unlocated"
+
+
+def test_one_heard_word_is_matched_to_one_expected_word_only():
+    lines = ["alba brio cello dune ember", "fable f*** gleam f*** isle", "jade kite lumen mosaic nimbus"]
+    t1, t2 = time_of(lines, 1, 1), time_of(lines, 1, 3)
+    early = time_of(lines, 0, 2)
+
+    def hear(win, t0, w):
+        if t0 in (t1, t2):
+            return ("fold", 0.8)
+        return ("f***", 0.9) if t0 == early else (w, 0.9)
+
+    cands, _, _ = run(lines, hear, DUR)
+    assert only(cands, early)["rule"] == "predicted_near"
+    rest = [c["status"] for c in cands if c["t0"] != only(cands, early)["t0"]]
+    assert rest == ["expected-unlocated"]  # the other one is still looked for
 
 
 def test_the_small_model_re_reads_the_predicted_window():

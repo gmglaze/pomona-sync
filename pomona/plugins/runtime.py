@@ -31,13 +31,15 @@ import re
 import secrets
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .. import config, jobs
 from ..core import fsutil
+from ..core.albumpolicy import AlbumPolicy
+from ..core.models import JobView
 from . import external, registry
 from .base import (
     ACTIONS,
@@ -50,6 +52,7 @@ from .base import (
     JobKind,
     Plugin,
     Proposal,
+    Route,
     Status,
     Step,
 )
@@ -67,6 +70,10 @@ VERIFY_EVERY = 60.0  # seconds between checks that a folder plugin's files are s
 
 
 Later = Callable[[], "Proposal | list[Proposal] | None"]  # slow work for Host.submit: the plan (or plans) it found
+
+
+class RouteOff(LookupError):
+    """A route of a plugin switched off: the request is answered 404 with this message."""
 
 
 class Cancelled(Exception):
@@ -149,8 +156,10 @@ class FolderWatch:
 class Host:
     """A plugin hook's view of the app."""
 
-    def __init__(self, runtime: Runtime, plugin: Plugin) -> None:
-        self.runtime, self.plugin = runtime, plugin
+    def __init__(self, runtime: Runtime, plugin: Plugin, owner: bool = False) -> None:
+        """owner: the hook runs for something the owner did (a route of its own) or inside its own job, so it may
+        queue jobs (queue); the unattended hooks (watch, claim, submitted work) get a Host that may not."""
+        self.runtime, self.plugin, self.owner = runtime, plugin, owner
 
     @property
     def config(self) -> registry.Config:
@@ -174,9 +183,10 @@ class Host:
 
         return store.FAKE if self.runtime.manager.fake else main.main()[0]
 
-    def ipod_albums(self, udid: str = "") -> list[dict[str, object]]:
+    def ipod_albums(self, udid: str = "", songs: bool = False) -> list[dict[str, object]]:
         """The albums on an iPod (the main one by default) as Pomona last read its library: each {"album",
-        "album_artist", "tracks"}. [] for an iPod not read yet (or none known)."""
+        "album_artist", "tracks"}, and with songs, its songs too ("songs": [{"track", "title", "artist"}], in track
+        order: a plugin compares them with its folder, 4 Dec 2026). [] for an iPod not read yet (or none known)."""
         from .. import library
         from ..devices import store
 
@@ -187,10 +197,22 @@ class Host:
             snap = library.load_snapshot(store.Dirs(store.check(udid), fsutil.within(store.root(), udid)))
         except ValueError:  # not an iPod's id
             return []
-        return [
-            {"album": a.get("album") or "", "album_artist": a.get("album_artist") or "", "tracks": a.get("tracks") or 0}
-            for a in (snap or {}).get("albums") or []
-        ]
+        by_album: dict[object, list[dict[str, object]]] = {}
+        if songs:
+            for s in (snap or {}).get("songs") or []:
+                row = {"track": s.get("track") or 0, "title": s.get("title") or "", "artist": s.get("artist") or ""}
+                by_album.setdefault(s.get("album_id"), []).append(row)
+        out: list[dict[str, object]] = []
+        for a in (snap or {}).get("albums") or []:
+            row = {
+                "album": a.get("album") or "",
+                "album_artist": a.get("album_artist") or "",
+                "tracks": a.get("tracks") or 0,
+            }
+            if songs:
+                row["songs"] = sorted(by_album.get(a.get("id"), []), key=lambda r: int(str(r["track"] or 0)))
+            out.append(row)
+        return out
 
     def folder_watch(self, name: str, folder: str | Path, patterns: tuple[str, ...] = ("*",)) -> FolderWatch:
         """The watch of one folder, kept between looks (a new one when the folder setting changes)."""
@@ -219,13 +241,36 @@ class Host:
         """The keys of its submitted work still waiting or running."""
         return self.runtime.pending(self.plugin.id)
 
+    def data(self, name: str) -> Path:
+        """(API 2) One of its own data folders (Plugin.data_folders): <data>/<name>, as it was before the feature
+        became a plugin. Not made here."""
+        if name not in self.plugin.data_folders:
+            raise ValueError(f"{self.plugin.name} has no data folder {name!r}")
+        return config.DATA / name
+
+    def album_policy(self, folder: str | Path, album_artist: str | None) -> AlbumPolicy:
+        """(API 2) An album's policy as a send sees it (the first plugin switched on that owns it, else Pomona's general
+        rules): the marker style and lyrics screen it asks for."""
+        return registry.album_policy(folder, album_artist)
+
+    def queue(self, kind: str, params: Mapping[str, object], title: str = "") -> JobView:
+        """(API 2) Queue one of its own kinds of job now, by its short name, and get the job's view. Only for something
+        the owner did (a route of its own) or from inside its own job: what a plugin finds on its own is a plan that
+        waits for Go (Plan, then Go), so the unattended hooks are refused (ValueError)."""
+        if not self.owner:
+            raise ValueError(
+                "a plugin queues a job only for something the owner did or from its own job; what it finds on its own "
+                "is a plan that waits for Go"
+            )
+        return self.runtime.queue(self.plugin, kind, params, title)
+
 
 class JobContext:
     """A plugin job's view: say a line in Activity, check for Cancel, read its proposal, send an album."""
 
     def __init__(self, runtime: Runtime, plugin: Plugin, job: jobs.Job) -> None:
         self.runtime, self.plugin, self.job = runtime, plugin, job
-        self.host = Host(runtime, plugin)
+        self.host = Host(runtime, plugin, owner=True)
         pid = job.params.get("proposal")
         self.proposal = runtime.store(plugin.id).get(pid) if isinstance(pid, str) else None
 
@@ -248,6 +293,10 @@ class JobContext:
         """Raise Cancelled when the owner pressed Cancel: call it between steps."""
         if self.job.cancelled:
             raise Cancelled("cancelled")
+
+    def queue(self, kind: str, params: Mapping[str, object], title: str = "") -> JobView:
+        """(API 2) Queue another of its own kinds of job (Host.queue)."""
+        return self.host.queue(kind, params, title)
 
     def send(
         self, folder: str | Path, files: list[str] | None = None, title: str = "", update_only: bool = False
@@ -421,8 +470,8 @@ class Runtime:
                 self._stores[plugin_id] = Store(plugin_id)
             return self._stores[plugin_id]
 
-    def host(self, plugin: Plugin) -> Host:
-        return Host(self, plugin)
+    def host(self, plugin: Plugin, owner: bool = False) -> Host:
+        return Host(self, plugin, owner)
 
     def _watch(self, pid: str, name: str, folder: str | Path, patterns: tuple[str, ...]) -> FolderWatch:
         with self._lock:
@@ -712,7 +761,87 @@ class Runtime:
             changed = True
         return changed
 
+    # ---- its routes (API 2) ----
+    def route(self, plugin_id: str, method: str, name: str) -> tuple[Plugin, Route] | None:
+        """A plugin's route by its name and method; None when it has none such (or isn't registered); RouteOff when
+        it is switched off, in Settings or for this run."""
+        p = registry.REGISTRY.get(plugin_id)
+        r = next((r for r in p.routes if r.name == name and r.method == method), None) if p else None
+        if p is None or r is None:
+            return None
+        if not registry.config_of(p).enabled or registry.REGISTRY.off(p.id):
+            raise RouteOff(f"{p.name} is switched off")
+        return p, r
+
+    def run_route(self, p: Plugin, r: Route, body: dict[str, Any]) -> object:
+        """A route's run, for something the owner did: its Host may queue jobs. A ValueError or OSError is the
+        plugin saying it can't (the request's 400); anything else is a mistake in it, which switches a plugin that is
+        not one of the app's own features off for this run, and is the request's 500."""
+        if not external.verify(p.id):  # a plugin from a folder: its files still the ones the owner trusted
+            raise RouteOff(f"{p.name} is switched off")
+        try:
+            return r.run(Host(self, p, owner=True), body)
+        except ValueError, OSError:
+            raise
+        except Exception as e:
+            if not p.part_of_pomona:
+                registry.failed(p, f"its route {r.name}", e)
+            raise
+
+    def data_roots(self, p: Plugin) -> list[Path]:
+        """The folders a plugin's file routes may serve from: its own state folder and its data folders."""
+        return [config.DATA / "plugins" / p.id, *(config.DATA / d for d in p.data_folders)]
+
     # ---- (c) its jobs ----
+    def queue(self, plugin: Plugin, name: str, params: Mapping[str, object], title: str = "") -> JobView:
+        """Host.queue: one of the plugin's own kinds, queued now (the plugin must be on, and written for API 2)."""
+        if registry.REGISTRY.api(plugin.id) < 2:
+            raise ValueError(f'{plugin.name} queues jobs, which is plugin API 2: its manifest must say "api": 2')
+        p = self._enabled(plugin.id)
+        kind = next((k for k in p.jobs if k.name == name), None)
+        if kind is None:
+            raise ValueError(f"{p.name} has no kind of job {name!r}")
+        return self.manager.submit(self._job(p, kind, params, title)).view()
+
+    def _job(self, p: Plugin, kind: JobKind, params: Mapping[str, object], title: str = "") -> jobs.Job:
+        if not isinstance(params, Mapping):
+            raise ValueError("a job's params must be an object")
+        params = dict(params)
+        try:
+            json.dumps(params)
+        except (TypeError, ValueError) as e:
+            raise ValueError(f"a job's params must be JSON: {e}") from None
+        if not title and kind.describe is not None:
+            title = self._hook(p, f"describe of {kind.name}", functools.partial(kind.describe, params), "")
+        title = str(title or f"{p.name}: {kind.title}")[:MAX_TEXT]
+        return jobs.Job(f"{p.id}.{kind.name}", title, params, device=False)
+
+    def offered(self, name: object) -> tuple[Plugin, JobKind]:
+        """A kind the window and the automation inbox may start (JobKind.offered), by its full name or an alias,
+        of a plugin switched on; ValueError for any other."""
+        found = registry.REGISTRY.kind(name)
+        if found is None or not found[1].offered:
+            raise ValueError(f"no kind of job {name!r} can be started this way")
+        return self._enabled(found[0].id), found[1]
+
+    def offered_paths(self, name: object, params: Mapping[str, object]) -> list[object]:
+        """The paths an offered kind's params name, for the API's path checks before anything is queued."""
+        _p, kind = self.offered(name)
+        if kind.paths is None:  # check_plugin refuses an offered kind without paths: never reached
+            raise ValueError(f"no kind of job {name!r} can be started this way")
+        paths = kind.paths(params)
+        if not isinstance(paths, list):
+            raise ValueError("the job's paths aren't a list")
+        return paths
+
+    def start(self, name: object, params: Mapping[str, object], source: str | None = None) -> JobView:
+        """POST /api/plugin_job and the automation inbox: an offered kind queued (its paths already checked)."""
+        p, kind = self.offered(name)
+        job = self._job(p, kind, {k: v for k, v in params.items() if k != "kind"})
+        if source:
+            job.title = f"{job.title} ({source})"[: MAX_TEXT + 20]
+        return self.manager.submit(job).view()
+
     def run_job(self, job: jobs.Job) -> dict[str, object]:
         """A plugin job's run (the manager calls it on the plugins' thread)."""
         pid, _, name = job.kind.partition(".")
@@ -727,7 +856,8 @@ class Runtime:
             job.say("cancelled")
             return {"cancelled": True}
         except Exception as e:
-            registry.failed(p, f"its job {kind.name}", e)  # switched off for this run unless it said it can't
+            if not p.part_of_pomona:  # one of the app's own features fails that job only, as the app's own kinds do
+                registry.failed(p, f"its job {kind.name}", e)  # switched off for this run unless it said it can't
             raise
         if not isinstance(out, dict):
             out = {}
@@ -779,22 +909,27 @@ class Runtime:
 
     def status(self) -> list[dict[str, object]]:
         """For the window's status poll (kept quick: no plugin code runs): each plugin that is on, with how many plans
-        wait for Go, how many are under way, and whether a hook failed. A plan whose jobs have all ended is settled
-        here first (refresh: only plans under way are looked at), so the sidebar's spinner stops when the last job
-        does (3 Dec 2026: it kept spinning until the plugin's page was opened, the only place that settled them)."""
+        wait for Go, how many are under way, whether a hook failed, and the addresses of its window files (API 2:
+        app.js loads them once it is on). A plan whose jobs have all ended is settled here first (refresh: only
+        plans under way are looked at), so the sidebar's spinner stops when the last job does (3 Dec 2026: it kept
+        spinning until the plugin's page was opened, the only place that settled them)."""
         out = []
         for p, _c in registry.enabled():
             self.refresh(p.id)
             items = self.store(p.id).all()
-            out.append(
-                {
-                    "id": p.id,
-                    "name": p.name,
-                    "waiting": sum(1 for x in items if x.state == WAITING),
-                    "busy": sum(1 for x in items if x.state == APPROVED),
-                    "problem": bool(self._problems.get(p.id)),
-                }
-            )
+            v: dict[str, object] = {
+                "id": p.id,
+                "name": p.name,
+                "waiting": sum(1 for x in items if x.state == WAITING),
+                "busy": sum(1 for x in items if x.state == APPROVED),
+                "problem": bool(self._problems.get(p.id)),
+            }
+            if p.place != "sidebar":  # API 2 only: the window gives it no page of its own (Plugin.place)
+                v["place"] = p.place
+            if p.ui_scripts or p.ui_styles:  # API 2 only, so a plugin written for API 1 is shown as it was
+                at = f"/static/plugins/{p.id}/"
+                v |= {"scripts": [at + n for n in p.ui_scripts], "styles": [at + n for n in p.ui_styles]}
+            out.append(v)
         return out
 
     def view(self) -> list[dict[str, object]]:

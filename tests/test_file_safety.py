@@ -293,7 +293,7 @@ def test_within_keeps_a_built_path_inside_its_folder(tmp_path):
 
 def test_import_and_record_paths_refuse_names_that_leave_their_folder(tmp_path, monkeypatch):
     from pomona import config, imports
-    from pomona.explicit import record
+    from pomona.plugins.explicit_content.explicit import record
 
     monkeypatch.setattr(config, "REPORTS", tmp_path / "reports")
     assert imports.report_path("20261129_210000_abcdef").parent == tmp_path / "reports"

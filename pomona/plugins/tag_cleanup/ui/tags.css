@@ -1,0 +1,15 @@
+/* Tag cleanup's Cleanup tab: a tile for each album, its songs with the titles they could be */
+.tg-hint{margin:0 0 12px}
+.tg-alb{display:flex;gap:16px;align-items:flex-start;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;margin-bottom:12px}
+.tg-cover{width:96px;height:96px;flex:none}
+.tg-main{flex:1;min-width:0}
+.tg-name{display:flex;flex-direction:column;gap:2px;margin-bottom:8px} .tg-name b{font-size:15px}
+.tg-song{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;padding:8px 0;border-top:1px solid var(--row)}
+.tg-t{overflow-wrap:anywhere;margin-bottom:6px}
+mark.tg-u{background:color-mix(in srgb,var(--accent) 30%,transparent);color:var(--accent);border-radius:3px;padding:0 3px;font-weight:700}
+.tg-picks,.tg-edit{display:flex;flex-wrap:wrap;gap:6px;align-items:center} .tg-picks button,.tg-edit button{padding:4px 10px;font-size:12.5px}
+.tg-keep{margin-left:auto}
+.tg-in{flex:1;min-width:220px;background:var(--input);color:var(--text);border:1px solid var(--line2);border-radius:8px;padding:6px 9px}
+.tg-upd{margin-bottom:16px} .tg-urow{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--row)}
+.tg-urow button{margin-left:auto}
+@media (max-width:640px){.tg-alb{flex-direction:column}.tg-cover{width:72px;height:72px}}

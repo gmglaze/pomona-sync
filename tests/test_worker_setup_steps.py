@@ -1,7 +1,7 @@
-"""Set up audio scan, step by step (pomona/workersetup): the worker folder and its mark, a Python 3.14 found or got from
-the install manager, the environment and the hash-pinned lock, the worker script, ffmpeg, the models downloaded and
-checked against their pins. Every step's success, skip when done, failure and cancel. The seams are fakes
-(helpers_workersetup): nothing is installed, run from the network or downloaded."""
+"""Set up audio scan, step by step (pomona/plugins/explicit_content/workersetup): the worker folder and its mark, a
+Python 3.14 found or got from the install manager, the environment and the hash-pinned lock, the worker script, ffmpeg,
+the models downloaded and checked against their pins. Every step's success, skip when done, failure and cancel. The
+seams are fakes (helpers_workersetup): nothing is installed, run from the network or downloaded."""
 
 import json
 import os
@@ -11,9 +11,19 @@ import pytest
 
 from helpers_workersetup import PY314, FakeNet, FakeRun, ffmpeg_folder, tiny_pins
 from pomona import config
-from pomona.workersetup import Ctx, Seams, SetupError, ffmpeg, layout, lockfile, packages, pythons, script
-from pomona.workersetup.errors import Cancelled
-from pomona.workersetup.seams import Ran
+from pomona.plugins.explicit_content.workersetup import (
+    Ctx,
+    Seams,
+    SetupError,
+    ffmpeg,
+    layout,
+    lockfile,
+    packages,
+    pythons,
+    script,
+)
+from pomona.plugins.explicit_content.workersetup.errors import Cancelled
+from pomona.plugins.explicit_content.workersetup.seams import Ran
 
 
 @pytest.fixture
@@ -459,7 +469,7 @@ def test_the_ffmpeg_step_says_what_it_found_or_how_to_get_it(lay, tmp_path):
 
 
 def test_the_models_table_pins_every_file_the_worker_loads():
-    from pomona.workersetup import models
+    from pomona.plugins.explicit_content.workersetup import models
 
     assert [m.folder for m in models.PINS] == ["faster-whisper-base", "faster-whisper-small", "demucs"]
     for m in models.PINS:
@@ -474,7 +484,7 @@ def test_the_models_table_pins_every_file_the_worker_loads():
 
 
 def test_models_download_then_are_skipped_and_a_damaged_one_comes_again(lay, monkeypatch):
-    from pomona.workersetup import models
+    from pomona.plugins.explicit_content.workersetup import models
 
     pins, files = tiny_pins()
     monkeypatch.setattr(models, "PINS", pins)
@@ -498,7 +508,7 @@ def test_models_download_then_are_skipped_and_a_damaged_one_comes_again(lay, mon
 
 
 def test_a_large_model_file_says_how_far_it_has_come(lay, monkeypatch):
-    from pomona.workersetup import download, models
+    from pomona.plugins.explicit_content.workersetup import download, models
 
     pins, files = tiny_pins((("big", (("model.bin", 8 << 20),)),))
     monkeypatch.setattr(models, "PINS", pins)
@@ -514,7 +524,7 @@ def test_a_large_model_file_says_how_far_it_has_come(lay, monkeypatch):
 
 
 def test_a_cancel_between_models_stops_before_the_next(lay, monkeypatch):
-    from pomona.workersetup import models
+    from pomona.plugins.explicit_content.workersetup import models
 
     pins, files = tiny_pins()
     monkeypatch.setattr(models, "PINS", pins)

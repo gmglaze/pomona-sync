@@ -7,8 +7,6 @@ from typing import TYPE_CHECKING
 from ..pipeline import DeviceJob
 from . import (
     audit,
-    explicit,
-    explicit_setup,
     fix_covers,
     flag_explicit,
     keep,
@@ -38,11 +36,6 @@ DEVICE: dict[str, type[DeviceJob]] = {  # kind -> DeviceJob subclass
 }
 LOCAL: dict[str, Callable[[Manager, Job], dict[str, object]]] = {  # kind -> function(manager, job) -> result
     "audit": audit.run,
-    "explicit_clean": explicit.clean,
-    "explicit_mark": explicit.mark,
-    "explicit_scan": explicit.scan,
-    "explicit_remove_worker": explicit_setup.remove,
-    "explicit_setup": explicit_setup.run,
     "keep": keep.run,
     "preview": preview.run,
     "unzip": unzip.run,

@@ -336,9 +336,10 @@ def test_ffmpeg_path_follows_the_setup_rules(monkeypatch, tmp_path):
     folder.mkdir()
     for n in ("ffmpeg", "ffprobe"):
         (folder / n).write_text("")
-    monkeypatch.setattr(config, "settings", lambda: {"explicit_ffmpeg": str(folder)})
+    stored = config.settings()  # the Explicit content plugin is on, and its ffmpeg folder is one of its settings
+    monkeypatch.setattr(config, "settings", lambda: {**stored, "explicit_ffmpeg": str(folder)})
     assert album.ffmpeg_path() == str(folder / "ffmpeg")
-    monkeypatch.setattr(config, "settings", lambda: {"explicit_ffmpeg": str(tmp_path / "none")})
+    monkeypatch.setattr(config, "settings", lambda: {**stored, "explicit_ffmpeg": str(tmp_path / "none")})
     assert album.ffmpeg_path() is None
 
 

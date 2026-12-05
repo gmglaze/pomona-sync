@@ -19,35 +19,32 @@ log = logging.getLogger(__name__)
 # Every kind of job there is (contract C4): the device queue takes DEVICE_KINDS, previews take LOCAL_KINDS,
 # and anything else is refused on submit and skipped when an old queue.json is read back.
 DEVICE_KINDS = frozenset({"refresh", "send", "replace", "remove", "renumber", "fix_covers", "flag_explicit", "wifi"})
-LOCAL_KINDS = frozenset(
-    {
-        "preview",
-        "audit",
-        "explicit_scan",
-        "explicit_clean",
-        "explicit_mark",
-        "explicit_setup",
-        "explicit_remove_worker",
-        "keep",
-        "unzip",
-    }
-)
-# Local kinds that can run for minutes (the explicit-content pipeline's audio work, and setting its worker up or
-# removing it): one at a time on a thread of their own, so previews never wait behind them and a scan never runs on a
-# worker half made, and cancellable while they run. explicit_mark is quick, but it renames songs a scan or a clean
-# may be working on, so it takes its turn with them.
-SLOW_LOCAL_KINDS = frozenset(
-    {"explicit_scan", "explicit_clean", "explicit_mark", "explicit_setup", "explicit_remove_worker"}
-)
+LOCAL_KINDS = frozenset({"preview", "audit", "keep", "unzip"})
 KEEP_FINISHED = 200  # finished jobs kept in memory (their reports stay on disk)
 
 
 def plugin_kinds() -> frozenset[str]:
-    """The plugins' own local kinds of job, "<plugin id>.<name>" (pomona/plugins): run one at a time on the plugins'
-    own thread, cancellable while they run, like the slow local kinds."""
+    """The plugins' own local kinds of job, "<plugin id>.<name>" (pomona/plugins): each runs on its plugin's lane, one
+    at a time, and can be cancelled while it runs."""
     from ..plugins import registry
 
     return frozenset(f"{p.id}.{k.name}" for p in registry.REGISTRY.plugins() for k in p.jobs)
+
+
+def plugin_kind(kind: object):  # -> tuple[Plugin, JobKind] | None
+    """The plugin and its JobKind for a plugin kind named by its full name or one of its aliases (API 2)."""
+    from ..plugins import registry
+
+    return registry.REGISTRY.kind(kind)
+
+
+def canonical(kind: str) -> str:
+    """A job kind's name as the queue knows it: an alias of a plugin's kind (its name before it was a plugin's, as
+    explicit_scan for explicit.scan) becomes the kind's full name; any other name is as given."""
+    if kind in DEVICE_KINDS or kind in LOCAL_KINDS:
+        return kind
+    found = plugin_kind(kind)
+    return f"{found[0].id}.{found[1].name}" if found else kind
 
 
 PENDING = ("queued", "waiting")
@@ -80,10 +77,11 @@ def _songs_in(kind: str, params: JSONObject | None) -> int:
     """A first count of the songs a job covers, before it has read anything."""
     p = params or {}
     try:
-        if kind in ("preview", "send", "explicit_scan"):
+        found = plugin_kind(kind) if "." in kind else None
+        if found and found[1].songs is not None:
+            return _plugin_songs(found[1].songs, p)
+        if kind in ("preview", "send"):
             return len(p["files"]) if p.get("files") else len(list(Path(p["folder"]).glob("*.mp3")))
-        if kind in ("explicit_clean", "explicit_mark"):
-            return len(p.get("tracks") or [])
         if kind == "remove":
             return len(p.get("ids") or [])
         if kind == "replace":
@@ -95,6 +93,15 @@ def _songs_in(kind: str, params: JSONObject | None) -> int:
     except (KeyError, TypeError, AttributeError, ValueError, OSError) as e:  # params of another shape: no first count
         log.debug("no first song count for a %s job: %s: %s", kind, type(e).__name__, e)
     return 0
+
+
+def _plugin_songs(count: Callable[[JSONObject], int], params: JSONObject) -> int:
+    try:
+        n = count(params)
+        return n if isinstance(n, int) and not isinstance(n, bool) and n >= 0 else 0
+    except Exception as e:  # noqa: BLE001 - a plugin's count is only a first guess: none rather than no job
+        log.debug("a plugin's first song count failed: %s: %s", type(e).__name__, e)
+        return 0
 
 
 class Job:
@@ -110,6 +117,7 @@ class Job:
     temp_paths: list[Path]
 
     def __init__(self, kind: str, title: str, params: JSONObject, device: bool = True, udid: str = "") -> None:
+        kind = canonical(kind)  # an older name of a plugin's kind (an inbox request, a test) is its new name
         self.id, self.kind, self.title, self.params, self.device = next(jobs._ids), kind, title, params, device
         self.udid = udid  # a device job's iPod: set when it is made, or when it starts (the default iPod then)
         self.state, self.verdict, self.error, self.result = "queued", None, None, None
@@ -153,12 +161,13 @@ class Job:
             v["params"] = self.params
         return v
 
-    def report(self) -> None:
+    def report(self, state: str | None = None) -> None:
         """The job's report in reports/<kind>_<uid>.json (contract C2): its full view, and the version of Pomona that
-        ran it (app_version, as the status and app.log's first line give it)."""
+        ran it (app_version, as the status and app.log's first line give it). state: the state it ends in, when the
+        report is written before that state is set (Manager._run)."""
         from ..updater import current_version  # looked up when the report is written, so a patched version shows
 
-        rep = {**self.view(full=True), "app_version": current_version()}
+        rep = {**self.view(full=True), **({"state": state} if state else {}), "app_version": current_version()}
         try:
             fsutil.atomic_write_json(config.REPORTS / f"{self.kind}_{self.uid}.json", rep, indent=2)
         except (OSError, TypeError, ValueError) as e:

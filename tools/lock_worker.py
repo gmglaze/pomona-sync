@@ -1,7 +1,7 @@
-"""Refresh the audio worker's lock, pomona/workersetup/worker-lock.txt, from its list (worker-requirements.in beside
-it): every package at an exact version with the SHA-256 of each file, resolved with uv for 64-bit Windows and
-Python 3.14, wheels only, torch from the PyTorch CPU index and everything else from PyPI. Set up audio scan installs
-it with pip --require-hashes, so a file whose hash isn't listed is refused.
+"""Refresh the audio worker's lock, pomona/plugins/explicit_content/workersetup/worker-lock.txt, from its list
+(worker-requirements.in beside it): every package at an exact version with the SHA-256 of each file, resolved with uv
+for 64-bit Windows and Python 3.14, wheels only, torch from the PyTorch CPU index and everything else from PyPI. Set up
+audio scan installs it with pip --require-hashes, so a file whose hash isn't listed is refused.
 
   python tools/lock_worker.py             the same pins where they still resolve
   python tools/lock_worker.py --upgrade   every pin moved to its newest release
@@ -15,8 +15,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-IN = "pomona/workersetup/worker-requirements.in"
-OUT = "pomona/workersetup/worker-lock.txt"
+IN = "pomona/plugins/explicit_content/workersetup/worker-requirements.in"
+OUT = "pomona/plugins/explicit_content/workersetup/worker-lock.txt"
 PLATFORM = "x86_64-pc-windows-msvc"  # the wheels the worker's Python takes: 64-bit Windows
 PYTHON = "3.14"  # onnxruntime and sphn have no Windows wheels for 3.15 yet
 

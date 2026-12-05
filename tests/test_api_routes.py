@@ -8,6 +8,7 @@ import json
 import pytest
 
 from pomona import server
+from pomona.plugins import BUILTIN
 
 
 def _raw(port, method, path, body=b"", headers=None):
@@ -22,20 +23,30 @@ def _raw(port, method, path, body=b"", headers=None):
     return out
 
 
-POST_KINDS = sorted(server.POST_ROUTES)
+# every POST route: the app's own, and Pomona's own plugins' (/api/plugin/<id>/<name>, switched on in these tests)
+POST_KINDS = sorted(server.POST_ROUTES) + sorted(
+    f"plugin/{cls.id}/{r.name}" for cls in BUILTIN for r in cls.routes if r.method == "POST"
+)
 GET_PATHS = [
     *sorted(server.GET_ROUTES),
     "/api/art/tok",
     "/api/jobs/1",
     "/api/imports/20261129_101500_a1b2c3",
-    f"/api/explicit/probe/{'a' * 64}/c1_mute_0.mp3",
+    f"/api/plugin/explicit/probe/{'a' * 64}/c1_mute_0.mp3",  # the Explicit content plugin's
+    "/api/plugin/explicit/queue",
+    "/api/plugin/explicit/setup",
 ]
+
+
+def test_the_explicit_content_plugins_routes_are_in_the_guard_tests():
+    assert {"plugin/explicit/decide", "plugin/explicit/songs", "plugin/explicit/setup"} <= set(POST_KINDS)
+    assert {"/api/plugin/explicit/queue", "/api/plugin/explicit/setup"} <= set(GET_PATHS)
 
 
 def test_the_tables_hold_the_routes_the_window_uses():
     assert set(server.API_JOB_KINDS) <= set(server.POST_ROUTES)
     assert {"settings", "cancel", "update", "resolve", "pick", "open", "reveal", "dismiss"} <= set(server.POST_ROUTES)
-    assert {"explicit_decide", "explicit_ping", "explicit_setup"} <= set(server.POST_ROUTES)
+    assert not any(r.startswith("explicit_") for r in server.POST_ROUTES)  # the Explicit content plugin's routes now
     assert set(server.GET_ROUTES) == {
         "/api/status",
         "/api/library",
@@ -43,8 +54,6 @@ def test_the_tables_hold_the_routes_the_window_uses():
         "/api/jobs",
         "/api/imports",
         "/api/cleanup",
-        "/api/explicit",
-        "/api/explicit_setup",
         "/api/incoming",  # the New view (1.6.0)
         "/api/rules",  # what each iPod keeps (1.6.0)
         "/api/plugins",  # the plugins, their settings and their plans

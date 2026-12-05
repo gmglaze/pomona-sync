@@ -22,6 +22,9 @@ from pomona.plugins import API, REGISTRY, external, registry
 from pomona.plugins.base import DropItem
 from sim import album_folder
 
+# The plugin framework's own tests: Pomona's own Explicit content plugin is registered but stays off
+pytestmark = pytest.mark.explicit_off
+
 SAMPLE = Path(__file__).resolve().parent / "plugin_folders" / "sample"
 
 
@@ -74,7 +77,7 @@ def test_look_shows_the_manifest_every_file_it_would_load_and_their_sha256_and_i
         "id": "sample",
         "name": "Sample",
         "version": "0.1.0",
-        "api": API,
+        "api": 1,  # the sample is written for API 1, and loads as it did
         "entry": "sample_plugin.plugin:PLUGIN",
     }
     assert [f.path for f in lk.files] == [
@@ -163,7 +166,7 @@ def _manifest(folder, **changes):
 def test_a_manifest_for_another_plugin_api_is_refused_with_a_plain_message(folder):
     _manifest(folder, api=API + 1)
     lk = external.look(folder)
-    assert lk.problem == f"it was written for plugin API {API + 1}; this Pomona supports API {API}"
+    assert lk.problem == f"it was written for plugin API {API + 1}; this Pomona supports API 1 or {API}"
     with pytest.raises(external.Refused, match="written for plugin API"):
         external.trust(folder, lk.sha256)
     assert REGISTRY.get("sample") is None and not (config.DATA / "plugins" / "folders.json").exists()

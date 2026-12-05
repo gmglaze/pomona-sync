@@ -8,7 +8,7 @@ from mutagen.id3 import TIT2, TPE1
 from conftest import make_track
 from helpers_logic import FakeClock, FakeHTTP
 from pomona.core import catalog, pacing
-from pomona.explicit import identify
+from pomona.plugins.explicit_content.explicit import identify
 
 
 @pytest.mark.parametrize(

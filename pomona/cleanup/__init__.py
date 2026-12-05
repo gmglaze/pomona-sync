@@ -3,7 +3,7 @@ the one place for things to fix; other kinds of audio cleanup will join these.
 
   registry.py    the contract (CleanupTool, ToolState, Context), register, tools, get, and the view GET /api/cleanup
                  sends
-  explicit.py    Explicit content: the explicit-content pipeline (pomona/explicit) and the iPod's explicit flags
+  flags.py       Explicit flags: songs whose iPod flag doesn't match the EXPLICIT or CLEAN in their title
   covers.py      Covers: songs on the iPod without a cover, and the fix_covers job
   duplicates.py  Duplicates: extra copies of a song in one album, and track numbers used twice
   health.py      Can't play: songs on the iPod with no audio file, and store purchases never downloaded
@@ -13,12 +13,12 @@ entry points or from other packages, so no code but the app's own ever runs as a
 builds its CleanupTool, a register() line below, its job kinds and settings added the usual way (jobs/kinds, config),
 and its UI module in pomona/ui (docs/architecture.html, Cleanup tools, has the steps)."""
 
-from . import covers, duplicates, explicit, health
-from .registry import CleanupTool, Context, Registry, ToolState, get, register, tools, view
+from . import covers, duplicates, flags, health
+from .registry import CleanupTool, Context, Registry, ToolState, get, register, shown, tools, view
 
-register(explicit.TOOL)
+register(flags.TOOL)
 register(covers.TOOL)
 register(duplicates.TOOL)
 register(health.TOOL)
 
-__all__ = ["CleanupTool", "Context", "Registry", "ToolState", "get", "register", "tools", "view"]
+__all__ = ["CleanupTool", "Context", "Registry", "ToolState", "get", "register", "shown", "tools", "view"]

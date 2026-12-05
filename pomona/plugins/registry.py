@@ -13,16 +13,28 @@ reads as its default, and the problem is logged once."""
 from __future__ import annotations
 
 import dataclasses
+import functools
+import json
 import logging
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from ..core.albumpolicy import GENERAL, AlbumPolicy
-from .base import Plugin, check_plugin
+from ..core.models import AlbumData, AlbumFindings, Contributor
+from .base import API, MAX_TEXT, JobKind, Plugin, Setting, check_plugin
+
+if TYPE_CHECKING:
+    from ..cleanup.registry import CleanupTool
 
 log = logging.getLogger(__name__)
 
+# the folders of the data folder that are Pomona's own: a plugin's data_folders may not name one
+POMONAS_FOLDERS = frozenset(
+    {"work", "cache", "backups", "art", "snapshot", "reports", "unzipped", "plugins", "devices"}
+)
 FRAMEWORK = ("enabled", "hands_off", "drop_go")  # the keys every plugin's entry has besides its settings
 
 
@@ -47,23 +59,78 @@ class Registry:
     def __init__(self) -> None:
         self._plugins: dict[str, Plugin] = {}
         self._source: dict[str, str] = {}
+        self._api: dict[str, int] = {}
         self._off: dict[str, str] = {}
 
-    def register(self, plugin: Plugin, source: str = "") -> Plugin:
+    def register(self, plugin: Plugin, source: str = "", api: int = API) -> Plugin:
+        """api: the plugin API version it was written for (a plugin folder's manifest says; Pomona's own: this one)."""
         if not isinstance(plugin, Plugin):
             raise ValueError(f"a plugin must be a Plugin, not {type(plugin).__name__}")
         check_plugin(type(plugin))
         if plugin.id in self._plugins:
             raise ValueError(f"a plugin named {plugin.id} is already registered")
+        self._check_own_only(plugin, source)
         self._plugins[plugin.id] = plugin
         self._source[plugin.id] = source
+        self._api[plugin.id] = api
         self._off.pop(plugin.id, None)
         return plugin
+
+    def _check_own_only(self, plugin: Plugin, source: str) -> None:
+        """The parts of API 2 only Pomona's own plugins may use, and aliases that name no other kind."""
+        aliases = [a for k in plugin.jobs for a in k.aliases]
+        stored = [s.stored_as for s in plugin.settings if s.stored_as]
+        starts = type(plugin).starts_on is not Plugin.starts_on
+        if source and (aliases or stored or plugin.data_folders or plugin.part_of_pomona or plugin.shipped or starts):
+            raise ValueError(
+                f"plugin {plugin.id}: only Pomona's own plugins may use aliases, stored_as, data_folders, shipped, "
+                "starts_on or part_of_pomona"
+            )
+        theirs = {d for p in self._plugins.values() for d in p.data_folders}
+        if set(plugin.data_folders) & (theirs | POMONAS_FOLDERS):
+            raise ValueError(f"plugin {plugin.id}: a data folder of its own is another's")
+        if stored:
+            from .. import config
+
+            taken_keys = set(config.DEFAULTS) | set(stored_keys())
+            if len(set(stored)) != len(stored) or taken_keys & set(stored):
+                raise ValueError(f"plugin {plugin.id}: a setting's stored_as names another setting")
+        if plugin.cleanup_tools:
+            from ..cleanup import registry as cleanup
+
+            tools = {t.id for t in cleanup.tools()} | {t.id for p in self._plugins.values() for t in p.cleanup_tools}
+            if tools & {t.id for t in plugin.cleanup_tools}:
+                raise ValueError(f"plugin {plugin.id}: a cleanup tool of its own has another's id")
+        if not aliases:
+            return
+        from ..jobs import model
+
+        taken = set(model.DEVICE_KINDS | model.LOCAL_KINDS)
+        for p in self._plugins.values():
+            taken |= {f"{p.id}.{k.name}" for k in p.jobs} | {a for k in p.jobs for a in k.aliases}
+        if len(set(aliases)) != len(aliases) or taken & set(aliases):
+            raise ValueError(f"plugin {plugin.id}: an alias of its job kinds names another kind")
+
+    def kind(self, name: object) -> tuple[Plugin, JobKind] | None:
+        """A plugin's kind of job by its name ("<plugin id>.<name>") or one of its aliases; None for any other."""
+        if not isinstance(name, str):
+            return None
+        pid, dot, short = name.partition(".")
+        for p in self.plugins():
+            for k in p.jobs:
+                if (dot and p.id == pid and k.name == short) or name in k.aliases:
+                    return p, k
+        return None
 
     def unregister(self, plugin_id: str) -> None:
         self._plugins.pop(plugin_id, None)
         self._source.pop(plugin_id, None)
+        self._api.pop(plugin_id, None)
         self._off.pop(plugin_id, None)
+
+    def api(self, plugin_id: str) -> int:
+        """The plugin API version a registered plugin was written for."""
+        return self._api.get(plugin_id, API)
 
     def source(self, plugin_id: str) -> str:
         """The plugin folder it was loaded from; "" for one of Pomona's own."""
@@ -97,12 +164,43 @@ def _stored() -> Mapping[str, object]:
     return raw if isinstance(raw, dict) else {}
 
 
+def stored_keys() -> dict[str, Setting]:
+    """The settings Pomona's own plugins keep at the top of settings.json (Setting.stored_as), by that key: every
+    registered plugin's, switched on or not, so they are always checked when saved."""
+    return {s.stored_as: s for p in REGISTRY.plugins() for s in p.settings if s.stored_as}
+
+
+def stored_defaults() -> dict[str, object]:
+    return {k: s.default for k, s in stored_keys().items()}
+
+
+def take_stored(changes: dict[str, dict[str, object]]) -> dict[str, object]:
+    """The checked changes to settings kept at the top of settings.json (stored_as), taken out of changes (from
+    check_changes) and keyed where they are saved."""
+    out: dict[str, object] = {}
+    for pid, ch in changes.items():
+        p, own = REGISTRY.get(pid), ch.get("settings")
+        if p is None or not isinstance(own, dict):
+            continue
+        for s in p.settings:
+            if s.stored_as and s.key in own:
+                out[s.stored_as] = own.pop(s.key)
+        if not own:
+            ch.pop("settings", None)
+    return out
+
+
 def config_of(plugin: Plugin, stored: Mapping[str, object] | None = None) -> Config:
     """A plugin's settings, each checked; an unusable stored value reads as its default (logged once)."""
     entry = (stored if stored is not None else _stored()).get(plugin.id)
     entry = entry if isinstance(entry, dict) else {}
     own = entry.get("settings")
     own = own if isinstance(own, dict) else {}
+    if any(s.stored_as for s in plugin.settings):  # kept at the top of settings.json (Setting.stored_as)
+        from .. import config
+
+        top = config.settings()
+        own = {**own, **{s.key: top[s.stored_as] for s in plugin.settings if s.stored_as and s.stored_as in top}}
     values: dict[str, object] = {}
     for s in plugin.settings:
         v = own.get(s.key, s.default)
@@ -120,6 +218,47 @@ def config_of(plugin: Plugin, stored: Mapping[str, object] | None = None) -> Con
         drop_go=entry["drop_go"] if isinstance(entry.get("drop_go"), bool) else plugin.drop_go_default,
         settings=values,
     )
+
+
+def first_start() -> list[str]:
+    """At start-up, before anything reads the switches: each of Pomona's own plugins that has a say in its first
+    switch (Plugin.starts_on) and has no switch stored yet gets one, decided once and saved, so the owner's switch
+    decides from then on. Nothing is decided while settings.json can't be read (it would be written over). Returns
+    what was decided, as logged."""
+    from .. import config
+
+    try:
+        stored = json.loads(config.SETTINGS.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        stored = {}
+    except (OSError, ValueError) as e:
+        log.warning("plugins' first switches not decided: %s can't be read (%s)", config.SETTINGS.name, e)
+        return []
+    if not isinstance(stored, dict):  # JSON, but not one {...} object: the settings can't be read either
+        log.warning("plugins' first switches not decided: %s isn't one object", config.SETTINGS.name)
+        return []
+    plugs = stored.get("plugins")
+    plugs = plugs if isinstance(plugs, dict) else {}
+    changes: dict[str, dict[str, object]] = {}
+    said = []
+    for p in REGISTRY.plugins():
+        entry = plugs.get(p.id)
+        if REGISTRY.source(p.id) or type(p).starts_on is Plugin.starts_on:
+            continue
+        if isinstance(entry, dict) and isinstance(entry.get("enabled"), bool):
+            continue
+        try:
+            why = p.starts_on()
+        except Exception:  # broad on purpose: asked again at the next start rather than decided wrongly
+            log.warning("plugin %s: its first switch wasn't decided", p.id, exc_info=True)
+            continue
+        changes[p.id] = {"enabled": bool(why)}
+        said.append(f"{p.name} starts switched {'on: ' + str(why) if why else 'off'}"[:MAX_TEXT])
+    if changes:
+        config.save_settings({"plugins": changes})
+        for line in said:
+            log.info("%s", line)
+    return said
 
 
 def enabled() -> list[tuple[Plugin, Config]]:
@@ -230,8 +369,132 @@ def view(plugin: Plugin, c: Config) -> dict[str, object]:
         "hands_off": c.hands_off,
         "drop_go": c.drop_go,
         "watches": bool(plugin.watch_every),
+        "place": plugin.place,
         "claims_drops": plugin.claims_drops,
         "source": REGISTRY.source(plugin.id),
         "off": REGISTRY.off(plugin.id),
         "settings": [{**s.view(), "value": c.settings[s.key]} for s in plugin.settings],
     }
+
+
+# ---- API 2: the hooks the app's own jobs ask (a send, a preview, a replace, filing), like album_policy -------------
+def _failed_here(plugin: Plugin, what: str, e: BaseException) -> str:
+    """A hook of the app's own jobs raised: a plugin's mistake switches it off (failed); one of Pomona's own plugins
+    stays on, as the app's own code would, and the failure is logged."""
+    if plugin.part_of_pomona:
+        log.warning("plugin %s: %s failed", plugin.id, what, exc_info=e)
+        return f"{what}: {type(e).__name__}: {e}"[:300]
+    return failed(plugin, what, e)
+
+
+def album_contributors() -> list[Contributor]:
+    """The album check contributors of the plugins switched on, in registry order (core/albumcheck.decide)."""
+    out = []
+    for p, c in enabled():
+        if type(p).album_checks is not Plugin.album_checks:
+            out.append(Contributor(p.id, p.name, functools.partial(_album_checks, p, c.settings)))
+    return out
+
+
+def _album_checks(plugin: Plugin, settings: dict[str, object], album: AlbumData) -> AlbumFindings | None:
+    try:
+        return plugin.album_checks(album, settings)
+    except Exception as e:
+        _failed_here(plugin, f"album_checks for {album['folder'].name}", e)
+        raise  # albumcheck notes it, and the album goes on without its findings
+
+
+def holds_folder(folder: Path, flagged: tuple[str, ...]) -> str:
+    """Why a plugin switched on holds a sent album's folder (the first that does, in registry order), or "". One
+    that raises holds it, saying it couldn't check it."""
+    for p, c in enabled():
+        try:
+            why = p.holds_folder(folder, flagged, c.settings)
+            if not isinstance(why, str):
+                raise TypeError(f"holds_folder returned {type(why).__name__}, not text")
+        except Exception as e:  # noqa: BLE001 - fail closed: a folder held can be filed later, one moved too early can't
+            _failed_here(p, f"holds_folder for {folder.name}", e)
+            return f"{p.name} couldn't check it ({type(e).__name__})"
+        if why:
+            return why[:300]
+    return ""
+
+
+def folder_moved(old: Path, new: Path) -> None:
+    """Tell each plugin switched on that a sent album's folder moved. One that raises is logged; the move stands."""
+    for p, c in enabled():
+        try:
+            p.folder_moved(old, new, c.settings)
+        except Exception as e:  # noqa: BLE001 - the move stands; the plugin's records are its own to find again
+            _failed_here(p, f"folder_moved for {new.name}", e)
+
+
+def program_folders(program: str) -> list[str]:
+    """The folders the plugins switched on name for a program (programs.py), in registry order; "" ones left out."""
+    out = []
+    for p, c in enabled():
+        try:
+            f = p.program_folder(program, c.settings)
+            if not isinstance(f, str):
+                raise TypeError(f"program_folder returned {type(f).__name__}, not text")
+        except Exception as e:  # noqa: BLE001 - a plugin's mistake: look elsewhere
+            _failed_here(p, f"program_folder for {program}", e)
+            continue
+        if f:
+            out.append(f)
+    return out
+
+
+def cleanup_tools() -> list[CleanupTool]:
+    """The Cleanup tools of the plugins switched on, in registry order."""
+    return [t for _p, t in placed_tools()]
+
+
+def placed_tools() -> list[tuple[Plugin, CleanupTool]]:
+    """Each Cleanup tool of the plugins switched on, with its plugin (whose place says whether its plans show there)."""
+    return [(p, t) for p, _c in enabled() for t in p.cleanup_tools]
+
+
+# ---- window files (Plugin.ui_scripts, ui_styles) and what the installed app carries (Plugin.shipped, selfcheck) ----
+def home(plugin: Plugin) -> Path:
+    """The folder of one of Pomona's own plugins' package (where its window files are)."""
+    f = sys.modules[type(plugin).__module__].__file__
+    if not f:
+        raise ValueError(f"plugin {plugin.id}: its module has no file")
+    return Path(f).resolve().parent
+
+
+def ui_file(plugin_id: str, name: str) -> Path | None:
+    """A window file a plugin switched on names, for /static/plugins/<id>/<name>: only a name it declares, inside its
+    package (a plugin from a folder: still the files the owner trusted). None for anything else."""
+    p = REGISTRY.get(plugin_id)
+    if p is None or not config_of(p).enabled or REGISTRY.off(p.id):
+        return None
+    # the path is made from the plugin's own copy of the name, never the request's: only a name it declares
+    own = next((n for n in (*p.ui_scripts, *p.ui_styles) if n == name), None)
+    if own is None:
+        return None
+    if REGISTRY.source(p.id):
+        from . import external
+
+        return external.ui_file(p.id, own)
+    pkg = home(p)
+    f = (pkg / own).resolve()
+    return f if pkg in f.parents and f.is_file() else None
+
+
+def selfcheck(plugins: list[Plugin]) -> list[str]:
+    """What the installed app is missing for these of Pomona's own plugins, switched on or not: their window files,
+    and what each one's own selfcheck finds (a selfcheck that raises is a problem too)."""
+    problems = []
+    for p in plugins:
+        try:
+            pkg = home(p)
+            problems += [f"{p.id}: {n}" for n in (*p.ui_scripts, *p.ui_styles) if not (pkg / n).is_file()]
+            found = p.selfcheck()
+            if not isinstance(found, list) or not all(isinstance(x, str) for x in found):
+                raise TypeError(f"selfcheck returned {type(found).__name__}, not a list of text")
+            problems += [f"{p.id}: {x}"[:MAX_TEXT] for x in found]
+        except Exception as e:  # noqa: BLE001 - the selfcheck lists every problem, whatever it raises
+            problems.append(f"{p.id}: its selfcheck failed ({type(e).__name__}: {e})"[:MAX_TEXT])
+    return problems

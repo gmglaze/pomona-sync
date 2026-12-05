@@ -13,7 +13,9 @@ the iPod), it is JSONObject or Plist, said once here, and read with .get() where
 import datetime
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Literal, NotRequired, Protocol, TypedDict
+from typing import Any, Literal, NamedTuple, NotRequired, Protocol, TypedDict
+
+from .albumpolicy import AlbumPolicy
 
 # A parsed JSON object from outside Pomona (Apple's iTunes Search API, lrclib.net, a rules or settings file): its
 # shape is someone else's, so its values stay untyped here, at the boundary.
@@ -452,17 +454,58 @@ GenreLookup = Callable[[str], tuple[str | None, list[tuple[str, int]]]]
 
 class AlbumChecks(TypedDict):
     """albumcheck.decide's findings for the report and the window: the catalogue's answer, its official titles and
-    explicit tracks, the tracks flagged for the explicit detector, notes, and the lyrics screen per track."""
+    the tracks marked explicit, the tracks flagged to check, notes, and what each album check contributor kept."""
 
     catalog: CatalogResult | None
     titles: dict[int | str, str]
     explicit: list[int]
-    flags: list[str]
+    flags: list[str]  # each "NN Title: why", a contributor's (concerns.py reads them by their wording)
     notes: list[str]
-    lyrics: dict[int | None, dict[str, object]]  # track number -> the lyrics counts (no lyrics)
+    extra: dict[str, dict[str, object]]  # a contributor's name -> what it keeps in the report (explicit: lyrics)
     policy: NotRequired[str]  # the album policy's owner (a plugin's id), when it isn't Pomona's general rules
     former_names: NotRequired[list[str]]  # the policy's older names of the album (albumpolicy.former_names)
     cover_jpeg: NotRequired[bytes]  # Apple's cover for a folder without one (not in the returned summary)
+
+
+class AlbumData(TypedDict):
+    """What an album check contributor (a plugin's album_checks, pomona/plugins) is told about an album, once the
+    catalogue has answered and before the genre is chosen. Plain data: the contributor changes none of it, and
+    answers with AlbumFindings."""
+
+    folder: Path
+    album_artist: str
+    tracks: list[LocalTrack]  # as read for the checks
+    policy: AlbumPolicy  # the album's policy (lyrics: whether a lyrics screen may run)
+    catalog: CatalogResult | None  # Apple's answer, None when it wasn't asked
+    per_track: bool  # looked up track by track (a download batch, or a folder without one album name)
+    titles: dict[int | str, str]  # the official titles chosen so far
+    explicit: list[int]  # the tracks given the explicit marker so far
+    flags: list[str]  # the flags raised so far
+    rules: JSONObject  # the rules file
+    cache_dir: Path
+    log: Log
+
+
+class AlbumFindings(TypedDict, total=False):
+    """An album check contributor's answer: tracks to give the album's explicit marker, flags ("NN Title: why", in
+    the order raised), notes for the review, and what it keeps in the report under its name."""
+
+    mark: list[int]
+    flags: list[str]
+    notes: list[str]
+    extra: dict[str, object]
+
+
+AlbumContributor = Callable[[AlbumData], "AlbumFindings | None"]
+
+
+class Contributor(NamedTuple):
+    """An album check contributor as albumcheck.decide takes it: its id (its findings' extra is kept under it in the
+    report), its name (in a note when it fails) and the check itself."""
+
+    id: str
+    name: str
+    check: AlbumContributor
 
 
 # ---- tag write-back and restore ------------------------------------------------------------------------------------
