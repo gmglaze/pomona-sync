@@ -10,6 +10,7 @@ import threading
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
+from typing import Protocol
 
 from .... import config
 from ....core import tagclean, tagwriteback
@@ -375,13 +376,20 @@ def _now_at(path: Path) -> Path | None:
     return None
 
 
-def _status(rec: TrackRecord | None, marker: str | None, since: float | None) -> str:
+_AGAIN = frozenset({"review", "approved", "clean", "installed"})  # scanned songs a Scan again scans afresh
+
+
+def _status(rec: TrackRecord | None, marker: str | None, since: float | None, again: float | None = None) -> str:
     """since: when the scan jobs that name this song started (scanning_in), None when none does. A song such a job
     already tried, whose record it left stopped (failed, or waiting for the worker), is not scanning any more though the
-    job goes on with the album's other songs (3 Dec 2026: two songs stopped at S6 kept their spinner)."""
+    job goes on with the album's other songs (3 Dec 2026: two songs stopped at S6 kept their spinner). again: the same
+    for the Scan again jobs only: a scanned song one of them hasn't redone yet is scanning, whatever it was before
+    (5 Dec 2026: only the song being worked on spun, so a Scan again of four songs looked done after the first)."""
     if marker == "CLEAN":
-        return "cleaned"  # the file is a clean version (the clean copy made from it, or one of the owner's)
+        return "cleaned"  # the file is a clean version (one of the owner's; song() looks a copy Pomona made through)
     state = rec["state"] if rec else None
+    if rec and again is not None and state in _AGAIN and rec["updated"] < again:
+        return "scanning"
     if state == "kept":
         return "kept"
     if state == "installed":
@@ -397,13 +405,16 @@ def _status(rec: TrackRecord | None, marker: str | None, since: float | None) ->
     return "failed" if state == "failed" else "not_scanned"
 
 
-def song(path: Path, st: Store | None = None, scanning: Scanning = lambda p: None) -> JSONObject:
+def song(path: Path, st: Store | None = None, scanning: Scanning | None = None, made: Made | None = None) -> JSONObject:
     """Where one song stands: its status (SETTLED, OPEN, or "gone" for a file that is not there any more), its
     record's id, the words waiting for a listen, and its name now when Keep explicit or a clean version renamed it.
-    A record found at another place than it names, which is no longer there, is pointed at this one."""
+    A record found at another place than it names, which is no longer there, is pointed at this one. A clean copy
+    Pomona made stands where the song it was made from stands (a Scan again can send it back to listen to, 5 Dec 2026),
+    and Listen opens that song; made finds that song (pipeline.made_from, or an index of the store for many songs)."""
     from mutagen import MutagenError
 
     st = st or store()
+    scanning = scanning or _no_scans
     now = _now_at(path)
     out: JSONObject = {"file": path.name, "now": None, "status": "gone", "sha": None, "pending": 0, "note": None}
     if now is None:
@@ -419,8 +430,14 @@ def song(path: Path, st: Store | None = None, scanning: Scanning = lambda p: Non
             if rec is not None:
                 rec["file"], rec["name"] = str(now), now.name
                 st.save(rec)
-    times = [t for t in (scanning(now), scanning(path)) if t is not None]
-    status = _status(rec, marker, max(times) if times else None)
+    if marker == "CLEAN" and (orig := (made or (lambda p: pipeline.made_from(st, p)))(now)) is not None:
+        rec, marker = orig, None
+
+    def latest(again: bool) -> float | None:
+        times = [t for t in (scanning(now, again), scanning(path, again)) if t is not None]
+        return max(times) if times else None
+
+    status = _status(rec, marker, latest(False), latest(True))
     out.update(
         now=now.name if now != path else None,
         status=status,
@@ -435,21 +452,51 @@ def _key(p: str | Path) -> str:
     return os.path.normcase(os.path.normpath(os.fspath(p)))
 
 
-Scanning = Callable[[Path], "float | None"]  # when the scan jobs naming a song started; None: none names it
+class Scanning(Protocol):
+    """When the scan jobs naming a song started (again: only the Scan again ones); None: none names it."""
+
+    def __call__(self, f: Path, again: bool = False) -> float | None: ...
+
+
+Made = Callable[[Path], "TrackRecord | None"]  # the record of the song a clean copy Pomona made came from
+
+
+def _no_scans(f: Path, again: bool = False) -> float | None:
+    return None
+
+
+def made_lookup(st: Store) -> Made:
+    """made_from for many songs: the store is read once, and only when a clean copy is asked about."""
+    index: dict[str, TrackRecord] | None = None
+
+    def made(p: Path) -> TrackRecord | None:
+        nonlocal index
+        if install.name_marker(p.name) != "CLEAN":
+            return None
+        if index is None:
+            index = pipeline.made_index(st)
+        return index.get(pipeline.path_key(p))
+
+    return made
 
 
 def scanning_in(scans: Iterable[tuple[Mapping[str, object], float | None]]) -> Scanning:
     """For a song, when the active explicit_scan jobs that name it (by their params: a whole folder, or some of its
-    files) started: the latest start, infinity for one still queued, None when none names it. These scans are each
-    job's (params, started)."""
-    named: list[tuple[str, set[str] | None, float]] = []
+    files) started: the latest start, infinity for one still queued, None when none names it; with again, only the
+    jobs of a Scan again (params rescan). These scans are each job's (params, started)."""
+    named: list[tuple[str, set[str] | None, float, bool]] = []
     for p, started in scans:
         files = p.get("files")
         names = set(map(str, files)) if isinstance(files, list) else None
-        named.append((_key(str(p.get("folder") or "")), names, math.inf if started is None else float(started)))
+        t = math.inf if started is None else float(started)
+        named.append((_key(str(p.get("folder") or "")), names, t, p.get("rescan") is True))
 
-    def since(f: Path) -> float | None:
-        times = [t for folder, names, t in named if _key(f.parent) == folder and (names is None or f.name in names)]
+    def since(f: Path, again: bool = False) -> float | None:
+        times = [
+            t
+            for folder, names, t, rescan in named
+            if (rescan or not again) and _key(f.parent) == folder and (names is None or f.name in names)
+        ]
         return max(times) if times else None
 
     return since
@@ -461,10 +508,12 @@ def setup_view() -> JSONObject:
     return {"on": config.settings().get("explicit_scan") is True, "ready": w is not None, "note": why or None}
 
 
-def songs(folder: Path, names: Sequence[str], scanning: Scanning = lambda p: None) -> JSONObject:
-    """POST /api/explicit_songs: where each of these songs of the folder stands, and the audio scan's set-up."""
+def songs(folder: Path, names: Sequence[str], scanning: Scanning | None = None) -> JSONObject:
+    """POST /api/explicit_songs: where each of these songs of the folder stands, and the audio scan's set-up. The clean
+    copies among them are looked up in one read of the store, made only when one is asked about."""
     st = store()
-    out = [song(Path(folder) / n, st, scanning) for n in names]
+    made = made_lookup(st)
+    out = [song(Path(folder) / n, st, scanning, made) for n in names]
     return {"setup": setup_view(), "songs": out, "settled": sum(1 for s in out if s["status"] in SETTLED)}
 
 
