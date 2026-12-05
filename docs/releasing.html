@@ -176,6 +176,7 @@ ul.entries>li{margin:7px 0}
 <li><a href="#signed">Signed releases</a></li>
 <li><a href="#privacy-gate">Privacy gate</a></li>
 <li><a href="#lock">The lock file</a></li>
+<li><a href="#site-pictures">The download page's pictures and tour</a></li>
 </ol>
 </nav>
 <h2 id="branches">Branches, staging and releases</h2>
@@ -352,6 +353,17 @@ uv pip compile requirements-build.txt --python-platform windows --python-version
 <li>Put the version and the <code>Get-FileHash</code> SHA-256 in both variables.</li>
 </ol>
 <p>Inno Setup 7 names its downloads differently (<code>innosetup-&lt;version&gt;-x64.exe</code>) and needs <code>installer/pomona.iss</code> checked, so moving to it is a change of its own.</p>
+
+<h2 id="site-pictures">The download page's pictures and tour</h2>
+<p>The screenshots and the narrated video on the download page are Pomona itself, made by scripts in <code>tools/site/</code> so they can be made again for any release. Nothing there is drawn by hand.</p>
+<ol>
+<li><b>Demo library.</b> <code>tools/site/demo_library.json</code> lists 24 albums released under free licences (Creative Commons or public domain), each with its licence, its Internet Archive page and its cover's address. Popular commercial albums are never shown on the public page: their covers belong to their labels.</li>
+<li><b>Pomona with a pretend iPod.</b> <code>python tools/site/demo.py --theme daylight</code> starts Pomona in test mode against the device simulator (<code>tests/sim</code>) with that library on it (covers fetched once into <code>tools/site/.covers</code>), three albums waiting in a New folder with untidy tags, and one album missing its covers. It prints the window's address (<code>URL</code>) and its data folder (<code>DATA</code>); a path written to <code>drop.txt</code> in that folder is handed to the window as a drop.</li>
+<li><b>Screenshots.</b> <code>python tools/site/shoot.py DATA OUT</code> drives the window in Chrome (Playwright) and saves each view at twice its size; <code>python tools/site/webp.py OUT site/img --themes THEMES</code> makes the page's WebP copies and the themes strip. Test mode's own words (the "test mode" label, the demo's temp folders) are shown as a real install shows them.</li>
+<li><b>Narration.</b> <code>tools/site/tour.json</code> holds the tour's chapters and their words; <code>python tools/site/voice.py --model DIR VOICE</code> speaks them with Kokoro (open weights, Apache 2.0, run locally: <code>kokoro-v1.0.onnx</code> and <code>voices-v1.0.bin</code> in DIR) and records each clip's length.</li>
+<li><b>Video.</b> <code>python tools/site/record.py DATA VOICE site/media</code> records the tour in a full-screen Chrome on a virtual display (Xvfb, ffmpeg), each chapter on screen at least as long as its words, and writes the video, its poster, captions, chapters and chapter times.</li>
+<li><b>The page.</b> <code>python tools/site/page.py</code> writes the chapter times and the music credits into <code>site/index.html</code>.</li>
+</ol>
 </main>
 <footer class="foot wrap">
 <p>Last changed 28 Nov 2026, describing the code on <code>stage</code> at 988cc6d. These pages are plain HTML: open them in a browser (github.com shows .html files as source).</p>

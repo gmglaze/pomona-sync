@@ -50,3 +50,7 @@ desktop.ini
 
 # written by the release build
 pomona/_build.py
+
+# the download page tools: covers fetched for the demo library, and recordings in progress
+tools/site/.covers/
+site/media/.work/
