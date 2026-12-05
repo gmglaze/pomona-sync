@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pomona Music Sync: your MP3 albums onto your iPod touch, without iTunes</title>
-<meta name="description" content="Pomona loads MP3 albums straight into the iPod touch's own Music app, in one pass, with every album's tags tidied first. Free and open source for Windows.">
+<title>Pomona Music Sync for iPod touch: your MP3 albums, without iTunes</title>
+<meta name="description" content="Pomona Music Sync loads MP3 albums into the Music app on an iPod touch in one pass, with every album's tags tidied first. Free and open source for Windows.">
 <meta property="og:title" content="Pomona Music Sync">
-<meta property="og:description" content="Your MP3 albums, straight onto your iPod touch. No iTunes.">
+<meta property="og:description" content="Pomona puts your MP3 albums on your iPod touch. No iTunes.">
 <meta property="og:image" content="img/albums.webp">
 <link rel="icon" href="favicon.ico" sizes="any">
 <link rel="icon" type="image/png" href="assets/favicon-32.png">
@@ -28,9 +28,9 @@
 <section class="hero" id="get">
   <div class="wrap">
     <div class="hero-top">
-    <h1>Your MP3 albums, straight onto your iPod touch.</h1>
+    <h1>Your MP3 albums, tidied and loaded in one pass.</h1>
     <div class="hero-side">
-    <p class="lede">Pomona does the one job you kept iTunes around for. Drop an album in: it tidies every tag, checks the album, and loads it into the iPod's own Music app in one pass, cover and all. Free and open source, for Windows.</p>
+    <p class="lede"><b>Pomona Music Sync</b> for iPod touch does the one job you kept iTunes around for. Drop an album in: it tidies every tag, checks the album, and loads it into the device's own Music app, cover and all. Free and open source, for Windows.</p>
     <div class="cta">
       <a class="btn primary" id="download" href="https://github.com/gmglaze/pomona-sync/releases/latest">
         <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 2v9m0 0 3.6-3.6M9 11 5.4 7.4M3 14.5h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -211,10 +211,10 @@
       <div><dt>One album, first time</dt><dd>No copy, sync, delete, copy again. An album lands as one album with its cover and track order, and one iTunes split into pieces is rebuilt as one.</dd></div>
       <div><dt>One tag policy</dt><dd>Official titles from Apple's public catalogue, zero-padded track numbers, a four-digit year, a genre and one 600 by 600 cover. Tracker junk, disc numbers and compilation flags, gone.</dd></div>
       <div><dt>Hands off</dt><dd>Drop albums in and walk away: they go straight onto the iPod unless something needs you. Pomona waits for the iPod, and can reach it over Wi-Fi at home.</dd></div>
-      <div><dt>Explicit and clean</dt><dd>EXPLICIT or CLEAN in the title and filename, and the iPod's E badge to match. An optional audio scan finds the words, and you approve each clean edit by ear.</dd></div>
+      <div><dt>Explicit and clean</dt><dd>EXPLICIT or CLEAN in the title and filename, and the E badge on the iPod to match. An optional audio scan finds the words, and you approve each clean edit by ear.</dd></div>
       <div><dt>Every iPod its own</dt><dd>Each iPod keeps its own library, history and rules. A second iPod can hold just the folders you choose of the main one's music.</dd></div>
       <div><dt>Fix in place</dt><dd>The same audio with better tags is fixed on the iPod without sending it again. A replaced song keeps its date added and its play count.</dd></div>
-      <div><dt>Safe by default</dt><dd>A backup of the iPod's music database before every write, and a read-back check after. Your files only get their cleaned tags, with the old ones kept.</dd></div>
+      <div><dt>Safe by default</dt><dd>A backup of the music database on the iPod before every write, and a read-back check after. Your files only get their cleaned tags, with the old ones kept.</dd></div>
       <div><dt>Signed updates</dt><dd>Pomona updates itself in one click, and only installs a release signed with the project's key.</dd></div>
       <div><dt>Scriptable</dt><dd>Prefer a terminal? <code>pomona preview "My Album"</code>, <code>pomona send "My Album" --yes</code> and <code>pomona audit . --recursive</code>.</dd></div>
     </dl>
@@ -239,7 +239,7 @@
     <details><summary>Which devices does it support?</summary><p>It's used every day with the iPod touch (6th and 7th generation). The iPhone uses the same sync protocol but hasn't been tested yet; reports are welcome on GitHub.</p></details>
     <details><summary>Can it look after more than one iPod?</summary><p>Yes. Each iPod has its own library, history and settings, and the window shows whichever you pick. A second iPod can keep just the folders you choose, sent whenever it's plugged in.</p></details>
     <details><summary>Can it make clean versions of explicit songs?</summary><p>Yes, with the Explicit content plugin that comes with Pomona. It checks the published lyrics, listens for the words on your own PC, and offers several kinds of edit for each one. Nothing replaces a song until you've approved its edit. The speech and separation models it uses are downloaded from their authors when you set the scan up; Pomona doesn't ship them.</p></details>
-    <details><summary>Is it safe for my library?</summary><p>Every write starts with a backup of the iPod's music database (the newest 10 are kept) and ends with a read-back check. Nothing is removed unless you ask, or switch on a cleanup that does it for you. Your original files only get their cleaned tags, with the old tags saved for an exact restore.</p></details>
+    <details><summary>Is it safe for my library?</summary><p>Every write starts with a backup of the music database on the iPod (the newest 10 are kept) and ends with a read-back check. Nothing is removed unless you ask, or switch on a cleanup that does it for you. Your original files only get their cleaned tags, with the old tags saved for an exact restore.</p></details>
     <details><summary>Does it collect anything?</summary><p>Pomona sends nothing about you or your music to the project. It looks names up in Apple's public catalogue and, with the Explicit content plugin, in lrclib.net, and you can switch both off. See the <a href="privacy.html">privacy page</a>.</p></details>
     <details><summary>Is it free?</summary><p>Yes. Pomona is open source under the GNU GPL v3.0. The sync session is a Python port of <a href="https://github.com/fbiba/rustunes">rustunes</a> (MIT).</p></details>
   </div>
