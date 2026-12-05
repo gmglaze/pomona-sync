@@ -223,6 +223,7 @@ const XF_ST = {not_scanned: ["Not scanned", ""], scanning: ["Scanning", "teal"],
   not_explicit: ["Not explicit", "green"], cleaned: ["Cleaned", "green"], kept: ["Kept explicit", "green"],
   gone: ["Moved or gone", ""], unreadable: ["Couldn't be read", "red"]};
 const XF_SCAN = new Set(["not_scanned", "failed"]);
+const XF_AGAIN = new Set(["listen", "approved", "nothing", "not_explicit", "cleaned"]);   // scanned: Scan again rescans them
 async function xfPlans(el, force) {
   if (XF.busy && !force) return;
   XF.busy = true;
@@ -274,6 +275,8 @@ function xfAlbum(a, ready) {
   const btns = [
     plan && plan.state === "waiting" ? `<button class="primary" data-xf="go" data-id="${esc(plan.id)}">Scan ${n(todo.length || a.songs.length)}</button><button data-xf="skip" data-id="${esc(plan.id)}">Skip</button>`
       : todo.length && ready && !busy ? `<button class="primary" data-xf="scan" data-uid="${esc(a.uid)}">${todo.some(s => s.status === "failed") ? "Scan again" : `Scan ${n(todo.length)}`}</button>` : "",
+    !todo.length && ready && !busy && !(plan && plan.state === "waiting") && a.songs.some(s => XF_AGAIN.has(s.status))
+      ? `<button data-xf="rescan" data-uid="${esc(a.uid)}" title="Scans the songs again with the words the scan knows now. Your decisions stay; a cleaned song gets a new clean copy only if new words need it.">Scan again</button>` : "",
     busy ? '<span class="chip teal"><span class="spin sm"></span>Scanning</span>' : "",
     listen.length ? `<button data-xf="listen" data-sha="${esc(listen[0].sha || "")}">Listen</button>` : "",
     a.review ? `<button ${done ? 'class="primary" ' : ""}data-xf="send" data-uid="${esc(a.uid)}" title="Checks the folder again, then shows what sending changes">Review and send</button>` : "",
@@ -330,6 +333,12 @@ async function xfAct(el, b, d) {
       const files = a.songs.filter(s => XF_SCAN.has(s.status)).map(s => s.now || s.file);
       const j = await api("plugin_job", {kind: "explicit.scan", folder: a.folder, files});
       S.watching.add(j.id); toast(`${j.title}…`);
+    }
+    else if (what === "rescan") {   // a cleaned song's file now is its clean copy: the scan takes its original instead
+      const a = d.albums.find(x => x.uid === b.dataset.uid);
+      const files = a.songs.filter(s => XF_AGAIN.has(s.status) || XF_SCAN.has(s.status)).map(s => s.now || s.file);
+      const j = await api("plugin_job", {kind: "explicit.scan", folder: a.folder, files, rescan: true});
+      S.watching.add(j.id); toast(`${j.title} (again)…`);
     }
     poll();
   } catch (e) { b.disabled = false; toast(e.message, "bad"); return; }

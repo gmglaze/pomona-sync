@@ -72,7 +72,15 @@ def _call(ctx: Context, op: Op, payload: Mapping[str, object], sha: str) -> JSON
 
 
 def scan_track(ctx: Context, path: Path, rescan: bool = False) -> TrackRecord:
-    """S1 to S7 for one MP3. A track already scanned (and not asked to be again) is left as it is."""
+    """S1 to S7 for one MP3. A track already scanned (and not asked to be again) is left as it is. A clean copy Pomona
+    made is never scanned on its own: its original (in _to_delete) is, as the song it came from. Scanned again, a song
+    cleaned before keeps its clean copy unless the scan finds words the copy doesn't cover (rescan_cleaned)."""
+    made = made_from(ctx.store, path)
+    if made is not None:
+        _settle_copy(ctx.store, path, made)
+        if not rescan:
+            return made
+        path = Path(made["file"])
     data = path.read_bytes()
     sha = tagwriteback.audio_sha(data)
     old = ctx.store.load(sha)
@@ -81,6 +89,84 @@ def scan_track(ctx: Context, path: Path, rescan: bool = False) -> TrackRecord:
             old["file"], old["name"] = str(path), path.name
             ctx.store.save(old)
         return old
+    if old and old["state"] == "installed":
+        return _rescan_cleaned(ctx, old, path, data)
+    return _scan(ctx, old, path, data, sha)
+
+
+def made_from(store: Store, path: Path) -> TrackRecord | None:
+    """The record of the song a clean copy Pomona made at this path came from (installed, its output this file); None
+    for any other file. Only files marked CLEAN are looked up."""
+    if install.name_marker(path.name) != "CLEAN":
+        return None
+    key = _key(path)
+    for rec in store.all():
+        out = rec.get("output")
+        if rec["state"] in ("installed", "review", "approved") and out and _key(out["file"]) == key:
+            return rec
+    return None
+
+
+def _settle_copy(store: Store, copy: Path, made: TrackRecord) -> None:
+    """A record of the clean copy itself (a folder scan before 5 Dec 2026 scanned it as a song of its own) can't lead
+    anywhere, as a clean copy is never cleaned: it is settled as clean, pointing at the song it was made from."""
+    rec = store.load(tagwriteback.audio_sha(copy.read_bytes()))
+    if rec is None or rec["sha"] == made["sha"] or rec["state"] in ("clean", "installed", "kept"):
+        return
+    rec["state"], rec["note"] = "clean", f"the clean copy Pomona made of {made['name']}: that song is what is scanned"
+    store.save(rec)
+
+
+def _key(p: str | Path) -> str:
+    import os
+
+    return os.path.normcase(os.path.normpath(os.fspath(p)))
+
+
+def _plan(rec: TrackRecord) -> list[tuple[str, float, str]]:
+    """The approved edits a clean copy is made of, as (masked word, time, technique): what a scan again compares."""
+    out = []
+    for c in sorted((c for c in rec["candidates"] if approved(c)), key=lambda c: c["t0"]):
+        d = c.get("decision")
+        out.append((c["masked"], float(c["t0"]), str(d["technique"] if d and d["technique"] else "mute")))
+    return out
+
+
+def _same_plan(a: list[tuple[str, float, str]], b: list[tuple[str, float, str]]) -> bool:
+    """The same edits: the same words with the same techniques, each within a second of where it was (a scan places a
+    word a little differently each time)."""
+    if len(a) != len(b):
+        return False
+    return all(x[0] == y[0] and x[2] == y[2] and abs(x[1] - y[1]) <= 1.0 for x, y in zip(a, b, strict=True))
+
+
+def _rescan_cleaned(ctx: Context, rec: TrackRecord, path: Path, data: bytes) -> TrackRecord:
+    """A song cleaned before, scanned again with the words the scan knows now (its original, from _to_delete, with
+    every decision carried over). Nothing new: it stays installed, its clean copy as it is. Words its copy doesn't
+    cover: it waits for a listen (or, all decided, for Clean), and Clean then makes a new copy that replaces the old
+    one (clean_track). A scan that stops leaves it installed as it was."""
+    before = _plan(rec)
+    try:
+        rec = _scan(ctx, rec, path, data, rec["sha"])
+    except BaseException as e:  # stopped (cancelled, the file unreadable): still the song cleaned before, as it was
+        rec["state"], rec["note"] = "installed", f"scan again stopped ({type(e).__name__}); its clean copy is as it was"
+        ctx.store.save(rec)
+        raise
+    if rec["state"] in ("failed", "needs_worker"):
+        why = rec["note"]
+        rec["state"], rec["note"] = "installed", f"scan again stopped ({why}); its clean copy is as it was"
+    elif rec["state"] == "review":
+        rec["note"] = "scan again found words its clean copy doesn't cover: listen to them, then Clean makes it again"
+    elif rec["state"] == "approved" and not _same_plan(_plan(rec), before):
+        rec["note"] = "scan again found more to clean: Clean makes its clean copy again"
+    else:
+        rec["state"], rec["note"] = "installed", None
+    ctx.store.save(rec)
+    return rec
+
+
+def _scan(ctx: Context, old: TrackRecord | None, path: Path, data: bytes, sha: str) -> TrackRecord:
+    """S1 to S7 for a song, its bytes in data (old: its record, kept and carried on from, or None)."""
     rec = old or new_record(sha, path)
     rec.update({"file": str(path), "name": path.name, "note": None, "state": "referenced"})
     song = identify.identify(path, data, ctx.cache_dir, ctx.catalog_on, ctx.country)
@@ -325,7 +411,9 @@ def edits(rec: TrackRecord) -> list[Edit]:
 
 
 def clean_track(ctx: Context, rec: TrackRecord, backup_dir: Path) -> TrackRecord:
-    """S8 and S9 for an approved track: render, check, tag, install, and move the original to _to_delete."""
+    """S8 and S9 for an approved track: render, check, tag, install, and move the original to _to_delete. A song
+    cleaned before (scanned again, with more to clean) is rendered from its original where it is, in _to_delete, and
+    the new copy replaces the old one, which is kept in _to_delete too (install.replace_clean)."""
     if rec["state"] != "approved":
         raise ValueError(f"{rec['name']} is {rec['state']}, not approved")
     if any(needs_decision(c) for c in rec["candidates"]):
@@ -342,8 +430,24 @@ def clean_track(ctx: Context, rec: TrackRecord, backup_dir: Path) -> TrackRecord
     ans = _call(ctx, "render", payload, rec["sha"])
     verify = worker.rendered(ans, out, {e["tech"] for e in plan})
     rec["stage"] = "S8"
+    before = rec.get("output")
+    if before and _key(before["original_moved_to"]) == _key(src):
+        again = install.replace_clean(Path(before["file"]), out, data, ctx.pol.to_delete)
+        replaced = [*before.get("replaced", []), again["replaced_to"]]
+        output: Output = {
+            **before,
+            "file": again["file"],
+            "sha256": again["sha256"],
+            "verify": verify,
+            "at": time.time(),
+            "replaced": replaced,
+        }
+        rec.update({"output": output, "state": "installed", "stage": "S9", "note": None})
+        ctx.store.save(rec)
+        ctx.store.clear_working(rec["sha"])
+        return rec
     done = install.install(src, out, data, ctx.pol.to_delete, backup_dir)
-    output: Output = {
+    output = {
         "file": done["file"],
         "sha256": done["sha256"],
         "advisory": 2,

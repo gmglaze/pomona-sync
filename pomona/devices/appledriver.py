@@ -1,14 +1,15 @@
 """Apple's device driver on this PC, which Pomona talks to the iPod through: the Apple Mobile Device Service (from
-iTunes or the Apple Devices app) and the USB and network drivers Windows loads for the device. Their versions are part
-of what a send was proven with (knowngood.py), and a copy of the driver a send last worked with is kept (keep_copy), so
-an update that breaks syncing can be put back.
+iTunes or the Apple Devices app) and the USB and network drivers Windows loads for the device. Their versions are
+part of what a send was proven with (knowngood.py), and a copy of the driver a send last worked with is kept
+(keep_copy), so an update that breaks syncing can be put back.
 
 All of it is read without administrator rights: the service's program from the registry, with its file version, and
-the driver packages Windows installed (C:\\Windows\\INF\\oem*.inf, whose [Version] section names Apple's catalog),
-with their folders in the driver store. Seen 4 Dec 2026 on Windows 11 with the Microsoft Store's iTunes 12.13.9: the
-USB driver usbaapl64 6.0.9999.69 and the network driver netaapl64 1.8.5.1, also kept by iTunes under Common
-Files\\Apple\\Mobile Device Support (Drivers, NetDrivers). Elsewhere than Windows there is nothing to read: versions()
-is empty."""
+Apple's driver packages in the driver store (C:\\Windows\\System32\\DriverStore\\FileRepository\\usbaapl64.inf_* and
+netaapl64.inf_*: only those folders are read, not every driver Windows has). The window's status uses the last
+reading and takes a new one in the background once it is a minute old; a send's check takes a fresh one. Seen 4 Dec
+2026 on Windows 11 with the Microsoft Store's iTunes 12.13.9: the USB driver usbaapl64 6.0.9999.69 and the network
+driver netaapl64 1.8.5.1, also kept by iTunes under Common Files\\Apple\\Mobile Device Support (Drivers, NetDrivers).
+Elsewhere than Windows there is nothing to read: versions() is empty."""
 
 from __future__ import annotations
 
@@ -20,7 +21,9 @@ import os
 import re
 import shutil
 import sys
+import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -31,15 +34,45 @@ PACKAGES = {"usbaapl64": "usb", "netaapl64": "net"}  # the catalog's name (no .c
 LABELS = {"service": "Apple Mobile Device Service", "usb": "Apple USB driver", "net": "Apple network driver"}
 SERVICE_COPY_MAX = 300 * 1024 * 1024  # beyond this the service's folder is an app's whole package: its own files only
 CACHE_SECONDS = 60.0  # the window asks for the status every second or two; the driver changes far less often
-_cache: dict[str, Any] = {}  # "at": when read (monotonic), "found": what was
+_cache: dict[str, Any] = {}  # "at": when read (monotonic), "found": what was, "refreshing": a reading under way
+_lock = threading.Lock()
 
 
 def versions(refresh: bool = False) -> dict[str, str]:
-    """{"service": "20.0.1.47", "usb": "6.0.9999.69", "net": "1.8.5.1"}: what could be read, nothing off Windows."""
+    """{"service": "20.0.1.47", "usb": "6.0.9999.69", "net": "1.8.5.1"}: what could be read, nothing off Windows.
+    refresh: a fresh reading now (a send's check); otherwise the last one, renewed in the background when stale."""
     if sys.platform != "win32":
         return {}
-    if not refresh and _cache and time.monotonic() - _cache["at"] < CACHE_SECONDS:
-        return dict(_cache["found"])
+    return cached(_probe, refresh)
+
+
+def cached(probe: Callable[[], dict[str, str]], refresh: bool = False) -> dict[str, str]:
+    """probe's last reading: taken now the first time (or when refresh), else the one kept; one older than
+    CACHE_SECONDS is returned as it is while a thread takes the next, so the caller never waits for it."""
+    with _lock:
+        have = "found" in _cache
+        if have and not refresh:
+            if time.monotonic() - _cache["at"] >= CACHE_SECONDS and not _cache.get("refreshing"):
+                _cache["refreshing"] = True
+                threading.Thread(target=_renew, args=(probe,), daemon=True, name="apple-driver-probe").start()
+            return dict(_cache["found"])
+    found = probe()
+    with _lock:
+        _cache.update(at=time.monotonic(), found=found)
+    return dict(found)
+
+
+def _renew(probe: Callable[[], dict[str, str]]) -> None:
+    try:
+        found = probe()
+    finally:
+        with _lock:
+            _cache["refreshing"] = False
+    with _lock:
+        _cache.update(at=time.monotonic(), found=found)
+
+
+def _probe() -> dict[str, str]:
     found: dict[str, str] = {}
     try:
         program = service_program()
@@ -50,8 +83,7 @@ def versions(refresh: bool = False) -> dict[str, str]:
             found[kind] = pkg["version"]
     except Exception as e:  # noqa: BLE001 - a probe that fails says nothing changed rather than stopping a send
         log.warning("Apple's driver versions not read: %s: %s", type(e).__name__, e)
-    _cache.update(at=time.monotonic(), found=found)
-    return dict(found)
+    return found
 
 
 def windows_dir() -> Path:
@@ -98,28 +130,34 @@ def _version_key(v: str) -> tuple[int, ...]:
 
 
 def driver_packages(windir: Path) -> dict[str, dict[str, str]]:
-    """Apple's driver packages Windows installed: {"usb": {"version", "date", "inf": "oem12.inf", "name":
-    "usbaapl64"}}. Where an older package is still there too, the newest version is the one Windows picks."""
+    """Apple's driver packages in the driver store: {"usb": {"version", "date", "folder":
+    "usbaapl64.inf_amd64_<hash>", "name": "usbaapl64"}}. Where an older package is still there too, the newest
+    version is the one Windows uses."""
     best: dict[str, dict[str, str]] = {}
-    for inf in sorted((windir / "INF").glob("oem*.inf")):
-        try:
-            got = parse_inf(read_inf(inf))
-        except OSError as e:
-            log.info("%s not read: %s", inf.name, e)
-            continue
-        kind = PACKAGES.get(got["catalog"]) if got else None
-        if got is None or kind is None:
-            continue
-        pkg = {"version": got["version"], "date": got.get("date", ""), "inf": inf.name, "name": got["catalog"]}
-        if kind not in best or _version_key(pkg["version"]) > _version_key(best[kind]["version"]):
-            best[kind] = pkg
+    for name, kind in PACKAGES.items():
+        for folder in _repository(windir, name):
+            try:
+                got = parse_inf(read_inf(folder / f"{name}.inf"))
+            except OSError as e:
+                log.info("%s not read: %s", folder.name, e)
+                continue
+            if got is None or got["catalog"] != name:
+                continue
+            pkg = {"version": got["version"], "date": got.get("date", ""), "folder": folder.name, "name": name}
+            if kind not in best or _version_key(pkg["version"]) > _version_key(best[kind]["version"]):
+                best[kind] = pkg
     return best
+
+
+def _repository(windir: Path, name: str) -> list[Path]:
+    """The driver store's folders for one package name (all its versions still there)."""
+    repo = windir / "System32" / "DriverStore" / "FileRepository"
+    return sorted(d for d in repo.glob(f"{name}.inf_*") if d.is_dir()) if repo.is_dir() else []
 
 
 def store_folder(windir: Path, name: str, version: str) -> Path | None:
     """The driver store's folder for a package (FileRepository\\usbaapl64.inf_amd64_<hash>) of this version."""
-    repo = windir / "System32" / "DriverStore" / "FileRepository"
-    for d in sorted(repo.glob(f"{name}.inf_*")) if repo.is_dir() else []:
+    for d in _repository(windir, name):
         try:
             got = parse_inf(read_inf(d / f"{name}.inf"))
         except OSError:
@@ -207,7 +245,7 @@ def keep_copy(
     for kind, pkg in driver_packages(windir).items():
         folder = store_folder(windir, pkg["name"], pkg["version"])
         if folder:
-            sources.append((f"{kind} driver ({pkg['inf']})", folder, True))
+            sources.append((f"{kind} driver ({pkg['folder']})", folder, True))
     if with_service and program and program.parent.is_dir():
         sources.append(("service", program.parent, _size(program.parent) <= SERVICE_COPY_MAX))
     manifest: dict[str, Any] = {"versions": found, "made": time.strftime("%Y-%m-%d %H:%M:%S"), "copied": [], "not": []}

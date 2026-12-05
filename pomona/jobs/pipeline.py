@@ -103,7 +103,7 @@ async def run(manager: Manager, job: Job, kind: type[DeviceJob]) -> dict[str, ob
     k = kind(manager, job)
     k.prepare()
     async with manager._ipod(job, backup=k.backup) as ip:
-        now = await asyncio.to_thread(knowngood.current, getattr(ip, "device", None) or {}) if k.backup else {}
+        now = await asyncio.to_thread(knowngood.current, getattr(ip, "device", None) or {}, True) if k.backup else {}
         if k.backup and (changed := knowngood.changes(ip.serial, now)):  # versions a send hasn't been proven with
             raise SyncError(knowngood.stopped(changed))
         todo = await k.plan(ip)

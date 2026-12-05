@@ -194,6 +194,7 @@ class Output(TypedDict):
     tag_backup: str
     verify: JSONObject
     at: float
+    replaced: NotRequired[list[str]]  # earlier clean copies a scan again replaced, kept in _to_delete
 
 
 class Kept(TypedDict):

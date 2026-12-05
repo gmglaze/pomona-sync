@@ -29,13 +29,14 @@ def copies_dir() -> Path:
     return Path(config.DATA) / "apple-driver"
 
 
-def current(device: Mapping[str, Any]) -> dict[str, str]:
-    """The versions now: the device's iOS ("15.8.8 (19H412)") as its lockdown values give it, and the driver's."""
+def current(device: Mapping[str, Any], fresh: bool = False) -> dict[str, str]:
+    """The versions now: the device's iOS ("15.8.8 (19H412)") as its lockdown values give it, and the driver's (fresh:
+    read now, as a send's check does; otherwise the last reading, which the window's status uses)."""
     now: dict[str, str] = {}
     if device.get("ProductVersion"):
         build = device.get("BuildVersion")
         now["ios"] = f"{device['ProductVersion']} ({build})" if build else str(device["ProductVersion"])
-    return {**now, **appledriver.versions()}
+    return {**now, **appledriver.versions(refresh=fresh)}
 
 
 def _file(udid: str) -> Path:

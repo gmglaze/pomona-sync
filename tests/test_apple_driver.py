@@ -45,10 +45,10 @@ def windows(tmp_path: Path, infs: dict[str, str], utf16: tuple[str, ...] = ()) -
         data = b"\xff\xfe" + text.encode("utf-16-le") if name in utf16 else text.encode("cp1252")
         (w / "INF" / name).write_bytes(data)
         got = appledriver.parse_inf(text)
-        if got and got["catalog"] in appledriver.PACKAGES:
+        if got:
             d = repo / f"{got['catalog']}.inf_amd64_{abs(hash(name)) % 10**12:012d}"
             d.mkdir()
-            (d / f"{got['catalog']}.inf").write_text(text, encoding="cp1252")
+            (d / f"{got['catalog']}.inf").write_bytes(data)
             (d / f"{got['catalog']}.sys").write_bytes(b"driver " + got["version"].encode())
             (d / f"{got['catalog']}.cat").write_bytes(b"catalog")
     return w
@@ -66,17 +66,18 @@ def test_an_inf_gives_its_catalog_version_and_date():
 def test_apples_packages_are_found_among_the_others_utf16_ones_too(tmp_path):
     w = windows(tmp_path, {"oem3.inf": OTHER_INF, "oem12.inf": USB_INF, "oem40.inf": NET_INF}, utf16=("oem40.inf",))
     got = appledriver.driver_packages(w)
-    assert got == {
-        "usb": {"version": "6.0.9999.69", "date": "05/19/2017", "inf": "oem12.inf", "name": "usbaapl64"},
-        "net": {"version": "1.8.5.1", "date": "07/15/2013", "inf": "oem40.inf", "name": "netaapl64"},
+    assert {k: (v["version"], v["date"], v["name"]) for k, v in got.items()} == {
+        "usb": ("6.0.9999.69", "05/19/2017", "usbaapl64"),
+        "net": ("1.8.5.1", "07/15/2013", "netaapl64"),
     }
+    assert got["usb"]["folder"].startswith("usbaapl64.inf_amd64_") and got["net"]["folder"].startswith("netaapl64.inf_")
 
 
 def test_the_newest_of_two_packages_is_the_one_windows_uses(tmp_path):
     newer = USB_INF.replace("05/19/2017,6.0.9999.69", "03/01/2026,486.0.0.0")
     w = windows(tmp_path, {"oem12.inf": USB_INF, "oem51.inf": newer})
     pkg = appledriver.driver_packages(w)["usb"]
-    assert (pkg["version"], pkg["inf"]) == ("486.0.0.0", "oem51.inf")
+    assert pkg["version"] == "486.0.0.0" and pkg["folder"].startswith("usbaapl64.inf_amd64_")
     folder = appledriver.store_folder(w, "usbaapl64", "486.0.0.0")
     assert folder and (folder / "usbaapl64.sys").read_bytes() == b"driver 486.0.0.0"
     assert appledriver.store_folder(w, "usbaapl64", "1.2.3.4") is None
@@ -142,3 +143,31 @@ def test_nothing_is_copied_without_an_apple_driver(tmp_path):
 @pytest.mark.skipif(sys.platform == "win32", reason="off Windows only")
 def test_off_windows_there_is_no_service_to_read():
     assert appledriver.service_program() is None and appledriver.file_version(Path("x.exe")) is None
+
+
+def test_the_window_gets_the_last_reading_while_a_stale_one_is_renewed_in_the_background(monkeypatch):
+    import threading
+    import time
+
+    monkeypatch.setattr(appledriver, "_cache", {})
+    readings = iter([{"usb": "1"}, {"usb": "2"}, {"usb": "3"}])
+    taken, renewed = [], threading.Event()
+
+    def probe():
+        taken.append(1)
+        out = next(readings)
+        if len(taken) == 2:
+            renewed.set()
+        return out
+
+    assert appledriver.cached(probe) == {"usb": "1"} and len(taken) == 1  # the first reading is taken now
+    assert appledriver.cached(probe) == {"usb": "1"} and len(taken) == 1  # then kept
+    monkeypatch.setattr(appledriver, "CACHE_SECONDS", 0.0)
+    assert appledriver.cached(probe) == {"usb": "1"}  # stale: still returned at once, renewed in the background
+    assert renewed.wait(5)
+    end = time.time() + 5
+    while appledriver._cache.get("refreshing") and time.time() < end:
+        time.sleep(0.01)
+    monkeypatch.setattr(appledriver, "CACHE_SECONDS", 60.0)
+    assert appledriver.cached(probe) == {"usb": "2"}
+    assert appledriver.cached(probe, refresh=True) == {"usb": "3"}  # a send's check reads now
