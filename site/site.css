@@ -69,6 +69,7 @@ h3 { font-weight: 720; font-stretch: 86%; font-size: 25px; line-height: 1.15; }
 .hero-top { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 48px; align-items: end; margin-bottom: 60px; }
 .hero h1 { max-width: 12.5ch; }
 .hero .lede { max-width: 46ch; font-size: 19px; color: #30343d; margin: 0; }
+.hero .lede b { color: var(--ink); font-weight: 720; }
 .hero .cta { display: flex; flex-wrap: wrap; gap: 12px; margin: 28px 0 12px; }
 .hero .note { margin: 0; max-width: 52ch; }
 
