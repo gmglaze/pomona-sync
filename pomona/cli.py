@@ -157,6 +157,9 @@ def _parser():
     p.add_argument("--into")
     p.add_argument("--yes", action="store_true")
     p.set_defaults(func=_cmd_restore_tags)
+    p = sub.add_parser("apple-driver", help="Apple's driver versions, each iPod's last good versions; --copy DIR")
+    p.add_argument("--copy", metavar="DIR", help="copy the driver now in use into DIR/<versions>, with a manifest")
+    p.set_defaults(func=_cmd_apple_driver)
     p = sub.add_parser("selfcheck", help="import everything the app needs at run time (used by the release build)")
     p.add_argument("--out")
     p.set_defaults(func=_cmd_selfcheck)
@@ -201,6 +204,24 @@ def _cmd_serve(a: argparse.Namespace) -> NoReturn:
     print(f"Pomona API on http://127.0.0.1:{h.server_address[1]}/ (token in {config.DATA / 'app.port'})", flush=True)
     while True:
         time.sleep(3600)
+
+
+def _cmd_apple_driver(a):
+    from .devices import appledriver, knowngood, registry
+
+    found = appledriver.versions(refresh=True)
+    if not found:
+        print("Apple's driver: nothing found (not Windows, or no Apple Mobile Device Service and USB driver)")
+    for k, v in found.items():
+        print(f"{appledriver.LABELS.get(k, k)}: {v}")
+    for udid, d in registry.all_devices().items():
+        rec = knowngood.load(udid)
+        good = rec.get("good") or {}
+        said = "; ".join(f"{knowngood.LABELS.get(k, k)} {v}" for k, v in good.items()) or "no good send recorded yet"
+        print(f"{d.get('name') or udid}: {said}{' (' + rec['when'] + ')' if rec.get('when') else ''}")
+    if a.copy:
+        kept = appledriver.keep_copy(Path(a.copy), found=found)
+        print(f"copied to {kept}" if kept else "nothing to copy")
 
 
 def _cmd_status(a):
