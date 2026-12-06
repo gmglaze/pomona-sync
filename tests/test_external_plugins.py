@@ -167,7 +167,7 @@ def _manifest(folder, **changes):
 def test_a_manifest_for_another_plugin_api_is_refused_with_a_plain_message(folder):
     _manifest(folder, api=API + 1)
     lk = external.look(folder)
-    assert lk.problem == f"it was written for plugin API {API + 1}; this Pomona supports API 1 or {API}"
+    assert lk.problem == f"it was written for plugin API {API + 1}; this Pomona supports API 1, 2 or {API}"
     with pytest.raises(external.Refused, match="written for plugin API"):
         external.trust(folder, lk.sha256)
     assert REGISTRY.get("sample") is None and not (config.DATA / "plugins" / "folders.json").exists()

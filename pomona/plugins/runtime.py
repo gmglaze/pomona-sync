@@ -11,6 +11,10 @@ Slow work (a full check of a big download before its plan is made) doesn't belon
 watcher's look: the plugin hands it to Host.submit, which runs it on the runtime's own thread, one piece at a time,
 and keeps the plan it hands back as if watch had returned it.
 
+A job that ends (any kind, API 3) is handed to each plugin switched on that listens (Plugin.job_ended), on a thread of
+the runtime's own (plugin-ended), one ended job at a time and in the order they ended: the job's thread only queues it.
+The plans a plugin returns are kept as its watch's are.
+
   Host         a hook's view of the app: the plugin's checked settings, its state folder, folder watches, the main iPod,
                and submit (slow work on the runtime's own thread, handing back a plan)
   JobContext   a plugin job's view: its log, whether it was cancelled, its proposal, and send (the album to an iPod)
@@ -49,6 +53,7 @@ from .base import (
     MAX_TEXT,
     Drop,
     DropItem,
+    JobEnded,
     JobKind,
     Plugin,
     Proposal,
@@ -501,6 +506,9 @@ class Runtime:
         self._pending: dict[str, list[str]] = {}  # plugin id -> keys of its submitted work, in order
         self._later_idle = threading.Condition(self._lock)
         self._later_thread: threading.Thread | None = None
+        self._ended: queue.Queue[tuple[jobs.Job, JobEnded, tuple[str, ...]]] = queue.Queue()  # for job_ended
+        self._ended_waiting = 0  # ended jobs queued or being handed to the plugins (settle waits for them)
+        self._ended_thread: threading.Thread | None = None
         manager.plugins = self
         manager.watchers.append(self.tick)
 
@@ -669,11 +677,60 @@ class Runtime:
                 continue
             self._found(p, prop, "submit")
 
+    # ---- jobs that ended: Plugin.job_ended (API 3) ----
+    def job_ended(self, job: jobs.Job, state: str) -> None:
+        """Manager._ended, on the job's thread just before its end state shows: the job's end queued for the plugins
+        switched on that listen, as a frozen copy (JobEnded) taken now. Quick: no plugin code runs here."""
+        listening = tuple(p.id for p, _c in registry.enabled() if type(p).job_ended is not Plugin.job_ended)
+        if not listening:
+            return
+        ended = JobEnded.of(job.kind, state, job.verdict, job.params, job.result, job.uid, job.title)
+        with self._lock:
+            self._ended_waiting += 1
+            if self._ended_thread is None or not self._ended_thread.is_alive():
+                self._ended_thread = threading.Thread(target=self._ended_loop, daemon=True, name="plugin-ended")
+                self._ended_thread.start()
+        self._ended.put((job, ended, listening))
+
+    ENDED_SHOWS = 10.0  # seconds the plugin-ended thread waits for a job's end state to show before telling anyway
+
+    def _ended_loop(self) -> None:
+        """The runtime's own thread for jobs that ended (a daemon, like plugin-later): each is handed over once its end
+        state shows (Manager._ended tells the runtime just before it does)."""
+        while True:
+            job, ended, listening = self._ended.get()
+            end = time.time() + self.ENDED_SHOWS
+            while job.state in jobs.ACTIVE and time.time() < end:
+                time.sleep(0.005)
+            try:
+                for pid in listening:
+                    try:
+                        self._tell_ended(pid, ended)
+                    except Exception:  # broad on purpose: one plugin's trouble must not keep the others from hearing
+                        log.exception("plugin %s couldn't be told that a %s job ended", pid, ended.kind)
+            finally:
+                with self._lock:
+                    self._ended_waiting -= 1
+                    self._later_idle.notify_all()
+
+    def _tell_ended(self, pid: str, ended: JobEnded) -> None:
+        """One plugin's job_ended, if it is still on: its failure is its own problem, and the plans it returns are
+        kept as its watch's are."""
+        p = registry.REGISTRY.get(pid)
+        if p is None or not registry.config_of(p).enabled or registry.REGISTRY.off(p.id):
+            return
+        got = self._hook(p, "job_ended", functools.partial(p.job_ended, self.host(p), ended), [])
+        for prop in got if isinstance(got, list) else []:
+            if not isinstance(prop, Proposal):
+                self._problems[p.id] = f"job_ended: it handed back {type(prop).__name__}, not a Proposal"
+                continue
+            self._found(p, prop, "job_ended")
+
     def settle(self, timeout: float = 20.0) -> bool:
-        """Wait until no submitted work is waiting or running (the tests); whether it is."""
+        """Wait until no submitted work and no ended job is waiting or running (the tests); whether that is so."""
         end = time.time() + timeout
         with self._lock:
-            while any(self._pending.values()):
+            while any(self._pending.values()) or self._ended_waiting:
                 left = end - time.time()
                 if left <= 0:
                     return False

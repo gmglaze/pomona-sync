@@ -128,6 +128,7 @@ class Job:
         self.cancelled = False
         self.temp_paths = []  # working folders removed when the job ends, whatever happens
         self.keep_work = False  # set when a failed write-back leaves the cleaned copies needed
+        self.told_ended = False  # the plugins have been told it ended (Manager._ended): once only
 
     def say(self, m: str) -> None:
         line = f"{datetime.datetime.now():%H:%M:%S} {m}"

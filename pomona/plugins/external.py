@@ -43,14 +43,14 @@ from typing import Literal
 
 from .. import config
 from ..core import fsutil
-from .base import API, NAME, Plugin, api2_parts
+from .base import API, NAME, Plugin, api2_parts, api3_parts
 from .registry import REGISTRY
 
 log = logging.getLogger(__name__)
 
 MANIFEST = "pomona_plugin.json"
 VENDOR = "vendor"
-API_VERSIONS = (1, API)  # the plugin API versions this Pomona loads (a plugin written for API 1 runs as it did)
+API_VERSIONS = (1, 2, API)  # the plugin API versions this Pomona loads (one written for an older API runs as it did)
 MAX_MANIFEST = 64 << 10
 MAX_FILES = 3000
 MAX_BYTES = 64 << 20
@@ -169,7 +169,7 @@ def read_manifest(folder: Path) -> Manifest:
     if isinstance(api, bool) or not isinstance(api, int):
         raise Refused(f'its {MANIFEST} needs "api", the plugin API version it was written for (a number)')
     if api not in API_VERSIONS:
-        supported = " or ".join(str(v) for v in API_VERSIONS)
+        supported = ", ".join(str(v) for v in API_VERSIONS[:-1]) + f" or {API_VERSIONS[-1]}"
         raise Refused(f"it was written for plugin API {api}; this Pomona supports API {supported}")
     pid, name, version, entry = raw.get("id"), raw.get("name"), raw.get("version"), raw.get("entry")
     if not isinstance(pid, str) or not NAME.fullmatch(pid):
@@ -377,10 +377,12 @@ def _import(folder: Path, m: Manifest) -> Plugin:
     if plugin.id != m.id:
         _forget_modules(top)
         raise Refused(f"its plugin's id is {plugin.id!r}, not {m.id!r} as its manifest says")
-    parts = api2_parts(plugin) if m.api == 1 else []
-    if parts:
-        _forget_modules(top)
-        raise Refused(f'it uses plugin API 2 ({", ".join(parts)}), so its {MANIFEST} must say "api": 2')
+    for version, parts in ((2, api2_parts(plugin) if m.api < 2 else []), (3, api3_parts(plugin) if m.api < 3 else [])):
+        if parts:
+            _forget_modules(top)
+            raise Refused(
+                f'it uses plugin API {version} ({", ".join(parts)}), so its {MANIFEST} must say "api": {version}'
+            )
     missing = [n for n in (*plugin.ui_scripts, *plugin.ui_styles) if not _ui_file(folder, top, n)]
     if missing:
         _forget_modules(top)
