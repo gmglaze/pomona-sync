@@ -196,9 +196,10 @@ class Manager:
                 self._pending.remove(j)
             self._cv.notify()
         if j.state == "queued" or held:
-            j.state = "cancelled"
             j.say("cancelled")
             j.finished = time.time()
+            self._ended(j, "cancelled")
+            j.state = "cancelled"
         self._save_queue()
         return True
 
@@ -311,8 +312,10 @@ class Manager:
                 todo = list(self._pending)
             for j in gone:  # cancelled while it waited for its iPod
                 if j.state in jobs.PENDING:
-                    j.state, j.finished = "cancelled", time.time()
+                    j.finished = time.time()
                     j.say("cancelled")
+                    self._ended(j, "cancelled")
+                    j.state = "cancelled"
             if gone:
                 self._save_queue()
             if not todo:
@@ -346,9 +349,10 @@ class Manager:
             if not job.device and job.cancelled:  # cancelled while it waited for a free thread
                 return
             if job.device and not self._await_device(job):
-                job.state = "cancelled"
                 job.say("cancelled")
                 job.finished = time.time()
+                self._ended(job, "cancelled")
+                job.state = "cancelled"
                 self._save_queue()
                 return
             job.state, job.started = "running", time.time()
@@ -377,10 +381,27 @@ class Manager:
         # the report first, then the end shows: whoever sees a job ended (History, a plugin's plan, a test) finds its
         # report there (3 Dec 2026: a report written after "done" could land in the next test's data folder)
         job.report(state=end)
+        self._ended(job, end)
         job.state = end
         if job.device:
             self._save_queue()
         config.share_state()
+
+    def _ended(self, job: Job, state: str) -> None:
+        """A job is ending in state (done, failed or cancelled), told just before that state shows: the plugins'
+        runtime takes it, once per job, for the plugins switched on that listen (Plugin.job_ended), which hear of it
+        on the runtime's own thread once the state shows. Told first, so whoever sees the job ended and waits for the
+        plugins (Runtime.settle) finds it counted. Nothing it does can change the job or stop the queue."""
+        with self._jobs_lock:
+            if job.told_ended:
+                return
+            job.told_ended = True
+        if self.plugins is None:
+            return
+        try:
+            self.plugins.job_ended(job, state)
+        except Exception:  # broad on purpose: telling the plugins must never stop the queue
+            log.exception("the plugins couldn't be told that job %s ended (the queue carries on)", job.uid)
 
     RETRY_PAUSE = 3.0  # seconds to give USB before looking for an iPod that dropped off again
 

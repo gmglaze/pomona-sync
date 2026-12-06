@@ -19,18 +19,22 @@ The hooks (docs/architecture.html, Plugins):
   (d) album_policy  how the checks and the tag cleaner treat the albums it owns (core/albumpolicy.py)
   (e) send          JobContext.send: a dropped plan's album to the iPod shown, a found one's to the main iPod only
   (f) status        what it is watching, doing and what needs the owner; the window adds its plans with Go and Skip
+  (h) job_ended     (API 3) every job that ends, of any kind, handed over off the job's thread: plans it makes from it
 API 2 adds (base.py): routes of its own, job lanes and other job options, settings kept where they were, album
 check contributors (album_checks), the filing gate (holds_folder, folder_moved), Cleanup tools, a program folder,
-window scripts and styles (ui_scripts, ui_styles), and what the installed app carries (shipped, selfcheck). A plugin
-folder says which API it was written for: one written for API 1 loads and runs as it did, and one that uses a part of
-API 2 must say "api": 2 (so an older Pomona refuses it plainly instead of ignoring what it relies on).
+window scripts and styles (ui_scripts, ui_styles), and what the installed app carries (shipped, selfcheck). API 3
+adds job_ended (every job that ends, handed to the plugins that listen) and settings of several lines ("lines"). A
+plugin folder says which API it was written for: one written for API 1 or 2 loads and runs as it did, and one that uses
+a part of a later API must say so ("api": 2 or 3), so an older Pomona refuses it plainly instead of ignoring what it
+relies on.
 What a plugin finds or is dropped becomes a plan (Proposal) that waits for the owner's Go, unless its hands-off
 setting (found) or drop setting (dropped) says it goes straight through."""
 
 import os
 from pathlib import Path
 
-from .base import API, Drop, DropItem, JobKind, Plugin, Proposal, Setting, Status, Step
+from .archive import Archive
+from .base import API, Drop, DropItem, JobEnded, JobKind, Plugin, Proposal, Setting, Status, Step
 from .convert_mp3 import ConvertMp3
 from .explicit_content import ExplicitContent
 from .phone_sync import PhoneSync
@@ -54,7 +58,7 @@ from .registry import selfcheck as _selfcheck
 from .tag_cleanup import TagCleanup
 
 # every Pomona has these (each off until on)
-BUILTIN: tuple[type[Plugin], ...] = (ExplicitContent, TagCleanup, PhoneSync, ConvertMp3)
+BUILTIN: tuple[type[Plugin], ...] = (ExplicitContent, TagCleanup, PhoneSync, ConvertMp3, Archive)
 
 
 def register_builtin() -> None:
@@ -97,6 +101,7 @@ __all__ = [
     "Config",
     "Drop",
     "DropItem",
+    "JobEnded",
     "JobKind",
     "Plugin",
     "Proposal",

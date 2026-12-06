@@ -266,8 +266,8 @@ def test_shipped_is_for_pomonas_own_plugins_only():
 
 
 # ---- API 2, and plugins written for API 1 --------------------------------------------------------------------------
-def test_this_pomona_has_plugin_api_2_and_loads_plugins_written_for_1_or_2():
-    assert base.API == 2 and external.API_VERSIONS == (1, 2)
+def test_this_pomona_has_plugin_api_3_and_loads_plugins_written_for_1_2_or_3():
+    assert base.API == 3 and external.API_VERSIONS == (1, 2, 3)
 
 
 class Plain(Plugin):
