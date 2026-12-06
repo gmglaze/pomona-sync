@@ -31,7 +31,7 @@ import re
 import secrets
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -247,6 +247,20 @@ class Host:
         if name not in self.plugin.data_folders:
             raise ValueError(f"{self.plugin.name} has no data folder {name!r}")
         return config.DATA / name
+
+    def local_album(self, album: object, album_artist: object) -> Path | None:
+        """(API 2) Where an album on the iPod is on this PC (localcopies.find_folder): the folder it was last sent
+        from whole, else an album folder in the music folders whose tags name it; None when none is found."""
+        from .. import localcopies
+
+        return localcopies.find_folder(self.runtime.manager, album, album_artist)
+
+    def local_songs(self, folder: str | Path, songs: Iterable[Mapping[str, object]]) -> dict[str, str | None]:
+        """(API 2) Which file of the folder each song is (by the song's id, as the window has it: title, disc and
+        track), or None for a song no file clearly is (localcopies.match_files)."""
+        from .. import localcopies
+
+        return localcopies.match_files(Path(folder), songs)
 
     def album_policy(self, folder: str | Path, album_artist: str | None) -> AlbumPolicy:
         """(API 2) An album's policy as a send sees it (the first plugin switched on that owns it, else Pomona's general

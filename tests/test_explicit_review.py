@@ -765,7 +765,7 @@ def test_the_window_has_the_review_workflow(api):
     page = req("/")[2]
     assert "flagged.js" not in page and "explicit.js" not in page  # the plugin's, loaded once the window knows it is on
     [own] = [p for p in app.status()["plugins"] if p["id"] == "explicit"]
-    assert own["scripts"] == ["/static/plugins/explicit/ui/explicit.js", "/static/plugins/explicit/ui/flagged.js"]
+    assert own["scripts"] == [f"/static/plugins/explicit/ui/{f}.js" for f in ("explicit", "flagged", "songs")]
     assert own["styles"] == ["/static/plugins/explicit/ui/explicit.css"]
     fx = req("/static/plugins/explicit/ui/flagged.js")[2]
     assert 'api("plugin/explicit/songs"' in fx and 'data-fx-act="open">Open in Explicit</button>' in fx

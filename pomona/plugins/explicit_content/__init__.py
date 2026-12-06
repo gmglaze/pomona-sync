@@ -239,7 +239,7 @@ class ExplicitContent(Plugin):
     cleanup_tools = (cleanup.TOOL,)
     place = "cleanup"  # its home is its Cleanup tab, not a page in the sidebar (3 Dec 2026)
     watch_every = _flagged.WATCH_EVERY  # its look: imports with flagged songs not scanned yet (flagged.py)
-    ui_scripts = ("ui/explicit.js", "ui/flagged.js")
+    ui_scripts = ("ui/explicit.js", "ui/flagged.js", "ui/songs.js")
     ui_styles = ("ui/explicit.css",)
     shipped = (
         ("pomona/plugins/explicit_content/workersetup/worker-lock.txt", "pomona/plugins/explicit_content/workersetup"),
