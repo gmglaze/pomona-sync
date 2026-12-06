@@ -144,6 +144,20 @@ def no_internet(monkeypatch):
     yield
 
 
+@pytest.fixture(autouse=True)
+def no_pacing(request, monkeypatch):
+    """No waiting between requests to the online services: tests never reach them (no_internet), so the gaps kept
+    for Apple's catalogue (3.1 s) and lrclib (1 s) only slowed the suite down, by about a minute (code review, 5 Dec
+    2026). A test marked real_pacing keeps the real ones."""
+    if request.node.get_closest_marker("real_pacing") is None:
+        from pomona.core import catalog, pacing
+        from pomona.plugins.explicit_content import lyricscheck
+
+        monkeypatch.setattr(catalog, "_spacing", pacing.Spacing(0))
+        monkeypatch.setattr(lyricscheck, "_spacing", pacing.Spacing(0))
+    yield
+
+
 @pytest.fixture
 def api():
     """A real local API on a random port (fake device, no watcher), and a small HTTP client for it."""

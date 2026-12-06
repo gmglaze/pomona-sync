@@ -50,7 +50,10 @@ pomona = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["explicit_off: start with nothing stored in settings.json, so the Explicit content plugin is off"]
+markers = [
+    "explicit_off: start with nothing stored in settings.json, so the Explicit content plugin is off",
+    "real_pacing: keep the online services' real gaps between requests (tests/conftest.py no_pacing)",
+]
 
 [tool.coverage.run]
 branch = true

@@ -653,12 +653,13 @@ def test_a_plan_whose_job_vanished_with_a_restart_is_stopped(example, places):
     assert later.store("example").get(pid).state == "done"  # the job's report says how it ended
 
 
-def test_an_unreadable_plans_file_starts_with_none(example, caplog):
+def test_a_plans_file_that_isnt_json_is_kept_aside_and_starts_with_none(example, caplog):
     f = config.DATA / "plugins" / "example" / "proposals.json"
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text("{not json", encoding="utf-8")
     app = _app()
-    assert app.plugins.store("example").all() == [] and "can't be read" in caplog.text
+    assert app.plugins.store("example").all() == [] and "can't be used" in caplog.text
+    assert [k.read_text(encoding="utf-8") for k in f.parent.glob("proposals.json.unreadable-*")] == ["{not json"]
     f.write_text(json.dumps([{"id": "bad id", "key": "k"}, {"nonsense": 1}, 5]), encoding="utf-8")
     assert Runtime(jobs.Manager(fake_device=True)).store("example").all() == []
 
@@ -844,3 +845,33 @@ def test_the_example_plugin_is_registered_only_when_asked(monkeypatch):
         assert [p.id for p in REGISTRY.plugins()].count("example") == 1
     finally:
         REGISTRY.unregister("example")
+
+
+def test_a_plans_file_that_cant_be_opened_is_never_saved_over(example, monkeypatch, caplog):
+    """5 Dec 2026 (code review): proposals.json that couldn't be opened for a moment counted as none, and the next
+    save wrote over the waiting plans. Now they are read when the file opens again, and kept."""
+    from pomona.core import fsutil
+    from pomona.plugins import runtime
+
+    f = config.DATA / "plugins" / "example" / "proposals.json"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    pid = "p_20261205_101500_abcdef"
+    f.write_text(json.dumps([{"id": pid, "key": "k1", "title": "Waiting", "summary": "", "steps": [], "kind": "x"}]))
+    before = f.read_text(encoding="utf-8")
+    real = fsutil.read_text
+    busy = {"on": True}
+
+    def locked(path, *a, **k):
+        if Path(path) == f and busy["on"]:
+            raise PermissionError("in use by another program")
+        return real(path, *a, **k)
+
+    monkeypatch.setattr(fsutil, "read_text", locked)
+    st = runtime.Store("example")
+    assert st.all() == [] and "can't be read now" in caplog.text
+    st.save()
+    assert f.read_text(encoding="utf-8") == before and "were not saved" in caplog.text
+    busy["on"] = False
+    assert [p.id for p in st.all()] == [pid]  # read once it opens
+    st.save()
+    assert [d["id"] for d in json.loads(f.read_text(encoding="utf-8"))] == [pid]
