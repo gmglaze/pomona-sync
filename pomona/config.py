@@ -141,6 +141,7 @@ DEFAULTS: JSONObject = {  # settings.json without the user's changes
     "remove_converted_store": False,  # remove store purchases with an MP3 copy on the iPod (devices/health.py)
     "file_from": "",  # the incoming folder: albums in it are filed once finished
     "file_to": "",  # the done folder
+    "archive_folder": "",  # where every album ends up (the NAS, say): read for scans only, never written (localcopies)
     "plugins": {},  # each plugin's switches and settings, by its id (pomona/plugins/registry.py)
 }
 
@@ -225,6 +226,37 @@ def check_music_folder(v: object) -> str:
     return v
 
 
+def check_archive_folder(v: object) -> str:
+    """The archive folder setting: empty, or the full path of a folder (a network drive's may be offline when it is
+    set). Pomona only reads it, so it needn't be one of the music folders."""
+    if v == "":
+        return ""
+    if not isinstance(v, str) or "\x00" in v or len(v) > 1024 or not os.path.isabs(v):
+        raise ValueError("must be the full path of a folder")
+    return v
+
+
+def archive_folder() -> Path | None:
+    """The archive folder (Settings, Import and filing), or None when none is set."""
+    v = settings().get("archive_folder")
+    return Path(v) if isinstance(v, str) and v.strip() else None
+
+
+def in_archive(path: str | os.PathLike[str]) -> bool:
+    """Whether a file or folder is inside the archive folder and outside the music folders: Pomona reads it there (a
+    scan) but never writes there (a clean copy, a tag write-back)."""
+    arch = archive_folder()
+    if arch is None:
+        return False
+
+    def under(p: str, root: str) -> bool:
+        a, b = os.path.normcase(os.path.normpath(p)), os.path.normcase(os.path.normpath(root))
+        return a == b or a.startswith(b.rstrip(os.sep) + os.sep)
+
+    p = os.fspath(path)
+    return under(p, str(arch)) and not any(under(p, str(r)) for r in library_roots())
+
+
 def _check_setting(k: str, v: object) -> object:
     """The one value a setting may take (anything else is refused, never stored: settings are written into pages)."""
     if k == "theme":
@@ -263,6 +295,8 @@ def _check_setting(k: str, v: object) -> object:
         return {"k": v["k"], "dir": v["dir"]}
     if k in ("file_from", "file_to"):
         return check_music_folder(v)
+    if k == "archive_folder":
+        return check_archive_folder(v)
     raise ValueError("unknown setting")
 
 

@@ -115,6 +115,7 @@ def track_view(rec: TrackRecord) -> JSONObject:
         "stage": rec["stage"],
         "note": rec["note"],
         "updated": rec["updated"],
+        "archive": config.in_archive(rec["file"]),  # scanned where it is kept (the NAS): never cleaned there
         "song": {
             "artist": song["artist"],
             "title": song["title"],
@@ -296,12 +297,17 @@ def ping() -> JSONObject:
 # ---- what a clean job touches -------------------------------------------------------------------------------------
 
 
+ARCHIVE_ONLY = "it is in the archive folder (the NAS, say), where Pomona changes nothing: copy its album to this PC"
+
+
 def clean_targets(body: Mapping[str, object]) -> list[TrackRecord]:
-    """The tracks a clean job makes clean copies of: those named (by sha), or every approved one."""
+    """The tracks a clean job makes clean copies of: those named (by sha), or every approved one. A song scanned in
+    the archive folder is never cleaned there (5 Dec 2026: scan there, clean only on this PC): left out of every
+    approved one, refused when named."""
     st = store()
     named = body.get("tracks")
     if named is None:
-        return [r for r in st.all() if r["state"] == "approved"]
+        return [r for r in st.all() if r["state"] == "approved" and not config.in_archive(r["file"])]
     if not isinstance(named, list) or len(named) > 2000:
         raise ValueError("tracks must be a list of track ids")
     out = []
@@ -309,6 +315,8 @@ def clean_targets(body: Mapping[str, object]) -> list[TrackRecord]:
         rec = st.load(check_sha(sha))
         if rec is None:
             raise ValueError(f"no such track: {sha}")
+        if config.in_archive(rec["file"]):
+            raise ValueError(f"{rec['name']} can't be cleaned: {ARCHIVE_ONLY}")
         out.append(rec)
     return out
 

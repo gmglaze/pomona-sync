@@ -369,3 +369,24 @@ def test_the_ffmpeg_folder_setting_is_checked_like_the_other_paths(tmp_path):
     assert config.save_settings({"explicit_ffmpeg": str(tmp_path)})["explicit_ffmpeg"] == str(tmp_path)
     with pytest.raises(ValueError, match="ffmpeg folder must be the full path"):
         config.save_settings({"explicit_ffmpeg": "relative\\ffmpeg"})
+
+
+def test_the_worker_runs_below_normal_priority(tmp_path, monkeypatch):
+    """5 Dec 2026: a Scan again of four songs held the laptop's CPU for 19 minutes. The worker now starts below normal
+    priority (Windows: its priority class; elsewhere: its nice value), so the computer stays usable meanwhile."""
+    import subprocess
+
+    w = _worker(tmp_path, monkeypatch)
+    started, lowered = [], []
+    real = subprocess.Popen
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: started.append(k) or real(*a, **k))
+    monkeypatch.setattr(worker.os, "setpriority", lambda which, pid, n: lowered.append(n), raising=False)
+    monkeypatch.setattr(worker.sys, "platform", "linux")
+    worker.call(w, "ping", {})
+    assert started[0]["creationflags"] == worker.CREATION_FLAGS and lowered == [worker.NICE]
+    assert worker.CREATION_FLAGS & getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0) == getattr(
+        subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0
+    )
+    monkeypatch.setattr(worker.sys, "platform", "win32")  # Windows: the class does it, as the worker starts
+    worker.call(w, "ping", {})
+    assert lowered == [worker.NICE]

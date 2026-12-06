@@ -123,12 +123,13 @@ def songs_evidence(host: Host, songs: list[Mapping[str, Any]], lookup: bool) -> 
                 "labels": list(r.get("labels") or []) if r else [],
                 "strong": int(r.get("strong") or 0) if r else 0,
                 "folder": str(folder) if folder else None,
+                "archive": folder is not None and config.in_archive(folder),  # scanned there, cleaned only here
                 "file": name,
                 **(scan or {"scan": "no_copy" if not name else None}),
             }
     if lookup and unknown:
         LOOKUPS.add(unknown)
-    return {"songs": out, "checking": LOOKUPS.busy(), "ready": scan_ready()}
+    return {"songs": out, "checking": LOOKUPS.busy(), "ready": scan_ready(), "archive": host.archive_state()}
 
 
 def _scan(service: Any, path: Path, st: Any, scanning: Any, made: Any) -> JSONObject:

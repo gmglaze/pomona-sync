@@ -3,15 +3,19 @@ words can be asked for from any album or song in the window, and a scan reads th
 
 The folder is the one Pomona last sent the whole album from (imports.folders), else an album folder in the music
 folders (the incoming and done folders of Filing, and the library roots) whose first song's tags name the same album
-and album artist (incoming.summary, cached until the folder changes). Within it, a song is the file with its disc and
-track number and its title (health.song_key: without an EXPLICIT or CLEAN marker or a featured artist), else the one
-file with its title.
+and album artist (incoming.summary, cached until the folder changes), else one in the archive folder (Settings: the
+NAS, say), found in a saved list of its albums (archive_albums.json in the cache) made on a thread of its own and made
+again when it is ARCHIVE_FRESH old, so a lookup never walks the network share. A copy on this PC comes first; one in
+the archive is read for a scan only, never written (config.in_archive). Within the folder, a song is the file with its
+disc and track number and its title (health.song_key: without an EXPLICIT or CLEAN marker or a featured artist), else
+the one file with its title.
 
 Folders are found by name and tags only: no audio is read here. What was found is kept for FRESH seconds, so the
 Songs list can ask for many albums as it scrolls."""
 
 from __future__ import annotations
 
+import logging
 import os
 import threading
 import time
@@ -20,11 +24,15 @@ from pathlib import Path
 from typing import Any, TypedDict
 
 from . import config, imports, incoming, jobs
-from .core import catalog
+from .core import catalog, fsutil
 from .devices import health
+
+log = logging.getLogger(__name__)
 
 MAX_DEPTH = 3  # album folders this deep under a music folder (Genre\Series\Album, say)
 FRESH = 60.0  # seconds a found folder or file list is kept
+ARCHIVE_DEPTH = 4  # album folders this deep under the archive folder
+ARCHIVE_FRESH = 12 * 3600.0  # seconds the saved list of the archive's albums is used before it is made again
 
 
 class Song(TypedDict, total=False):
@@ -83,7 +91,98 @@ def _search(manager: jobs.Manager, album: str, album_artist: str) -> Path | None
             a = incoming.summary(f)
             if a is not None and (catalog.album_key(a.album), catalog.album_key(a.album_artist)) == want:
                 return f
-    return None
+    return ARCHIVE.find(want)
+
+
+class ArchiveIndex:
+    """The albums in the archive folder, by (album key, album artist key), saved in the cache and made again on a
+    thread of its own when the archive folder changes or the list is ARCHIVE_FRESH old. A lookup uses what is there
+    now: nothing while the first list is being made (state() says so)."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._root: str | None = None
+        self._made = 0.0
+        self._albums: dict[tuple[str, str], str] = {}
+        self._thread: threading.Thread | None = None
+
+    @staticmethod
+    def _file() -> Path:
+        return config.CACHE / "archive_albums.json"
+
+    def find(self, want: tuple[str, str]) -> Path | None:
+        root = config.archive_folder()
+        if root is None:
+            return None
+        self._fresh(str(root))
+        with self._lock:
+            hit = self._albums.get(want)
+        return Path(hit) if hit and Path(hit).is_dir() else None
+
+    def state(self) -> dict[str, object]:
+        """For the window: the archive folder, when its list was made, how many albums, and whether a list is being
+        made now."""
+        root = config.archive_folder()
+        if root is not None:
+            self._fresh(str(root))
+        with self._lock:
+            making = self._thread is not None and self._thread.is_alive()
+            made = self._made or None
+            return {"folder": str(root) if root else None, "made": made, "albums": len(self._albums), "making": making}
+
+    def _fresh(self, root: str) -> None:
+        """The saved list for this root loaded, and made again when it is missing or old."""
+        with self._lock:
+            if self._root != root:
+                self._root, self._made = root, 0.0
+                self._albums = self._load(root)  # sets _made to the saved list's
+            running = self._thread is not None and self._thread.is_alive()
+            if time.time() - self._made >= ARCHIVE_FRESH and not running:
+                self._thread = threading.Thread(target=self._make, args=(root,), name="archive-albums", daemon=True)
+                self._thread.start()
+
+    def _load(self, root: str) -> dict[tuple[str, str], str]:
+        try:
+            raw = fsutil.read_json(self._file())
+        except OSError, ValueError:
+            return {}
+        if not (isinstance(raw, dict) and raw.get("root") == root and isinstance(raw.get("albums"), list)):
+            return {}
+        self._made = float(raw.get("made") or 0)
+        rows = [a for a in raw["albums"] if isinstance(a, list) and len(a) == 3]
+        return {(str(a[1]), str(a[2])): str(a[0]) for a in rows}
+
+    def _make(self, root: str) -> None:
+        base, start = Path(root), time.monotonic()
+        if not base.is_dir():
+            log.info("the archive folder %s isn't there now (offline?): its albums are listed once it is", root)
+            return
+        found: dict[tuple[str, str], str] = {}
+        for f in incoming.album_folders(base, ARCHIVE_DEPTH):
+            a = incoming.summary(f)
+            if a is not None and a.album:
+                found.setdefault((catalog.album_key(a.album), catalog.album_key(a.album_artist)), str(f))
+        made = time.time()
+        with self._lock:
+            if self._root != root:
+                return  # the setting changed meanwhile
+            self._albums, self._made = found, made
+        try:
+            fsutil.atomic_write_json(
+                self._file(), {"root": root, "made": made, "albums": [[f, a, b] for (a, b), f in found.items()]}
+            )
+        except OSError as e:
+            log.warning("the archive's album list couldn't be saved: %s", e)
+        log.info("archive %s: %d albums listed in %.0f s", root, len(found), time.monotonic() - start)
+
+    def wait(self, timeout: float = 30.0) -> None:
+        """Until a list being made is done (for tests)."""
+        t = self._thread
+        if t is not None:
+            t.join(timeout)
+
+
+ARCHIVE = ArchiveIndex()
 
 
 def match_files(folder: Path, songs: Iterable[Mapping[str, Any]]) -> dict[str, str | None]:
@@ -145,7 +244,10 @@ def _numbers_title(path: Path) -> tuple[int, int, str]:
 
 
 def forget() -> None:
-    """Drop what was found (for tests, and after a folder is filed elsewhere)."""
+    """Drop what was found, the archive's list too (for tests: as at a new start)."""
+    global ARCHIVE  # noqa: PLW0603 - a fresh index, as at a new start
     with _lock:
         _folders.clear()
         _files.clear()
+    ARCHIVE.wait()
+    ARCHIVE = ArchiveIndex()

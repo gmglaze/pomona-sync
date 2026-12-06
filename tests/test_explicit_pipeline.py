@@ -108,8 +108,8 @@ def test_a_scanned_track_is_left_alone_unless_scanned_again(tmp_path, monkeypatc
     first = pipeline.scan_track(ctx, album)
     service_decide(ctx, first, "approve", offset_ms=-20)
     assert pipeline.scan_track(ctx, album)["state"] == "approved" and len(requests(log)) == 4
-    again = pipeline.scan_track(ctx, album, rescan=True)
-    assert again["candidates"][0]["decision"]["offset_ms"] == -20 and len(requests(log)) == 8
+    again = pipeline.scan_track(ctx, album, rescan=True)  # nothing new heard: only the full passes run again
+    assert again["candidates"][0]["decision"]["offset_ms"] == -20 and len(requests(log)) == 5
 
 
 def service_decide(ctx, rec, action, **k):
@@ -612,3 +612,56 @@ def test_a_cleaned_song_left_part_way_through_a_scan_again_is_put_back(tmp_path,
     got = pipeline.scan_track(ctx, copy)
     assert got["state"] == "installed" and "stopped part way" in got["note"]
     assert service.song(copy)["status"] == "cleaned"
+
+
+# ---- Scan again keeps what nothing new was heard against (5 Dec 2026: 3 to 7 minutes a song) ----------------------
+def test_scan_again_hearing_nothing_new_runs_only_the_full_passes_and_keeps_what_was_found(
+    tmp_path, monkeypatch, album
+):
+    w, log = fake(tmp_path, monkeypatch)
+    ctx = ctx_for(tmp_path, w)
+    said = []
+    ctx.say = said.append
+    first = pipeline.scan_track(ctx, album)
+    service_decide(ctx, first, "approve", technique="reverse", offset_ms=10)
+    kept = ctx.store.load(first["sha"])
+    n = len(requests(log))
+    again = pipeline.scan_track(ctx, album, rescan=True)
+    asked = requests(log)[n:]
+    assert [r["op"] for r in asked] == ["asr"] and [p["name"] for p in asked[0]["passes"]] == ["base0", "base8"]
+    assert again["state"] == "approved" and again["candidates"] == kept["candidates"]  # edits and excerpts too
+    assert again["asr"] == kept["asr"] and any("nothing new heard" in m for m in said)
+    assert again["asr"]["listed"] == pipeline.listed(ctx.pol)
+
+
+def test_scan_again_runs_whole_for_an_older_record_or_a_word_whose_class_changed(tmp_path, monkeypatch, album):
+    w, log = fake(tmp_path, monkeypatch)
+    ctx = ctx_for(tmp_path, w)
+    rec = pipeline.scan_track(ctx, album)
+    for change in ("older", "class"):
+        r = ctx.store.load(rec["sha"])
+        if change == "older":
+            del r["asr"]["listed"]  # scanned before Pomona noted the words it listened for
+        else:
+            label = r["candidates"][0]["label"]
+            r["asr"]["listed"][label] = ["mild_keep", "keep"]  # the policy cleans it now: its class changed
+        ctx.store.save(r)
+        n = len(requests(log))
+        pipeline.scan_track(ctx, album, rescan=True)
+        assert len(requests(log)) - n == 4, change  # full passes, small re-reads, stems, excerpts
+
+
+def test_nothing_new_needs_every_full_pass_hit_heard_before_and_the_same_lyrics(tmp_path, monkeypatch, album):
+    w, _log = fake(tmp_path, monkeypatch)
+    ctx = ctx_for(tmp_path, w)
+    rec = pipeline.scan_track(ctx, album)
+    now = pipeline.listed(ctx.pol)
+    hit = rec["asr"]["hits"][0]
+    word = {"label": hit["label"], "t0": hit["t0"], "t1": hit["t1"], "p": 0.9, "m": hit["masked"], "w": "x"}
+    reads = [{"pass": "base0", "model": "base", "win": [0, 20], "words": [word]}]
+    assert pipeline.nothing_new(rec, reads, rec["lyrics"], now, ctx.pol)
+    moved = [{**reads[0], "words": [{**word, "t0": hit["t0"] + 5, "t1": hit["t1"] + 5}]}]
+    assert not pipeline.nothing_new(rec, moved, rec["lyrics"], now, ctx.pol)  # heard somewhere new
+    assert not pipeline.nothing_new(rec, reads, {**rec["lyrics"], "totals": {"strong": 9}}, now, ctx.pol)
+    assert not pipeline.nothing_new({**rec, "state": "failed"}, reads, rec["lyrics"], now, ctx.pol)
+    assert not pipeline.nothing_new(None, reads, rec["lyrics"], now, ctx.pol)

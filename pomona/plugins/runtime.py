@@ -262,6 +262,13 @@ class Host:
 
         return localcopies.match_files(Path(folder), songs)
 
+    def archive_state(self) -> dict[str, object]:
+        """(API 2) The archive folder (Settings: the NAS, say), when the list of its albums local_album looks in was
+        made, how many albums it has, and whether it is being made now (localcopies.ArchiveIndex.state)."""
+        from .. import localcopies
+
+        return localcopies.ARCHIVE.state()
+
     def album_policy(self, folder: str | Path, album_artist: str | None) -> AlbumPolicy:
         """(API 2) An album's policy as a send sees it (the first plugin switched on that owns it, else Pomona's general
         rules): the marker style and lyrics screen it asks for."""
