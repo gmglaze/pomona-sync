@@ -146,6 +146,11 @@ DEFAULTS: JSONObject = {  # settings.json without the user's changes
 
 
 _settings_problem: dict[str, str | None] = {"msg": None}  # the last problem logged, so a poll doesn't repeat it
+_last_good: dict[Path, JSONObject] = {}  # settings.json as this run last read or wrote it, by its path
+
+
+class SettingsBusy(OSError):
+    """settings.json is there but can't be opened now (another program has it open): nothing was saved."""
 
 
 def _defaults() -> JSONObject:
@@ -155,19 +160,35 @@ def _defaults() -> JSONObject:
     return {**DEFAULTS, **registry.stored_defaults()}
 
 
-def settings() -> JSONObject:
+def _saved_settings() -> JSONObject:
+    """settings.json as saved, read with retries: {} when there is none yet. OSError when it is there but can't be
+    opened now; ValueError when it isn't one {...} object."""
     try:
-        s = {**_defaults(), **json.loads(SETTINGS.read_text(encoding="utf-8"))}
+        raw = fsutil.read_json(SETTINGS)
     except FileNotFoundError:
-        return _defaults()  # nothing saved yet
-    except (OSError, ValueError, TypeError) as e:  # unreadable, not JSON, or not one {...} object
-        msg = f"{SETTINGS.name} can't be read ({type(e).__name__}: {e}); the default settings are used"
+        return {}
+    if not isinstance(raw, dict):
+        raise ValueError("it doesn't hold one {...} object")
+    return raw
+
+
+def settings() -> JSONObject:
+    """The settings: the defaults with the saved ones laid over them. When settings.json can't be read, the last
+    settings this run read or saved are used (the defaults only before any), and the problem is logged once."""
+    try:
+        saved = _saved_settings()
+    except (OSError, ValueError) as e:
+        had = _last_good.get(SETTINGS)
+        msg = f"{SETTINGS.name} can't be read ({type(e).__name__}: {e}); " + (
+            "the settings last read are used" if had is not None else "the default settings are used"
+        )
         if _settings_problem["msg"] != msg:
             log.warning("%s", msg)
             _settings_problem["msg"] = msg
-        return _defaults()
+        return {**_defaults(), **(had or {})}
     _settings_problem["msg"] = None
-    return s
+    _last_good[SETTINGS] = saved
+    return {**_defaults(), **saved}
 
 
 _SETTINGS_LOCK = threading.Lock()
@@ -246,7 +267,10 @@ def _check_setting(k: str, v: object) -> object:
 
 
 def save_settings(changes: object) -> JSONObject:
-    """Save the known settings in changes, each checked first; raises ValueError (nothing saved) on a bad value."""
+    """Save the known settings in changes, each checked first; raises ValueError (nothing saved) on a bad value, and
+    SettingsBusy (nothing saved) when settings.json is there but can't be opened now: a save never writes the
+    defaults over settings it couldn't read. A file that opens but isn't settings is kept aside (set_aside) and the
+    save starts from the settings last read."""
     if not isinstance(changes, dict):
         raise ValueError("settings must be an object")
     from .plugins import registry
@@ -266,11 +290,20 @@ def save_settings(changes: object) -> JSONObject:
             raise ValueError(f"setting {k}: {e}") from None
     clean.update(registry.take_stored(plugs))  # named under the plugin's entry, saved where they are kept
     with _SETTINGS_LOCK:
-        s = settings()
+        try:
+            saved = _saved_settings()
+        except OSError as e:
+            raise SettingsBusy(f"{SETTINGS.name} can't be opened now ({e}), so nothing was saved: try again") from e
+        except ValueError as e:
+            fsutil.set_aside(SETTINGS, e)
+            saved = dict(_last_good.get(SETTINGS) or {})
+        s = {**_defaults(), **saved}
         if plugs:  # a change names only what changes: laid over what is stored, plugin by plugin
             clean["plugins"] = registry.merge(s.get("plugins"), plugs)
         s.update(clean)
         fsutil.atomic_write_json(SETTINGS, s)
+        _last_good[SETTINGS] = s
+        _settings_problem["msg"] = None
         return s
 
 

@@ -74,6 +74,7 @@ def test_the_first_call_goes_at_once_and_a_late_one_does_not_wait():
     assert clock.sleeps == [0.75]
 
 
+@pytest.mark.real_pacing
 @pytest.mark.parametrize("module, gap", [(catalog, catalog.MIN_GAP), (lyricscheck, 1.0)])
 def test_each_service_has_one_spacing_on_a_monotonic_clock(module, gap):
     import time

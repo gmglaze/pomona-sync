@@ -288,14 +288,24 @@ def _file() -> Path:
     return config.DATA / "plugins" / "folders.json"
 
 
+_unread = {"now": False}  # folders.json was there but couldn't be opened at the last read: never saved over
+
+
 def _read() -> list[Folder]:
+    """The trusted folders in folders.json ([] before the first). One that can't be opened now counts as none this
+    time and is not saved over (_save) until it is read; one that isn't JSON is kept aside (fsutil.set_aside)."""
     try:
-        raw = json.loads(_file().read_text(encoding="utf-8"))
+        raw = fsutil.read_json(_file())
     except FileNotFoundError:
-        return []
-    except (OSError, ValueError) as e:
+        raw = []
+    except OSError as e:
         log.warning("the trusted plugin folders can't be read (%s): none is loaded", e)
+        _unread["now"] = True
         return []
+    except ValueError as e:
+        fsutil.set_aside(_file(), e)
+        raw = []
+    _unread["now"] = False
     out = []
     for d in raw if isinstance(raw, list) else []:
         if not isinstance(d, dict):
@@ -304,6 +314,17 @@ def _read() -> list[Folder]:
         if isinstance(f, str) and isinstance(pid, str) and isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{64}", sha):
             out.append(Folder(f, pid, sha, float(when) if isinstance(when, (int, float)) else 0.0))
     return out
+
+
+def _catch_up() -> None:
+    """Before a change to the trusted folders: if folders.json couldn't be read before, read it now and keep what it
+    holds (5 Dec 2026: an unreadable file used to be saved over, and its trusted folders lost). Refused, with
+    nothing changed, when it still can't be read."""
+    if _unread["now"]:
+        for rec in _read():
+            _folders.setdefault(_norm(rec.folder), rec)
+        if _unread["now"]:
+            raise Refused("the list of trusted plugin folders can't be opened now: try again in a moment")
 
 
 def _save() -> None:
@@ -458,6 +479,7 @@ def trust(folder: str | Path, sha256: object) -> Folder:
     if not isinstance(sha256, str) or sha256 != lk.sha256:
         raise Refused("its files changed while you were looking at them: look again before you trust it")
     with _lock:
+        _catch_up()
         key = _norm(lk.folder)
         old = _folders.get(key)
         if old is not None and old.state == "loaded" and old.sha256 != lk.sha256:
@@ -480,6 +502,7 @@ def forget(folder: object) -> None:
     if not isinstance(folder, str):
         raise Refused("which plugin folder?")
     with _lock:
+        _catch_up()
         rec = _folders.pop(_norm(folder), None)
         if rec is None:
             raise Refused("that plugin folder isn't one Pomona trusts")
@@ -527,3 +550,4 @@ def reset() -> None:
             if rec.package:
                 _forget_modules(rec.package)
         _folders.clear()
+        _unread["now"] = False

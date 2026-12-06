@@ -11,10 +11,13 @@ the same way, so read_bytes and read_text retry too.
 """
 
 import json
+import logging
 import os
 import threading
 import time
 from pathlib import Path
+
+log = logging.getLogger(__name__)
 
 RETRIES, RETRY_DELAY = 5, 0.2
 StrPath = str | os.PathLike[str]  # a path as a string or a Path
@@ -64,6 +67,25 @@ def read_bytes(path: StrPath, retries: int = RETRIES, delay: float = RETRY_DELAY
 
 def read_text(path: StrPath, encoding: str = "utf-8", retries: int = RETRIES, delay: float = RETRY_DELAY) -> str:
     return read_bytes(path, retries, delay).decode(encoding)
+
+
+def read_json(path: StrPath) -> object:
+    """path's JSON, read with retries (read_text): FileNotFoundError when there is no file, OSError when it is there
+    but can't be opened now, ValueError when it opens but isn't JSON. A caller that saves the file again must not
+    save over one that is there but couldn't be read (5 Dec 2026: settings.json read as the defaults once while an
+    antivirus scan held it, and the next save wrote the defaults over the owner's settings)."""
+    return json.loads(read_text(path))
+
+
+def set_aside(path: StrPath, why: object) -> Path:
+    """A file that opens but can't be used (not JSON, or not what it should hold): kept beside it as
+    <name>.unreadable-<time>, so a new one can start and nothing is lost. Returns its new path; OSError if it can't
+    be moved (then the caller writes nothing)."""
+    path = Path(path)
+    kept = path.with_name(f"{path.name}.unreadable-{time.strftime('%Y%m%d_%H%M%S')}")
+    replace(path, kept)
+    log.warning("%s can't be used (%s): kept as %s, and a new one started", path.name, why, kept.name)
+    return kept
 
 
 def atomic_write_bytes(path: StrPath, data: bytes) -> None:

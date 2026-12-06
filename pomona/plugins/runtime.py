@@ -344,16 +344,24 @@ class Store:
         self.plugin_id = plugin_id
         self.file = config.DATA / "plugins" / plugin_id / "proposals.json"
         self._lock = threading.RLock()
+        self._unread = False  # proposals.json was there but couldn't be opened: not saved over until it is read
         self._items: list[Proposal] = self._read()
 
     def _read(self) -> list[Proposal]:
+        """The proposals in proposals.json. One that can't be opened now counts as none for the moment and is not
+        saved over (save) until it is read (5 Dec 2026); one that isn't JSON is kept aside (fsutil.set_aside)."""
         try:
-            raw = json.loads(self.file.read_text(encoding="utf-8"))
+            raw = fsutil.read_json(self.file)
         except FileNotFoundError:
+            raw = []
+        except OSError as e:
+            log.warning("plugin %s: its proposals can't be read now (%s); none shown until they can", self.plugin_id, e)
+            self._unread = True
             return []
-        except (OSError, ValueError) as e:
-            log.warning("plugin %s: its proposals can't be read (%s); starting with none", self.plugin_id, e)
-            return []
+        except ValueError as e:
+            fsutil.set_aside(self.file, e)
+            raw = []
+        self._unread = False
         out = []
         for d in raw if isinstance(raw, list) else []:
             if not isinstance(d, dict):
@@ -367,8 +375,19 @@ class Store:
                 log.warning("plugin %s: a proposal can't be read back: %s", self.plugin_id, e)
         return out
 
+    def _catch_up(self) -> bool:
+        """If proposals.json couldn't be read before, read it now, keeping what it holds before the proposals made
+        since. False while it still can't be read."""
+        if self._unread:
+            have = {p.id for p in self._items}
+            self._items = [p for p in self._read() if p.id not in have] + self._items
+        return not self._unread
+
     def save(self) -> None:
         with self._lock:
+            if not self._catch_up():  # still unreadable: left as it is rather than saved over
+                log.warning("plugin %s: its proposals can't be opened now, so they were not saved", self.plugin_id)
+                return
             done = [p for p in self._items if p.state not in (WAITING, APPROVED)]
             drop = {id(p) for p in done[:-KEEP]} if len(done) > KEEP else set()
             self._items = [p for p in self._items if id(p) not in drop]
@@ -381,6 +400,7 @@ class Store:
 
     def all(self) -> list[Proposal]:
         with self._lock:
+            self._catch_up()
             return list(self._items)
 
     def get(self, pid: str) -> Proposal | None:
