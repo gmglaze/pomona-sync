@@ -115,7 +115,7 @@ def test_asking_about_songs_from_the_ipods_views_gives_their_album_a_tile_and_cl
     assert not [t for t in _tiles(req, app) if t["asked"]]
     assert _post(req, app, "close", {"uid": "../x"})[0] == 400
     code, d = _post(req, app, "ask", {"songs": [_song("9", "Not On This PC", album="Lost")]})
-    assert code == 400 and "none of these songs has an MP3 on this PC" in d["error"]
+    assert code == 400 and "none of these songs has an MP3 that Pomona can find" in d["error"]
 
 
 def test_a_scan_asked_for_starts_once_the_audio_scan_is_set_up_and_takes_scanned_songs_again(
@@ -180,3 +180,34 @@ def test_the_list_of_albums_asked_about_is_never_saved_over_while_it_cant_be_rea
     st.file.write_text("{not json", encoding="utf-8")
     assert st.all() == [] and "can't be used" in caplog.text  # kept aside, and a new list started
     assert [a["files"] for a in [st.add(tmp_path / "B", ["01 Two.mp3"])]] == [["01 Two.mp3"]]
+
+
+def test_a_song_in_the_archive_folder_is_scanned_there_but_never_cleaned_or_marked_there(library, api, tmp_path):
+    """5 Dec 2026: the NAS is searched last, and a song found only there is scanned where it is; Clean and Keep
+    explicit write to files, so they are left for a copy on this PC."""
+    from pomona.plugins.explicit_content.explicit import service
+    from test_explicit_review import cand, rec_for
+
+    app, _port, req = api
+    nas = tmp_path / "nas" / "Music"
+    album_folder(nas / "Album Five", ["Echo"], album="Album Five", album_artist="Far Artist")
+    config.save_settings({"archive_folder": str(nas)})
+    localcopies.forget()
+    localcopies.ARCHIVE.find(("x", "y"))  # starts the list
+    localcopies.ARCHIVE.wait()
+    code, d = _post(req, app, "ask", {"songs": [_song("5", "Echo", album="Album Five", album_artist="Far Artist")]})
+    assert code == 200, d
+    [tile] = [t for t in _tiles(req, app) if t["asked"]]
+    assert tile["folder"] == str(nas / "Album Five") and tile["archive"] is True
+    song = nas / "Album Five" / "01 Echo.mp3"
+    rec = rec_for(song, "approved", cands=[cand(decision="approve")])
+    assert [t["archive"] for t in service.queue()["tracks"] if t["sha"] == rec["sha"]] == [True]
+    assert rec["sha"] not in [r["sha"] for r in service.clean_targets({})]  # Make clean versions leaves it out
+    with pytest.raises(ValueError, match="copy its album to this PC"):
+        service.clean_targets({"tracks": [rec["sha"]]})
+    code, d = _post(req, app, "decide", {"sha": rec["sha"], "action": "keep_explicit"})
+    assert code == 400 and "can't be marked EXPLICIT" in d["error"]
+    code, d = _post(
+        req, app, "evidence", {"songs": [_song("5", "Echo", album="Album Five", album_artist="Far Artist")]}
+    )
+    assert d["songs"]["5"]["archive"] is True and d["archive"]["albums"] == 1

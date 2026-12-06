@@ -45,7 +45,7 @@ function renderExplicit(el) {
   const groups = [["To listen to", t => t.state === "review"], ["Approved, ready for clean copies", t => t.state === "approved"],
     ["Stopped or waiting for the audio scan", t => ["failed", "needs_worker", "referenced"].includes(t.state)],
     ["Done", t => ["clean", "installed", "kept"].includes(t.state)]];
-  const approved = d.tracks.filter(t => t.state === "approved").length;
+  const approved = d.tracks.filter(t => t.state === "approved" && !t.archive).length;   // one in the archive is never cleaned there
   el.innerHTML = `
     <div class="xp-top">
       <div class="xp-intro"><b>Explicit words</b><span class="muted">Scan a folder; listen to each word the scan found; approve an edit or say it isn't explicit, or keep a song explicit. Clean copies go beside the originals, which are marked EXPLICIT and move to _to_delete.</span></div>
@@ -69,6 +69,7 @@ function xpTrack(t) {
     <div class="xp-hd"><b title="${esc(t.file)}">${esc(t.name)}</b><span class="chip ${col}">${esc(st)}</span>${t.pending ? `<span class="chip amber">${t.pending} to listen to</span>` : ""}${xpCanKeep(t) ? '<button class="xp-keep" data-act="keep" title="No clean version: the song stays as it is, marked EXPLICIT">Keep explicit</button>' : ""}</div>
     <div class="dim small">${facts.map(esc).join(" · ")}</div>
     ${t.note ? `<div class="note ${t.state === "failed" ? "red" : ""}">${esc(xpSentence(t.note))}</div>` : ""}
+    ${t.archive ? '<div class="note">In the archive folder: scanned there, never changed there. To clean it, copy its album to this PC and scan that copy.</div>' : ""}
     ${(l.unplaced || []).length ? `<div class="note amber">The lyrics have ${l.unplaced.map(u => `${esc(u.masked)} (stanza ${u.stanza})`).join(", ")} that the scan couldn't place in time.</div>` : ""}
     ${t.output ? `<div class="note">Clean copy: ${esc(t.output.file)}<br>Original moved to: ${esc(t.output.moved_to)}, marked EXPLICIT</div>` : ""}
     ${xpKept(t)}
@@ -188,7 +189,7 @@ document.addEventListener("click", async e => {
   if (["approve", "not_explicit", "undo"].includes(b.dataset.act)) xpDecide(sha, id, b.dataset.act, row);
 });
 function xpConfirmClean() {
-  const n = XP.data.tracks.filter(t => t.state === "approved").length;
+  const n = XP.data.tracks.filter(t => t.state === "approved" && !t.archive).length;
   modal(`<h3>Make ${n} clean version${n > 1 ? "s" : ""}?</h3>
     <p>Each approved song gets a clean copy beside it, named and titled CLEAN (ITUNESADVISORY 2), with only the approved words changed. The original is marked EXPLICIT (title, file name, ITUNESADVISORY 1) and moves to a _to_delete folder; nothing is deleted, and its tags are kept so it can be put back.</p>
     <div class="btns"><button id="mc">Cancel</button><button class="primary" id="mo">Make clean versions</button></div>`, m => {
@@ -282,7 +283,8 @@ function xfAlbum(a, ready) {
     a.review ? `<button ${done ? 'class="primary" ' : ""}data-xf="send" data-uid="${esc(a.uid)}" title="Checks the folder again, then shows what sending changes">Review and send</button>` : "",
     a.asked && !busy ? `<button data-xf="close" data-uid="${esc(a.uid)}" title="Takes this album's tile away. What its scans found is kept.">Close</button>` : "",
   ].join("");
-  const where = a.asked ? (done ? "Asked by you: all settled" : "Asked by you")
+  const where = a.archive ? "In the archive folder: scanned there; copy the album to this PC to clean it"
+    : a.asked ? (done ? "Asked by you: all settled" : "Asked by you")
     : a.review ? (done ? "Settled: ready for you to review and send" : "Stopped for review: sent when you say so")
     : (done ? "Sent: its folder is filed next" : "Sent: its folder is filed once these are settled");
   const whys = [...new Set(a.songs.map(s => xfCap(s.why)).filter(Boolean))];

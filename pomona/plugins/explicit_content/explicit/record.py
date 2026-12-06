@@ -184,6 +184,7 @@ class AsrSummary(TypedDict):
     passes: dict[str, int]  # pass name -> windows read
     words: int  # words heard in all (counted, never kept)
     hits: list[Hit]  # every masked hit at or above the sub-gate
+    listed: NotRequired[dict[str, list[str]]]  # the words the scan listened for: label -> [class, action]
 
 
 class Output(TypedDict):

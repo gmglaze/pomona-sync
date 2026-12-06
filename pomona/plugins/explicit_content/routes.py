@@ -94,6 +94,7 @@ def flagged(host: Host, body: dict[str, Any]) -> JSONObject:
                 "plan": {"id": plan.id, "state": plan.state, "note": plan.note} if plan else None,
                 "asked": False,
                 "art": None,
+                "archive": False,
             }
         )
     _add_asked(host, albums, st, scanning, made)
@@ -113,6 +114,7 @@ def _add_asked(host: Host, albums: list[dict[str, Any]], st: Any, scanning: Scan
     has a tile for already gets the songs asked about added to that tile; any other gets a tile of its own."""
     import os
 
+    from ... import config
     from . import asked as asked_mod
 
     by_folder = {os.path.normcase(os.path.normpath(a["folder"])): a for a in albums}
@@ -141,6 +143,7 @@ def _add_asked(host: Host, albums: list[dict[str, Any]], st: Any, scanning: Scan
                 "plan": None,
                 "asked": True,  # the owner's: closed with Close, never filed or sent from here
                 "art": a["art"],
+                "archive": config.in_archive(a["folder"]),  # scanned there; cleaned only from a copy on this PC
             }
         )
 
@@ -225,10 +228,13 @@ def decide_paths(body: Params) -> list[object]:
     """Keep explicit writes to the song's file: that path, checked as every path the API writes is."""
     if body.get("action") != "keep_explicit":
         return []
+    from ... import config
     from .explicit import service
     from .explicit.record import check_sha
 
     rec = service.store().load(check_sha(body.get("sha")))
+    if rec is not None and config.in_archive(rec["file"]):
+        raise ValueError(f"{rec['name']} can't be marked EXPLICIT: {service.ARCHIVE_ONLY}")
     return [rec["file"]] if rec is not None else []
 
 
@@ -301,7 +307,11 @@ def ask(host: Host, body: dict[str, Any]) -> JSONObject:
                 art = next((str(s["art"]) for s in group if isinstance(s.get("art"), str)), None)
                 groups.append((where, list(dict.fromkeys(found)), album, album_artist, art))
     if not groups:
-        raise ValueError("none of these songs has an MP3 on this PC that Pomona can find in your music folders")
+        making = " (the archive folder's album list is still being made: try again in a few minutes)"
+        raise ValueError(
+            "none of these songs has an MP3 that Pomona can find in your music folders or the archive folder"
+            + (making if host.archive_state().get("making") else "")
+        )
     out, started = [], []
     ready = evidence.scan_ready()
     for folder, files, album, album_artist, art in groups:
@@ -312,7 +322,7 @@ def ask(host: Host, body: dict[str, Any]) -> JSONObject:
             n = f"{len(files)} song{'s' if len(files) != 1 else ''}"
             title = f"Scan {n} of {album or folder.name} for explicit words"
             started.append(dict(host.queue("scan", {"folder": str(folder), "files": files, "rescan": True}, title)))
-    return {"albums": out, "jobs": started, "missing": missing, "ready": ready}
+    return {"albums": out, "jobs": started, "missing": missing, "ready": ready, "archive": host.archive_state()}
 
 
 def _mp3s(folder: Path) -> list[str]:

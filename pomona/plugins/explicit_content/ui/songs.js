@@ -32,9 +32,10 @@ function xeCell(s) {
   const why = e.scan && XE_SCAN[e.scan] ? "Where its scan stands: open it in Cleanup, Explicit content"
     : e.lyrics === "strong" ? `The published lyrics have ${e.labels.join(", ") || "strong words"}: a scan tells if this copy has them`
     : e.lyrics === "not_found" ? "No published lyrics were found: only a scan can tell" : "";
+  const where = e.archive ? " Its MP3 is in the archive folder: scanned there, cleaned only from a copy on this PC." : "";
   const spin = e.scan === "scanning" || e.lyrics === "checking" ? '<span class="spin sm"></span>' : "";
   const open = e.folder && e.scan && XE_SCAN[e.scan] ? ` data-xe-open="${esc(e.folder)}"` : "";
-  return `<span class="chip xe ${col}"${open} title="${esc(why)}">${spin}${esc(n + label)}</span>`;
+  return `<span class="chip xe ${col}"${open} title="${esc(why + where)}">${spin}${esc(n + label)}</span>`;
 }
 
 async function xeWant(songs, opened, force) {
@@ -65,7 +66,8 @@ document.addEventListener("click", ev => {
 async function xeAsk(body, what) {
   const r = await api("plugin/explicit/ask", body);
   (r.jobs || []).forEach(j => S.watching.add(j.id));
-  const missing = (r.missing || []).length ? ` ${r.missing.length} song${r.missing.length > 1 ? "s have" : " has"} no MP3 on this PC that Pomona can find.` : "";
+  const making = r.archive && r.archive.making ? " The archive folder's album list is still being made: try again in a few minutes." : "";
+  const missing = (r.missing || []).length ? ` ${r.missing.length} song${r.missing.length > 1 ? "s have" : " has"} no MP3 that Pomona can find.${making}` : "";
   toast(body.scan ? (r.ready ? `Scanning ${what} for explicit words.${missing}` : `Added ${what} to Explicit content: the audio scan isn't set up, so the scan waits.${missing}`)
     : `${what} is in Explicit content.${missing}`, missing ? "warn" : "");
   const a = (r.albums || [])[0];
