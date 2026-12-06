@@ -214,7 +214,7 @@ NICE = 10
 
 def _lower(pid: int) -> None:
     """Outside Windows, the worker's nice value raised (Windows sets its class as it starts: CREATION_FLAGS)."""
-    if sys.platform == "win32" or not hasattr(os, "setpriority"):
+    if sys.platform == "win32" or not hasattr(os, "setpriority") or not hasattr(os, "PRIO_PROCESS"):
         return
     try:
         os.setpriority(os.PRIO_PROCESS, pid, NICE)

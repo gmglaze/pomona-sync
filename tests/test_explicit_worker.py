@@ -381,6 +381,7 @@ def test_the_worker_runs_below_normal_priority(tmp_path, monkeypatch):
     real = subprocess.Popen
     monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: started.append(k) or real(*a, **k))
     monkeypatch.setattr(worker.os, "setpriority", lambda which, pid, n: lowered.append(n), raising=False)
+    monkeypatch.setattr(worker.os, "PRIO_PROCESS", 0, raising=False)  # as on Linux, also when the tests run on Windows
     monkeypatch.setattr(worker.sys, "platform", "linux")
     worker.call(w, "ping", {})
     assert started[0]["creationflags"] == worker.CREATION_FLAGS and lowered == [worker.NICE]
