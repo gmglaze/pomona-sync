@@ -624,3 +624,20 @@ def test_an_album_of_several_discs_goes_in_whole_and_a_compilation_directly_in_i
         "CD2/folder.jpg",
     ]
     assert _tree(archive / "Korean") == ["VA - Hits/01 A.mp3", "VA - Hits/02 B.mp3"]
+
+
+def test_a_genre_map_line_with_a_star_takes_any_genre_it_fits_once_no_line_names_the_genre():
+    """6 Dec 2026, the owner: any Spanish-language format goes to Espanol ("Alternative and Latin Rock" waited)."""
+    assert place.category_for("Alternative and Latin Rock", GENRES) == "Espanol"
+    assert (
+        place.category_for("Pop Latino", GENRES) == "Espanol"
+        and place.category_for("Música Mexicana", GENRES) == "Espanol"
+    )
+    assert place.category_for("Urbano latino", GENRES) == "Espanol" and place.category_for("Pop", GENRES) == "Pop"
+    assert place.category_for("Latin Pop", place.genre_map("*Latin* = Espanol\nLatin Pop = Pop")) == "Pop"  # named
+    assert place.category_for("Indie/Latin Rock", place.genre_map("*Latin* = Espanol")) == "Espanol"  # a part fits
+    assert place.category_for("Folk", GENRES) is None
+    assert place.genre_key("*Latin*") == "*latin*" and place.genre_key("Hip-Hop") == "hiphop"
+    assert place.check_genres("*Latin* = Espanol") and place.check_genres(place.DEFAULT_GENRES)
+    with pytest.raises(ValueError):
+        place.check_genres("* = Espanol")

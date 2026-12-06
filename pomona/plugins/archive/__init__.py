@@ -89,9 +89,9 @@ class Archive(Plugin):
         Setting(
             "genres",
             "Genre map",
-            "One Genre = Category a line. An album whose album artist has no folder in the archive yet goes into the "
-            "category its genre names, in a new folder for the artist; one whose genre isn't here waits until you "
-            "add it.",
+            "One Genre = Category a line; a * matches anything (*Latin* = Espanol). An album whose album artist has "
+            "no folder in the archive yet goes into the category its genre names, in a new folder for the artist; one "
+            "whose genre isn't here waits until you add it.",
             "lines",
             place.DEFAULT_GENRES,
             validate=place.check_genres,
