@@ -559,3 +559,64 @@ def test_a_folder_of_the_same_name_holding_another_album_is_never_adopted():
     assert mirror.same_album(mine, {"01 A.MP3": (2, 2), "09 z.mp3": (2, 2)})  # half its MP3s are the album's
     assert not mirror.same_album(mine, {"01 x.mp3": (1, 1), "02 y.mp3": (1, 1), "03 a.mp3": (1, 1)})
     assert not mirror.same_album(mine, {}) and not mirror.same_album(mine, {"folder.jpg": (1, 1)})
+
+
+# ---- albums of several discs, compilations (1.12.0-rc.2) ---------------------------------------------------------
+def test_a_disc_folder_belongs_to_the_album_above_it_and_a_compilation_is_known_by_its_songs(tmp_path, places):
+    root = tmp_path / "Album Two"
+    make_album(root / "CD1", [(1, "One", None, None)], "Album Two", "Some Artist", "Pop")
+    make_album(root / "Disc 2", [(1, "Two", None, None)], "Album Two", "Some Artist", "Pop")
+    assert place.album_root(root / "CD1") == root and place.album_root(root / "Disc 2") == root
+    assert place.album_root(root) == root and place.discs(root) == [root / "CD1", root / "Disc 2"]
+    assert [Path(p).name for p in place.songs(root)] == ["01 One.mp3", "01 Two.mp3"]
+    assert place.summary(root).album_artist == "Some Artist" and place.genre_of(root) == "Pop"
+    new = tmp_path / "new"
+    lone = make_album(new / "CD1", [(1, "Solo", None, None)])  # a folder named so, beside other albums
+    make_album(new / "Album Three", [(1, "Three", None, None)])
+    assert place.album_root(lone) == lone
+    alone = make_album(places[0] / "CD1", [(1, "Solo", None, None)])  # directly in a music folder
+    assert place.album_root(alone) == alone
+    assert not place.is_compilation(root, "Some Artist") and not place.is_compilation(root, "Some Artist feat. X")
+    va = make_album(
+        tmp_path / "Hits",
+        [(1, "A", "Act One", None), (2, "B", "Act Two feat. Act One", None), (3, "C", "Chart Name", None)],
+        "Hits",
+        "Chart Name",
+        "K-Pop",
+    )
+    assert place.is_compilation(va, "Chart Name") and place.is_compilation(va, "")
+    a = place.Archive(tmp_path / "Archive")
+    spot = place.where(a, "Chart Name", "Asian Music", GENRES, compilation=True)
+    assert spot.folder == tmp_path / "Archive" / "Korean" and "a compilation, so directly in it" in spot.why
+    for genre, cat in (("Fitness & Workout", "Gym"), ("Meditative", "Gym"), ("Deep House", "Club"), ("80s", "80s")):
+        assert place.category_for(genre, GENRES) == cat
+
+
+def test_an_album_of_several_discs_goes_in_whole_and_a_compilation_directly_in_its_category(archive, places):
+    root = places[0] / "new" / "Album Two"
+    _album(root / "CD1", name="Album Two")
+    _album(root / "CD2", name="Album Two")
+    va = make_album(
+        places[0] / "new" / "VA - Hits",
+        [(1, "A", "Act One", None), (2, "B", "Act Two", None)],
+        "VA - Hits",
+        "Various Artists",
+        "K-Pop",
+    )
+    app = _app()
+    _send(app, root / "CD1")
+    _send(app, va)
+    plans = {p.title: p for p in _plans(app, "waiting")}
+    assert sorted(plans) == ["Copy Album Two to the archive", "Copy VA - Hits to the archive"]
+    assert _pair(root) is not None and _pair(root / "CD1") is None
+    _go(app, plans["Copy Album Two to the archive"])
+    _go(app, plans["Copy VA - Hits to the archive"])
+    assert _tree(archive / "Club" / "Some Artist" / "Album Two") == [
+        "CD1/01 First Song.mp3",
+        "CD1/02 Second Song.mp3",
+        "CD1/folder.jpg",
+        "CD2/01 First Song.mp3",
+        "CD2/02 Second Song.mp3",
+        "CD2/folder.jpg",
+    ]
+    assert _tree(archive / "Korean") == ["VA - Hits/01 A.mp3", "VA - Hits/02 B.mp3"]

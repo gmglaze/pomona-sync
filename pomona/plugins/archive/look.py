@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ... import config, incoming
+from ... import config
 from ..base import Proposal
 from . import mirror, place, plan
 from .pairs import FIRST, SYNC, FileRec, Pair, Pairs
@@ -96,7 +96,7 @@ def plans(host: Host) -> list[Proposal]:
     out = []
     for pair in store.all():
         what = _wanted(host, pair, s, busy)
-        album = incoming.summary(Path(pair.pc)) if what else None
+        album = place.summary(Path(pair.pc)) if what else None
         if album is None or host.album_policy(pair.pc, album.album_artist).owner:
             continue
         if what == FIRST or not Path(pair.archive).is_dir():  # a copy gone from the archive is made again
@@ -116,7 +116,7 @@ def _first(
     if host.known(plan.first_key(pair)):
         return None
     pc = Path(pair.pc)
-    spot = place.where(archive, artist, place.genre_of(pc), genres)
+    spot = place.where(archive, artist, place.genre_of(pc), genres, place.is_compilation(pc, artist))
     note = spot.why if isinstance(spot, place.Wait) else ""
     if note != pair.note:
         store.update(pair.id, note=note)
