@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ... import config, incoming
+from ... import config
 from . import mirror, place
 from .pairs import Pair, Pairs, key, under
 
@@ -49,10 +49,11 @@ def _archive(ctx: JobContext, store: Pairs, pair: Pair) -> Path | None:
 
 
 def _folder_of(params: dict[str, object]) -> str:
-    """The album folder a send (its folder) or a replace (its file's folder) writes to."""
+    """The album folder a send (its folder) or a replace (its file's folder) writes to: the album's, for one disc of
+    an album of several."""
     if params.get("folder"):
-        return str(params["folder"])
-    return str(Path(str(params["file"])).parent) if params.get("file") else ""
+        return str(place.album_root(str(params["folder"])))
+    return str(place.album_root(Path(str(params["file"])).parent)) if params.get("file") else ""
 
 
 def _hold_for_sends(ctx: JobContext, folder: Path) -> None:
@@ -84,12 +85,13 @@ def first(ctx: JobContext) -> dict[str, object]:
         ctx.say(f"{pair.name} is in the archive already, at {pair.archive}: nothing to copy")
         return {"archive": pair.archive, "files": 0}
     pc = Path(pair.pc)
-    album = incoming.summary(pc)
+    album = place.summary(pc)
     if album is None:
         raise ValueError(f"{pc} has no MP3s now (or isn't there any more): nothing was copied")
     _hold_for_sends(ctx, pc)
     genres = place.genre_map(ctx.settings.get("genres"))
-    spot = place.where(place.Archive(root), album.album_artist, place.genre_of(pc), genres)
+    comp = place.is_compilation(pc, album.album_artist)
+    spot = place.where(place.Archive(root), album.album_artist, place.genre_of(pc), genres, comp)
     if isinstance(spot, place.Wait):
         store.update(pair.id, note=spot.why)
         raise ValueError(f"{pair.name} waits: {spot.why}")
@@ -115,7 +117,7 @@ def sync(ctx: JobContext) -> dict[str, object]:
     archive, pc = Path(pair.archive), Path(pair.pc)
     if not pair.archive or not archive.is_dir():
         raise ValueError(f"{pair.name}'s copy isn't in the archive at {pair.archive} any more: nothing was changed")
-    if not incoming.songs_in(pc):
+    if not place.songs(pc):
         raise ValueError(f"{pc} has no MP3s now (or isn't there any more): the archive's copy is left as it is")
     _hold_for_sends(ctx, pc)
     return _bring(ctx, store, pair, pc, archive)

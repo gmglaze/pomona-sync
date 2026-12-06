@@ -9,7 +9,12 @@ One; a few albums sit directly in a category). The owner's rule (5 Dec 2026), in
   b. else its genre names a category in the genre map (the plugin's setting, one "Genre = Category" a line; genres
      match as names do, and "Dance/Electronic" tries each part): a new artist folder there, named as its album
      artist (an album without one goes directly in the category);
+     A compilation (most of its songs not by its album artist: "Various Artists", a chart's own name) that has no
+     artist folder goes directly in its category, as the archive keeps them ("Korean\\VA - Some Hits");
   c. else it waits: no category is known for its genre, until the owner adds it to the genre map.
+
+An album of several discs (Album\\CD1, Album\\CD2: a folder whose name is a disc's) is the folder above its discs, and
+goes in whole (album_root).
 
 The album folder keeps the name it has on this PC; when the artist folder has a folder of that name already (not this
 album's own copy), the next free "name (2)" is taken as it goes in (fsutil.rename_new), never merged into. Reading the
@@ -55,8 +60,29 @@ DEFAULT_GENRES = "\n".join(
         "Classical = Classical",
         "Opera = Opera",
         "Jazz = Jazz",
+        # added with 1.12.0-rc.2, from the genres in the owner's done folder (6 Dec 2026)
+        "Asian Music = Korean",
+        "Electro = Club",
+        "Électronique = Club",
+        "Deep House = Club",
+        "Tech House = Club",
+        "Techno = Club",
+        "Club = Club",
+        "Urbano latino = Espanol",
+        "Latino = Espanol",
+        "Latin Music = Espanol",
+        "Soundtracks = Movie Soundtracks",
+        "Hard Rock = Rock",
+        "Alternative Rock = Rock",
+        "French Pop = Francais",
+        "80s = 80s",
+        "Fitness & Workout = Gym",
+        "Workout = Gym",
+        "Meditative = Gym",
+        "Yoga = Gym",
     ]
 )
+DISC = re.compile(r"(?:cd|dis[ck])[\s_-]*\d{1,2}", re.I)  # a disc's folder in an album of several: CD1, Disc 2
 FEAT = re.compile(r"\s+(?:feat\.?|ft\.|featuring)\s+|\s*[&,]\s*", re.I)  # where the first artist ends
 PARTS = re.compile(r"\s*[/;,|]\s*")  # between the parts of a genre ("Dance/Electronic")
 BAD_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')  # characters a Windows folder name can't hold
@@ -123,18 +149,81 @@ def category_for(genre: str | None, genres: Mapping[str, str]) -> str | None:
     return None
 
 
-def genre_of(folder: Path) -> str:
-    """The album's genre: its first song's (the tag cleaner gives every song of an album the same); "" for none."""
+# ---- the album on this PC -----------------------------------------------------------------------------------------
+def _key(p: str | os.PathLike[str]) -> str:
+    return os.path.normcase(os.path.normpath(os.fspath(p)))
+
+
+def album_root(folder: str | os.PathLike[str]) -> Path:
+    """The album folder a folder belongs to: the folder above it when it is one disc of an album of several (CD1,
+    Disc 2), the folder above holds no songs of its own and no album folder but its discs, and it isn't a music folder
+    (the incoming or done folder, a library folder) or the top of a drive; else the folder itself."""
+    from ... import localcopies
+
+    f = Path(folder)
+    up = f.parent
+    if not DISC.fullmatch(f.name) or up == f or up.parent == up or incoming.songs_in(up):
+        return f
+    if _key(up) in {_key(r) for r in localcopies.music_roots()}:
+        return f
+    try:
+        with os.scandir(up) as it:
+            others = [
+                e.name for e in it if e.is_dir() and not DISC.fullmatch(e.name) and incoming.songs_in(Path(e.path))
+            ]
+    except OSError:
+        return f
+    return f if others else up
+
+
+def discs(folder: Path) -> list[Path]:
+    """The folders that hold an album's songs: the folder itself when it has songs, else its disc folders, in order."""
+    if incoming.songs_in(folder):
+        return [folder]
+    try:
+        with os.scandir(folder) as it:
+            subs = sorted((Path(e.path) for e in it if e.is_dir() and DISC.fullmatch(e.name)), key=lambda p: p.name)
+    except OSError:
+        return []
+    return [d for d in subs if incoming.songs_in(d)]
+
+
+def songs(folder: Path) -> list[str]:
+    """The paths of an album's songs, disc by disc."""
+    return [e.path for d in discs(folder) for e in incoming.songs_in(d)]
+
+
+def summary(folder: Path) -> incoming.Album | None:
+    """The album (its album artist, its name) from its first disc; None when it has no songs."""
+    found = discs(folder)
+    return incoming.summary(found[0]) if found else None
+
+
+def _tag(path: str, frame: str) -> str:
     from mutagen.id3 import ID3, ID3NoHeaderError
 
-    songs = incoming.songs_in(folder)
-    if not songs:
-        return ""
     try:
-        frame = ID3(songs[0].path).get("TCON")
+        f = ID3(path).get(frame)
     except ID3NoHeaderError, OSError, ValueError:
         return ""
-    return str(frame.text[0]).strip() if frame is not None and frame.text else ""
+    return str(f.text[0]).strip() if f is not None and f.text else ""
+
+
+def genre_of(folder: Path) -> str:
+    """The album's genre: its first song's (the tag cleaner gives every song of an album the same); "" for none."""
+    found = songs(folder)
+    return _tag(found[0], "TCON") if found else ""
+
+
+def is_compilation(folder: Path, album_artist: str | None) -> bool:
+    """Whether an album is a compilation: fewer than half of its songs are by its album artist (their artist, or its
+    first artist, is the album artist's or its first artist). An album without an album artist is one."""
+    keys = set(artist_keys(album_artist))
+    found = songs(folder)
+    if not keys or not found:
+        return bool(found)
+    mine = sum(1 for p in found if keys & set(artist_keys(_tag(p, "TPE1"))))
+    return 2 * mine < len(found)
 
 
 # ---- the archive as it is -----------------------------------------------------------------------------------------
@@ -199,9 +288,11 @@ class Wait:
     why: str
 
 
-def where(archive: Archive, album_artist: str | None, genre: str | None, genres: Mapping[str, str]) -> Spot | Wait:
+def where(
+    archive: Archive, album_artist: str | None, genre: str | None, genres: Mapping[str, str], compilation: bool = False
+) -> Spot | Wait:
     """Where an album goes (see the module's docstring): an artist folder that is there, else a new one in the
-    category its genre names, else it waits."""
+    category its genre names (a compilation directly in it), else it waits."""
     wanted = category_for(genre, genres)
     for k in artist_keys(album_artist):
         found = archive.artist_folders(k)
@@ -212,6 +303,8 @@ def where(archive: Archive, album_artist: str | None, genre: str | None, genres:
         what = f'its genre "{genre}"' if genre else "an album without a genre"
         return Wait(f"no category is known for {what}: add it to the genre map in Settings, Plugins, Archive")
     cat = archive.category(wanted)
+    if compilation:
+        return Spot(cat, f"{genre} goes in {cat.name} (the genre map); a compilation, so directly in it")
     artist = folder_name(album_artist or "")
     if not artist:
         return Spot(cat, f"{genre} goes in {cat.name} (the genre map); without an album artist, directly in it")

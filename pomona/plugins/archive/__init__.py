@@ -111,7 +111,7 @@ class Archive(Plugin):
         if (got := events.sent(job)) is not None:
             want = _sent(host, store, *got)
         for folder in events.cleaned(job) if s.get("clean_versions") is True else []:
-            pair = store.find(folder)
+            pair = store.find(place.album_root(folder))
             if pair is not None and pair.archive:
                 store.update(pair.id, want=SYNC)
                 want = True
@@ -157,6 +157,7 @@ def _sent(host: Host, store: Pairs, folder: Path, artist: str) -> bool:
     a look for its changes (Copy later changes). False for one left alone: an album in the archive itself, or one
     another plugin owns."""
     root, s = config.archive_folder(), host.settings
+    folder = place.album_root(folder)  # one disc of an album of several: the album is the folder above
     if (root is not None and under(folder, root)) or host.album_policy(folder, artist).owner:
         return False
     pair = store.find(folder)
