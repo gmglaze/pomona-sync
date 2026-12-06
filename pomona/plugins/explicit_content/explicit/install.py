@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, TypedDict
 
 from ....core import fsutil, mp3info, tagclean, tagwriteback
 from ....core.albumpolicy import marker_text
+from ....core.fsutil import to_delete_dir as to_delete_dir  # where an original goes (Pomona's rule)
 from ....core.tagwriteback import _reads_back
 
 if TYPE_CHECKING:
@@ -127,15 +128,6 @@ def tag_explicit(data: bytes, name: str = "", marker: str = "word") -> bytes:
     if tagwriteback.split(out)[1] != audio:
         raise InstallError(f"{name or title}: marking it EXPLICIT would change its audio")
     return out
-
-
-def to_delete_dir(album: Path, where: str) -> Path:
-    """Where an original goes: <parent>/_to_delete/<album>/ ("beside"), or <album>/_to_delete/ ("inside", and for an
-    album folder at the top of a drive)."""
-    album = Path(album)
-    if where == "inside" or album.parent == album:
-        return album / "_to_delete"
-    return album.parent / "_to_delete" / album.name
 
 
 def _tags(data: bytes) -> ID3:

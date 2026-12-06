@@ -51,10 +51,12 @@ _cache: dict[str, tuple[tuple[float, float, float], Album]] = {}
 _lock = threading.Lock()
 
 
-def _songs(folder: Path) -> list[os.DirEntry[str]]:
+def songs_in(folder: Path, exts: tuple[str, ...] = (".mp3",)) -> list[os.DirEntry[str]]:
+    """The songs directly in a folder, by name: its mp3 files (exts: other endings, for a plugin that takes songs in
+    other formats too)."""
     try:
         with os.scandir(folder) as it:
-            return sorted((e for e in it if e.is_file() and e.name.lower().endswith(".mp3")), key=lambda e: e.name)
+            return sorted((e for e in it if e.is_file() and e.name.lower().endswith(exts)), key=lambda e: e.name)
     except OSError:
         return []
 
@@ -84,7 +86,7 @@ def added_time(st: os.stat_result) -> float:
 
 def summary(folder: Path) -> Album | None:
     """The folder as an album, or None if it holds no mp3 files."""
-    songs = _songs(folder)
+    songs = songs_in(folder)
     if not songs:
         return None
     stats = [e.stat() for e in songs]
@@ -106,9 +108,9 @@ def summary(folder: Path) -> Album | None:
     return a
 
 
-def album_folders(root: Path, depth: int = 1) -> list[Path]:
+def album_folders(root: Path, depth: int = 1, exts: tuple[str, ...] = (".mp3",)) -> list[Path]:
     """The album folders under root, to depth levels (1: its direct subfolders). A folder with songs counts as an
-    album and isn't looked into further."""
+    album and isn't looked into further. exts: the endings of the files that make a song (songs_in)."""
     out: list[Path] = []
 
     def walk(d: Path, left: int) -> None:
@@ -118,7 +120,7 @@ def album_folders(root: Path, depth: int = 1) -> list[Path]:
         except OSError:
             return
         for s in subs:
-            if _songs(s):
+            if songs_in(s, exts):
                 out.append(s)
             elif left > 1:
                 walk(s, left - 1)
@@ -129,7 +131,7 @@ def album_folders(root: Path, depth: int = 1) -> list[Path]:
 
 def loose_songs(root: Path) -> int:
     """The mp3 files directly in root (not in an album folder)."""
-    return len(_songs(root))
+    return len(songs_in(root))
 
 
 def library_keys(snapshot: Mapping[str, Any] | None) -> set[tuple[str, str]]:

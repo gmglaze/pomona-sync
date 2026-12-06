@@ -8,6 +8,10 @@ never half of each.
 On Windows a file another program has open (an antivirus scan, Explorer's preview) refuses the swap for a
 moment with PermissionError; the swap is retried a few times before giving up. Reading such a file can be refused
 the same way, so read_bytes and read_text retry too.
+
+Two conventions for folders live here too, so every part of Pomona keeps them alike: a new folder never goes over
+one that is there (rename_new takes the next free "name (2)", as an extracted zip does), and what Pomona replaces is
+moved into _to_delete, never deleted (to_delete_dir), for the owner to empty.
 """
 
 import json
@@ -18,6 +22,7 @@ from pathlib import Path
 
 RETRIES, RETRY_DELAY = 5, 0.2
 StrPath = str | os.PathLike[str]  # a path as a string or a Path
+TO_DELETE = "_to_delete"  # where Pomona moves what it replaces; nothing in it is deleted by Pomona
 
 
 def within(root: StrPath, *parts: str) -> Path:
@@ -101,3 +106,40 @@ def write_new(path: StrPath, data: bytes) -> None:
         f.write(data)
         f.flush()
         os.fsync(f.fileno())
+
+
+def free_name(parent: Path, name: str) -> Path:
+    """parent/name when nothing has that name, else the next free "name (2)", "name (3)"... ValueError when 999 are
+    taken."""
+    for i in range(1, 1000):
+        cand = parent / (name if i == 1 else f"{name} ({i})")
+        if not os.path.lexists(cand):
+            return cand
+    raise ValueError(f"{parent} already has {name} and 998 more of that name")
+
+
+def rename_new(src: StrPath, parent: Path, name: str) -> Path:
+    """Rename src (a folder, or a file) into parent under name, or the next free "name (2)" when that is taken: in one
+    step, and never over anything (os.rename, never os.replace). Returns where it went. ValueError when no free name
+    can be found; OSError when the rename itself fails (another drive, a file in use)."""
+    for _ in range(5):
+        final = free_name(parent, name)
+        try:
+            os.rename(src, final)
+            return final
+        except FileExistsError:
+            continue  # taken meanwhile: the next free name
+        except OSError:
+            if os.path.lexists(final):
+                continue  # Windows says "access denied" for a name that appeared meanwhile
+            raise
+    raise ValueError(f"couldn't find a free folder name for {name} in {parent}")
+
+
+def to_delete_dir(album: Path, where: str = "beside") -> Path:
+    """Where an original goes: <parent>/_to_delete/<album>/ ("beside"), or <album>/_to_delete/ ("inside", and for an
+    album folder at the top of a drive)."""
+    album = Path(album)
+    if where == "inside" or album.parent == album:
+        return album / TO_DELETE
+    return album.parent / TO_DELETE / album.name

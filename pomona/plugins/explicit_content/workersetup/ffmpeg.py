@@ -9,7 +9,7 @@ from .... import programs
 from .context import Ctx
 from .seams import Seams
 
-WINGET = "winget install --id Gyan.FFmpeg -e --source winget"
+WINGET = programs.WINGET_FFMPEG
 WINGET_LINKS = programs.WINGET_LINKS
 MISSING = (
     f"ffmpeg: not found. Install it (in a terminal: {WINGET}) or name the folder that holds ffmpeg.exe and "

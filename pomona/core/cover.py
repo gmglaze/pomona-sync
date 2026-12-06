@@ -1,5 +1,5 @@
-"""Cover art helpers: pull the front cover out of an MP3's ID3 tag and normalise it to a
-baseline RGB JPEG of at most 600x600 (the rule for embedded art)."""
+"""Cover art helpers: pull the front cover out of an MP3's ID3 tag, find an album folder's cover image, and normalise
+a cover to a baseline RGB JPEG of at most 600x600 (the rule for embedded art)."""
 
 import io
 import logging
@@ -26,6 +26,19 @@ def front_cover(mp3: bytes | Path) -> bytes | None:
     pics.sort(key=lambda p: 0 if p.type == 3 else 1)  # front cover first
     data: bytes = pics[0].data  # mutagen's frames are untyped
     return data
+
+
+MAX_IMAGE = 8_000_000  # an image file bigger than this in an album folder isn't its cover
+IMAGE_NAMES = ("cover", "folder", "front")  # an album folder's cover image is named so, as a rule
+
+
+def folder_image(folder: Path) -> Path | None:
+    """An album folder's cover image: a .jpg, .jpeg or .png file in it named cover, folder or front first (in any
+    letter case), else the biggest; None when it has none. A file over MAX_IMAGE, or an empty one, isn't a cover."""
+    imgs = [p for ext in ("*.jpg", "*.jpeg", "*.png") for p in folder.glob(ext) if 0 < p.stat().st_size <= MAX_IMAGE]
+    if not imgs:
+        return None
+    return min(imgs, key=lambda p: (p.stem.lower() not in IMAGE_NAMES, -p.stat().st_size, p.name))
 
 
 MAX_SIDE = 600  # covers at most 600x600
