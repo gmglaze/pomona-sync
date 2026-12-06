@@ -623,7 +623,10 @@ class Runtime:
         if made is None or not new:
             return False  # proposed before, or not a plan it may propose
         if registry.config_of(p).hands_off and made.state == WAITING and not made.owner_only:
-            self.go(p.id, made.id, by="hands-off")
+            try:
+                self.go(p.id, made.id, by="hands-off")
+            except ValueError as e:  # started meanwhile by the watcher's hands-off pass (_start_waiting): a race
+                log.info("plugin %s: %s went already (%s)", p.id, made.title, e)
         return True
 
     # ---- slow work: Host.submit ----
@@ -775,14 +778,14 @@ class Runtime:
         stopped can be started again."""
         p, prop = self._proposal(plugin_id, proposal_id)
         self.refresh(p.id)
-        if prop.state not in CAN_GO:
-            raise ValueError(f"that plan is {prop.state} already")
         if prop.owner_only and by != "owner":
             raise ValueError("that plan waits for the owner's Go")
         kind = next(k for k in p.jobs if k.name == prop.kind)
         params = {**prop.params, "proposal": prop.id, "udid": prop.udid}
         job = jobs.Job(f"{p.id}.{kind.name}", f"{p.name}: {prop.title}"[:MAX_TEXT], params, device=False)
-        with self._lock:
+        with self._lock:  # checked and taken in one step: two threads going at once start it once (6 Dec 2026)
+            if prop.state not in CAN_GO:
+                raise ValueError(f"that plan is {prop.state} already")
             prop.state, prop.decided, prop.by, prop.note = APPROVED, time.time(), by, ""
             prop.jobs = []
         # listed before it can run, so a send it queues at once comes after it; and both under the lock refresh

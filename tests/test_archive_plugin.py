@@ -568,6 +568,10 @@ def test_a_disc_folder_belongs_to_the_album_above_it_and_a_compilation_is_known_
     make_album(root / "Disc 2", [(1, "Two", None, None)], "Album Two", "Some Artist", "Pop")
     assert place.album_root(root / "CD1") == root and place.album_root(root / "Disc 2") == root
     assert place.album_root(root) == root and place.discs(root) == [root / "CD1", root / "Disc 2"]
+    titled = tmp_path / "Album Four"
+    make_album(titled / "CD1 - The Album", [(1, "One", None, None)], "Album Four", "Some Artist", "Pop")
+    make_album(titled / "CD2 - Remixes", [(1, "Two", None, None)], "Album Four", "Some Artist", "Pop")
+    assert place.album_root(titled / "CD2 - Remixes") == titled and len(place.songs(titled)) == 2
     assert [Path(p).name for p in place.songs(root)] == ["01 One.mp3", "01 Two.mp3"]
     assert place.summary(root).album_artist == "Some Artist" and place.genre_of(root) == "Pop"
     new = tmp_path / "new"

@@ -82,7 +82,8 @@ DEFAULT_GENRES = "\n".join(
         "Yoga = Gym",
     ]
 )
-DISC = re.compile(r"(?:cd|dis[ck])[\s_-]*\d{1,2}", re.I)  # a disc's folder in an album of several: CD1, Disc 2
+# a disc's folder in an album of several: CD1, Disc 2, and with the disc's own title, CD1 - Nonetheless (rc.3)
+DISC = re.compile(r"(?:cd|dis[ck])[\s_-]*\d{1,2}(?:\s*[-\u2013:._]\s*\S.*)?", re.I)
 FEAT = re.compile(r"\s+(?:feat\.?|ft\.|featuring)\s+|\s*[&,]\s*", re.I)  # where the first artist ends
 PARTS = re.compile(r"\s*[/;,|]\s*")  # between the parts of a genre ("Dance/Electronic")
 BAD_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')  # characters a Windows folder name can't hold
