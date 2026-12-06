@@ -96,14 +96,25 @@ def _cached(f: Path) -> LyricsResult | None:
     return cast(LyricsResult, cached)  # a result this module wrote (checked above)
 
 
+def _entry(artist: str, title: str, duration: float, cache_dir: Path) -> Path:
+    """The cache file of a song's result (by its artist, short title and length in whole seconds)."""
+    key = hashlib.sha1(
+        f"{artist}|{_short(title)}|{round(duration or 0)}".lower().encode(), usedforsecurity=False
+    ).hexdigest()[:20]
+    return Path(cache_dir) / f"lyr_{key}.json"
+
+
+def cached(artist: str, title: str, duration: float, cache_dir: Path) -> LyricsResult | None:
+    """A song's result as check() last found it, without asking lrclib: None when it hasn't been looked up (or the
+    entry is older than CACHE_DAYS). For the window's song lists, which show what is known at once (5 Dec 2026)."""
+    return _cached(_entry(artist, title, duration, cache_dir))
+
+
 def check(artist: str, title: str, album: str | None, duration: float, cache_dir: Path) -> LyricsResult:
     """-> {"found", "instrumental", "strong", "mild", "labels", "match"}; never the lyrics."""
     cache_dir = Path(cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
-    key = hashlib.sha1(
-        f"{artist}|{_short(title)}|{round(duration or 0)}".lower().encode(), usedforsecurity=False
-    ).hexdigest()[:20]
-    f = cache_dir / f"lyr_{key}.json"
+    f = _entry(artist, title, duration, cache_dir)
     cached = _cached(f)
     if cached is not None:
         return cached

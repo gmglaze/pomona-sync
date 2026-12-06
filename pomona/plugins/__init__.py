@@ -31,6 +31,7 @@ import os
 from pathlib import Path
 
 from .base import API, Drop, DropItem, JobKind, Plugin, Proposal, Setting, Status, Step
+from .convert_mp3 import ConvertMp3
 from .explicit_content import ExplicitContent
 from .phone_sync import PhoneSync
 from .registry import (
@@ -53,7 +54,7 @@ from .registry import selfcheck as _selfcheck
 from .tag_cleanup import TagCleanup
 
 # every Pomona has these (each off until on)
-BUILTIN: tuple[type[Plugin], ...] = (ExplicitContent, TagCleanup, PhoneSync)
+BUILTIN: tuple[type[Plugin], ...] = (ExplicitContent, TagCleanup, PhoneSync, ConvertMp3)
 
 
 def register_builtin() -> None:

@@ -99,12 +99,48 @@ function coverHtml(tok, label, extra = "") {
                                                  a block in the review sheet and in History's import that needs the
                                                  owner: html draws it from the review, mount fills it once on screen;
                                                  route, when given, may take a Review elsewhere first (openReview)
-     jobFinished(kinds, fn)                      fn(job) when a watched job of one of those kinds ends */
-const PLUGIN_UI = {blocks: new Map(), finished: [], files: new Set()};
+     jobFinished(kinds, fn)                      fn(job) when a watched job of one of those kinds ends
+     songInfo(id, {head, cell(song), want(songs, opened)})
+                                                 a column in an album's songs and in the Songs list: cell draws one
+                                                 song from what the plugin has; want is told the songs drawn (opened:
+                                                 an album opened, not the list scrolled) and calls redrawSongs() once
+                                                 it has more to show (5 Dec 2026: Explicit content's status)
+     songAction(id, {label, icon, title, run(songs, album)})
+                                                 a button over an album's songs and the Songs list: run gets the songs
+                                                 selected (an album's: all of them when none is)
+     newAlbumAction(id, {label, title, run(album)})
+                                                 a button on each album in New (album: its path, name, album, artist) */
+const PLUGIN_UI = {blocks: new Map(), finished: [], files: new Set(), cols: new Map(), acts: new Map(), newActs: new Map()};
 const scriptPlugin = () => (document.currentScript && document.currentScript.dataset.plugin) || "";   // "" for Pomona's own
 const pluginOn = id => !id || !!(S.status && (S.status.plugins || []).some(p => p.id === id));
 function reviewBlock(id, b) { PLUGIN_UI.blocks.set(id, {...b, plugin: scriptPlugin()}); }
 function jobFinished(kinds, fn) { PLUGIN_UI.finished.push({kinds: new Set(kinds), fn}); }
+function songInfo(id, c) { PLUGIN_UI.cols.set(id, {...c, plugin: scriptPlugin()}); }
+function songAction(id, a) { PLUGIN_UI.acts.set(id, {...a, plugin: scriptPlugin()}); }
+function newAlbumAction(id, a) { PLUGIN_UI.newActs.set(id, {...a, plugin: scriptPlugin()}); }
+const shownOf = m => [...m.entries()].filter(([, x]) => pluginOn(x.plugin));
+function songCells(s) { return shownOf(PLUGIN_UI.cols).map(([, c]) => { try { return c.cell(s) || ""; } catch (e) { console.warn(e); return ""; } }); }
+function songActs(cls) {   // the plugins' buttons over a list of songs
+  return shownOf(PLUGIN_UI.acts).map(([id, a]) => `<button class="${cls}" data-song-act="${esc(id)}" title="${esc(a.title || "")}">${a.icon ? `<i data-i="${esc(a.icon)}"></i>` : ""}${esc(a.label)}</button>`).join("");
+}
+function bindSongActs(el, songs, album) {   // songs(): the songs a button acts on now
+  $$("[data-song-act]", el).forEach(b => b.onclick = async () => {
+    const a = PLUGIN_UI.acts.get(b.dataset.songAct); if (!a) return;
+    b.disabled = true;
+    try { await a.run(songs(), album); } catch (e) { toast(e.message, "bad"); } finally { b.disabled = false; }
+  });
+}
+function wantSongs(songs, opened) {   // tell the plugins' columns which songs are on screen
+  for (const [, c] of shownOf(PLUGIN_UI.cols)) if (c.want) try { c.want(songs, opened); } catch (e) { console.warn(e); }
+}
+/* A plugin's column has more to show: the album or Songs view drawn again in place (selection and scroll kept) */
+let redrawAt = 0;
+function redrawSongs() {
+  if (!["album", "songs"].includes(S.view) || Date.now() - redrawAt < 300) return;
+  redrawAt = Date.now();
+  if (S.view === "album") { const y = $("#view").scrollTop; renderAlbum($("#view"), true); $("#view").scrollTop = y; }
+  else if (SONGS.draw) SONGS.draw();
+}
 function shownBlocks() { return [...PLUGIN_UI.blocks.values()].filter(b => pluginOn(b.plugin)); }
 function reviewBlocks(r) {
   return shownBlocks().map(b => { try { return b.html(r) || ""; } catch (e) { console.warn(e); return ""; } }).join("");
@@ -279,10 +315,11 @@ function renderAlbums(el, recent) {
     : `<div class="empty"><b>Nothing matches "${esc(S.q)}"</b></div>`;
   $$(".alb", el).forEach(n => n.onclick = () => setView("album", n.dataset.id));
 }
-function renderAlbum(el) {
+function renderAlbum(el, again) {
   const a = S.lib.albums.find(x => x.id === S.album);
   if (!a) return setView("albums");
   const ts = S.byAlbum.get(a.id) || [];
+  const heads = shownOf(PLUGIN_UI.cols).map(([, c]) => `<th>${esc(c.head)}</th>`).join("");
   el.innerHTML = `
     <button class="ghost" id="back" style="margin:-8px 0 12px -8px"><i data-i="back"></i>Albums</button>
     <div class="hero">${coverHtml(a.art, a.album)}
@@ -292,11 +329,12 @@ function renderAlbum(el) {
           ${(a.duplicate_numbers || []).length ? `<span class="chip red">duplicate track numbers ${a.duplicate_numbers.join(", ")}</span>` : ""}</div>
         <div class="actions"><button id="upd"><i data-i="folder"></i>Update from folder</button>
           <button id="setcov" title="Use an image file as the cover of the selected songs, or of the whole album"><i data-i="album"></i>Set cover</button>
+          ${songActs("")}
           <button id="delsel" class="danger" disabled><i data-i="trash"></i>Remove selected</button>
           <button id="delall" class="danger"><i data-i="trash"></i>Remove album</button></div></div></div>
-    <table class="tracks"><thead><tr><th style="width:28px"><input type="checkbox" id="all"></th><th>#</th><th>Title</th><th>Artist</th>${showPlays() ? "<th>Plays</th>" : ""}<th style="text-align:right">Time</th><th></th></tr></thead>
-    <tbody>${ts.map(s => `<tr data-id="${esc(s.id)}"><td><input type="checkbox" class="ck"></td><td class="n">${s.track || ""}</td>
-      <td><span class="tcell"><span class="tt">${esc(s.title)}</span>${badge(s)}${s.art ? "" : '<span class="chip amber" style="margin-left:8px">no cover</span>'}</span></td><td class="muted">${esc(s.artist)}</td>
+    <table class="tracks"><thead><tr><th style="width:28px"><input type="checkbox" id="all"></th><th>#</th><th>Title</th><th>Artist</th>${heads}${showPlays() ? "<th>Plays</th>" : ""}<th style="text-align:right">Time</th><th></th></tr></thead>
+    <tbody>${ts.map(s => `<tr data-id="${esc(s.id)}"><td><input type="checkbox" class="ck"${S.sel.has(s.id) ? " checked" : ""}></td><td class="n">${s.track || ""}</td>
+      <td><span class="tcell"><span class="tt">${esc(s.title)}</span>${badge(s)}${s.art ? "" : '<span class="chip amber" style="margin-left:8px">no cover</span>'}</span></td><td class="muted">${esc(s.artist)}</td>${songCells(s).map(c => `<td class="plug">${c}</td>`).join("")}
       ${showPlays() ? `<td class="dim">${s.plays || ""}</td>` : ""}<td class="time">${mmss(s.ms)}</td>
       <td style="text-align:right;white-space:nowrap"><button class="rowbtn rep" title="Replace with another file"><i data-i="swap"></i>Replace</button>
       <button class="rowbtn danger del" title="Remove from the iPod"><i data-i="trash"></i></button></td></tr>`).join("")}</tbody></table>`;
@@ -317,10 +355,15 @@ function renderAlbum(el) {
   $("#all").onchange = e => { ts.forEach(s => e.target.checked ? S.sel.add(s.id) : S.sel.delete(s.id)); $$(".ck", el).forEach(c => c.checked = e.target.checked); upd(); };
   $("#delsel").onclick = () => confirmRemove([...S.sel]);
   $("#delall").onclick = () => confirmRemove(ts.map(s => s.id), `the whole album "${a.album}"`);
+  bindSongActs(el, () => { const sel = ts.filter(s => S.sel.has(s.id)); return sel.length ? sel : ts; }, a);
+  upd();
+  if (!again) wantSongs(ts, true);
 }
 /* songs: virtual list */
+const SONGS = {draw: null};   // the Songs list's draw, for redrawSongs
 function renderSongs(el) {
-  const cols = [["", "", "40px"], ["title", "Title", "2.2fr"], ["track", "#", "34px"], ["artist", "Artist", "1.5fr"], ["album", "Album", "1.8fr"], ["ms", "Time", "58px"],
+  const plug = shownOf(PLUGIN_UI.cols).map(([, c]) => ["", c.head, c.width || "1.2fr"]);
+  const cols = [["", "", "40px"], ["title", "Title", "2.2fr"], ["track", "#", "34px"], ["artist", "Artist", "1.5fr"], ["album", "Album", "1.8fr"], ...plug, ["ms", "Time", "58px"],
     ["genre", "Genre", "1fr"], ["year", "Year", "52px"], ...(showPlays() ? [["plays", "Plays", "52px"]] : []), ["added", "Added", "96px"]];
   const grid = cols.map(c => c[2]).join(" ");
   const q = S.q.toLowerCase();
@@ -334,7 +377,7 @@ function renderSongs(el) {
     return dir * String(x || "").localeCompare(String(y || ""));
   });
   el.innerHTML = `<div class="selbar"><span class="muted" id="nsongs">${rows.length.toLocaleString()} songs</span>
-      <button class="danger" id="sdel" disabled><i data-i="trash"></i>Remove selected</button></div>
+      <span class="song-acts" hidden>${songActs("")}</span><button class="danger" id="sdel" disabled><i data-i="trash"></i>Remove selected</button></div>
     <div id="songs-wrap"><div class="vt" style="--vt-cols:${grid}"><div class="vt-head">${cols.map(([c, l]) => `<span data-k="${c}" class="${c === k ? "on" : ""}">${l}${c === k ? (dir > 0 ? " ▲" : " ▼") : ""}</span>`).join("")}</div>
     <div class="vt-body"><div class="vt-pad"></div></div></div></div>`;
   icons(el);
@@ -343,10 +386,12 @@ function renderSongs(el) {
   const draw = () => {
     const top = body.scrollTop, n0 = Math.max(0, Math.floor(top / H) - 8), n1 = Math.min(rows.length, Math.ceil((top + body.clientHeight) / H) + 8);
     pad.innerHTML = rows.slice(n0, n1).map((s, i) => `<div class="vt-row${S.sel.has(s.id) ? " sel" : ""}" data-id="${esc(s.id)}" style="top:${(n0 + i) * H}px">
-      <span class="sc">${s.art ? `<img src="${artUrl(s.art)}&s=64" loading="lazy" decoding="async" alt="" data-optional>` : '<b class="noart" title="No cover">!</b>'}</span><span class="tcell"><span class="tt">${esc(s.title)}</span>${badge(s)}</span><span class="dim num">${s.track || ""}</span><span class="muted">${esc(s.artist)}</span><span class="muted">${esc(s.album)}</span>
+      <span class="sc">${s.art ? `<img src="${artUrl(s.art)}&s=64" loading="lazy" decoding="async" alt="" data-optional>` : '<b class="noart" title="No cover">!</b>'}</span><span class="tcell"><span class="tt">${esc(s.title)}</span>${badge(s)}</span><span class="dim num">${s.track || ""}</span><span class="muted">${esc(s.artist)}</span><span class="muted">${esc(s.album)}</span>${songCells(s).map(c => `<span class="plug">${c}</span>`).join("")}
       <span class="dim">${mmss(s.ms)}</span><span class="dim">${esc(s.genre)}</span><span class="dim">${s.year || ""}</span>${showPlays() ? `<span class="dim">${s.plays || ""}</span>` : ""}
       <span class="dim">${day(s.added)}</span></div>`).join("");
+    clearTimeout(SONGS.want); SONGS.want = setTimeout(() => wantSongs(rows.slice(n0, n1), false), 250);   // once scrolling rests
   };
+  SONGS.draw = draw;
   let last = null;
   pad.onclick = e => {
     const r = e.target.closest(".vt-row"); if (!r) return;
@@ -354,8 +399,10 @@ function renderSongs(el) {
     if (e.shiftKey && last !== null) { const [a, b] = [Math.min(last, idx), Math.max(last, idx)]; for (let i = a; i <= b; i++) S.sel.add(rows[i].id); }
     else if (e.ctrlKey || e.metaKey) { S.sel.has(id) ? S.sel.delete(id) : S.sel.add(id); last = idx; }
     else { S.sel.clear(); S.sel.add(id); last = idx; }
-    $("#sdel").disabled = !S.sel.size; $("#nsongs").textContent = S.sel.size > 1 ? `${S.sel.size} selected` : `${rows.length.toLocaleString()} songs`; draw();
+    $("#sdel").disabled = !S.sel.size; $(".song-acts", el).hidden = !S.sel.size;
+    $("#nsongs").textContent = S.sel.size > 1 ? `${S.sel.size} selected` : `${rows.length.toLocaleString()} songs`; draw();
   };
+  bindSongActs(el, () => rows.filter(s => S.sel.has(s.id)), null);
   pad.ondblclick = e => { const r = e.target.closest(".vt-row"); if (r) { const s = rows.find(x => x.id === r.dataset.id); if (s) setView("album", s.album_id); } };
   const head = $(".vt-head", el);
   const gutter = () => { head.style.paddingRight = (12 + body.offsetWidth - body.clientWidth) + "px"; };

@@ -174,6 +174,7 @@ ul.entries>li{margin:7px 0}
 <h2>On this page</h2>
 <ol>
 <li><a href="#unreleased">Unreleased</a></li>
+<li><a href="#v1.11.0">1.11.0 (unreleased)</a></li>
 <li><a href="#v1.10.0">1.10.0 (unreleased)</a></li>
 <li><a href="#v1.9.0">1.9.0 (4 Dec 2026)</a></li>
 <li><a href="#v1.8.0">1.8.0 (3 Dec 2026)</a></li>
@@ -191,6 +192,13 @@ ul.entries>li{margin:7px 0}
 </nav>
 <h2 id="unreleased">Unreleased</h2>
 <ul class="entries" id="unreleased-list">
+</ul>
+<h2 id="v1.11.0">1.11.0 (unreleased)</h2>
+<p>On staging as 1.11.0-rc.1 (5 Dec 2026), with everything in 1.10.0.</p>
+<ul class="entries">
+<li><b>Explicit status for every song, and scans you ask for.</b> An album's songs and the Songs list have an <b>Explicit</b> column: where a song's scan stands once it has one (words to hear, cleaned, nothing heard), else what its published lyrics say: strong words (which ones, as f-word and the like), clean, no lyrics found, or instrumental. Opening an album looks up the lyrics not known yet, in the background, a second or so a song; the Songs list shows what is known. <b>Scan for explicit words</b> over an album's songs (the ones you select, or all) or the Songs list's selection scans them from their MP3s on this PC, found in your music folders (the folder Pomona last sent the album from, else one whose tags name it), and again for songs scanned before. Each album in New has an <b>Explicit</b> button that shows all its songs in Cleanup, Explicit content. Albums you ask about get a tile there beside the ones imports flagged, with what the lyrics say for each song, a Scan or Scan again for each, and Close. Nothing is scanned unless an import flagged it or you asked; a click on a song's status opens its album's tile.</li>
+<li><b>Convert to MP3, a new plugin.</b> Drop an album in another format (FLAC, WAV, AIFF, ALAC or AAC, WMA, Ogg or Opus) and Pomona makes it a 320 kbps MP3 album; before, it skipped such a folder as having no MP3 album in it. Switch it on in Settings, Plugins. A drop shows its plan and waits for your Go (with <i>Act on drops without asking</i> on, it goes straight through): the songs of each album, where the MP3s go (the incoming folder, or the plugin's own MP3 folder), and, for AAC, WMA, Ogg Vorbis or Opus, that 320 kbps keeps everything those songs have but can't bring back what the lossy format already lost. A folder of album folders is each of them, as for a drop of MP3s; a folder of MP3s alone is imported as before. Each song's tags and cover come with it (the folder's cover image for a song without one of its own), and MP3s already in the folder are copied as they are. Every MP3 is checked (all of it reads, 320 kbps, as long as the song, its tags and cover) before anything else happens; only then the album's folder moves to <code>_to_delete</code> beside it, with its cue sheets and logs, and the new album is sent to the iPod shown, as any dropped album is. Nothing is deleted, and an album folder of that name already in the incoming folder is never written over ("Album (2)" is used). Cancel stops between songs and leaves the album as it was. It needs ffmpeg (<code>winget install --id Gyan.FFmpeg -e --source winget</code>); Pomona never downloads it.</li>
+<li><b>A plan can convert.</b> A plugin's plan has a Convert step now, beside Extract, Copy, Move and the rest.</li>
 </ul>
 <h2 id="v1.10.0">1.10.0 (unreleased)</h2>
 <p>On staging as 1.10.0-rc.1 to rc.4 (5 Dec 2026).</p>

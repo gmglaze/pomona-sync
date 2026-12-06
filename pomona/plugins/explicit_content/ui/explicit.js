@@ -237,7 +237,7 @@ async function xfPlans(el, force) {
   const hint = !d.ready ? 'The audio scan is off or not set up, so these wait. <button class="lnk" data-xf="settings">Settings</button>'
     : d.hands_off ? "They are scanned on their own as imports flag them."
     : 'Each waits for Scan. <button class="lnk" data-xf="settings">Scan them on their own</button>';
-  el.innerHTML = `<section class="xf"><h3 class="xp-group">Flagged by imports <span class="dim small">${d.albums.length}</span></h3>
+  el.innerHTML = `<section class="xf"><h3 class="xp-group">Albums to check <span class="dim small">${d.albums.length}</span></h3>
     <p class="dim small xf-hint">${hint}</p>${d.albums.map(a => xfAlbum(a, d.ready)).join("")}${d.other.map(xfOther).join("")}</section>`;
   icons(el);
   $$("[data-xf]", el).forEach(b => b.onclick = () => xfAct(el, b, d));
@@ -280,23 +280,35 @@ function xfAlbum(a, ready) {
     busy ? '<span class="chip teal"><span class="spin sm"></span>Scanning</span>' : "",
     listen.length ? `<button data-xf="listen" data-sha="${esc(listen[0].sha || "")}">Listen</button>` : "",
     a.review ? `<button ${done ? 'class="primary" ' : ""}data-xf="send" data-uid="${esc(a.uid)}" title="Checks the folder again, then shows what sending changes">Review and send</button>` : "",
+    a.asked && !busy ? `<button data-xf="close" data-uid="${esc(a.uid)}" title="Takes this album's tile away. What its scans found is kept.">Close</button>` : "",
   ].join("");
-  const where = a.review ? (done ? "Settled: ready for you to review and send" : "Stopped for review: sent when you say so")
+  const where = a.asked ? (done ? "Asked by you: all settled" : "Asked by you")
+    : a.review ? (done ? "Settled: ready for you to review and send" : "Stopped for review: sent when you say so")
     : (done ? "Sent: its folder is filed next" : "Sent: its folder is filed once these are settled");
   const whys = [...new Set(a.songs.map(s => xfCap(s.why)).filter(Boolean))];
   const one = whys.length === 1 ? whys[0] : "";
   const who = [a.album_artist, a.year].filter(Boolean).map(esc).join(" &middot; ");
   return `<div class="xf-alb" data-uid="${esc(a.uid)}">
-    <div class="cover xf-cover"><div class="ph">${esc((a.album || "?").trim().charAt(0).toUpperCase())}</div><img loading="lazy" src="/api/imports/${encodeURIComponent(a.uid)}/art?s=160&t=${encodeURIComponent(T)}" data-optional alt=""></div>
+    <div class="cover xf-cover"><div class="ph">${esc((a.album || "?").trim().charAt(0).toUpperCase())}</div>${xfCover(a)}</div>
     <div class="xf-main">
       <div class="xf-hd"><div class="xf-name"><b>${esc(a.album)}</b><span>${who}</span>
-        <small>${n(a.songs.length)} flagged${one ? `: ${esc(one.charAt(0).toLowerCase() + one.slice(1))}` : ""}${plan && plan.note && ["failed", "stopped"].includes(plan.state) ? ` &middot; <span class="red">${esc(plan.note)}</span>` : ""}</small>
+        <small>${n(a.songs.length)} ${a.asked ? "asked about" : `flagged${one ? `: ${esc(one.charAt(0).toLowerCase() + one.slice(1))}` : ""}`}${plan && plan.note && ["failed", "stopped"].includes(plan.state) ? ` &middot; <span class="red">${esc(plan.note)}</span>` : ""}</small>
         <small class="xf-where${done ? " green" : ""}">${where}</small></div>
         <div class="btns">${btns}</div></div>
-      <div class="xf-songs">${a.songs.map(s => xfSong(s, !one)).join("")}</div>
+      <div class="xf-songs">${a.songs.map(s => xfSong(s, !one && !a.asked, ready && !busy ? a.uid : "")).join("")}</div>
     </div></div>`;
 }
-function xfSong(s, why) {
+/* An album the owner asked about from the iPod's views has its cover there; an import's comes from its folder */
+function xfCover(a) {
+  const src = a.asked ? (a.art ? `${artUrl(a.art)}&s=160` : "") : `/api/imports/${encodeURIComponent(a.uid)}/art?s=160&t=${encodeURIComponent(T)}`;
+  return src ? `<img loading="lazy" src="${src}" data-optional alt="">` : "";
+}
+const XF_LYR = {strong: "Lyrics: strong words", clean: "Lyrics: clean", instrumental: "Lyrics: instrumental", not_found: "No published lyrics found"};
+function xfLyrics(s) {   // what the published lyrics say, when it is known
+  const t = XF_LYR[s.lyrics];
+  return t ? `<small class="${s.lyrics === "strong" ? "amber" : "dim"}">${esc(t)}${s.lyrics === "strong" && (s.labels || []).length ? ` (${s.labels.map(esc).join(", ")})` : ""}</small>` : "";
+}
+function xfSong(s, why, uid) {
   const [label, col] = XF_ST[s.status] || [s.status, ""];
   const heard = s.words ? `${s.words} word${s.words === 1 ? "" : "s"} heard${s.masked.length ? ` (${s.masked.map(esc).join(", ")})` : ""}`
     : s.scanned && s.status !== "scanning" ? "none heard" : "";
@@ -304,9 +316,10 @@ function xfSong(s, why) {
   const sure = s.p !== null && s.p !== undefined ? `<b class="xf-p" title="The scan's highest word probability${reads}">${Math.round(s.p * 100)}% sure</b>` : "";
   const stop = s.status === "failed" && s.note ? `<small class="red">${esc(xpSentence(s.note))}</small>` : "";
   return `<div class="xf-song"><span class="num dim">${s.n ? String(s.n).padStart(2, "0") : ""}</span>
-    <span class="xf-t">${esc(s.title)}${why && s.why ? `<small class="dim">${esc(xfCap(s.why))}</small>` : ""}${stop}</span>
+    <span class="xf-t">${esc(s.title)}${why && s.why ? `<small class="dim">${esc(xfCap(s.why))}</small>` : ""}${xfLyrics(s)}${stop}</span>
     <span class="xf-heard dim">${heard}${heard && sure ? " &middot; " : ""}${sure}</span>
-    <span class="chip ${col}">${s.status === "scanning" ? '<span class="spin sm"></span>' : ""}${esc(label)}${s.status === "listen" && s.pending ? ` (${s.pending})` : ""}</span></div>`;
+    <span class="xf-one">${uid && (XF_SCAN.has(s.status) || XF_AGAIN.has(s.status)) ? `<button class="lnk" data-xf="scan1" data-uid="${esc(uid)}" data-file="${esc(s.now || s.file)}" title="Scans this song${XF_AGAIN.has(s.status) ? " again" : ""}">${XF_AGAIN.has(s.status) ? "Scan again" : "Scan"}</button>` : ""}
+    <span class="chip ${col}">${s.status === "scanning" ? '<span class="spin sm"></span>' : ""}${esc(label)}${s.status === "listen" && s.pending ? ` (${s.pending})` : ""}</span></span></div>`;
 }
 const xfCap = t => t ? t.charAt(0).toUpperCase() + t.slice(1) : "";
 function xfOther(p) {
@@ -334,6 +347,12 @@ async function xfAct(el, b, d) {
       const j = await api("plugin_job", {kind: "explicit.scan", folder: a.folder, files});
       S.watching.add(j.id); toast(`${j.title}…`);
     }
+    else if (what === "scan1") {   // one song: scanned again if it was before (a cleaned one from its original)
+      const a = d.albums.find(x => x.uid === b.dataset.uid);
+      const j = await api("plugin_job", {kind: "explicit.scan", folder: a.folder, files: [b.dataset.file], rescan: true});
+      S.watching.add(j.id); toast(`${j.title}…`);
+    }
+    else if (what === "close") { await api("plugin/explicit/close", {uid: b.dataset.uid}); }
     else if (what === "rescan") {   // a cleaned song's file now is its clean copy: the scan takes its original instead
       const a = d.albums.find(x => x.uid === b.dataset.uid);
       const files = a.songs.filter(s => XF_AGAIN.has(s.status) || XF_SCAN.has(s.status)).map(s => s.now || s.file);

@@ -18,7 +18,7 @@ ICONS.chev = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-
 // open: the plans you opened; groups: the groups you folded or unfolded (by plugin and group); sig: what is drawn
 // noArt: plans whose picture the plugin didn't give (not asked for again this run)
 const PL = {data: null, at: 0, busy: false, navSig: "", open: new Set(), groups: {}, sig: "", noArt: new Set()};
-const PL_STEP = {extract: "Extract", copy: "Copy", move: "Move", rename: "Rename", tag: "Tags", archive: "Archive", send: "Send", file: "File", note: "Note"};
+const PL_STEP = {extract: "Extract", convert: "Convert", copy: "Copy", move: "Move", rename: "Rename", tag: "Tags", archive: "Archive", send: "Send", file: "File", note: "Note"};
 const PL_STATE = {waiting: ["Waiting for your Go", "amber"], approved: ["Under way", "teal"], done: ["Done", "green"], failed: ["Stopped", "red"],
                   stopped: ["Not finished", "amber"], skipped: ["Skipped", ""]};
 const PL_JOB = {queued: "queued", waiting: "waiting for the iPod", running: "running", done: "done", failed: "failed", cancelled: "cancelled", gone: "not run"};

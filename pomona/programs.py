@@ -11,6 +11,7 @@ from pathlib import Path
 
 # Where winget links the commands of a portable package such as Gyan.FFmpeg: for the user, or for everyone
 WINGET_LINKS = (("LOCALAPPDATA", "Microsoft/WinGet/Links"), ("ProgramFiles", "WinGet/Links"))
+WINGET_FFMPEG = "winget install --id Gyan.FFmpeg -e --source winget"  # how the owner gets ffmpeg, in a terminal
 
 
 @dataclass(frozen=True)

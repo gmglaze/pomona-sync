@@ -46,7 +46,7 @@ SettingKind = Literal["bool", "int", "text", "choice", "folder", "path", "music_
 ItemKind = Literal["folder", "mp3", "zip", "other", "missing"]
 Origin = Literal["found", "drop"]
 # What a step of a plan does; the window shows each with its own word
-ACTIONS = ("extract", "copy", "move", "rename", "tag", "archive", "send", "file", "note")
+ACTIONS = ("extract", "convert", "copy", "move", "rename", "tag", "archive", "send", "file", "note")
 MAX_TEXT = 300  # characters in a step's text, a title or a summary (they are shown in the window)
 MAX_STEPS = 200  # steps in one plan
 MAX_SETTING_TEXT = 200  # characters in a text setting
@@ -170,7 +170,7 @@ class Drop:
 @dataclass(frozen=True)
 class Step:
     """One thing a plan will do, readable on its own: its action (ACTIONS), a plain sentence, and where from and to
-    when it copies, moves or archives something."""
+    when it converts, copies, moves or archives something."""
 
     action: str
     text: str
