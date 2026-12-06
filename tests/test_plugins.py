@@ -4,6 +4,7 @@ Plan then Go (a plan waits for the owner's Go unless the plugin is hands-off, or
 plans kept across a restart, and the API routes for them."""
 
 import json
+import logging
 import time
 import zipfile
 from pathlib import Path
@@ -496,6 +497,33 @@ def test_switching_hands_off_on_starts_the_plans_it_found_before_but_not_owner_o
     assert made_owner.state == "waiting" and made_drop.state == "waiting"
     wait(app.jobs.get_job(prop.jobs[0]["id"]))
     assert app.plugins._start_waiting(example) == 0  # tried once: not again
+
+
+def test_a_plan_found_while_the_watchers_hands_off_pass_starts_it_goes_once_without_an_error(
+    example, monkeypatch, caplog
+):
+    """6 Dec 2026: the Archive plugin's look (on the runtime's own thread) proposed a plan, and the watcher's hands-off
+    pass started it before the look's own Go, which then raised "that plan is approved already" and lost the rest of
+    the look's plans. The look's Go now lets it be, and Go checks and takes a plan in one step."""
+    caplog.set_level(logging.INFO)
+    config.save_settings({"plugins": {"example": {"hands_off": True}}})
+    app = _app()
+    rt = app.plugins
+    real, raced = rt.refresh, []
+
+    def racing(pid):  # Go's first step: the watcher's pass gets in here, before the look's Go goes on
+        real(pid)
+        if not raced:
+            raced.append(1)
+            assert rt._start_waiting(example) == 1
+
+    monkeypatch.setattr(rt, "refresh", racing)
+    found = Proposal("race", "Raced", "found by a look", [Step("copy", "x")], example.jobs[0].name)
+    assert rt._found(example, found, "submit") is True
+    (prop,) = rt.store("example").all()
+    assert prop.state == "approved" and len(prop.jobs) == 1
+    assert "went already" in caplog.text
+    wait(app.jobs.get_job(prop.jobs[0]["id"]))
 
 
 def test_the_manager_tells_its_watchers_and_a_failing_one_doesnt_stop_it(caplog):
