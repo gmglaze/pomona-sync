@@ -33,6 +33,7 @@ setting (found) or drop setting (dropped) says it goes straight through."""
 import os
 from pathlib import Path
 
+from .archive import Archive
 from .base import API, Drop, DropItem, JobEnded, JobKind, Plugin, Proposal, Setting, Status, Step
 from .convert_mp3 import ConvertMp3
 from .explicit_content import ExplicitContent
@@ -57,7 +58,7 @@ from .registry import selfcheck as _selfcheck
 from .tag_cleanup import TagCleanup
 
 # every Pomona has these (each off until on)
-BUILTIN: tuple[type[Plugin], ...] = (ExplicitContent, TagCleanup, PhoneSync, ConvertMp3)
+BUILTIN: tuple[type[Plugin], ...] = (ExplicitContent, TagCleanup, PhoneSync, ConvertMp3, Archive)
 
 
 def register_builtin() -> None:

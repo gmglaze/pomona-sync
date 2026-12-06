@@ -141,7 +141,8 @@ DEFAULTS: JSONObject = {  # settings.json without the user's changes
     "remove_converted_store": False,  # remove store purchases with an MP3 copy on the iPod (devices/health.py)
     "file_from": "",  # the incoming folder: albums in it are filed once finished
     "file_to": "",  # the done folder
-    "archive_folder": "",  # where every album ends up (the NAS, say): read for scans only, never written (localcopies)
+    "archive_folder": "",  # where every album ends up (the NAS, say): read for scans (localcopies); only the Archive
+    # plugin, while it is switched on, writes there (pomona/plugins/archive)
     "plugins": {},  # each plugin's switches and settings, by its id (pomona/plugins/registry.py)
 }
 
@@ -228,7 +229,8 @@ def check_music_folder(v: object) -> str:
 
 def check_archive_folder(v: object) -> str:
     """The archive folder setting: empty, or the full path of a folder (a network drive's may be offline when it is
-    set). Pomona only reads it, so it needn't be one of the music folders."""
+    set). Pomona reads it (and only the Archive plugin, switched on, copies albums into it), so it needn't be one of
+    the music folders."""
     if v == "":
         return ""
     if not isinstance(v, str) or "\x00" in v or len(v) > 1024 or not os.path.isabs(v):
@@ -244,7 +246,8 @@ def archive_folder() -> Path | None:
 
 def in_archive(path: str | os.PathLike[str]) -> bool:
     """Whether a file or folder is inside the archive folder and outside the music folders: Pomona reads it there (a
-    scan) but never writes there (a clean copy, a tag write-back)."""
+    scan) but never writes there (a clean copy, a tag write-back). The Archive plugin, which copies albums there, is
+    the one writer, and only while it is switched on."""
     arch = archive_folder()
     if arch is None:
         return False
