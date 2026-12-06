@@ -7,8 +7,9 @@ One; a few albums sit directly in a category). The owner's rule (5 Dec 2026), in
      MP3s directly in it is an album, never an artist's folder. Found in more than one category: the one its genre
      names, else the first by name;
   b. else its genre names a category in the genre map (the plugin's setting, one "Genre = Category" a line; genres
-     match as names do, and "Dance/Electronic" tries each part): a new artist folder there, named as its album
-     artist (an album without one goes directly in the category);
+     match as names do, and "Dance/Electronic" tries each part; a line with a * matches any genre that fits it,
+     "*Latin* = Espanol" taking "Alternative and Latin Rock" too, once no line names the genre itself): a new artist
+     folder there, named as its album artist (an album without one goes directly in the category);
      A compilation (most of its songs not by its album artist: "Various Artists", a chart's own name) that has no
      artist folder goes directly in its category, as the archive keeps them ("Korean\\VA - Some Hits");
   c. else it waits: no category is known for its genre, until the owner adds it to the genre map.
@@ -22,6 +23,7 @@ archive takes one listing of its top folder and one of each category, once for a
 
 from __future__ import annotations
 
+import fnmatch
 import os
 import re
 import unicodedata
@@ -80,6 +82,21 @@ DEFAULT_GENRES = "\n".join(
         "Workout = Gym",
         "Meditative = Gym",
         "Yoga = Gym",
+        # added with 1.12.0-rc.4: any Spanish-language format goes to Espanol (the owner, 6 Dec 2026)
+        "*Latin* = Espanol",
+        "*Reggaeton* = Espanol",
+        "*Espanol* = Espanol",
+        "*Español* = Espanol",
+        "*Mexica* = Espanol",
+        "Salsa = Espanol",
+        "Bachata = Espanol",
+        "Cumbia = Espanol",
+        "Merengue = Espanol",
+        "Flamenco = Espanol",
+        "Tango = Espanol",
+        "Ranchera = Espanol",
+        "Corridos = Espanol",
+        "Banda = Espanol",
     ]
 )
 # a disc's folder in an album of several: CD1, Disc 2, and with the disc's own title, CD1 - Nonetheless (rc.3)
@@ -132,20 +149,32 @@ def check_genres(v: object) -> str:
     return text
 
 
+def genre_key(genre: str) -> str:
+    """A genre line's key: the genre as names match (name_key), or for a pattern each part between its *s so
+    ("*Latin* = Espanol" is "*latin*"; a key with a * is a pattern, as no name's key has one)."""
+    return "*".join(name_key(part) for part in genre.split("*")) if "*" in genre else name_key(genre)
+
+
 def genre_map(text: object) -> dict[str, str]:
-    """The genre map: genre key -> category, from the setting's lines (a line that isn't one is passed over)."""
+    """The genre map: genre key (genre_key) -> category, from the setting's lines, in their order (a line that isn't
+    one is passed over)."""
     out: dict[str, str] = {}
     for _n, line in _lines(text if isinstance(text, str) else ""):
         genre, eq, cat = line.partition("=")
         if eq and name_key(genre) and folder_name(cat.strip()):
-            out.setdefault(name_key(genre), folder_name(cat.strip()))
+            out.setdefault(genre_key(genre), folder_name(cat.strip()))
     return out
 
 
 def category_for(genre: str | None, genres: Mapping[str, str]) -> str | None:
-    """The category the map gives a genre: the whole genre's, else its first part's that has one."""
-    for g in [genre or "", *PARTS.split(genre or "")]:
-        if (cat := genres.get(name_key(g))) is not None:
+    """The category the map gives a genre: the whole genre's, else its first part's that has one; else, the first
+    pattern line (with a *) that the whole genre or a part fits."""
+    keys = [name_key(g) for g in [genre or "", *PARTS.split(genre or "")] if name_key(g)]
+    for k in keys:
+        if (cat := genres.get(k)) is not None:
+            return cat
+    for pattern, cat in genres.items():
+        if "*" in pattern and any(fnmatch.fnmatchcase(k, pattern) for k in keys):
             return cat
     return None
 
