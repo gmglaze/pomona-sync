@@ -2,7 +2,8 @@
 album again when it runs: what is there then is what it copies.
 
   archive.copy  a plan's Go for an album's first copy: placed again now (place.py), put together in a temporary folder
-                and renamed into place (mirror.first), and the pair recorded with each file's size and SHA-256
+                and renamed into place (mirror.first), and the pair recorded with each file's size and SHA-256; a copy
+                of it found there already under its own name (mirror.same_album) is brought in line instead
   archive.sync  a plan's Go for an album copied before: brought in line with this PC's folder (mirror.sync), the
                 record kept as it goes, so one that stops part way records what it did
 
@@ -93,6 +94,11 @@ def first(ctx: JobContext) -> dict[str, object]:
         store.update(pair.id, note=spot.why)
         raise ValueError(f"{pair.name} waits: {spot.why}")
     ctx.say(spot.why[:1].upper() + spot.why[1:])
+    there = spot.folder / pc.name
+    if there.is_dir() and mirror.same_album(mirror.listing(pc), mirror.listing(there)):
+        ctx.say(f"{pair.name} is in the archive already, at {there}: brought in line with this PC's, not copied again")
+        adopted = store.update(pair.id, archive=str(there), files={})
+        return _bring(ctx, store, adopted or pair, pc, there)
     final, files = mirror.first(pc, spot.folder, ctx.check, ctx.say)
     store.update(pair.id, archive=str(final), files=files, copied=time.time(), want="", note="")
     ctx.say(f"{pair.name}: {len(files)} files copied to {final}, each checked against this PC's")
@@ -112,6 +118,12 @@ def sync(ctx: JobContext) -> dict[str, object]:
     if not incoming.songs_in(pc):
         raise ValueError(f"{pc} has no MP3s now (or isn't there any more): the archive's copy is left as it is")
     _hold_for_sends(ctx, pc)
+    return _bring(ctx, store, pair, pc, archive)
+
+
+def _bring(ctx: JobContext, store: Pairs, pair: Pair, pc: Path, archive: Path) -> dict[str, object]:
+    """The archive's copy (archive) brought in line with the album folder on this PC (mirror.sync), the record kept
+    as it goes: one that stops part way records what it did."""
     done = mirror.Synced(files={})
     try:
         mirror.sync(pc, archive, pair.files, ctx.check, ctx.say, done)

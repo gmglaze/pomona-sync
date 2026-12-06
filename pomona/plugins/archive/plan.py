@@ -49,9 +49,12 @@ def sync_key(pair: Pair, now: Listing) -> str:
     return f"sync|{pair.id}|{digest}|{pair.tries}"
 
 
-def first(pair: Pair, root: Path, spot: Spot, files: Listing) -> Proposal:
-    """The plan for an album's first copy into the archive."""
+def first(pair: Pair, root: Path, spot: Spot, files: Listing, there: Listing | None = None) -> Proposal:
+    """The plan for an album's first copy into the archive; there: the files of a copy of it already in the archive
+    under its own name (mirror.same_album), which is brought in line with this PC's folder instead."""
     name = pair.name
+    if there is not None:
+        return _adopt(pair, spot, files, there)
     dest = fsutil.free_name(spot.folder, name) if spot.folder.is_dir() else spot.folder / name
     steps = [Step("note", clip(spot.why[:1].upper() + spot.why[1:]))]
     if pair.archive:
@@ -78,6 +81,40 @@ def first(pair: Pair, root: Path, spot: Spot, files: Listing) -> Proposal:
         key=first_key(pair),
         title=clip(f"Copy {name} to the archive"),
         summary=clip(f"Into {dest.parent}: {what}."),
+        steps=steps,
+        kind=KIND_FIRST,
+        params={"pair": pair.id, "pc": pair.pc},
+    )
+
+
+def _adopt(pair: Pair, spot: Spot, files: Listing, there: Listing) -> Proposal:
+    """The plan for an album the archive has already, under its own name, though Pomona made no record of it: brought
+    in line with this PC's folder, the files both have compared and copied only where they differ."""
+    name, dest = pair.name, spot.folder / pair.name
+    new, both, extra = sorted(set(files) - set(there)), set(files) & set(there), sorted(set(there) - set(files))
+    steps = [
+        Step("note", clip(spot.why[:1].upper() + spot.why[1:])),
+        Step("note", clip(f"{name} is in the archive already: brought in line with this PC's, not copied again")),
+        Step(
+            "archive",
+            clip(
+                f"Copy {count(len(new), 'file')} it hasn't, and of the {count(len(both), 'file')} both have, only "
+                "those that differ (each checked against this PC's)"
+            ),
+            pair.pc,
+            str(dest),
+        ),
+    ]
+    if extra:
+        shown = ", ".join(extra[:5]) + (f" and {len(extra) - 5} more" if len(extra) > 5 else "")
+        steps.append(Step("note", clip(f"Moved to the archive's _to_delete, as this PC's folder hasn't them: {shown}")))
+    steps.append(
+        Step("note", "A file it replaces in the archive moves to the archive's _to_delete first: nothing is deleted")
+    )
+    return Proposal(
+        key=first_key(pair),
+        title=clip(f"Bring {name} in the archive in line with this PC's"),
+        summary=clip(f"In {dest.parent}: {count(len(new), 'file')} to copy, {count(len(both), 'file')} to compare."),
         steps=steps,
         kind=KIND_FIRST,
         params={"pair": pair.id, "pc": pair.pc},

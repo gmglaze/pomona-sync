@@ -577,7 +577,7 @@ def api2_parts(p: Plugin) -> list[str]:
     return parts
 
 
-# The parts of API 3 (1.11.0): a plugin from a folder that uses one says "api": 3 in its manifest
+# The parts of API 3 (1.12.0): a plugin from a folder that uses one says "api": 3 in its manifest
 API3_HOOKS = ("job_ended",)
 
 

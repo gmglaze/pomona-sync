@@ -522,3 +522,40 @@ def test_the_plugin_says_where_it_writes_and_the_rest_of_pomona_still_only_reads
     assert config.in_archive(archive / "Club" / "x.mp3")  # Explicit content still never writes there
     assert REGISTRY.get("archive") is not None and Archive.part_of_pomona and not Archive.claims_drops
     assert [k.lane for k in Archive.jobs] == ["archive", "archive"]
+
+
+def test_a_copy_already_in_the_archive_under_its_own_name_is_brought_in_line_not_copied_again(archive, new_album):
+    config.save_settings({"plugins": {"archive": {"enabled": False}}})
+    app = _app()
+    _send(app, new_album)  # its tags cleaned and written back before the plugin was on
+    config.save_settings({"plugins": {"archive": {"enabled": True}}})
+    there = archive / "Club" / "Some Artist" / "Album One"  # a copy made before Pomona kept a record of it
+    there.mkdir(parents=True)
+    shutil.copy(new_album / "01 First Song.mp3", there / "01 First Song.mp3")
+    shutil.copy(new_album / "02 Second Song.mp3", there / "02 Second Song.mp3")
+    os.utime(there / "01 First Song.mp3", ns=(7, 7))
+    (there / "folder.jpg").write_bytes(b"an older picture")
+    (there / "album.nfo").write_text("from the download", encoding="utf-8")
+    _send(app, new_album)
+    [plan] = _plans(app, "waiting")
+    assert plan.kind == "copy" and plan.title == "Bring Album One in the archive in line with this PC's"
+    texts = [s.text for s in plan.steps]
+    assert "Album One is in the archive already: brought in line with this PC's, not copied again" in texts
+    assert "Moved to the archive's _to_delete, as this PC's folder hasn't them: album.nfo" in texts
+    job = _go(app, plan)
+    assert job.result["copied"] == ["folder.jpg"] and sorted(job.result["moved"]) == ["album.nfo", "folder.jpg"]
+    assert sorted(os.listdir(archive / "Club" / "Some Artist")) == ["Album One", "_to_delete"]  # no "Album One (2)"
+    assert _tree(there) == ["01 First Song.mp3", "02 Second Song.mp3", "folder.jpg"]
+    assert (there / "01 First Song.mp3").stat().st_mtime_ns == 7  # the same song: left as it was
+    assert (there / "folder.jpg").read_bytes() == (new_album / "folder.jpg").read_bytes()
+    pair = _pair(new_album)
+    assert pair.archive == str(there) and sorted(pair.files) == _tree(there)
+    _look(app)
+    assert _plans(app, "waiting") == []
+
+
+def test_a_folder_of_the_same_name_holding_another_album_is_never_adopted():
+    mine = {"01 a.mp3": (1, 1), "02 b.mp3": (1, 1), "folder.jpg": (1, 1)}
+    assert mirror.same_album(mine, {"01 A.MP3": (2, 2), "09 z.mp3": (2, 2)})  # half its MP3s are the album's
+    assert not mirror.same_album(mine, {"01 x.mp3": (1, 1), "02 y.mp3": (1, 1), "03 a.mp3": (1, 1)})
+    assert not mirror.same_album(mine, {}) and not mirror.same_album(mine, {"folder.jpg": (1, 1)})

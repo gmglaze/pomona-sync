@@ -1,4 +1,4 @@
-"""Plugin API 3 (1.11.0): the job_ended hook (base.Plugin.job_ended, runtime.Runtime.job_ended, Manager._ended) and
+"""Plugin API 3 (1.12.0): the job_ended hook (base.Plugin.job_ended, runtime.Runtime.job_ended, Manager._ended) and
 the "lines" setting. Every job that ends (done, failed, cancelled; the app's own kinds and the plugins') is handed,
 once, to each plugin switched on that listens, on the runtime's own thread, as a frozen copy (JobEnded). A hook's
 failure is its plugin's problem and never touches the job; the plans it returns are kept as its watch's. A plugin

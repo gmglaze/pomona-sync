@@ -124,7 +124,9 @@ def _first(
         _noted[pair.id] = _sig(host.settings.get("genres"), pc)
         return None
     _noted.pop(pair.id, None)
-    return plan.first(pair, archive.root, spot, mirror.listing(pc))
+    now, there = mirror.listing(pc), spot.folder / pair.name
+    have = mirror.listing(there) if there.is_dir() else {}
+    return plan.first(pair, archive.root, spot, now, have if mirror.same_album(now, have) else None)
 
 
 def _sync(host: Host, store: Pairs, pair: Pair) -> Proposal | None:

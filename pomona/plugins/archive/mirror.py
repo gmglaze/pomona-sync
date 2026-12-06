@@ -186,6 +186,19 @@ def _rmdir_empty(folder: Path) -> None:
 
 
 # ---- an album already there ---------------------------------------------------------------------------------------
+def _mp3s(files: Mapping[str, tuple[int, int]]) -> set[str]:
+    return {rel.casefold() for rel in files if rel.casefold().endswith(".mp3")}
+
+
+def same_album(pc_files: Mapping[str, tuple[int, int]], there: Mapping[str, tuple[int, int]]) -> bool:
+    """Whether a folder found in the archive under the album folder's own name is a copy of this album made without a
+    record of it (the one-time copy of the done folder, a copy made by hand): at least half of its MP3s have names the
+    folder on this PC has. Such a copy is brought in line with this PC's (sync) rather than given a second folder,
+    "name (2)", beside it."""
+    have = _mp3s(there)
+    return bool(have) and 2 * len(have & _mp3s(pc_files)) >= len(have)
+
+
 @dataclass
 class Synced:
     """What a sync did: the files copied, those moved to the archive's _to_delete (where they went), and the record
