@@ -157,7 +157,7 @@ def test_a_sync_mirrors_this_pcs_folder_and_deletes_nothing(pc, tmp_path):
     away.mkdir(parents=True)
     os.rename(pc / "02 Second Song.mp3", away / "02 Second Song EXPLICIT.mp3")
     (pc / "folder.jpg").write_bytes(b"\xff\xd8\xff a new picture")
-    os.utime(pc / "01 First Song.mp3", ns=(1, 1))  # only its time changed: not copied again
+    os.utime(pc / "01 First Song.mp3", ns=(10**9, 10**9))  # only its time changed: not copied again
     done = mirror.sync(pc, archive, recs, lambda: None, lambda m: None, mirror.Synced(files={}))
     assert done.copied == ["02 Second Song CLEAN.mp3", "folder.jpg"]
     bin_ = archive.parent / "_to_delete" / "Album One"
@@ -169,7 +169,7 @@ def test_a_sync_mirrors_this_pcs_folder_and_deletes_nothing(pc, tmp_path):
     assert (archive / "folder.jpg").read_bytes() == b"\xff\xd8\xff a new picture"
     assert (bin_ / "02 Second Song.mp3").read_bytes() == old_second  # the original kept, under its old name
     assert (bin_ / "folder.jpg").read_bytes() == b"\xff\xd8\xff a picture"
-    assert done.files["01 First Song.mp3"].mtime_ns == 1 and set(done.files) == set(_tree(archive))
+    assert done.files["01 First Song.mp3"].mtime_ns == 10**9 and set(done.files) == set(_tree(archive))
     again = mirror.sync(pc, archive, done.files, lambda: None, lambda m: None, mirror.Synced(files={}))
     assert again.copied == [] and again.moved == {}
 
@@ -376,9 +376,9 @@ def test_a_later_change_is_found_by_its_watch_and_mirrored(archive, new_album):
     _go(app, plan)
     assert (dest / "01 First Song.mp3").read_bytes() == (new_album / "01 First Song.mp3").read_bytes()
     assert (archive / "Club" / "Some Artist" / "_to_delete" / "Album One" / "01 First Song.mp3").is_file()
-    os.utime(new_album / "folder.jpg", ns=(5, 5))  # a new time, the same picture
+    os.utime(new_album / "folder.jpg", ns=(5 * 10**9, 5 * 10**9))  # a new time, the same picture
     _look(app)
-    assert _plans(app, "waiting") == [] and _pair(new_album).files["folder.jpg"].mtime_ns == 5
+    assert _plans(app, "waiting") == [] and _pair(new_album).files["folder.jpg"].mtime_ns == 5 * 10**9
 
 
 def test_a_copy_gone_from_the_archive_is_planned_again_when_its_album_changes(archive, new_album, tmp_path):
@@ -533,7 +533,7 @@ def test_a_copy_already_in_the_archive_under_its_own_name_is_brought_in_line_not
     there.mkdir(parents=True)
     shutil.copy(new_album / "01 First Song.mp3", there / "01 First Song.mp3")
     shutil.copy(new_album / "02 Second Song.mp3", there / "02 Second Song.mp3")
-    os.utime(there / "01 First Song.mp3", ns=(7, 7))
+    os.utime(there / "01 First Song.mp3", ns=(7 * 10**9, 7 * 10**9))
     (there / "folder.jpg").write_bytes(b"an older picture")
     (there / "album.nfo").write_text("from the download", encoding="utf-8")
     _send(app, new_album)
@@ -546,7 +546,7 @@ def test_a_copy_already_in_the_archive_under_its_own_name_is_brought_in_line_not
     assert job.result["copied"] == ["folder.jpg"] and sorted(job.result["moved"]) == ["album.nfo", "folder.jpg"]
     assert sorted(os.listdir(archive / "Club" / "Some Artist")) == ["Album One", "_to_delete"]  # no "Album One (2)"
     assert _tree(there) == ["01 First Song.mp3", "02 Second Song.mp3", "folder.jpg"]
-    assert (there / "01 First Song.mp3").stat().st_mtime_ns == 7  # the same song: left as it was
+    assert (there / "01 First Song.mp3").stat().st_mtime_ns == 7 * 10**9  # the same song: left as it was
     assert (there / "folder.jpg").read_bytes() == (new_album / "folder.jpg").read_bytes()
     pair = _pair(new_album)
     assert pair.archive == str(there) and sorted(pair.files) == _tree(there)
