@@ -96,6 +96,16 @@ class Archive(Plugin):
             place.DEFAULT_GENRES,
             validate=place.check_genres,
         ),
+        Setting(
+            "charts",
+            "Chart folders",
+            "One Folder name = Place a line; * matches anything (Billboard Hot 100* = Charts\\Billboard Hot 100). An "
+            "album whose folder name fits a line goes to that place in the archive, kept apart from the artists' "
+            "albums, before the artist folder or the genre map is tried.",
+            "lines",
+            place.DEFAULT_CHARTS,
+            validate=place.check_charts,
+        ),
     )
     jobs = (
         JobKind("copy", "Copy to the archive", _copy, lane=LANE),

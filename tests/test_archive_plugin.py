@@ -641,3 +641,66 @@ def test_a_genre_map_line_with_a_star_takes_any_genre_it_fits_once_no_line_names
     assert place.check_genres("*Latin* = Espanol") and place.check_genres(place.DEFAULT_GENRES)
     with pytest.raises(ValueError):
         place.check_genres("* = Espanol")
+
+
+# ---- chart folders (1.12.0-rc.5) ----------------------------------------------------------------------------------
+CHARTS = place.chart_map(place.DEFAULT_CHARTS)
+
+
+def test_a_chart_goes_to_its_own_place_before_any_artist_folder_or_genre(tmp_path):
+    """6 Dec 2026, the owner: weekly charts are their own kind of album, apart from the artists' albums and from
+    Various Artists compilations: Billboard and UK in Charts, Melon beside K-pop, the dance charts in Club\\Charts."""
+    root = tmp_path / "Archive"
+    (root / "Korean" / "melon").mkdir(parents=True)  # a place that is there already is matched as names are
+    (root / "Pop" / "Chart Name").mkdir(parents=True)  # an artist folder for the chart's album artist: not used
+    a = place.Archive(root)
+    hot = "Billboard Hot 100 Singles Chart (06.12.2025) Mp3 320kbps"
+    spot = place.where(a, "Chart Name", "Pop", GENRES, True, name=hot, charts=CHARTS)
+    assert spot.folder == root / "Charts" / "Billboard Hot 100" and spot.why.startswith("a chart (Billboard Hot 100*)")
+    assert spot.made(root) == ["Charts", str(Path("Charts") / "Billboard Hot 100")]
+    melon = place.where(
+        a, "Chart Name", "K-Pop", GENRES, True, name="Melon Top 100 K-Pop Singles Chart (09-March-2024)", charts=CHARTS
+    )
+    assert melon.folder == root / "Korean" / "melon"
+    assert (
+        place.where(a, "Chart Name", "Pop", GENRES, name="Some Album", charts=CHARTS).folder
+        == root / "Pop" / "Chart Name"
+    )
+    for name, parts in (
+        ("The Official UK Top 100 Singles Chart (02.01.2026) Mp3 (320kbps) [Hunter]", ["Charts", "UK Top 100"]),
+        ("멜론 (Melon) 05월 21일 실시간 TOP 100", ["Korean", "Melon"]),
+        ("VA - Tomorrowland 2026 Top 100 EDM HITS (2026.09.04)", ["Club", "Charts", "Tomorrowland"]),
+        ("Beatport Top 100 - Mainstage (March 2025)", ["Club", "Charts", "Beatport"]),
+        ("Billboard Japan Hot 100 Singles Chart (11-January-2025)", ["Japanese", "Billboard Japan"]),
+        ("top 100 djs chart (24-November--2023)", ["Club", "Charts", "Top 100 DJs"]),
+    ):
+        assert place.chart_for(name, CHARTS)[1] == parts, name
+    assert place.chart_for("Beatport VA - The House Shortlist August 2026 MP3", CHARTS) is None
+    assert place.chart_for("[2024] Hits", place.chart_map("[2024]* = Charts\\Old")) is not None  # [ is plain text
+
+
+def test_the_chart_folders_setting_is_checked_line_by_line():
+    assert place.check_charts(place.DEFAULT_CHARTS) and place.check_charts("Hits* = Charts/Hits")
+    for bad in ("Hits*", "= Charts", "Hits* = ", "Hits* = A\\B\\C\\D", "Hits* = Charts\\..", "Hits* = Char:ts"):
+        with pytest.raises(ValueError):
+            place.check_charts(bad)
+    assert place.chart_map("not a line\nHits* = Charts\\Hits") == [("Hits*", ["Charts", "Hits"])]
+    assert place.category_for("J-Pop", GENRES) == "Japanese" and place.category_for("Mandopop", GENRES) == "Chinese"
+
+
+def test_a_chart_sent_is_copied_into_its_place(archive, places):
+    chart = make_album(
+        places[0] / "new" / "Billboard Hot 100 Singles Chart (06.12.2025) Mp3 320kbps",
+        [(1, "A", "Act One", None), (2, "B", "Act Two", None)],
+        "Billboard Hot 100",
+        "Various Artists",
+        "Pop",
+    )
+    app = _app()
+    _send(app, chart)
+    [plan] = _plans(app, "waiting")
+    _go(app, plan)
+    assert _tree(archive / "Charts") == [
+        "Billboard Hot 100/Billboard Hot 100 Singles Chart (06.12.2025) Mp3 320kbps/01 A.mp3",
+        "Billboard Hot 100/Billboard Hot 100 Singles Chart (06.12.2025) Mp3 320kbps/02 B.mp3",
+    ]

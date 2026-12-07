@@ -46,8 +46,8 @@ def _busy(host: Host) -> set[object]:
 
 
 def _waits(pair: Pair, genres: object) -> bool:
-    """Whether an album noted as waiting for its genre still waits: neither the genre map nor its files changed
-    since (a new genre tag changes its files' times)."""
+    """Whether an album noted as waiting for its genre still waits: neither the genre map and chart folders (genres)
+    nor its files changed since (a new genre tag changes its files' times)."""
     return _noted.get(pair.id) == _sig(genres, Path(pair.pc))
 
 
@@ -63,7 +63,7 @@ def _wanted(host: Host, pair: Pair, s: dict[str, object], busy: set[object]) -> 
     if pair.id in busy or not pc.is_dir():
         return ""
     if not pair.archive:
-        waits = bool(pair.note) and _waits(pair, s.get("genres"))
+        waits = bool(pair.note) and _waits(pair, (s.get("genres"), s.get("charts")))
         return FIRST if s.get("after_import") is True and not waits and not host.known(plan.first_key(pair)) else ""
     now = mirror.listing(pc)
     asked = pair.want == SYNC or (s.get("later_changes") is True and bool(mirror.changed(now, pair.files)))
@@ -93,6 +93,7 @@ def plans(host: Host) -> list[Proposal]:
     _out_of_reach.pop(str(root), None)
     store, s, busy = Pairs(host.state_dir), host.settings, _busy(host)
     archive, genres = place.Archive(root), place.genre_map(s.get("genres"))
+    charts = place.chart_map(s.get("charts"))
     out = []
     for pair in store.all():
         what = _wanted(host, pair, s, busy)
@@ -100,7 +101,7 @@ def plans(host: Host) -> list[Proposal]:
         if album is None or host.album_policy(pair.pc, album.album_artist).owner:
             continue
         if what == FIRST or not Path(pair.archive).is_dir():  # a copy gone from the archive is made again
-            got = _first(host, store, pair, archive, genres, album.album_artist)
+            got = _first(host, store, pair, archive, genres, album.album_artist, charts)
         else:
             got = _sync(host, store, pair)
         if got is not None:
@@ -109,19 +110,26 @@ def plans(host: Host) -> list[Proposal]:
 
 
 def _first(
-    host: Host, store: Pairs, pair: Pair, archive: place.Archive, genres: dict[str, str], artist: str
+    host: Host,
+    store: Pairs,
+    pair: Pair,
+    archive: place.Archive,
+    genres: dict[str, str],
+    artist: str,
+    charts: list[tuple[str, list[str]]],
 ) -> Proposal | None:
     """The plan for an album's first copy (or for copying it again), or None: proposed already, or waiting for its
     genre (noted in the pair, which the plugin's status shows)."""
     if host.known(plan.first_key(pair)):
         return None
     pc = Path(pair.pc)
-    spot = place.where(archive, artist, place.genre_of(pc), genres, place.is_compilation(pc, artist))
+    comp = place.is_compilation(pc, artist)
+    spot = place.where(archive, artist, place.genre_of(pc), genres, comp, name=pc.name, charts=charts)
     note = spot.why if isinstance(spot, place.Wait) else ""
     if note != pair.note:
         store.update(pair.id, note=note)
     if isinstance(spot, place.Wait):
-        _noted[pair.id] = _sig(host.settings.get("genres"), pc)
+        _noted[pair.id] = _sig((host.settings.get("genres"), host.settings.get("charts")), pc)
         return None
     _noted.pop(pair.id, None)
     now, there = mirror.listing(pc), spot.folder / pair.name

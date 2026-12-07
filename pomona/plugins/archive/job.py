@@ -91,7 +91,8 @@ def first(ctx: JobContext) -> dict[str, object]:
     _hold_for_sends(ctx, pc)
     genres = place.genre_map(ctx.settings.get("genres"))
     comp = place.is_compilation(pc, album.album_artist)
-    spot = place.where(place.Archive(root), album.album_artist, place.genre_of(pc), genres, comp)
+    charts = place.chart_map(ctx.settings.get("charts"))
+    spot = place.where(place.Archive(root), album.album_artist, place.genre_of(pc), genres, comp, pc.name, charts)
     if isinstance(spot, place.Wait):
         store.update(pair.id, note=spot.why)
         raise ValueError(f"{pair.name} waits: {spot.why}")
