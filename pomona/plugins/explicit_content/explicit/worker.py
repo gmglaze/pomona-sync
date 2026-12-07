@@ -16,6 +16,7 @@ import logging
 import os
 import re
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable, Collection, Mapping
@@ -205,6 +206,22 @@ def request(w: Worker, op: str, payload: Mapping[str, object]) -> dict[str, obje
     }
 
 
+# The worker runs below normal priority, so the computer stays usable while it listens (5 Dec 2026: a Scan again of
+# four songs held the laptop's CPU for 19 minutes): on Windows by its priority class, elsewhere by its nice value.
+CREATION_FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
+NICE = 10
+
+
+def _lower(pid: int) -> None:
+    """Outside Windows, the worker's nice value raised (Windows sets its class as it starts: CREATION_FLAGS)."""
+    if sys.platform == "win32" or not hasattr(os, "setpriority") or not hasattr(os, "PRIO_PROCESS"):
+        return
+    try:
+        os.setpriority(os.PRIO_PROCESS, pid, NICE)
+    except OSError as e:  # gone already, or not allowed: it runs at the usual priority
+        log.debug("worker priority not lowered: %s", e)
+
+
 def call(
     w: Worker,
     op: Op,
@@ -230,10 +247,11 @@ def call(
             stderr=subprocess.PIPE,
             cwd=str(cache or Path(w.script).parent),
             env=env,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            creationflags=CREATION_FLAGS,
         )
     except OSError as e:
         raise WorkerError(f"the worker could not be started: {e}") from e
+    _lower(proc.pid)
     out, tail = bytearray(), cast(list[str], [])
     threads = [
         threading.Thread(target=_feed, args=(proc.stdin, json.dumps(req).encode()), daemon=True),

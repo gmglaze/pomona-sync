@@ -23,11 +23,13 @@ the policy's to_delete set to "inside"."""
 import hashlib
 import io
 import re
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict
 
 from ....core import fsutil, mp3info, tagclean, tagwriteback
 from ....core.albumpolicy import marker_text
+from ....core.fsutil import to_delete_dir as to_delete_dir  # where an original goes (Pomona's rule)
 from ....core.tagwriteback import _reads_back
 
 if TYPE_CHECKING:
@@ -128,15 +130,6 @@ def tag_explicit(data: bytes, name: str = "", marker: str = "word") -> bytes:
     return out
 
 
-def to_delete_dir(album: Path, where: str) -> Path:
-    """Where an original goes: <parent>/_to_delete/<album>/ ("beside"), or <album>/_to_delete/ ("inside", and for an
-    album folder at the top of a drive)."""
-    album = Path(album)
-    if where == "inside" or album.parent == album:
-        return album / "_to_delete"
-    return album.parent / "_to_delete" / album.name
-
-
 def _tags(data: bytes) -> ID3:
     """The ID3 tag in an MP3's bytes, as it is (an empty one for none; nothing filled in from a file name)."""
     from mutagen.id3 import ID3, ID3NoHeaderError
@@ -235,3 +228,45 @@ def install(src: Path, rendered: Path, original: bytes, where: str, backup_dir: 
         "moved_to": str(moved),
         "tag_backup": str(Path(backup_dir) / entry["tagbak"]),
     }
+
+
+class Replaced(TypedDict):
+    file: str
+    sha256: str
+    replaced_to: str
+
+
+def replace_clean(dst: Path, rendered: Path, original: bytes, where: str) -> Replaced:
+    """A new clean copy in place of the one at dst, made before from the same original (a scan again found more to
+    clean): the rendered audio, as long as the original, tagged as the copy it replaces is now (its tags may have been
+    put right since; the title ends CLEAN, ITUNESADVISORY 2). The old copy is kept in _to_delete as "<name> (replaced
+    <date>).mp3" before the new one takes its place; the original stays where it is."""
+    dst, rendered = Path(dst), Path(rendered)
+    try:
+        old = dst.read_bytes()
+    except FileNotFoundError:
+        raise InstallError(f"{dst.name} is not there any more; nothing was changed") from None
+    audio = rendered.read_bytes()
+    _same_length(original, audio)
+    tagged = tag_clean_copy(old, audio, dst.name)
+    keep = to_delete_dir(dst.parent, where)
+    stem, n = f"{dst.stem} (replaced {time.strftime('%Y%m%d')})", 1
+    kept = keep / f"{stem}{dst.suffix}"
+    while kept.exists():
+        n += 1
+        kept = keep / f"{stem} {n}{dst.suffix}"
+    part = dst.with_name(dst.name + ".part")
+    try:
+        fsutil.atomic_write_bytes(part, tagged)
+        if not _reads_back(part, tagged):
+            raise InstallError(f"{part.name} does not read back as written")
+        keep.mkdir(parents=True, exist_ok=True)
+        fsutil.atomic_write_bytes(kept, old)
+        if not _reads_back(kept, old):
+            raise InstallError(f"{kept.name} does not read back as the copy it keeps")
+        fsutil.replace(part, dst)
+    finally:
+        part.unlink(missing_ok=True)
+    if not _reads_back(dst, tagged):
+        raise InstallError(f"{dst.name} does not read back as written")
+    return {"file": str(dst), "sha256": hashlib.sha256(tagged).hexdigest(), "replaced_to": str(kept)}

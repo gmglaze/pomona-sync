@@ -95,6 +95,16 @@ def no_leftover_device_jobs(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_apple_driver(monkeypatch):
+    """No test reads this computer's Apple driver: on a PC with iTunes a test's first good send would otherwise copy
+    the real driver into its data folder. A test that needs versions sets appledriver.versions itself."""
+    from pomona.devices import appledriver
+
+    monkeypatch.setattr(appledriver, "versions", lambda refresh=False: {})
+    yield
+
+
+@pytest.fixture(autouse=True)
 def no_background_housekeeping(monkeypatch):
     """The window start-up test starts the full app; its daily housekeeping thread would outlive it."""
     import threading
@@ -131,6 +141,20 @@ def no_internet(monkeypatch):
         return real(url, *a, **k)
 
     monkeypatch.setattr(urllib.request, "urlopen", local_only)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def no_pacing(request, monkeypatch):
+    """No waiting between requests to the online services: tests never reach them (no_internet), so the gaps kept
+    for Apple's catalogue (3.1 s) and lrclib (1 s) only slowed the suite down, by about a minute (code review, 5 Dec
+    2026). A test marked real_pacing keeps the real ones."""
+    if request.node.get_closest_marker("real_pacing") is None:
+        from pomona.core import catalog, pacing
+        from pomona.plugins.explicit_content import lyricscheck
+
+        monkeypatch.setattr(catalog, "_spacing", pacing.Spacing(0))
+        monkeypatch.setattr(lyricscheck, "_spacing", pacing.Spacing(0))
     yield
 
 

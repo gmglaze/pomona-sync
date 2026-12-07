@@ -8,16 +8,24 @@ never half of each.
 On Windows a file another program has open (an antivirus scan, Explorer's preview) refuses the swap for a
 moment with PermissionError; the swap is retried a few times before giving up. Reading such a file can be refused
 the same way, so read_bytes and read_text retry too.
+
+Two conventions for folders live here too, so every part of Pomona keeps them alike: a new folder never goes over
+one that is there (rename_new takes the next free "name (2)", as an extracted zip does), and what Pomona replaces is
+moved into _to_delete, never deleted (to_delete_dir), for the owner to empty.
 """
 
 import json
+import logging
 import os
 import threading
 import time
 from pathlib import Path
 
+log = logging.getLogger(__name__)
+
 RETRIES, RETRY_DELAY = 5, 0.2
 StrPath = str | os.PathLike[str]  # a path as a string or a Path
+TO_DELETE = "_to_delete"  # where Pomona moves what it replaces; nothing in it is deleted by Pomona
 
 
 def within(root: StrPath, *parts: str) -> Path:
@@ -66,6 +74,25 @@ def read_text(path: StrPath, encoding: str = "utf-8", retries: int = RETRIES, de
     return read_bytes(path, retries, delay).decode(encoding)
 
 
+def read_json(path: StrPath) -> object:
+    """path's JSON, read with retries (read_text): FileNotFoundError when there is no file, OSError when it is there
+    but can't be opened now, ValueError when it opens but isn't JSON. A caller that saves the file again must not
+    save over one that is there but couldn't be read (5 Dec 2026: settings.json read as the defaults once while an
+    antivirus scan held it, and the next save wrote the defaults over the owner's settings)."""
+    return json.loads(read_text(path))
+
+
+def set_aside(path: StrPath, why: object) -> Path:
+    """A file that opens but can't be used (not JSON, or not what it should hold): kept beside it as
+    <name>.unreadable-<time>, so a new one can start and nothing is lost. Returns its new path; OSError if it can't
+    be moved (then the caller writes nothing)."""
+    path = Path(path)
+    kept = path.with_name(f"{path.name}.unreadable-{time.strftime('%Y%m%d_%H%M%S')}")
+    replace(path, kept)
+    log.warning("%s can't be used (%s): kept as %s, and a new one started", path.name, why, kept.name)
+    return kept
+
+
 def atomic_write_bytes(path: StrPath, data: bytes) -> None:
     """Write data to path so that path always holds either its old content or all of data."""
     path = Path(path)
@@ -101,3 +128,40 @@ def write_new(path: StrPath, data: bytes) -> None:
         f.write(data)
         f.flush()
         os.fsync(f.fileno())
+
+
+def free_name(parent: Path, name: str) -> Path:
+    """parent/name when nothing has that name, else the next free "name (2)", "name (3)"... ValueError when 999 are
+    taken."""
+    for i in range(1, 1000):
+        cand = parent / (name if i == 1 else f"{name} ({i})")
+        if not os.path.lexists(cand):
+            return cand
+    raise ValueError(f"{parent} already has {name} and 998 more of that name")
+
+
+def rename_new(src: StrPath, parent: Path, name: str) -> Path:
+    """Rename src (a folder, or a file) into parent under name, or the next free "name (2)" when that is taken: in one
+    step, and never over anything (os.rename, never os.replace). Returns where it went. ValueError when no free name
+    can be found; OSError when the rename itself fails (another drive, a file in use)."""
+    for _ in range(5):
+        final = free_name(parent, name)
+        try:
+            os.rename(src, final)
+            return final
+        except FileExistsError:
+            continue  # taken meanwhile: the next free name
+        except OSError:
+            if os.path.lexists(final):
+                continue  # Windows says "access denied" for a name that appeared meanwhile
+            raise
+    raise ValueError(f"couldn't find a free folder name for {name} in {parent}")
+
+
+def to_delete_dir(album: Path, where: str = "beside") -> Path:
+    """Where an original goes: <parent>/_to_delete/<album>/ ("beside"), or <album>/_to_delete/ ("inside", and for an
+    album folder at the top of a drive)."""
+    album = Path(album)
+    if where == "inside" or album.parent == album:
+        return album / TO_DELETE
+    return album.parent / TO_DELETE / album.name

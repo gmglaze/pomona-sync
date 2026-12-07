@@ -48,6 +48,7 @@ class FakeLockdown:
             "DeviceName": device.name,
             "ProductType": device.product_type,
             "ProductVersion": device.product_version,
+            "BuildVersion": device.build_version,
             "DeviceClass": "iPod",
         }
         self.udid = self.identifier = device.serial
@@ -98,6 +99,7 @@ class SimDevice:
         serial="SIMULATED-IPOD-0001",
     ):
         self.name, self.product_type, self.product_version = name, "iPod9,1", "15.8.3"
+        self.build_version = "19H386"
         self.serial = serial
         self.capacity, self.used_space = 32 * 1024**3, 6 * 1024**3
         self.rng = random.Random(seed)

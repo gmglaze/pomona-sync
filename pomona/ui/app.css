@@ -155,6 +155,7 @@ label.opt{display:flex;gap:9px;align-items:flex-start;padding:9px 0;color:var(--
 #modal-wrap{position:fixed;inset:0;background:var(--scrim);z-index:60;display:flex;align-items:center;justify-content:center}
 #modal{width:min(520px,92vw);background:var(--panel);border:1px solid var(--line2);border-radius:16px;padding:22px 24px;box-shadow:0 20px 60px rgba(0,0,0,.4)}
 .warnline.click{cursor:pointer} .warnline.click:hover{text-decoration:underline}
+.device .warnline a{color:inherit;text-decoration:underline}
 .hl-list{display:flex;flex-direction:column;gap:10px;max-height:52vh;overflow:auto;margin:10px 0}
 .hl-row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;border:1px solid var(--line);border-radius:var(--r);padding:10px 12px}
 .cl-cards.hl-cards{display:flex;flex-direction:column;max-width:900px} .hl-cards .hl-list{max-height:none;overflow:visible} .hl-row .hl-how{flex-basis:100%;margin-top:0}
@@ -268,7 +269,8 @@ label.opt{display:flex;gap:9px;align-items:flex-start;padding:9px 0;color:var(--
 .xp-path span{display:flex;flex-direction:column;gap:3px}
 .xs-own{color:var(--dim);font-size:12.5px;margin:10px 0 0}
 .xs-own a{color:var(--accent)}
-.xp-path input{width:100%;background:var(--input);border:1px solid var(--line2);border-radius:8px;padding:6px 9px;margin-top:4px;font:12.5px Consolas,"Cascadia Mono",monospace}
+.xp-path input,.xp-path textarea{width:100%;background:var(--input);border:1px solid var(--line2);border-radius:8px;padding:6px 9px;margin-top:4px;font:12.5px Consolas,"Cascadia Mono",monospace}
+.xp-path textarea{color:inherit;resize:vertical;line-height:1.45}
 .xp-path .fl-pick{flex-direction:row;align-items:center;gap:6px} .fl-pick input{flex:1} .fl-pick button{margin-top:4px}
 .device.pick{cursor:pointer} .device.pick:hover,.device.pick:focus-visible{border-color:var(--accent);outline:none}
 .device .caret{margin-left:auto;display:flex;color:var(--muted)} .device .caret svg{width:16px;height:16px;transition:transform .15s}

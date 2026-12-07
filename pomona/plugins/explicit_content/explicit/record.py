@@ -184,6 +184,7 @@ class AsrSummary(TypedDict):
     passes: dict[str, int]  # pass name -> windows read
     words: int  # words heard in all (counted, never kept)
     hits: list[Hit]  # every masked hit at or above the sub-gate
+    listed: NotRequired[dict[str, list[str]]]  # the words the scan listened for: label -> [class, action]
 
 
 class Output(TypedDict):
@@ -194,6 +195,7 @@ class Output(TypedDict):
     tag_backup: str
     verify: JSONObject
     at: float
+    replaced: NotRequired[list[str]]  # earlier clean copies a scan again replaced, kept in _to_delete
 
 
 class Kept(TypedDict):

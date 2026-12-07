@@ -5,6 +5,7 @@ Made-up songs and masked tokens only."""
 
 import json
 import time
+from pathlib import Path
 
 import pytest
 from mutagen.id3 import APIC, ID3, TIT2, TPE1, TRCK, TXXX
@@ -107,8 +108,8 @@ def test_a_scanned_track_is_left_alone_unless_scanned_again(tmp_path, monkeypatc
     first = pipeline.scan_track(ctx, album)
     service_decide(ctx, first, "approve", offset_ms=-20)
     assert pipeline.scan_track(ctx, album)["state"] == "approved" and len(requests(log)) == 4
-    again = pipeline.scan_track(ctx, album, rescan=True)
-    assert again["candidates"][0]["decision"]["offset_ms"] == -20 and len(requests(log)) == 8
+    again = pipeline.scan_track(ctx, album, rescan=True)  # nothing new heard: only the full passes run again
+    assert again["candidates"][0]["decision"]["offset_ms"] == -20 and len(requests(log)) == 5
 
 
 def service_decide(ctx, rec, action, **k):
@@ -164,7 +165,7 @@ def test_a_loud_vocal_defaults_to_a_repeat_and_is_not_auto_approved(tmp_path, mo
 
 
 def _approved(*cands):
-    rec = record.new("ab" * 32, __import__("pathlib").Path("/x/a.mp3"))
+    rec = record.new("ab" * 32, Path("/x/a.mp3"))
     rec["candidates"] = list(cands)
     return rec
 
@@ -232,7 +233,7 @@ def test_to_delete_is_beside_the_album_or_inside_it(tmp_path):
     album = tmp_path / "Music" / "Glass Album"
     assert install.to_delete_dir(album, "beside") == tmp_path / "Music" / "_to_delete" / "Glass Album"
     assert install.to_delete_dir(album, "inside") == album / "_to_delete"
-    root = album.anchor and __import__("pathlib").Path(album.anchor)
+    root = album.anchor and Path(album.anchor)
     assert install.to_delete_dir(root, "beside") == root / "_to_delete"
 
 
@@ -509,3 +510,158 @@ def test_a_clean_job_cancelled_while_rendering_stops_its_worker(tmp_path, monkey
     monkeypatch.setattr(pipeline, "clean_track", cancelled)
     j = jobs.Manager().run_now(jobs.Job("explicit_clean", "Clean", {}, device=False))
     assert any("worker was stopped" in line for line in j.log) and j.result["installed"] == []
+
+
+# ---- scan again: a song cleaned before (5 Dec 2026) ---------------------------------------------------------------
+# A song was cleaned, then the scan learnt new words: Scan again listens to its original (in _to_delete) with every
+# decision carried over. Nothing new keeps the clean copy as it is; a new word waits for a listen, and Clean then makes
+# the copy again from the original and replaces it, keeping the old one in _to_delete.
+
+MORE = ["alba brio cello dune", "ember fable gleam harbor", "isle jade f*** lumen", "mosaic s*** opal prism"]
+
+
+def _cleaned(tmp_path, monkeypatch, album):
+    """The album's song scanned, its word approved and cleaned: (ctx, its record, the clean copy)."""
+    _roots(tmp_path)
+    w, _ = fake(tmp_path, monkeypatch)
+    ctx = ctx_for(tmp_path, w)
+    ctx.store = service.store()
+    rec = pipeline.scan_track(ctx, album)
+    service.decide({"sha": rec["sha"], "id": "c1", "action": "approve"})
+    j = jobs.Manager().run_now(jobs.Job("explicit_clean", "Clean", {"tracks": [rec["sha"]]}, device=False))
+    assert j.state == "done" and j.verdict == "PASS", j.log
+    rec = service.store().load(rec["sha"])
+    return ctx, rec, Path(rec["output"]["file"])
+
+
+def test_scan_again_with_nothing_new_keeps_a_cleaned_songs_copy(tmp_path, monkeypatch, album):
+    ctx, rec, copy = _cleaned(tmp_path, monkeypatch, album)
+    before = copy.read_bytes()
+    _, log = fake(tmp_path, monkeypatch)
+    n = len(requests(log))
+    again = pipeline.scan_track(ctx, copy, rescan=True)  # the window names the song by its clean copy
+    assert again["sha"] == rec["sha"] and again["state"] == "installed" and again["note"] is None
+    assert again["output"]["file"] == str(copy) and copy.read_bytes() == before
+    asked = requests(log)[n:]
+    assert asked[0]["op"] == "asr" and asked[0]["file"] == rec["output"]["original_moved_to"]  # its original
+    assert again["candidates"][0]["decision"]["action"] == "approve"
+
+
+def test_a_new_word_in_a_cleaned_song_waits_then_clean_makes_its_copy_again(tmp_path, monkeypatch, album):
+    ctx, rec, copy = _cleaned(tmp_path, monkeypatch, album)
+    old_copy = copy.read_bytes()
+    w, log = fake(tmp_path, monkeypatch, lines=MORE)
+    ctx = ctx_for(tmp_path, w, lines=MORE)
+    ctx.store = service.store()
+    again = pipeline.scan_track(ctx, copy, rescan=True)
+    assert again["state"] == "review" and "doesn't cover" in again["note"]
+    new = [c for c in again["candidates"] if not c.get("decision")]
+    assert [c["masked"] for c in new] == ["s***"]
+    assert [c["masked"] for c in again["candidates"] if c.get("decision")] == ["f***"]  # kept from before
+    assert again["output"]["file"] == str(copy) and copy.read_bytes() == old_copy  # nothing changed yet
+    view = service.decide({"sha": rec["sha"], "id": new[0]["id"], "action": "approve"})
+    assert view["state"] == "approved"
+    j = jobs.Manager().run_now(jobs.Job("explicit_clean", "Clean", {"tracks": [rec["sha"]]}, device=False))
+    assert j.state == "done" and j.verdict == "PASS", j.log
+    assert any("made" in line and "again" in line for line in j.log)
+    after = service.store().load(rec["sha"])
+    assert after["state"] == "installed" and after["file"] == rec["output"]["original_moved_to"]
+    assert Path(after["file"]).exists() and not album.exists()  # the original stayed put
+    assert after["output"]["file"] == str(copy) and after["output"]["sha256"]
+    [kept] = after["output"]["replaced"]
+    assert kept.endswith(" (replaced " + time.strftime("%Y%m%d") + ").mp3")
+    assert Path(kept).read_bytes() == old_copy  # the old copy is kept in _to_delete
+    render = requests(log)[-1]
+    assert render["op"] == "render" and render["file"] == rec["output"]["original_moved_to"]
+    assert len(render["edits"]) == 2  # the word approved before and the new one
+    t = ID3(copy)
+    assert str(t["TIT2"]) == "Glass Heart CLEAN" and tagclean.advisory(t) == 2
+
+
+def test_a_clean_copy_is_never_scanned_as_a_song_of_its_own(tmp_path, monkeypatch, album):
+    ctx, rec, copy = _cleaned(tmp_path, monkeypatch, album)
+    head, audio, tail = tagwriteback.split(copy.read_bytes())  # a real clean copy's audio differs from its original's
+    copy.write_bytes(head + audio[:-1] + bytes([audio[-1] ^ 1]) + tail)
+    stray = record.new(tagwriteback.audio_sha(copy.read_bytes()), copy)  # what a folder scan made of it before
+    stray["state"] = "review"
+    ctx.store.save(stray)
+    _, log = fake(tmp_path, monkeypatch)
+    n = len(requests(log))
+    got = pipeline.scan_track(ctx, copy)
+    assert got["sha"] == rec["sha"] and got["state"] == "installed" and requests(log)[n:] == []
+    settled = ctx.store.load(stray["sha"])
+    assert settled["state"] == "clean" and "clean copy Pomona made" in settled["note"]
+
+
+def test_a_scan_again_that_stops_leaves_a_cleaned_song_as_it_was(tmp_path, monkeypatch, album):
+    ctx, rec, copy = _cleaned(tmp_path, monkeypatch, album)
+    before = copy.read_bytes()
+    fake(tmp_path, monkeypatch)
+    monkeypatch.setenv("FAKE_WORKER_MODE", "error")
+    again = pipeline.scan_track(ctx, copy, rescan=True)
+    assert again["state"] == "installed" and "scan again stopped" in again["note"]
+    assert again["output"] == rec["output"] and copy.read_bytes() == before
+
+
+def test_a_cleaned_song_left_part_way_through_a_scan_again_is_put_back(tmp_path, monkeypatch, album):
+    """Pomona closed during a scan again: the song's record is left part way (referenced). The next scan of its clean
+    copy puts it back as cleaned, so its tile doesn't ask for a scan that would never come."""
+    ctx, rec, copy = _cleaned(tmp_path, monkeypatch, album)
+    rec["state"] = "referenced"
+    ctx.store.save(rec)
+    got = pipeline.scan_track(ctx, copy)
+    assert got["state"] == "installed" and "stopped part way" in got["note"]
+    assert service.song(copy)["status"] == "cleaned"
+
+
+# ---- Scan again keeps what nothing new was heard against (5 Dec 2026: 3 to 7 minutes a song) ----------------------
+def test_scan_again_hearing_nothing_new_runs_only_the_full_passes_and_keeps_what_was_found(
+    tmp_path, monkeypatch, album
+):
+    w, log = fake(tmp_path, monkeypatch)
+    ctx = ctx_for(tmp_path, w)
+    said = []
+    ctx.say = said.append
+    first = pipeline.scan_track(ctx, album)
+    service_decide(ctx, first, "approve", technique="reverse", offset_ms=10)
+    kept = ctx.store.load(first["sha"])
+    n = len(requests(log))
+    again = pipeline.scan_track(ctx, album, rescan=True)
+    asked = requests(log)[n:]
+    assert [r["op"] for r in asked] == ["asr"] and [p["name"] for p in asked[0]["passes"]] == ["base0", "base8"]
+    assert again["state"] == "approved" and again["candidates"] == kept["candidates"]  # edits and excerpts too
+    assert again["asr"] == kept["asr"] and any("nothing new heard" in m for m in said)
+    assert again["asr"]["listed"] == pipeline.listed(ctx.pol)
+
+
+def test_scan_again_runs_whole_for_an_older_record_or_a_word_whose_class_changed(tmp_path, monkeypatch, album):
+    w, log = fake(tmp_path, monkeypatch)
+    ctx = ctx_for(tmp_path, w)
+    rec = pipeline.scan_track(ctx, album)
+    for change in ("older", "class"):
+        r = ctx.store.load(rec["sha"])
+        if change == "older":
+            del r["asr"]["listed"]  # scanned before Pomona noted the words it listened for
+        else:
+            label = r["candidates"][0]["label"]
+            r["asr"]["listed"][label] = ["mild_keep", "keep"]  # the policy cleans it now: its class changed
+        ctx.store.save(r)
+        n = len(requests(log))
+        pipeline.scan_track(ctx, album, rescan=True)
+        assert len(requests(log)) - n == 4, change  # full passes, small re-reads, stems, excerpts
+
+
+def test_nothing_new_needs_every_full_pass_hit_heard_before_and_the_same_lyrics(tmp_path, monkeypatch, album):
+    w, _log = fake(tmp_path, monkeypatch)
+    ctx = ctx_for(tmp_path, w)
+    rec = pipeline.scan_track(ctx, album)
+    now = pipeline.listed(ctx.pol)
+    hit = rec["asr"]["hits"][0]
+    word = {"label": hit["label"], "t0": hit["t0"], "t1": hit["t1"], "p": 0.9, "m": hit["masked"], "w": "x"}
+    reads = [{"pass": "base0", "model": "base", "win": [0, 20], "words": [word]}]
+    assert pipeline.nothing_new(rec, reads, rec["lyrics"], now, ctx.pol)
+    moved = [{**reads[0], "words": [{**word, "t0": hit["t0"] + 5, "t1": hit["t1"] + 5}]}]
+    assert not pipeline.nothing_new(rec, moved, rec["lyrics"], now, ctx.pol)  # heard somewhere new
+    assert not pipeline.nothing_new(rec, reads, {**rec["lyrics"], "totals": {"strong": 9}}, now, ctx.pol)
+    assert not pipeline.nothing_new({**rec, "state": "failed"}, reads, rec["lyrics"], now, ctx.pol)
+    assert not pipeline.nothing_new(None, reads, rec["lyrics"], now, ctx.pol)

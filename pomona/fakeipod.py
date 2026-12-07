@@ -19,7 +19,7 @@ from typing import Any, Self
 from . import config
 from .core import plan
 from .core.atcsync import SyncError, itunescdb_info, library_id_from_prefs
-from .core.ipodsession import Ipod, pull
+from .core.ipodsession import DEVICE_KEYS, Ipod, pull
 from .core.models import Log
 from .devices import main, store
 
@@ -85,7 +85,7 @@ class SimulatedIpod(Ipod):
     async def __aenter__(self) -> Self:
         self.serial = store.FAKE  # the demo mode's iPod, whichever simulated device stands in for it
         self.ld = await self.sim.create_using_usbmux(serial=self.sim.serial, autopair=False, connection_type="USB")
-        self.device = {k: self.ld.all_values.get(k) for k in ("DeviceName", "ProductType", "ProductVersion")}
+        self.device = {k: self.ld.all_values.get(k) for k in DEVICE_KEYS}
         self._stack = contextlib.AsyncExitStack()
         self.afc = await self._stack.enter_async_context(self.sim.afc_service(self.ld))
         try:
@@ -138,7 +138,12 @@ class FakeIpod:
         self.db = plan.read_db(self.bdir)
         self.anchor = self.db["anchor"]
         self.artdb_next = 20721
-        self.device = {"DeviceName": "Test iPod touch", "ProductType": "iPod9,1", "ProductVersion": "15.8.8"}
+        self.device = {
+            "DeviceName": "Test iPod touch",
+            "ProductType": "iPod9,1",
+            "ProductVersion": "15.8.8",
+            "BuildVersion": "19H412",
+        }
         self.afc = _Afc()
         self.sessions = []
         self.log(f"iPod {self.device['DeviceName']}: anchor {self.anchor} / iTunes copy {self.anchor}")

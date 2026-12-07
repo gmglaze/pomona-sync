@@ -291,14 +291,8 @@ def cover(folder: Path) -> tuple[bytes, float] | None:
         got = covers.front_cover(f)
         if got:
             return got, f.stat().st_mtime
-    imgs = [p for ext in ("*.jpg", "*.jpeg", "*.png") for p in folder.glob(ext) if 0 < p.stat().st_size <= MAX_IMAGE]
-    if not imgs:
-        return None
-    pick = min(imgs, key=lambda p: (p.stem.lower() not in ("cover", "folder", "front"), -p.stat().st_size))
-    return pick.read_bytes(), pick.stat().st_mtime
-
-
-MAX_IMAGE = 8_000_000  # an image file bigger than this in an album folder isn't its cover
+    pick = covers.folder_image(folder)
+    return (pick.read_bytes(), pick.stat().st_mtime) if pick is not None else None
 
 
 class Flagged(TypedDict):

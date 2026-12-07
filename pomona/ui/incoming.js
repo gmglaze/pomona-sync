@@ -40,6 +40,7 @@ function renderIncoming(el) {
       <div style="min-width:0"><div>${esc(a.album || a.name)}</div><div class="small muted">${esc([a.album_artist, a.album && a.album !== a.name ? a.name : ""].filter(Boolean).join(" · "))}</div></div>
       <span class="small muted" title="Added ${esc(when(a.added || a.changed))}; songs last changed ${esc(when(a.changed))}">${plural(a.songs, "song")} · added ${ago(a.added || a.changed)}</span>
       ${a.sending ? `<span class="chip teal">${esc(a.sending)}</span>` : a.on_ipod ? '<span class="chip green" title="The main iPod has an album of this name already: Send updates it">On the iPod</span>' : ""}
+      ${shownOf(PLUGIN_UI.newActs).map(([id, x]) => `<button class="rowbtn" data-new-act="${esc(id)}" title="${esc(x.title || "")}">${esc(x.label)}</button>`).join("")}
       <button class="rowbtn send"${a.sending ? " disabled" : ""}>${a.on_ipod ? "Send again" : "Send"}</button></div>`).join("")}</div>`
     : zipsIn.length ? "" : `<div class="empty"><b>Nothing waiting</b><span>New album folders in ${esc(d.folder)} show up here.</span></div>`)
     + (zipsIn.length ? `<h3 class="xp-group">Zips not extracted yet <span class="dim small">${zipsIn.length}</span></h3><div class="list new-list">${zipsIn.map(z => `<div class="li" data-zip="${esc(z.path)}">
@@ -54,6 +55,13 @@ function renderIncoming(el) {
       S.watching.add(j.id); toast(`Sending ${row.dataset.path.split(/[\\/]/).pop()} to ${d.ipod_name || "the main iPod"}…`);
       await loadIncoming(true); renderIncoming($("#view")); poll();
     } catch (err) { b.disabled = false; toast(err.message, "bad"); }
+  });
+  $$("[data-new-act]", el).forEach(b => b.onclick = async e => {   // a plugin's button (newAlbumAction)
+    const x = PLUGIN_UI.newActs.get(b.dataset.newAct), path = e.currentTarget.closest(".li").dataset.path;
+    const a = (d.albums || []).find(y => y.path === path);
+    if (!x || !a) return;
+    b.disabled = true;
+    try { await x.run({path: a.path, name: a.name, album: a.album, album_artist: a.album_artist}); } catch (err) { toast(err.message, "bad"); } finally { b.disabled = false; }
   });
   $$(".unzip", el).forEach(b => b.onclick = async e => {
     b.disabled = true;

@@ -66,14 +66,6 @@ def all_devices() -> dict[str, Device]:
             return {}
 
 
-def _set_aside(why: Exception) -> None:
-    """devices.json that isn't a device list: kept beside it under another name, so a new list can start."""
-    f = _file()
-    kept = f.with_name(f"{f.name}.unreadable-{time.strftime('%Y%m%d_%H%M%S')}")
-    fsutil.replace(f, kept)
-    log.warning("devices.json isn't a device list (%s): kept as %s, and a new list started", why, kept.name)
-
-
 def get(udid: str) -> Device | None:
     return all_devices().get(udid)
 
@@ -92,7 +84,7 @@ def seen(udid: str, name: str, product_type: str = "", ios: str = "", via: str =
         try:
             got = _load()
         except ValueError as e:
-            _set_aside(e)  # OSError if even that fails: then nothing is written
+            fsutil.set_aside(_file(), e)  # OSError if even that fails: then nothing is written
             got = {}
         if got is None:
             raise OSError("devices.json can't be read now, so it is left as it is (no iPod in it is lost)")

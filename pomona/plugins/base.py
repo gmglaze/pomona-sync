@@ -1,8 +1,10 @@
 """The plugin contract: what a plugin is (Plugin), the settings it declares (Setting), what it is shown when something
-is dropped (Drop, DropItem), the plan it proposes before it acts (Proposal, Step), its own kinds of job (JobKind) and
-the status it reports (Status). A plugin is one of Pomona's own modules (registered in pomona/plugins/__init__.py)
-or comes from a plugin folder the owner trusted (external.py), which names in its manifest the API version it was
-written for: 1, or 2 when it uses a part of API 2 (api2_parts names them; the rest of API 1 is unchanged).
+is dropped (Drop, DropItem), the plan it proposes before it acts (Proposal, Step), its own kinds of job (JobKind),
+the status it reports (Status) and a job that ended as it hears of it (JobEnded). A plugin is one of Pomona's own
+modules (registered in pomona/plugins/__init__.py) or comes from a plugin folder the owner trusted (external.py), which
+names in its manifest the API version it was written for: 1, 2 when it uses a part of API 2 (api2_parts names them),
+or 3 when it uses a part of API 3 (api3_parts: the job_ended hook, a "lines" setting). Each version keeps the one
+before it unchanged.
 
 Every hook has a default that does nothing, so a plugin fills in only what it needs. The hooks get a Host (runtime.py),
 the plugin's view of the app: its checked settings, its state folder, its folder watches, and Host.submit, which runs
@@ -12,6 +14,7 @@ The limits a plugin keeps (anything past them is refused, and the hook's failure
   MAX_TEXT (300)          characters in a plugin's name and description, a plan's key, title and summary, a step's text
   MAX_STEPS (200)         steps in one plan (at least 1)
   MAX_SETTING_TEXT (200)  characters in a text setting; a folder or path setting's full path is at most MAX_PATH (1024)
+  MAX_LINES_TEXT (4000)   characters in a lines setting (API 3: text of several lines, one thing a line)
   params                  a plan's params must be JSON (dicts, lists, text, numbers, true/false, null): they are saved
                           in proposals.json and become its job's params
   MAX_PENDING (20)        pieces of work one plugin has waiting in Host.submit at once
@@ -27,6 +30,7 @@ import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, fields
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from ..core.albumpolicy import AlbumPolicy
@@ -36,20 +40,21 @@ if TYPE_CHECKING:
     from ..core.models import AlbumData, AlbumFindings
     from .runtime import Host, JobContext
 
-API = 2  # the plugin API version: a plugin folder's manifest names the one it was written for ("api": 1 or 2)
+API = 3  # the plugin API version: a plugin folder's manifest names the one it was written for ("api": 1, 2 or 3)
 NAME = re.compile(r"[a-z][a-z0-9_]{0,31}")  # a plugin's id, a setting's key, a job kind's name
 # A window script or style of a plugin's (ui_scripts, ui_styles): a file in its package, at most two folders down
 UI_FILE = re.compile(r"(?:[a-z0-9][a-z0-9_-]{0,31}/){0,2}[a-z0-9][a-z0-9_.-]{0,63}")
 # A file the installed app carries for a plugin (shipped): a path from the repository's root, and its place in the app
 SHIPPED = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)*")
-SettingKind = Literal["bool", "int", "text", "choice", "folder", "path", "music_folder"]
+SettingKind = Literal["bool", "int", "text", "lines", "choice", "folder", "path", "music_folder"]
 ItemKind = Literal["folder", "mp3", "zip", "other", "missing"]
 Origin = Literal["found", "drop"]
 # What a step of a plan does; the window shows each with its own word
-ACTIONS = ("extract", "copy", "move", "rename", "tag", "archive", "send", "file", "note")
+ACTIONS = ("extract", "convert", "copy", "move", "rename", "tag", "archive", "send", "file", "note")
 MAX_TEXT = 300  # characters in a step's text, a title or a summary (they are shown in the window)
 MAX_STEPS = 200  # steps in one plan
 MAX_SETTING_TEXT = 200  # characters in a text setting
+MAX_LINES_TEXT = 4000  # characters in a lines setting (API 3)
 MAX_PATH = 1024  # characters in a folder or path setting
 MAX_PENDING = 20  # pieces of work one plugin may have waiting in Host.submit
 MAX_ART = 2 * 1024 * 1024  # bytes in a plan's picture
@@ -60,7 +65,8 @@ class Setting:
     """One setting a plugin declares: shown in its Settings group, stored under its entry in settings.json, and
     checked (check) before it is saved and when it is read back.
 
-    kind: bool, int (lo..hi), text (at most 200 characters, matching pattern when given), choice (one of choices,
+    kind: bool, int (lo..hi), text (at most 200 characters, matching pattern when given), lines (API 3: text of
+    several lines, at most MAX_LINES_TEXT characters, shown as a box of lines), choice (one of choices,
     as (value, label) pairs), folder (the full path of a folder that exists, anywhere: a Downloads folder, a NAS
     share), path (a full path checked for its form only, not that it exists: a share that is offline now, or a
     folder on another machine, doesn't stop the plugin loading or its settings saving; the plugin finds out when it
@@ -101,6 +107,8 @@ class Setting:
             if v not in [c for c, _ in self.choices]:
                 raise ValueError(f"must be one of {', '.join(c for c, _ in self.choices)}")
             return v
+        if self.kind == "lines":
+            return check_lines(v)
         if not isinstance(v, str) or "\x00" in v or any(ord(c) < 32 for c in v):
             raise ValueError("must be text")
         if self.kind == "text":
@@ -122,6 +130,17 @@ class Setting:
         if self.kind == "choice":
             out["choices"] = [list(c) for c in self.choices]
         return out
+
+
+def check_lines(v: object) -> str:
+    """A lines setting's value: text of at most MAX_LINES_TEXT characters, its lines ended by "\\n" (a "\\r\\n" is
+    taken as one), with no other control character in it."""
+    if not isinstance(v, str):
+        raise ValueError("must be text")
+    v = v.replace("\r\n", "\n")
+    if len(v) > MAX_LINES_TEXT or any(ord(c) < 32 and c != "\n" for c in v):
+        raise ValueError(f"must be text of at most {MAX_LINES_TEXT} characters, in lines")
+    return v
 
 
 def check_folder(v: str) -> str:
@@ -170,7 +189,7 @@ class Drop:
 @dataclass(frozen=True)
 class Step:
     """One thing a plan will do, readable on its own: its action (ACTIONS), a plain sentence, and where from and to
-    when it copies, moves or archives something."""
+    when it converts, copies, moves or archives something."""
 
     action: str
     text: str
@@ -221,6 +240,57 @@ class Status:
     line: str = ""
     doing: str = ""
     needs: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class JobEnded:
+    """(API 3) A job that has ended, as the job_ended hook hears of it: any kind (Pomona's own, such as "send", or a
+    plugin's "<plugin id>.<name>", such as "explicit.clean"), how it ended (state: "done", "failed" or "cancelled"),
+    its verdict ("PASS", "CHECK", "REVIEW"... or None), and its params and result as they were when it ended. params
+    and result are read-only copies (frozen: a mapping can't be changed, a list is a tuple), so nothing a plugin does
+    with them reaches the job. uid is the job's unique id (its report is reports/<kind>_<uid>.json)."""
+
+    kind: str
+    state: str
+    verdict: str | None
+    params: Mapping[str, object]
+    result: Mapping[str, object]
+    uid: str = ""
+    title: str = ""
+
+    @classmethod
+    def of(
+        cls,
+        kind: str,
+        state: str,
+        verdict: str | None,
+        params: object,
+        result: object,
+        uid: str = "",
+        title: str = "",
+    ) -> JobEnded:
+        """A frozen copy of a job's end (frozen() of its params and result)."""
+        p, r = frozen(params), frozen(result)
+        empty: Mapping[str, object] = MappingProxyType({})
+        return cls(
+            kind,
+            state,
+            verdict,
+            p if isinstance(p, Mapping) else empty,
+            r if isinstance(r, Mapping) else empty,
+            uid,
+            title,
+        )
+
+
+def frozen(v: object) -> object:
+    """A read-only copy of JSON-like data: each dict a read-only mapping (its keys as text), each list or tuple a
+    tuple; anything else as it is (text, numbers, true and false, None, a path)."""
+    if isinstance(v, Mapping):
+        return MappingProxyType({str(k): frozen(x) for k, x in v.items()})
+    if isinstance(v, (list, tuple)):
+        return tuple(frozen(x) for x in v)
+    return v
 
 
 JobRun = Callable[["JobContext"], dict[str, object]]
@@ -395,6 +465,17 @@ class Plugin:
         one problem each; [] when all is there. Must not need the network or the owner's data."""
         return []
 
+    # ---- API 3 ---------------------------------------------------------------------------------------------------
+    def job_ended(self, host: Host, job: JobEnded) -> list[Proposal]:
+        """(API 3) A job has ended: any kind, Pomona's own or a plugin's, done, failed or cancelled (JobEnded). Called
+        once for every job that ends, for each plugin switched on, on the runtime's own thread (plugin-ended) after
+        the job has ended, never on the job's own thread, so nothing here holds up the job, its iPod or its report.
+        It returns plans, kept as the ones its watch finds (Host.known, hands-off and Skip apply as there); [] for
+        none. Keep it cheap: read job's params and result, note what it needs, and hand slow work (a read of every
+        file of a folder) to Host.submit. A failure is the plugin's problem, shown in the window as a hook's is; the
+        job's end is never touched by it."""
+        return []
+
 
 def check_plugin(p: type[Plugin]) -> None:
     """ValueError for a plugin that doesn't describe itself properly."""
@@ -493,6 +574,19 @@ def api2_parts(p: Plugin) -> list[str]:
     if any(s.validate is not None for s in cls.settings):
         parts.append("a setting's validate")
     parts += [h for h in API2_HOOKS if getattr(cls, h) is not getattr(Plugin, h)]
+    return parts
+
+
+# The parts of API 3 (1.12.0): a plugin from a folder that uses one says "api": 3 in its manifest
+API3_HOOKS = ("job_ended",)
+
+
+def api3_parts(p: Plugin) -> list[str]:
+    """The parts of plugin API 3 a plugin uses (none for a plugin written for API 1 or 2)."""
+    cls = type(p)
+    parts = [h for h in API3_HOOKS if getattr(cls, h) is not getattr(Plugin, h)]
+    if any(s.kind == "lines" for s in cls.settings):
+        parts.append('a setting of kind "lines"')
     return parts
 
 

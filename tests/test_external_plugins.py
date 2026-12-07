@@ -16,6 +16,7 @@ import pytest
 
 from helpers_plugins import wait
 from pomona import config, jobs, server
+from pomona.core import fsutil
 from pomona.core.albumpolicy import GENERAL
 from pomona.devices import store
 from pomona.plugins import API, REGISTRY, external, registry
@@ -166,7 +167,7 @@ def _manifest(folder, **changes):
 def test_a_manifest_for_another_plugin_api_is_refused_with_a_plain_message(folder):
     _manifest(folder, api=API + 1)
     lk = external.look(folder)
-    assert lk.problem == f"it was written for plugin API {API + 1}; this Pomona supports API 1 or {API}"
+    assert lk.problem == f"it was written for plugin API {API + 1}; this Pomona supports API 1, 2 or {API}"
     with pytest.raises(external.Refused, match="written for plugin API"):
         external.trust(folder, lk.sha256)
     assert REGISTRY.get("sample") is None and not (config.DATA / "plugins" / "folders.json").exists()
@@ -267,10 +268,37 @@ def test_forget_unloads_it_and_it_can_be_trusted_again(folder):
     assert _trusted(folder).state == "loaded"  # imported afresh
 
 
-def test_an_unreadable_trust_file_loads_nothing(caplog):
+def test_a_trust_file_that_isnt_json_is_kept_aside_and_loads_nothing(caplog):
     (config.DATA / "plugins").mkdir(parents=True, exist_ok=True)
     (config.DATA / "plugins" / "folders.json").write_text("{broken", encoding="utf-8")
-    assert external.load_all() == [] and "can't be read" in caplog.text
+    assert external.load_all() == [] and "can't be used" in caplog.text
+    kept = list((config.DATA / "plugins").glob("folders.json.unreadable-*"))
+    assert len(kept) == 1 and kept[0].read_text(encoding="utf-8") == "{broken"
+
+
+def test_a_trust_file_that_cant_be_opened_is_never_saved_over(folder, monkeypatch, caplog):
+    """5 Dec 2026 (code review): folders.json that couldn't be opened for a moment counted as empty, and the next
+    trust saved the one new folder over the others. Now a change waits until the file can be read, and keeps it."""
+    _trusted(folder)
+    f = config.DATA / "plugins" / "folders.json"
+    before = f.read_text(encoding="utf-8")
+    real = fsutil.read_text
+    busy = {"on": True}
+
+    def locked(path, *a, **k):
+        if Path(path) == f and busy["on"]:
+            raise PermissionError("in use by another program")
+        return real(path, *a, **k)
+
+    monkeypatch.setattr(fsutil, "read_text", locked)
+    _restart()  # starts while the file is held: nothing loaded, nothing written
+    assert external.folders() == [] and "can't be read" in caplog.text
+    with pytest.raises(external.Refused, match="can't be opened now"):
+        external.forget(str(folder))
+    assert f.read_text(encoding="utf-8") == before
+    busy["on"] = False
+    external.forget(str(folder))  # read now: the folder it holds is known again, and forgotten as asked
+    assert json.loads(f.read_text(encoding="utf-8")) == []
 
 
 def test_a_trusted_folder_that_is_gone_says_so(folder):

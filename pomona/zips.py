@@ -32,6 +32,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .core import fsutil
+
 log = logging.getLogger(__name__)
 
 MAX_ENTRIES = 5000
@@ -201,14 +203,6 @@ def destination() -> tuple[Path, str]:
     return config.UNZIPPED, "Pomona's unzipped folder (set an incoming folder in Settings to extract zips there)"
 
 
-def _free_name(parent: Path, name: str) -> Path:
-    for i in range(1, 1000):
-        cand = parent / (name if i == 1 else f"{name} ({i})")
-        if not os.path.lexists(cand):
-            return cand
-    raise ZipRefused(f"{parent} already has {name} and 998 more of that name")
-
-
 def extract(
     zip_path: str | Path,
     parent: Path,
@@ -237,7 +231,7 @@ def extract(
                 _write_member(z, info, tmp.joinpath(*parts))
                 if (i + 1) % 50 == 0:
                     log_line(f"extracted {i + 1} of {len(lk.members)} files")
-        final = _rename_into_place(tmp, parent, folder_name(zip_path))
+        final = fsutil.rename_new(tmp, parent, folder_name(zip_path))  # never over a folder: "name (2)"
     except BaseException:
         shutil.rmtree(tmp, ignore_errors=True)
         raise
@@ -260,26 +254,12 @@ def _write_member(z: zipfile.ZipFile, info: zipfile.ZipInfo, target: Path) -> No
             dst.write(chunk)
 
 
-def _rename_into_place(tmp: Path, parent: Path, name: str) -> Path:
-    for _ in range(5):
-        final = _free_name(parent, name)
-        try:
-            os.rename(tmp, final)  # never os.replace: an existing folder is never written over
-            return final
-        except FileExistsError:
-            continue  # taken meanwhile: the next free name
-        except OSError:
-            if os.path.lexists(final):
-                continue  # Windows says "access denied" for a name that appeared meanwhile
-            raise
-    raise ZipRefused(f"couldn't find a free folder name for {name} in {parent}")
-
-
-def album_dirs(root: Path, depth: int = 4) -> list[Path]:
+def album_dirs(root: Path, depth: int = 4, exts: tuple[str, ...] = (".mp3",)) -> list[Path]:
     """The album folders in a folder (an extracted zip, or a folder dropped on the window): itself when it has mp3s
-    directly in it, else the album folders under it, to depth levels."""
+    directly in it, else the album folders under it, to depth levels. exts: the endings of the files that make a
+    song (a plugin that takes songs in other formats names its own; the folders are found the same way)."""
     from . import incoming
 
-    if incoming._songs(root):
+    if incoming.songs_in(root, exts):
         return [root]
-    return incoming.album_folders(root, depth)
+    return incoming.album_folders(root, depth, exts)

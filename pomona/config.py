@@ -141,11 +141,18 @@ DEFAULTS: JSONObject = {  # settings.json without the user's changes
     "remove_converted_store": False,  # remove store purchases with an MP3 copy on the iPod (devices/health.py)
     "file_from": "",  # the incoming folder: albums in it are filed once finished
     "file_to": "",  # the done folder
+    "archive_folder": "",  # where every album ends up (the NAS, say): read for scans (localcopies); only the Archive
+    # plugin, while it is switched on, writes there (pomona/plugins/archive)
     "plugins": {},  # each plugin's switches and settings, by its id (pomona/plugins/registry.py)
 }
 
 
 _settings_problem: dict[str, str | None] = {"msg": None}  # the last problem logged, so a poll doesn't repeat it
+_last_good: dict[Path, JSONObject] = {}  # settings.json as this run last read or wrote it, by its path
+
+
+class SettingsBusy(OSError):
+    """settings.json is there but can't be opened now (another program has it open): nothing was saved."""
 
 
 def _defaults() -> JSONObject:
@@ -155,19 +162,35 @@ def _defaults() -> JSONObject:
     return {**DEFAULTS, **registry.stored_defaults()}
 
 
-def settings() -> JSONObject:
+def _saved_settings() -> JSONObject:
+    """settings.json as saved, read with retries: {} when there is none yet. OSError when it is there but can't be
+    opened now; ValueError when it isn't one {...} object."""
     try:
-        s = {**_defaults(), **json.loads(SETTINGS.read_text(encoding="utf-8"))}
+        raw = fsutil.read_json(SETTINGS)
     except FileNotFoundError:
-        return _defaults()  # nothing saved yet
-    except (OSError, ValueError, TypeError) as e:  # unreadable, not JSON, or not one {...} object
-        msg = f"{SETTINGS.name} can't be read ({type(e).__name__}: {e}); the default settings are used"
+        return {}
+    if not isinstance(raw, dict):
+        raise ValueError("it doesn't hold one {...} object")
+    return raw
+
+
+def settings() -> JSONObject:
+    """The settings: the defaults with the saved ones laid over them. When settings.json can't be read, the last
+    settings this run read or saved are used (the defaults only before any), and the problem is logged once."""
+    try:
+        saved = _saved_settings()
+    except (OSError, ValueError) as e:
+        had = _last_good.get(SETTINGS)
+        msg = f"{SETTINGS.name} can't be read ({type(e).__name__}: {e}); " + (
+            "the settings last read are used" if had is not None else "the default settings are used"
+        )
         if _settings_problem["msg"] != msg:
             log.warning("%s", msg)
             _settings_problem["msg"] = msg
-        return _defaults()
+        return {**_defaults(), **(had or {})}
     _settings_problem["msg"] = None
-    return s
+    _last_good[SETTINGS] = saved
+    return {**_defaults(), **saved}
 
 
 _SETTINGS_LOCK = threading.Lock()
@@ -202,6 +225,39 @@ def check_music_folder(v: object) -> str:
     if not any(key == r or key.startswith(r.rstrip(os.sep) + os.sep) for r in roots):
         raise ValueError("must be inside one of the music folders (library_roots in rules.json)")
     return v
+
+
+def check_archive_folder(v: object) -> str:
+    """The archive folder setting: empty, or the full path of a folder (a network drive's may be offline when it is
+    set). Pomona reads it (and only the Archive plugin, switched on, copies albums into it), so it needn't be one of
+    the music folders."""
+    if v == "":
+        return ""
+    if not isinstance(v, str) or "\x00" in v or len(v) > 1024 or not os.path.isabs(v):
+        raise ValueError("must be the full path of a folder")
+    return v
+
+
+def archive_folder() -> Path | None:
+    """The archive folder (Settings, Import and filing), or None when none is set."""
+    v = settings().get("archive_folder")
+    return Path(v) if isinstance(v, str) and v.strip() else None
+
+
+def in_archive(path: str | os.PathLike[str]) -> bool:
+    """Whether a file or folder is inside the archive folder and outside the music folders: Pomona reads it there (a
+    scan) but never writes there (a clean copy, a tag write-back). The Archive plugin, which copies albums there, is
+    the one writer, and only while it is switched on."""
+    arch = archive_folder()
+    if arch is None:
+        return False
+
+    def under(p: str, root: str) -> bool:
+        a, b = os.path.normcase(os.path.normpath(p)), os.path.normcase(os.path.normpath(root))
+        return a == b or a.startswith(b.rstrip(os.sep) + os.sep)
+
+    p = os.fspath(path)
+    return under(p, str(arch)) and not any(under(p, str(r)) for r in library_roots())
 
 
 def _check_setting(k: str, v: object) -> object:
@@ -242,11 +298,16 @@ def _check_setting(k: str, v: object) -> object:
         return {"k": v["k"], "dir": v["dir"]}
     if k in ("file_from", "file_to"):
         return check_music_folder(v)
+    if k == "archive_folder":
+        return check_archive_folder(v)
     raise ValueError("unknown setting")
 
 
 def save_settings(changes: object) -> JSONObject:
-    """Save the known settings in changes, each checked first; raises ValueError (nothing saved) on a bad value."""
+    """Save the known settings in changes, each checked first; raises ValueError (nothing saved) on a bad value, and
+    SettingsBusy (nothing saved) when settings.json is there but can't be opened now: a save never writes the
+    defaults over settings it couldn't read. A file that opens but isn't settings is kept aside (set_aside) and the
+    save starts from the settings last read."""
     if not isinstance(changes, dict):
         raise ValueError("settings must be an object")
     from .plugins import registry
@@ -266,11 +327,20 @@ def save_settings(changes: object) -> JSONObject:
             raise ValueError(f"setting {k}: {e}") from None
     clean.update(registry.take_stored(plugs))  # named under the plugin's entry, saved where they are kept
     with _SETTINGS_LOCK:
-        s = settings()
+        try:
+            saved = _saved_settings()
+        except OSError as e:
+            raise SettingsBusy(f"{SETTINGS.name} can't be opened now ({e}), so nothing was saved: try again") from e
+        except ValueError as e:
+            fsutil.set_aside(SETTINGS, e)
+            saved = dict(_last_good.get(SETTINGS) or {})
+        s = {**_defaults(), **saved}
         if plugs:  # a change names only what changes: laid over what is stored, plugin by plugin
             clean["plugins"] = registry.merge(s.get("plugins"), plugs)
         s.update(clean)
         fsutil.atomic_write_json(SETTINGS, s)
+        _last_good[SETTINGS] = s
+        _settings_problem["msg"] = None
         return s
 
 

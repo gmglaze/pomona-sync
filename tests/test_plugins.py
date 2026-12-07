@@ -4,6 +4,7 @@ Plan then Go (a plan waits for the owner's Go unless the plugin is hands-off, or
 plans kept across a restart, and the API routes for them."""
 
 import json
+import logging
 import time
 import zipfile
 from pathlib import Path
@@ -498,6 +499,33 @@ def test_switching_hands_off_on_starts_the_plans_it_found_before_but_not_owner_o
     assert app.plugins._start_waiting(example) == 0  # tried once: not again
 
 
+def test_a_plan_found_while_the_watchers_hands_off_pass_starts_it_goes_once_without_an_error(
+    example, monkeypatch, caplog
+):
+    """6 Dec 2026: the Archive plugin's look (on the runtime's own thread) proposed a plan, and the watcher's hands-off
+    pass started it before the look's own Go, which then raised "that plan is approved already" and lost the rest of
+    the look's plans. The look's Go now lets it be, and Go checks and takes a plan in one step."""
+    caplog.set_level(logging.INFO)
+    config.save_settings({"plugins": {"example": {"hands_off": True}}})
+    app = _app()
+    rt = app.plugins
+    real, raced = rt.refresh, []
+
+    def racing(pid):  # Go's first step: the watcher's pass gets in here, before the look's Go goes on
+        real(pid)
+        if not raced:
+            raced.append(1)
+            assert rt._start_waiting(example) == 1
+
+    monkeypatch.setattr(rt, "refresh", racing)
+    found = Proposal("race", "Raced", "found by a look", [Step("copy", "x")], example.jobs[0].name)
+    assert rt._found(example, found, "submit") is True
+    (prop,) = rt.store("example").all()
+    assert prop.state == "approved" and len(prop.jobs) == 1
+    assert "went already" in caplog.text
+    wait(app.jobs.get_job(prop.jobs[0]["id"]))
+
+
 def test_the_manager_tells_its_watchers_and_a_failing_one_doesnt_stop_it(caplog):
     m = jobs.Manager(fake_device=True)
     seen = []
@@ -653,12 +681,13 @@ def test_a_plan_whose_job_vanished_with_a_restart_is_stopped(example, places):
     assert later.store("example").get(pid).state == "done"  # the job's report says how it ended
 
 
-def test_an_unreadable_plans_file_starts_with_none(example, caplog):
+def test_a_plans_file_that_isnt_json_is_kept_aside_and_starts_with_none(example, caplog):
     f = config.DATA / "plugins" / "example" / "proposals.json"
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text("{not json", encoding="utf-8")
     app = _app()
-    assert app.plugins.store("example").all() == [] and "can't be read" in caplog.text
+    assert app.plugins.store("example").all() == [] and "can't be used" in caplog.text
+    assert [k.read_text(encoding="utf-8") for k in f.parent.glob("proposals.json.unreadable-*")] == ["{not json"]
     f.write_text(json.dumps([{"id": "bad id", "key": "k"}, {"nonsense": 1}, 5]), encoding="utf-8")
     assert Runtime(jobs.Manager(fake_device=True)).store("example").all() == []
 
@@ -788,7 +817,14 @@ def test_the_api_lists_the_plugins_and_takes_go_skip_and_look(example, places, a
     assert code == 400 and "which plan" in out["error"]
     settings = json.loads(req("/api/settings", headers={"X-Token": app.token})[2])
     on = {p["id"]: p["enabled"] for p in settings["plugins"]}
-    assert on == {"explicit": False, "tags": False, "phones": False, "example": True}
+    assert on == {
+        "explicit": False,
+        "tags": False,
+        "phones": False,
+        "convert": False,
+        "archive": False,
+        "example": True,
+    }
 
 
 def test_a_plans_picture_comes_from_the_plugins_own_folder_and_nowhere_else(example, places, api, monkeypatch):
@@ -835,7 +871,8 @@ def test_a_plans_picture_comes_from_the_plugins_own_folder_and_nowhere_else(exam
 def test_the_example_plugin_is_registered_only_when_asked(monkeypatch):
     from pomona import plugins
 
-    assert [c.id for c in plugins.BUILTIN] == ["explicit", "tags", "phones"] and REGISTRY.get("example") is None
+    assert [c.id for c in plugins.BUILTIN] == ["explicit", "tags", "phones", "convert", "archive"]
+    assert REGISTRY.get("example") is None
     monkeypatch.setenv("POMONA_EXAMPLE_PLUGIN", "1")
     plugins.register_builtin()
     try:
@@ -844,3 +881,33 @@ def test_the_example_plugin_is_registered_only_when_asked(monkeypatch):
         assert [p.id for p in REGISTRY.plugins()].count("example") == 1
     finally:
         REGISTRY.unregister("example")
+
+
+def test_a_plans_file_that_cant_be_opened_is_never_saved_over(example, monkeypatch, caplog):
+    """5 Dec 2026 (code review): proposals.json that couldn't be opened for a moment counted as none, and the next
+    save wrote over the waiting plans. Now they are read when the file opens again, and kept."""
+    from pomona.core import fsutil
+    from pomona.plugins import runtime
+
+    f = config.DATA / "plugins" / "example" / "proposals.json"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    pid = "p_20261205_101500_abcdef"
+    f.write_text(json.dumps([{"id": pid, "key": "k1", "title": "Waiting", "summary": "", "steps": [], "kind": "x"}]))
+    before = f.read_text(encoding="utf-8")
+    real = fsutil.read_text
+    busy = {"on": True}
+
+    def locked(path, *a, **k):
+        if Path(path) == f and busy["on"]:
+            raise PermissionError("in use by another program")
+        return real(path, *a, **k)
+
+    monkeypatch.setattr(fsutil, "read_text", locked)
+    st = runtime.Store("example")
+    assert st.all() == [] and "can't be read now" in caplog.text
+    st.save()
+    assert f.read_text(encoding="utf-8") == before and "were not saved" in caplog.text
+    busy["on"] = False
+    assert [p.id for p in st.all()] == [pid]  # read once it opens
+    st.save()
+    assert [d["id"] for d in json.loads(f.read_text(encoding="utf-8"))] == [pid]

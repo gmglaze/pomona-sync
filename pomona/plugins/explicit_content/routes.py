@@ -7,6 +7,10 @@ route has (host, origin, token, size, JSON, and every path a request names check
   GET  probe/<sha>/<file>.mp3   a probe excerpt, from <data>/explicit/probes/<sha>/ (the token may be in ?t=)
   POST decide         a listener's decision; Keep explicit also queues the mark job, once the song's file is checked
   POST songs          where the songs an import's checks flagged stand (the review sheet and History)
+  POST evidence       for songs as the window lists them (Albums, Songs): what their lyrics say and where their scan
+                      stands, their MP3 found on this PC (evidence.py; an album opened has its lyrics looked up)
+  POST ask            the owner asks about songs: an album's tile in Cleanup with them, and a scan (asked.py)
+  POST close          the owner closes an asked album's tile
   POST ping           Settings' Test worker
   POST setup          queue Set up audio scan
   POST remove_worker  queue the worker's removal
@@ -18,7 +22,6 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -27,6 +30,7 @@ from ..base import Params, Route
 
 if TYPE_CHECKING:
     from ..runtime import Host
+    from .explicit.service import Made, Scanning
 
 log = logging.getLogger(__name__)
 PREFIX = "explicit."  # the plugin's kinds of job, as the queue knows them
@@ -69,11 +73,12 @@ def flagged(host: Host, body: dict[str, Any]) -> JSONObject:
 
     active = [(j.params, j.started) for j in _jobs(host) if j.kind == f"{PREFIX}scan" and j.state in jobs.ACTIVE]
     scanning, st = service.scanning_in(active), service.store()
+    made = service.made_lookup(st)
     plans = sorted((p for p in host.proposals() if p.kind == "scan"), key=lambda p: p.created, reverse=True)
     albums, used = [], set()
     for imp in imports.flagged(host.runtime.manager):
         folder = Path(imp["folder"])
-        songs = [_flagged_song(folder, f, st, scanning, imp["reasons"]) for f in imp["files"]]
+        songs = [_flagged_song(folder, f, st, scanning, made, imp["reasons"]) for f in imp["files"]]
         plan = next((p for p in plans if p.params.get("folder") == imp["folder"]), None)
         if plan:
             used.add(plan.id)
@@ -87,8 +92,12 @@ def flagged(host: Host, body: dict[str, Any]) -> JSONObject:
                 "year": next((s.pop("year") for s in songs if s.get("year")), None),
                 "songs": [{k: v for k, v in s.items() if k != "year"} for s in songs],
                 "plan": {"id": plan.id, "state": plan.state, "note": plan.note} if plan else None,
+                "asked": False,
+                "art": None,
+                "archive": False,
             }
         )
+    _add_asked(host, albums, st, scanning, made)
     other = [
         {"id": p.id, "title": p.title, "summary": p.summary, "state": p.state, "note": p.note}
         for p in plans
@@ -100,16 +109,60 @@ def flagged(host: Host, body: dict[str, Any]) -> JSONObject:
     return {"albums": albums, "other": other, "ready": ready, "hands_off": hands_off}
 
 
+def _add_asked(host: Host, albums: list[dict[str, Any]], st: Any, scanning: Scanning, made: Made) -> None:
+    """The albums the owner asked about (asked.py), newest first, after the imports' (5 Dec 2026): a folder an import
+    has a tile for already gets the songs asked about added to that tile; any other gets a tile of its own."""
+    import os
+
+    from ... import config
+    from . import asked as asked_mod
+
+    by_folder = {os.path.normcase(os.path.normpath(a["folder"])): a for a in albums}
+    for a in asked_mod.AskedStore(host.state_dir).all():
+        folder = Path(a["folder"])
+        if not folder.is_dir():
+            continue
+        have = by_folder.get(os.path.normcase(os.path.normpath(a["folder"])))
+        named = {s["file"] for s in have["songs"]} if have else set()
+        extra = [_flagged_song(folder, f, st, scanning, made, ["asked by you"]) for f in a["files"] if f not in named]
+        for s in extra:
+            s["why"] = "asked by you"
+        if have:
+            more = ({k: v for k, v in s.items() if k != "year"} for s in extra)
+            have["songs"] = sorted([*have["songs"], *more], key=_by_n)
+            continue
+        albums.append(
+            {
+                "uid": asked_mod.uid(a["folder"]),
+                "folder": a["folder"],
+                "album": a["album"] or folder.name,
+                "album_artist": a["album_artist"],
+                "review": False,
+                "year": next((s.pop("year") for s in extra if s.get("year")), None),
+                "songs": sorted(({k: v for k, v in s.items() if k != "year"} for s in extra), key=_by_n),
+                "plan": None,
+                "asked": True,  # the owner's: closed with Close, never filed or sent from here
+                "art": a["art"],
+                "archive": config.in_archive(a["folder"]),  # scanned there; cleaned only from a copy on this PC
+            }
+        )
+
+
+def _by_n(s: dict[str, Any]) -> tuple[int, str]:
+    return (s["n"] if isinstance(s.get("n"), int) else 9999, str(s.get("file")))
+
+
 def _flagged_song(
-    folder: Path, name: str, st: Any, scanning: Callable[[Path], float | None], reasons: list[str]
+    folder: Path, name: str, st: Any, scanning: Scanning, made: Made, reasons: list[str]
 ) -> dict[str, Any]:
     """One flagged song for an album tile: its number, title and year from its tags, why it was flagged (the
     import's reason that names its number), where it stands, and what a scan heard in it."""
     from mutagen.id3 import ID3
 
+    from . import evidence
     from .explicit import service
 
-    now = service.song(folder / name, st, scanning)
+    now = service.song(folder / name, st, scanning, made)
     n, title, year = None, Path(name).stem, None
     try:
         tags = ID3(str(folder / (now["now"] or name)))
@@ -118,6 +171,7 @@ def _flagged_song(
         year = str(tags["TDRC"].text[0])[:4] if "TDRC" in tags else None
     except Exception as e:  # noqa: BLE001 - mutagen raises many kinds of error on a missing or damaged tag; its name shows
         log.debug("tags of %s not read for its tile: %s: %s", name, type(e).__name__, e)
+    lyrics = evidence.file_lyrics(folder / (now["now"] or name))
     why = next((r for r in reasons if n is not None and r.split(" ", 1)[0].lstrip("0") == str(n)), "")
     why = why.split("may be explicit: ", 1)[-1] if "may be explicit: " in why else why.split(": ", 1)[-1]
     rec = st.load(now["sha"]) if now["sha"] else None
@@ -142,6 +196,7 @@ def _flagged_song(
         "masked": [str(c.get("masked") or "") for c in heard][:4],
         "p": round(float(best["p_max"]), 2) if best else None,  # the surest word's: its probability and its reads
         "reads": [best["reads_agreeing"], best["reads_run"]] if best and _counts(best) else None,
+        **lyrics,
     }
 
 
@@ -173,10 +228,13 @@ def decide_paths(body: Params) -> list[object]:
     """Keep explicit writes to the song's file: that path, checked as every path the API writes is."""
     if body.get("action") != "keep_explicit":
         return []
+    from ... import config
     from .explicit import service
     from .explicit.record import check_sha
 
     rec = service.store().load(check_sha(body.get("sha")))
+    if rec is not None and config.in_archive(rec["file"]):
+        raise ValueError(f"{rec['name']} can't be marked EXPLICIT: {service.ARCHIVE_ONLY}")
     return [rec["file"]] if rec is not None else []
 
 
@@ -202,6 +260,86 @@ def songs(host: Host, body: dict[str, Any]) -> JSONObject:
         raise ValueError(f"files must name the songs (at most {MAX_SONGS})")
     scans = [(j.params, j.started) for j in _jobs(host) if j.kind == "explicit.scan" and j.state in jobs.ACTIVE]
     return service.songs(Path(str(body["folder"])), [str(f) for f in files], service.scanning_in(scans))
+
+
+def evidence_route(host: Host, body: dict[str, Any]) -> JSONObject:
+    """For songs as the window lists them, what their lyrics say and where their scan stands (evidence.py); lookup
+    true (an album opened) looks up the lyrics not known yet, in the background."""
+    from . import evidence
+
+    songs = body.get("songs")
+    if not isinstance(songs, list) or len(songs) > evidence.MAX_SONGS or not all(isinstance(s, dict) for s in songs):
+        raise ValueError(f"songs must list the songs (at most {evidence.MAX_SONGS})")
+    return evidence.songs_evidence(host, songs, body.get("lookup") is True)
+
+
+def ask_paths(body: Params) -> list[object]:
+    """An ask names a folder (an album in New) and its songs, or songs as the window lists them (found on this PC
+    here, in the music folders, so no path comes from the request)."""
+    return folder_paths(body) if body.get("folder") is not None else []
+
+
+def ask(host: Host, body: dict[str, Any]) -> JSONObject:
+    """The owner asks about songs (5 Dec 2026): an album folder and some or all of its songs (folder, files: none for
+    all of them), or songs as the Albums and Songs views list them (songs: each found on this PC by its album). Each
+    album gets a tile in Cleanup, Explicit content with these songs (asked.py); with scan, a scan of them starts too,
+    again for the songs scanned before (rescan), once the audio scan is set up. Songs with no MP3 on this PC are named
+    in missing."""
+    from . import asked, evidence
+
+    store = asked.AskedStore(host.state_dir)
+    groups: list[tuple[Path, list[str], str, str, str | None]] = []
+    missing: list[str] = []
+    if body.get("folder") is not None:
+        folder = Path(str(body["folder"]))
+        files = [str(f) for f in body.get("files") or []] or _mp3s(folder)
+        groups.append((folder, files, str(body.get("album") or ""), str(body.get("album_artist") or ""), None))
+    else:
+        songs = body.get("songs")
+        if not isinstance(songs, list) or not songs or len(songs) > evidence.MAX_SONGS:
+            raise ValueError(f"songs must list the songs (at most {evidence.MAX_SONGS})")
+        for (album, album_artist), group in evidence.albums_of(s for s in songs if isinstance(s, dict)).items():
+            where = host.local_album(album, album_artist)
+            names = host.local_songs(where, group) if where else {}
+            missing += [str(s.get("title") or "") for s in group if not names.get(str(s.get("id")))]
+            found = [n for n in names.values() if n]
+            if where and found:
+                art = next((str(s["art"]) for s in group if isinstance(s.get("art"), str)), None)
+                groups.append((where, list(dict.fromkeys(found)), album, album_artist, art))
+    if not groups:
+        making = " (the archive folder's album list is still being made: try again in a few minutes)"
+        raise ValueError(
+            "none of these songs has an MP3 that Pomona can find in your music folders or the archive folder"
+            + (making if host.archive_state().get("making") else "")
+        )
+    out, started = [], []
+    ready = evidence.scan_ready()
+    for folder, files, album, album_artist, art in groups:
+        a = store.add(folder, files, album, album_artist, art)
+        out.append({"uid": asked.uid(a["folder"]), "folder": a["folder"], "files": files})
+        evidence.look_up_files(folder / f for f in files)
+        if body.get("scan") is True and ready:
+            n = f"{len(files)} song{'s' if len(files) != 1 else ''}"
+            title = f"Scan {n} of {album or folder.name} for explicit words"
+            started.append(dict(host.queue("scan", {"folder": str(folder), "files": files, "rescan": True}, title)))
+    return {"albums": out, "jobs": started, "missing": missing, "ready": ready, "archive": host.archive_state()}
+
+
+def _mp3s(folder: Path) -> list[str]:
+    try:
+        return sorted(p.name for p in folder.iterdir() if p.is_file() and p.suffix.lower() == ".mp3")
+    except OSError as e:
+        raise ValueError(f"{folder.name} can't be listed: {e}") from e
+
+
+def close(host: Host, body: dict[str, Any]) -> JSONObject:
+    """The owner closes an asked album's tile (its songs' records stay)."""
+    from . import asked
+
+    tile = body.get("uid")
+    if not isinstance(tile, str) or not tile.startswith("asked-"):
+        raise ValueError("which album?")
+    return {"closed": asked.AskedStore(host.state_dir).close(tile)}
 
 
 def ping(host: Host, body: dict[str, Any]) -> JSONObject:
@@ -270,6 +408,9 @@ ROUTES = (
     Route("probe", "GET", probe, file=True, parts=(r"[0-9a-f]{64}", r"[A-Za-z0-9][A-Za-z0-9_.-]{0,80}\.mp3")),
     Route("decide", "POST", decide, paths=decide_paths),
     Route("songs", "POST", songs, paths=folder_paths),
+    Route("evidence", "POST", evidence_route),
+    Route("ask", "POST", ask, paths=ask_paths),
+    Route("close", "POST", close),
     Route("ping", "POST", ping),
     Route("setup", "POST", set_up),
     Route("remove_worker", "POST", remove_worker),

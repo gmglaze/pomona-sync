@@ -152,7 +152,8 @@ def clean(manager: Manager, job: Job) -> dict[str, object]:
     backup = jobs.tag_backup_dir(job)
     installed, failed = [], []
     for rec in recs:
-        _hold_for_sends(manager, job, Path(rec["file"]).parent)
+        before = rec.get("output")  # cleaned before: its clean copy's folder is the album's
+        _hold_for_sends(manager, job, Path(before["file"] if before else rec["file"]).parent)
         if job.cancelled:
             job.say("cancelled")
             break
@@ -168,10 +169,13 @@ def clean(manager: Manager, job: Job) -> dict[str, object]:
             failed.append({"sha": rec["sha"], "file": rec["name"], "error": str(e)})
             continue
         out = done.get("output")
-        job.say(
-            f"{rec['name']}: installed {Path(out['file']).name if out else ''}; "
-            "the original is in _to_delete, marked EXPLICIT"
-        )
+        if before and out and out.get("replaced"):
+            job.say(f"{rec['name']}: made {Path(out['file']).name} again; the copy it replaced is in _to_delete")
+        else:
+            job.say(
+                f"{rec['name']}: installed {Path(out['file']).name if out else ''}; "
+                "the original is in _to_delete, marked EXPLICIT"
+            )
         installed.append(
             {
                 "sha": rec["sha"],

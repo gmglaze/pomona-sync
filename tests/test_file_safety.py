@@ -11,6 +11,7 @@ import pytest
 from mutagen.id3 import ID3, TALB, TIT2, TPE1, TRCK
 
 from conftest import make_track
+from pomona import config
 from pomona.core import fsutil, tagwriteback
 
 
@@ -303,3 +304,55 @@ def test_import_and_record_paths_refuse_names_that_leave_their_folder(tmp_path, 
     with pytest.raises(ValueError):
         st.path("../" + "a" * 61)  # not a sha: refused before any path is made
     assert st.probe_file("a" * 64, "../x.mp3") is None  # not a probe name
+
+
+# ---- settings.json that can't be read for a moment (code review, 5 Dec 2026) ----------------------------------------
+def _hold(monkeypatch, path):
+    """path can't be opened (another program has it, as an antivirus scan does) until the returned switch is off."""
+    real = fsutil.read_text
+    busy = {"on": True}
+
+    def locked(p, *a, **k):
+        if Path(p) == Path(path) and busy["on"]:
+            raise PermissionError("in use by another program")
+        return real(p, *a, **k)
+
+    monkeypatch.setattr(fsutil, "read_text", locked)
+    return busy
+
+
+def test_settings_that_cant_be_opened_for_a_moment_are_never_saved_over(monkeypatch, caplog):
+    """An antivirus scan holding settings.json made Pomona read the defaults (Import without review on), and the
+    next save, which the watcher can make on its own, wrote them over the owner's settings."""
+    config.save_settings({"import_without_review": False, "theme": "forest"})
+    before = config.SETTINGS.read_text(encoding="utf-8")
+    busy = _hold(monkeypatch, config.SETTINGS)
+    s = config.settings()
+    assert (s["import_without_review"], s["theme"]) == (False, "forest")  # the settings last read, not the defaults
+    assert "the settings last read are used" in caplog.text
+    with pytest.raises(config.SettingsBusy, match="nothing was saved"):
+        config.save_settings({"shown_device": "0000"})
+    assert config.SETTINGS.read_text(encoding="utf-8") == before
+    busy["on"] = False
+    s = config.save_settings({"auto_refresh_minutes": 10})
+    assert (s["import_without_review"], s["theme"], s["auto_refresh_minutes"]) == (False, "forest", 10)
+
+
+def test_settings_that_arent_settings_are_kept_aside_and_the_last_read_carry_on(caplog):
+    config.save_settings({"theme": "forest"})
+    config.SETTINGS.write_text("[1, 2", encoding="utf-8")  # not JSON any more
+    assert config.settings()["theme"] == "forest"  # read earlier this run
+    assert config.save_settings({"auto_refresh_minutes": 10})["theme"] == "forest"
+    kept = list(config.SETTINGS.parent.glob("settings.json.unreadable-*"))
+    assert [k.read_text(encoding="utf-8") for k in kept] == ["[1, 2"] and "can't be used" in caplog.text
+    assert json.loads(config.SETTINGS.read_text(encoding="utf-8"))["auto_refresh_minutes"] == 10
+
+
+def test_settings_unreadable_before_any_read_are_the_defaults_and_still_not_saved_over(monkeypatch):
+    config.SETTINGS.write_text(json.dumps({"theme": "forest"}), encoding="utf-8")
+    config._last_good.clear()  # a new run: nothing read yet
+    _hold(monkeypatch, config.SETTINGS)
+    assert config.settings()["theme"] == config.DEFAULTS["theme"]
+    with pytest.raises(config.SettingsBusy):
+        config.save_settings({"theme": "daylight"})
+    assert json.loads(config.SETTINGS.read_text(encoding="utf-8")) == {"theme": "forest"}

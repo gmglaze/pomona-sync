@@ -11,6 +11,10 @@ Slow work (a full check of a big download before its plan is made) doesn't belon
 watcher's look: the plugin hands it to Host.submit, which runs it on the runtime's own thread, one piece at a time,
 and keeps the plan it hands back as if watch had returned it.
 
+A job that ends (any kind, API 3) is handed to each plugin switched on that listens (Plugin.job_ended), on a thread of
+the runtime's own (plugin-ended), one ended job at a time and in the order they ended: the job's thread only queues it.
+The plans a plugin returns are kept as its watch's are.
+
   Host         a hook's view of the app: the plugin's checked settings, its state folder, folder watches, the main iPod,
                and submit (slow work on the runtime's own thread, handing back a plan)
   JobContext   a plugin job's view: its log, whether it was cancelled, its proposal, and send (the album to an iPod)
@@ -31,7 +35,7 @@ import re
 import secrets
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -49,6 +53,7 @@ from .base import (
     MAX_TEXT,
     Drop,
     DropItem,
+    JobEnded,
     JobKind,
     Plugin,
     Proposal,
@@ -248,6 +253,27 @@ class Host:
             raise ValueError(f"{self.plugin.name} has no data folder {name!r}")
         return config.DATA / name
 
+    def local_album(self, album: object, album_artist: object) -> Path | None:
+        """(API 2) Where an album on the iPod is on this PC (localcopies.find_folder): the folder it was last sent
+        from whole, else an album folder in the music folders whose tags name it; None when none is found."""
+        from .. import localcopies
+
+        return localcopies.find_folder(self.runtime.manager, album, album_artist)
+
+    def local_songs(self, folder: str | Path, songs: Iterable[Mapping[str, object]]) -> dict[str, str | None]:
+        """(API 2) Which file of the folder each song is (by the song's id, as the window has it: title, disc and
+        track), or None for a song no file clearly is (localcopies.match_files)."""
+        from .. import localcopies
+
+        return localcopies.match_files(Path(folder), songs)
+
+    def archive_state(self) -> dict[str, object]:
+        """(API 2) The archive folder (Settings: the NAS, say), when the list of its albums local_album looks in was
+        made, how many albums it has, and whether it is being made now (localcopies.ArchiveIndex.state)."""
+        from .. import localcopies
+
+        return localcopies.ARCHIVE.state()
+
     def album_policy(self, folder: str | Path, album_artist: str | None) -> AlbumPolicy:
         """(API 2) An album's policy as a send sees it (the first plugin switched on that owns it, else Pomona's general
         rules): the marker style and lyrics screen it asks for."""
@@ -344,16 +370,24 @@ class Store:
         self.plugin_id = plugin_id
         self.file = config.DATA / "plugins" / plugin_id / "proposals.json"
         self._lock = threading.RLock()
+        self._unread = False  # proposals.json was there but couldn't be opened: not saved over until it is read
         self._items: list[Proposal] = self._read()
 
     def _read(self) -> list[Proposal]:
+        """The proposals in proposals.json. One that can't be opened now counts as none for the moment and is not
+        saved over (save) until it is read (5 Dec 2026); one that isn't JSON is kept aside (fsutil.set_aside)."""
         try:
-            raw = json.loads(self.file.read_text(encoding="utf-8"))
+            raw = fsutil.read_json(self.file)
         except FileNotFoundError:
+            raw = []
+        except OSError as e:
+            log.warning("plugin %s: its proposals can't be read now (%s); none shown until they can", self.plugin_id, e)
+            self._unread = True
             return []
-        except (OSError, ValueError) as e:
-            log.warning("plugin %s: its proposals can't be read (%s); starting with none", self.plugin_id, e)
-            return []
+        except ValueError as e:
+            fsutil.set_aside(self.file, e)
+            raw = []
+        self._unread = False
         out = []
         for d in raw if isinstance(raw, list) else []:
             if not isinstance(d, dict):
@@ -367,8 +401,19 @@ class Store:
                 log.warning("plugin %s: a proposal can't be read back: %s", self.plugin_id, e)
         return out
 
+    def _catch_up(self) -> bool:
+        """If proposals.json couldn't be read before, read it now, keeping what it holds before the proposals made
+        since. False while it still can't be read."""
+        if self._unread:
+            have = {p.id for p in self._items}
+            self._items = [p for p in self._read() if p.id not in have] + self._items
+        return not self._unread
+
     def save(self) -> None:
         with self._lock:
+            if not self._catch_up():  # still unreadable: left as it is rather than saved over
+                log.warning("plugin %s: its proposals can't be opened now, so they were not saved", self.plugin_id)
+                return
             done = [p for p in self._items if p.state not in (WAITING, APPROVED)]
             drop = {id(p) for p in done[:-KEEP]} if len(done) > KEEP else set()
             self._items = [p for p in self._items if id(p) not in drop]
@@ -381,6 +426,7 @@ class Store:
 
     def all(self) -> list[Proposal]:
         with self._lock:
+            self._catch_up()
             return list(self._items)
 
     def get(self, pid: str) -> Proposal | None:
@@ -460,6 +506,9 @@ class Runtime:
         self._pending: dict[str, list[str]] = {}  # plugin id -> keys of its submitted work, in order
         self._later_idle = threading.Condition(self._lock)
         self._later_thread: threading.Thread | None = None
+        self._ended: queue.Queue[tuple[jobs.Job, JobEnded, tuple[str, ...]]] = queue.Queue()  # for job_ended
+        self._ended_waiting = 0  # ended jobs queued or being handed to the plugins (settle waits for them)
+        self._ended_thread: threading.Thread | None = None
         manager.plugins = self
         manager.watchers.append(self.tick)
 
@@ -574,7 +623,10 @@ class Runtime:
         if made is None or not new:
             return False  # proposed before, or not a plan it may propose
         if registry.config_of(p).hands_off and made.state == WAITING and not made.owner_only:
-            self.go(p.id, made.id, by="hands-off")
+            try:
+                self.go(p.id, made.id, by="hands-off")
+            except ValueError as e:  # started meanwhile by the watcher's hands-off pass (_start_waiting): a race
+                log.info("plugin %s: %s went already (%s)", p.id, made.title, e)
         return True
 
     # ---- slow work: Host.submit ----
@@ -628,11 +680,60 @@ class Runtime:
                 continue
             self._found(p, prop, "submit")
 
+    # ---- jobs that ended: Plugin.job_ended (API 3) ----
+    def job_ended(self, job: jobs.Job, state: str) -> None:
+        """Manager._ended, on the job's thread just before its end state shows: the job's end queued for the plugins
+        switched on that listen, as a frozen copy (JobEnded) taken now. Quick: no plugin code runs here."""
+        listening = tuple(p.id for p, _c in registry.enabled() if type(p).job_ended is not Plugin.job_ended)
+        if not listening:
+            return
+        ended = JobEnded.of(job.kind, state, job.verdict, job.params, job.result, job.uid, job.title)
+        with self._lock:
+            self._ended_waiting += 1
+            if self._ended_thread is None or not self._ended_thread.is_alive():
+                self._ended_thread = threading.Thread(target=self._ended_loop, daemon=True, name="plugin-ended")
+                self._ended_thread.start()
+        self._ended.put((job, ended, listening))
+
+    ENDED_SHOWS = 10.0  # seconds the plugin-ended thread waits for a job's end state to show before telling anyway
+
+    def _ended_loop(self) -> None:
+        """The runtime's own thread for jobs that ended (a daemon, like plugin-later): each is handed over once its end
+        state shows (Manager._ended tells the runtime just before it does)."""
+        while True:
+            job, ended, listening = self._ended.get()
+            end = time.time() + self.ENDED_SHOWS
+            while job.state in jobs.ACTIVE and time.time() < end:
+                time.sleep(0.005)
+            try:
+                for pid in listening:
+                    try:
+                        self._tell_ended(pid, ended)
+                    except Exception:  # broad on purpose: one plugin's trouble must not keep the others from hearing
+                        log.exception("plugin %s couldn't be told that a %s job ended", pid, ended.kind)
+            finally:
+                with self._lock:
+                    self._ended_waiting -= 1
+                    self._later_idle.notify_all()
+
+    def _tell_ended(self, pid: str, ended: JobEnded) -> None:
+        """One plugin's job_ended, if it is still on: its failure is its own problem, and the plans it returns are
+        kept as its watch's are."""
+        p = registry.REGISTRY.get(pid)
+        if p is None or not registry.config_of(p).enabled or registry.REGISTRY.off(p.id):
+            return
+        got = self._hook(p, "job_ended", functools.partial(p.job_ended, self.host(p), ended), [])
+        for prop in got if isinstance(got, list) else []:
+            if not isinstance(prop, Proposal):
+                self._problems[p.id] = f"job_ended: it handed back {type(prop).__name__}, not a Proposal"
+                continue
+            self._found(p, prop, "job_ended")
+
     def settle(self, timeout: float = 20.0) -> bool:
-        """Wait until no submitted work is waiting or running (the tests); whether it is."""
+        """Wait until no submitted work and no ended job is waiting or running (the tests); whether that is so."""
         end = time.time() + timeout
         with self._lock:
-            while any(self._pending.values()):
+            while any(self._pending.values()) or self._ended_waiting:
                 left = end - time.time()
                 if left <= 0:
                     return False
@@ -677,14 +778,14 @@ class Runtime:
         stopped can be started again."""
         p, prop = self._proposal(plugin_id, proposal_id)
         self.refresh(p.id)
-        if prop.state not in CAN_GO:
-            raise ValueError(f"that plan is {prop.state} already")
         if prop.owner_only and by != "owner":
             raise ValueError("that plan waits for the owner's Go")
         kind = next(k for k in p.jobs if k.name == prop.kind)
         params = {**prop.params, "proposal": prop.id, "udid": prop.udid}
         job = jobs.Job(f"{p.id}.{kind.name}", f"{p.name}: {prop.title}"[:MAX_TEXT], params, device=False)
-        with self._lock:
+        with self._lock:  # checked and taken in one step: two threads going at once start it once (6 Dec 2026)
+            if prop.state not in CAN_GO:
+                raise ValueError(f"that plan is {prop.state} already")
             prop.state, prop.decided, prop.by, prop.note = APPROVED, time.time(), by, ""
             prop.jobs = []
         # listed before it can run, so a send it queues at once comes after it; and both under the lock refresh

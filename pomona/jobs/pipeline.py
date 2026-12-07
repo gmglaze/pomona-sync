@@ -25,8 +25,9 @@ from typing import TYPE_CHECKING, Any
 
 from .. import library
 from ..core import plan
+from ..core.atcsync import SyncError
 from ..core.models import Afc, Asset, LibraryStats, Operation, SyncSummary
-from ..devices import store
+from ..devices import knowngood, store
 from ..devices.session import Ipod
 from .model import Job
 
@@ -102,11 +103,16 @@ async def run(manager: Manager, job: Job, kind: type[DeviceJob]) -> dict[str, ob
     k = kind(manager, job)
     k.prepare()
     async with manager._ipod(job, backup=k.backup) as ip:
+        now = await asyncio.to_thread(knowngood.current, getattr(ip, "device", None) or {}, True) if k.backup else {}
+        if k.backup and (changed := knowngood.changes(ip.serial, now)):  # versions a send hasn't been proven with
+            raise SyncError(knowngood.stopped(changed))
         todo = await k.plan(ip)
         if isinstance(todo, Ops):
             k.session = await ip.run(todo.ops, todo.assets)
             back, anchor = await _read_back(manager, ip, k)
             _verdict(job, ip, anchor, await k.verify(ip, back))
+            if job.verdict == "PASS":
+                await asyncio.to_thread(knowngood.record_good, ip.serial, now, job.uid)
             await k.finish(ip)
     extra = await asyncio.to_thread(k.after)  # the session is closed
     if not isinstance(todo, Ops):

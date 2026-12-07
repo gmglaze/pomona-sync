@@ -43,14 +43,14 @@ from typing import Literal
 
 from .. import config
 from ..core import fsutil
-from .base import API, NAME, Plugin, api2_parts
+from .base import API, NAME, Plugin, api2_parts, api3_parts
 from .registry import REGISTRY
 
 log = logging.getLogger(__name__)
 
 MANIFEST = "pomona_plugin.json"
 VENDOR = "vendor"
-API_VERSIONS = (1, API)  # the plugin API versions this Pomona loads (a plugin written for API 1 runs as it did)
+API_VERSIONS = (1, 2, API)  # the plugin API versions this Pomona loads (one written for an older API runs as it did)
 MAX_MANIFEST = 64 << 10
 MAX_FILES = 3000
 MAX_BYTES = 64 << 20
@@ -169,7 +169,7 @@ def read_manifest(folder: Path) -> Manifest:
     if isinstance(api, bool) or not isinstance(api, int):
         raise Refused(f'its {MANIFEST} needs "api", the plugin API version it was written for (a number)')
     if api not in API_VERSIONS:
-        supported = " or ".join(str(v) for v in API_VERSIONS)
+        supported = ", ".join(str(v) for v in API_VERSIONS[:-1]) + f" or {API_VERSIONS[-1]}"
         raise Refused(f"it was written for plugin API {api}; this Pomona supports API {supported}")
     pid, name, version, entry = raw.get("id"), raw.get("name"), raw.get("version"), raw.get("entry")
     if not isinstance(pid, str) or not NAME.fullmatch(pid):
@@ -288,14 +288,24 @@ def _file() -> Path:
     return config.DATA / "plugins" / "folders.json"
 
 
+_unread = {"now": False}  # folders.json was there but couldn't be opened at the last read: never saved over
+
+
 def _read() -> list[Folder]:
+    """The trusted folders in folders.json ([] before the first). One that can't be opened now counts as none this
+    time and is not saved over (_save) until it is read; one that isn't JSON is kept aside (fsutil.set_aside)."""
     try:
-        raw = json.loads(_file().read_text(encoding="utf-8"))
+        raw = fsutil.read_json(_file())
     except FileNotFoundError:
-        return []
-    except (OSError, ValueError) as e:
+        raw = []
+    except OSError as e:
         log.warning("the trusted plugin folders can't be read (%s): none is loaded", e)
+        _unread["now"] = True
         return []
+    except ValueError as e:
+        fsutil.set_aside(_file(), e)
+        raw = []
+    _unread["now"] = False
     out = []
     for d in raw if isinstance(raw, list) else []:
         if not isinstance(d, dict):
@@ -304,6 +314,17 @@ def _read() -> list[Folder]:
         if isinstance(f, str) and isinstance(pid, str) and isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{64}", sha):
             out.append(Folder(f, pid, sha, float(when) if isinstance(when, (int, float)) else 0.0))
     return out
+
+
+def _catch_up() -> None:
+    """Before a change to the trusted folders: if folders.json couldn't be read before, read it now and keep what it
+    holds (5 Dec 2026: an unreadable file used to be saved over, and its trusted folders lost). Refused, with
+    nothing changed, when it still can't be read."""
+    if _unread["now"]:
+        for rec in _read():
+            _folders.setdefault(_norm(rec.folder), rec)
+        if _unread["now"]:
+            raise Refused("the list of trusted plugin folders can't be opened now: try again in a moment")
 
 
 def _save() -> None:
@@ -356,10 +377,12 @@ def _import(folder: Path, m: Manifest) -> Plugin:
     if plugin.id != m.id:
         _forget_modules(top)
         raise Refused(f"its plugin's id is {plugin.id!r}, not {m.id!r} as its manifest says")
-    parts = api2_parts(plugin) if m.api == 1 else []
-    if parts:
-        _forget_modules(top)
-        raise Refused(f'it uses plugin API 2 ({", ".join(parts)}), so its {MANIFEST} must say "api": 2')
+    for version, parts in ((2, api2_parts(plugin) if m.api < 2 else []), (3, api3_parts(plugin) if m.api < 3 else [])):
+        if parts:
+            _forget_modules(top)
+            raise Refused(
+                f'it uses plugin API {version} ({", ".join(parts)}), so its {MANIFEST} must say "api": {version}'
+            )
     missing = [n for n in (*plugin.ui_scripts, *plugin.ui_styles) if not _ui_file(folder, top, n)]
     if missing:
         _forget_modules(top)
@@ -458,6 +481,7 @@ def trust(folder: str | Path, sha256: object) -> Folder:
     if not isinstance(sha256, str) or sha256 != lk.sha256:
         raise Refused("its files changed while you were looking at them: look again before you trust it")
     with _lock:
+        _catch_up()
         key = _norm(lk.folder)
         old = _folders.get(key)
         if old is not None and old.state == "loaded" and old.sha256 != lk.sha256:
@@ -480,6 +504,7 @@ def forget(folder: object) -> None:
     if not isinstance(folder, str):
         raise Refused("which plugin folder?")
     with _lock:
+        _catch_up()
         rec = _folders.pop(_norm(folder), None)
         if rec is None:
             raise Refused("that plugin folder isn't one Pomona trusts")
@@ -527,3 +552,4 @@ def reset() -> None:
             if rec.package:
                 _forget_modules(rec.package)
         _folders.clear()
+        _unread["now"] = False

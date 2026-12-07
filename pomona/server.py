@@ -22,7 +22,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from . import cleanup, config, drops, imports, incoming, jobs, library
 from .core.models import JobView, JSONObject
-from .devices import health, rules, store
+from .devices import health, knowngood, rules, store
 from .devices import main as main_device
 from .plugins import external as plugin_folders
 from .plugins import registry as plugin_registry
@@ -172,7 +172,15 @@ class App:
             "attention": imports.attention(self.jobs),
             "plugins": self.plugins.status(),
             "health": health.summary(self.jobs.shown, s.get("songs") or []) if self.jobs.shown and s else None,
+            "versions": knowngood.view(self.jobs.shown, s.get("device") or {}) if self.jobs.shown and s else None,
         }
+
+    def trust_versions(self, body: JSONObject) -> dict[str, object]:
+        """POST /api/trust_versions: send with the versions now (iOS, Apple's driver) though no send has yet."""
+        udid = self.jobs.target(body.get("device"))
+        device = (self.jobs.library_of(udid) or {}).get("device") or {}
+        knowngood.trust(udid, knowngood.current(device))
+        return knowngood.view(udid, device)
 
     # ---- an iPod's health (devices/health.py) ------------------------------------------------------------------
     def health_view(self, q: dict) -> dict[str, object]:
@@ -777,6 +785,7 @@ POST_ROUTES = {
     "reveal": _post_reveal,
     "dismiss": lambda app, body: Reply(200, {"ok": imports.dismiss(app.jobs, body.get("uid"))}),
     "health": lambda app, body: Reply(200, app.health_act(body)),  # put right, remove, keep, or check again
+    "trust_versions": lambda app, body: Reply(200, app.trust_versions(body)),  # the device card's Trust these versions
     "drop": lambda app, body: Reply(200, app.drop(body)),  # paths dropped, handed over or imported
     # a plugin's plans: Go, Skip (or bring one back), and Look now
     "plugin_go": lambda app, body: Reply(

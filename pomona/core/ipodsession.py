@@ -17,6 +17,7 @@ from . import afcread, plan
 from .atcsync import TRUST_HINT, AtcSession, DeviceGone, NotTrusted, SyncError, itunescdb_info, library_id_from_prefs
 from .models import Afc, Asset, IpodDb, Lockdown, Log, Operation, SyncSummary
 
+DEVICE_KEYS = ("DeviceName", "ProductType", "ProductVersion", "BuildVersion")  # kept of the lockdown values
 FILES = [
     "iTunes_Control/iTunes/MediaLibrary.sqlitedb",
     "iTunes_Control/iTunes/MediaLibrary.sqlitedb-wal",
@@ -117,7 +118,7 @@ class Ipod:
     # set when the session opens (__aenter__)
     ld: Lockdown
     afc: Afc
-    device: dict[str, object]  # DeviceName, ProductType, ProductVersion, as lockdown gives them
+    device: dict[str, object]  # DeviceName, ProductType, ProductVersion, BuildVersion, as lockdown gives them
     db: IpodDb
     libid: str
     artdb_next: int  # ArtworkDB's next record id
@@ -171,7 +172,7 @@ class Ipod:
             raise DeviceGone(f"the iPod went away as the session opened ({type(e).__name__}: {e})") from e
         if getattr(self.ld, "paired", True) is False:  # listed and opened, but no trust to start a session with
             raise NotTrusted(f"the iPod {TRUST_HINT}")
-        self.device = {k: self.ld.all_values.get(k) for k in ("DeviceName", "ProductType", "ProductVersion")}
+        self.device = {k: self.ld.all_values.get(k) for k in DEVICE_KEYS}
         self._opened(serial)
         self._stack = contextlib.AsyncExitStack()
         try:
