@@ -174,6 +174,7 @@ ul.entries>li{margin:7px 0}
 <h2>On this page</h2>
 <ol>
 <li><a href="#unreleased">Unreleased</a></li>
+<li><a href="#v1.13.0">1.13.0 (unreleased)</a></li>
 <li><a href="#v1.12.0">1.12.0 (7 Dec 2026)</a></li>
 <li><a href="#v1.11.0">1.11.0 (5 Dec 2026)</a></li>
 <li><a href="#v1.10.0">1.10.0 (5 Dec 2026)</a></li>
@@ -193,6 +194,14 @@ ul.entries>li{margin:7px 0}
 </nav>
 <h2 id="unreleased">Unreleased</h2>
 <ul class="entries" id="unreleased-list">
+</ul>
+<h2 id="v1.13.0">1.13.0 (unreleased)</h2>
+<p>On staging as 1.13.0-rc.1 (7 Dec 2026).</p>
+<ul class="entries">
+<li><b>Albums without tags import.</b> An album none of whose songs has an album name, an album artist or track numbers (one converted from WAVs without tags, say) stopped with "album not identical or missing". It now takes them from its folder: the album from the folder's name ("Artist - Album (2024) Mp3 320kbps" gives the artist and "Album"), the album artist every song has, else the folder's, else Various Artists, and the track numbers in the order of the file names. A song that names no artist gets the album artist. The review and History say what was filled. Songs that disagree, or one song with a number when another has none, still stop the import as before.</li>
+<li><b>Choose a genre.</b> An import that stops because no song has a genre and neither your library nor Apple has one now asks for one in History; it imports again with the genre you give, which goes into your files once the album is sent.</li>
+<li><b>A dash inside brackets.</b> A file name like "Song (Remix - Breakdown Version)" no longer splits at that dash into an artist and a title.</li>
+<li><b>Archive: New Music Releases.</b> The weekly "New Music Releases Week ..." packs go to Charts\New Music Releases, one folder per week, like the charts.</li>
 </ul>
 <h2 id="v1.12.0">1.12.0 (7 Dec 2026)</h2>
 <p>On staging as release candidates 1.12.0-rc.1 (5 Dec 2026) to 1.12.0-rc.5 (6 Dec 2026), used with a real NAS along the way, the Archive plugin's hands-off copies among them; this release is rc.5's code. 1.10.0 and 1.11.0 were not released by themselves; this release carries them.</p>

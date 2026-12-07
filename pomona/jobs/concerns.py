@@ -47,7 +47,10 @@ _ERRORS = (
         re.compile(r"album not identical or missing"),
         "The songs don't share one album name: is this more than one album?",
     ),
-    (re.compile(r"genre missing on every track"), "No song has a genre, and the iPod has none for this artist"),
+    (
+        re.compile(r"genre missing on every track"),
+        "No song has a genre, and neither your library nor Apple has one for this artist: choose one",
+    ),
     (re.compile(r"([^;:]+\.mp3): no track number", re.I), "{0} has no track number"),
     (
         re.compile(r"split into several albums on the iPod"),
@@ -56,6 +59,7 @@ _ERRORS = (
     (re.compile(r"^not a folder"), "The folder isn't there any more"),
     (re.compile(r"^not found in "), "Some of the songs aren't in the folder any more"),
 )
+_ASKS = {"genre missing on every track": "genre"}  # what the owner can give to settle a stopped import
 _ERROR_CLASS = re.compile(r"^[A-Z][A-Za-z]*(Error|Exception): ")
 MAX_REASON = 240
 
@@ -134,7 +138,10 @@ def from_error(error: str | None) -> list[Concern]:
     for pattern, reason in _ERRORS:
         m = pattern.search(msg)
         if m:
-            out.append({"code": "failed", "reason": reason.format(*m.groups())})
+            c: Concern = {"code": "failed", "reason": reason.format(*m.groups())}
+            if ask := _ASKS.get(pattern.pattern):
+                c["ask"] = ask
+            out.append(c)
     return out or [{"code": "failed", "reason": msg[:MAX_REASON]}]
 
 

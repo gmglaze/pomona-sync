@@ -583,7 +583,7 @@ function openSheet(r) {
   $("#sh-x").onclick = () => { clearInterval(t); closeSheet(); };
   go.onclick = async () => {
     clearInterval(t);
-    const j = await api("send", {folder: r.folder, files: r.files || undefined, remove_missing: !part && !!($("#o-rm") && $("#o-rm").checked), rebuild: !part && !!p.split_on_ipod});
+    const j = await api("send", {folder: r.folder, files: r.files || undefined, genre: r.genre_given || undefined, remove_missing: !part && !!($("#o-rm") && $("#o-rm").checked), rebuild: !part && !!p.split_on_ipod});
     S.watching.add(j.id); closeSheet(); toast(`Sending ${r.album}…`); setView("activity"); poll();
   };
   $("#sheet-wrap").classList.remove("hidden");
@@ -720,8 +720,28 @@ function impRow(e) {
       <span class="chips">${e.outcome === "running" ? '<span class="spin sm"></span>' : ""}<span class="chip ${IMP_CHIP[e.outcome] || ""}">${esc(IMP_LABEL[e.outcome] || e.outcome)}</span>${counts}${impFiled(e)}</span>
       <span class="dim small when">${esc(impWhen(e.created))}</span></div>
     ${e.reasons.length && (e.attention || open) ? `<div class="reasons">${e.reasons.map(x => `<div>${esc(x)}</div>`).join("")}</div>` : ""}
-    ${e.attention ? `<div class="btns">${e.outcome === "review" ? '<button class="primary rv">Review</button>' : ""}<button class="dm">Dismiss</button></div>` : ""}
+    ${e.attention ? `<div class="btns">${e.outcome === "review" ? '<button class="primary rv">Review</button>' : ""}${e.outcome === "failed" && (e.asks || []).includes("genre") ? '<button class="primary gn">Choose a genre</button>' : ""}<button class="dm">Dismiss</button></div>` : ""}
     ${open ? `<div class="detail">${impDetail(IMP.detail.get(e.uid))}</div>` : ""}</div>`;
+}
+/* An import that stopped because no song has a genre and none was found: the owner names one, and it imports again */
+function chooseGenre(e) {
+  const known = [...new Set(S.lib.albums.map(a => a.genre).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const name = e.album || (e.folder || "").split(/[\\/]/).pop();
+  modal(`<h3>Choose a genre for ${esc(name)}</h3>
+    <p>No song has one, and neither your library nor Apple has one for this artist. It goes on every song, and into your files once the album is sent.</p>
+    <input id="g-in" list="g-list" maxlength="60" placeholder="Genre" style="width:100%"><datalist id="g-list">${known.map(g => `<option value="${esc(g)}">`).join("")}</datalist>
+    <div class="btns"><button id="g-x">Cancel</button><button class="primary" id="g-go" disabled>Import with this genre</button></div>`, m => {
+    const inp = $("#g-in", m), go = $("#g-go", m);
+    inp.oninput = () => { go.disabled = !inp.value.trim(); };
+    $("#g-x", m).onclick = closeModal;
+    go.onclick = async () => {
+      const genre = inp.value.trim(); closeModal();
+      await api("dismiss", {uid: e.uid}).catch(() => {});
+      startPreview(e.folder, {files: e.files || undefined, genre});
+      loadImports();
+    };
+    inp.focus();
+  });
 }
 function impDetail(d) {
   if (!d) return '<div class="dim small">Loading…</div>';
@@ -790,7 +810,8 @@ function renderImports(el) {
   $$(".imp-row", el).forEach(row => {
     const uid = row.dataset.uid, e = IMP.list.find(x => x.uid === uid);
     $(".hd", row).onclick = () => impToggle(uid);
-    const rv = $(".rv", row), dm = $(".dm", row);
+    const rv = $(".rv", row), dm = $(".dm", row), gn = $(".gn", row);
+    if (gn) gn.onclick = () => chooseGenre(e);
     if (rv) rv.onclick = async () => { const d = IMP.detail.get(uid) || await api("imports/" + uid); if (d.review) openReview(d.review, uid); else toast("Nothing to review: import it again.", "bad"); };
     if (dm) dm.onclick = async () => { await api("dismiss", {uid}); e.attention = false; poll(); loadImports(); };
   });

@@ -90,30 +90,44 @@ def decide(
     store: TrackFiles | None = None,
     policy: PolicyLookup | None = None,
     contributors: Sequence[Contributor] = (),
+    source: Path | None = None,
 ) -> tuple[CleanOptions, AlbumChecks]:
     """The album's cleaner options and findings: 1. Apple's catalogue (titles, explicit flags, a missing cover),
     2. the contributors, 3. the genre. Returns (options for tagclean.clean_album, summary for the report).
     store: the job's files, which the cleaner then takes from memory (a store of its own if not given).
     policy: the album's policy, asked by its album artist (None: Pomona's general rules).
-    contributors: the album check contributors, in order (jobs/album.contributors: the plugins switched on)."""
+    contributors: the album check contributors, in order (jobs/album.contributors: the plugins switched on).
+    source: the album's own folder, when src holds a selection's staged copies (what an untagged album is named
+    after, and where its songs' places by name come from)."""
     src = Path(src)
     cache_dir = Path(cache_dir or src / "_cache")
     store = store or TrackFiles()
-    p0 = tagclean.plan_album(src, store=store)
+    given: CleanOptions = {"source_folder": str(source)} if source is not None else {}
+    p0 = tagclean.plan_album(src, given, store=store)
     pol = policy(p0["album_artist"]) if policy else GENERAL
     if not pol.general:
         log(pol.describe())
     local = local_tracks(src, store)
+    for t in local:  # an untagged album's numbers by file name (tagclean._numbers_by_name)
+        if t["n"] is None and t["file"] in p0["numbers"]:
+            t["n"] = p0["numbers"][t["file"]]
     kp, cr = rules.get("kpop", {}), rules.get("catalog", {})
     f: AlbumChecks = {"catalog": None, "titles": {}, "explicit": [], "flags": [], "notes": [], "extra": {}}
+    for x in p0["filled"]:
+        f["notes"].append(f"No song had it, so the album gets: {x}")
+        log(f"no song had it: {x}")
     names = [p0["album_artist"], p0["album"]] + [t["artist"] for t in local] + [t["title"] for t in local]
     korean = tagclean.is_korean(names, kp.get("artists", []))
 
     # 1. Apple catalogue: track by track for a download batch, and for a folder without one album name (which is
-    # looked up that way, so its answer must be read that way too; the cleaner then refuses the folder by name)
-    per_track = not p0["album"] or (p0["album_artist"] or "").lower() in {
-        x.lower() for x in cr.get("per_track_album_artists", ["Various Artists"])
-    }
+    # looked up that way, so its answer must be read that way too): one named after its folder (no song had a name)
+    # or one whose songs disagree (which the cleaner then refuses)
+    per_track = (
+        not p0["album"]
+        or p0["named_from_folder"]
+        or (p0["album_artist"] or "").lower()
+        in {x.lower() for x in cr.get("per_track_album_artists", ["Various Artists"])}
+    )
     cat, lookups = _ask_catalogue(p0, local, cr, per_track, cache_dir, log) if pol.catalog else (None, None)
     f["catalog"] = cat
     if cat and cat["ok"]:
@@ -157,7 +171,10 @@ def decide(
         summary["policy"] = pol.owner
     if pol.former_names:
         summary["former_names"] = list(pol.former_names)
-    return _cleaner_options(rules, p0, f, genre, per_track, pol), summary
+    opts = _cleaner_options(rules, p0, f, genre, per_track, pol)
+    if source is not None:
+        opts["source_folder"] = str(source)
+    return opts, summary
 
 
 REMIX = re.compile(r"\b(remix|rmx|edit|flip|bootleg|mashup|vip mix|extended mix|club mix|dub)\b", re.I)
