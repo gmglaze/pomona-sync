@@ -1,5 +1,6 @@
 """The explicit pipeline as the app uses it: the store in the data folder (<data>/explicit), the policy from the rules,
-the worker from Settings, the listening queue's view and its decisions (Keep explicit among them), the worker test,
+the worker from Settings (and the home server's token, kept in its own file there, never in settings.json or a view),
+the listening queue's view and its decisions (Keep explicit among them), the worker test,
 the paths a clean job will write (so the API checks them before it starts one, as it checks every path it is given),
 and where a song stands (the review sheet's and History's flagged songs, and filing)."""
 
@@ -13,7 +14,7 @@ from pathlib import Path
 from typing import Protocol
 
 from .... import config
-from ....core import tagclean, tagwriteback
+from ....core import fsutil, tagclean, tagwriteback
 from ....core.models import JSONObject
 from ..workersetup import script as worker_script
 from . import install, mark, pipeline, worker
@@ -34,7 +35,34 @@ def policy() -> policy_mod.Policy:
 
 def worker_setup(pol: policy_mod.Policy | None = None, require_on: bool = True) -> tuple[worker.Worker | None, str]:
     p = pol or policy()
-    return worker.setup(config.settings(), timeout=p.worker_timeout_s, require_on=require_on)
+    settings = {**config.settings(), "explicit_server_token": server_token()}
+    return worker.setup(settings, timeout=p.worker_timeout_s, require_on=require_on)
+
+
+def _token_file() -> Path:
+    return config.DATA / "explicit" / "server_token"
+
+
+def server_token() -> str:
+    """The home server's token (Settings, Explicit content), or "" when none is saved. It is kept in a file of its own
+    in the data folder, so no settings view, log or report ever holds it."""
+    try:
+        got = _token_file().read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+    return got if worker.TOKEN.fullmatch(got) else ""
+
+
+def save_server_token(value: object) -> bool:
+    """POST server_token: the home server's token saved (or removed, for ""); whether one is saved now."""
+    tok = worker.check_token(value)
+    f = _token_file()
+    if tok:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        fsutil.atomic_write_bytes(f, tok.encode("ascii"))
+    else:
+        f.unlink(missing_ok=True)
+    return bool(tok)
 
 
 def fresh_script() -> None:

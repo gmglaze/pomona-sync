@@ -194,6 +194,12 @@ ul.entries>li{margin:7px 0}
 </nav>
 <h2 id="unreleased">Unreleased</h2>
 <ul class="entries" id="unreleased-list">
+<li>Scans can run on a home server: with Where scans run set to The home server (Settings, Explicit content), each step of a scan or a clean runs in a scan service there (<code>tools/scan_service.py</code>) with the same worker script, and its answers, excerpts and clean copies come back as if this PC had made them.</li>
+<li>A song in the folder the server reads itself (<code>M:\Music</code> by default) is read there by its path; any other song is uploaded for its scan, once.</li>
+<li>When the home server can't be reached, the step runs on this PC if its worker is set up, and Activity says so; an error the server reports stops the step as before.</li>
+<li>The server's token is pasted into Settings once, kept in its own file in Pomona's data folder, and never shown again, logged or sent anywhere but to the server.</li>
+<li>Test worker asks the home server's worker when scans run there, and says when this PC's worker answered instead.</li>
+<li><code>tools/server/setup_scan_service.ps1</code> sets the service up on the server: the worker's packages from the pinned lock, the pinned models, the token, and a task that starts it at boot. It prints the firewall rule to add.</li>
 </ul>
 <h2 id="v1.13.0">1.13.0 (unreleased)</h2>
 <p>On staging as 1.13.0-rc.1 (7 Dec 2026).</p>

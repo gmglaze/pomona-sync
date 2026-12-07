@@ -62,8 +62,8 @@ def clear(lay: Layout) -> list[str]:
 
 
 def theirs_ok(settings: Mapping[str, object]) -> bool:
-    """The user's own worker settings name files that are there."""
-    return worker.setup(settings, require_on=False)[0] is not None
+    """The user's own worker settings name files that are there (on this PC, wherever Settings send scans)."""
+    return worker.local(settings)[0] is not None
 
 
 def apply(lay: Layout, replace: bool, ffmpeg: FfmpegFound | None) -> tuple[bool, dict[str, object]]:
