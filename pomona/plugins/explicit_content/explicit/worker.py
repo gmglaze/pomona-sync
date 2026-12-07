@@ -7,6 +7,11 @@ Pomona never imports torch, faster-whisper or Demucs, and works exactly as befor
 then stops after S2 with "audio scan not set up". One request runs one worker process, with a time limit, and is
 killed if its job is cancelled.
 
+With "The home server" chosen in Settings (explicit_where), each request goes to the scan service there instead
+(remote.py, tools/scan_service.py), which runs the same worker script and answers the same way. When the server can't be
+reached the request runs on this PC, if a worker is set up here too; an error the server reports is the request's
+error, as one here would be.
+
 Every answer is checked before it is used. Words must come back as keys ("#<label>" or a 12-digit hex hash) with a
 known label and a masked form (a letter and stars), so no text of the transcript can reach a record, a report or a
 log through this boundary; probe files must be plain names inside the folder they were asked for in."""
@@ -20,7 +25,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Collection, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import IO, TypeGuard, cast
 
@@ -49,12 +54,27 @@ class WorkerCancelled(WorkerError):
 
 
 @dataclass(frozen=True)
+class Server:
+    """The scan service a worker's requests go to (Settings: The home server)."""
+
+    address: str  # host:port, as Settings have it
+    token: str = field(repr=False)  # the shared token: never in a log, a report or the window
+    shared: str = ""  # the folder of this PC's the server reads itself (its path map): songs in it aren't uploaded
+
+
+@dataclass(frozen=True)
 class Worker:
-    python: str
+    python: str  # the local worker's parts: all three empty for a server with no worker on this PC to fall back to
     script: str
     models: str
     timeout: float = 3600.0
     ffmpeg: str = ""  # a folder with ffmpeg and ffprobe; empty: the ones on PATH
+    server: Server | None = None  # the scan service its requests go to, when Settings choose the home server
+
+    @property
+    def local(self) -> bool:
+        """It can run a request on this PC (the server's fallback)."""
+        return bool(self.python and self.script and self.models)
 
 
 def check_python(v: object) -> str:
@@ -75,6 +95,68 @@ def check_ffmpeg(v: object) -> str:
     return _path(v, "the ffmpeg folder", lambda p: True, "a folder")
 
 
+WHERE = ("pc", "server")  # Settings' explicit_where: This PC, or The home server
+SERVER_PORT = 47811  # the scan service's port when the address names none (tools/scan_service.py PORT)
+_HOST = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,62})(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}))*|\[[0-9A-Fa-f:.]{2,45}\]")
+_ADDRESS = re.compile(r"(\[[^\]]*\]|[^:\[\]]+)(?::(\d{1,5}))?")
+SHARED_DEFAULT = "M:\\Music"
+
+
+def server_address(v: str) -> tuple[str, int]:
+    """(host, port) of an address as Settings take it: host[:port] (a name, an IPv4 or a bracketed IPv6 address), an
+    http:// in front allowed. ValueError for anything else (a path, a user, another scheme)."""
+    s = v.strip()
+    s = s[7:] if s.lower().startswith("http://") else s
+    m = _ADDRESS.fullmatch(s.rstrip("/"))
+    port = int(m.group(2)) if m and m.group(2) else SERVER_PORT
+    if not m or not _HOST.fullmatch(m.group(1)) or not 1 <= port <= 65535:
+        raise ValueError("the server's address must be its name or IP address, and a port if not 47811 (host:port)")
+    return m.group(1).strip("[]"), port
+
+
+def check_server(v: object) -> str:
+    """A Settings value for the home server's address: empty, or host[:port]."""
+    if v == "":
+        return ""
+    if not isinstance(v, str) or len(v) > 300:
+        raise ValueError("the server's address must be text")
+    server_address(v)
+    return v.strip()
+
+
+def check_where(v: object) -> str:
+    if v not in WHERE:
+        raise ValueError("must be pc (This PC) or server (The home server)")
+    return str(v)
+
+
+def check_shared(v: object) -> str:
+    """A Settings value for the folder of this PC's the server reads itself: empty, or a full path (a network drive
+    may be offline when it is set). Checked in Windows' form on any system, so its default holds everywhere."""
+    if v == "":
+        return ""
+    if (
+        not isinstance(v, str)
+        or len(v) > 1024
+        or any(ord(c) < 32 for c in v)
+        or not (os.path.isabs(v) or re.match(r"[A-Za-z]:[\\/]|[\\/]{2}[^\\/]", v))
+    ):
+        raise ValueError("the shared folder must be the full path of a folder, as this PC names it")
+    return v
+
+
+TOKEN = re.compile(r"[A-Za-z0-9_-]{32,256}")
+
+
+def check_token(v: object) -> str:
+    """The scan service's token as the window gives it: empty (none), or 32 to 256 letters, digits, - and _."""
+    if v == "":
+        return ""
+    if not isinstance(v, str) or not TOKEN.fullmatch(v.strip()):
+        raise ValueError("the token must be the one in the server's token file: 32 or more letters and digits")
+    return v.strip()
+
+
 def ffmpeg_tools(folder: str) -> dict[str, str]:
     """{"ffmpeg": path, "ffprobe": path} when the folder holds both (ffmpeg.exe or ffmpeg), else {}."""
     return programs.ffmpeg_tools(folder)
@@ -91,9 +173,31 @@ def _path(v: object, what: str, ok: Callable[[str], bool], kind: str) -> str:
 def setup(
     settings: Mapping[str, object], timeout: float = 3600.0, require_on: bool = True
 ) -> tuple[Worker | None, str]:
-    """(the worker, "") when the audio scan is switched on and set up; else (None, why not)."""
+    """(the worker, "") when the audio scan is switched on and set up; else (None, why not). With the home server
+    chosen (explicit_where "server"), the worker sends its requests there, and keeps this PC's worker, when one is set
+    up, to fall back to; the server's token comes in settings as explicit_server_token (service.worker_setup)."""
     if require_on and settings.get("explicit_scan") is not True:
         return None, "audio scan not set up: it is switched off in Settings"
+    here, why = local(settings, timeout)
+    if settings.get("explicit_where") != "server":
+        return here, why
+    address, token = str(settings.get("explicit_server") or ""), str(settings.get("explicit_server_token") or "")
+    if not address or not token:
+        return None, NO_SERVER
+    srv = Server(address, token, str(settings.get("explicit_shared") or ""))
+    if here is not None:
+        return replace(here, server=srv), ""
+    return Worker("", "", "", timeout, server=srv), ""
+
+
+NO_SERVER = (
+    "audio scan not set up: Settings send scans to the home server, but its address or token is missing there "
+    "(Settings, Explicit content)"
+)
+
+
+def local(settings: Mapping[str, object], timeout: float = 3600.0) -> tuple[Worker | None, str]:
+    """(this PC's worker, "") when Settings name its parts and they are there; else (None, why not)."""
     py, script, models = (str(settings.get(k) or "") for k in ("explicit_python", "explicit_worker", "explicit_models"))
     if not (py and script and models):
         return None, NOT_SET_UP
@@ -104,7 +208,7 @@ def setup(
     if missing:
         return None, f"audio scan not set up: the {', '.join(missing)} can't be found"
     have = script_version(Path(script))
-    if have is not None and _ver(have) < _ver(NEEDS_WORKER):
+    if have is not None and older(have):
         # found before a scan spends its long first steps, not after (3 Dec 2026: a 1.0 script stopped at S6)
         return (
             None,
@@ -142,6 +246,11 @@ def script_version(path: Path) -> str | None:
 
 def _ver(v: str) -> tuple[int, ...]:
     return tuple(int(x) for x in v.split("."))
+
+
+def older(have: str, need: str = NEEDS_WORKER) -> bool:
+    """A worker script's version (its WORKER line, as numbers) is older than this Pomona needs."""
+    return _ver(have) < _ver(need)
 
 
 # ---- one request ---------------------------------------------------------------------------------------------------
@@ -231,9 +340,36 @@ def call(
     cancelled: Callable[[], bool] = lambda: False,
     progress: Callable[[str], object] | None = None,
 ) -> JSONObject:
-    """Run one request and return the worker's answer (checked to be protocol 1, for this op, and ok)."""
+    """Run one request and return the worker's answer (checked to be protocol 1, for this op, and ok): on the home
+    server when Settings choose it (on this PC instead when the server can't be reached and a worker is set up here),
+    else on this PC."""
     if op not in OPS:
         raise ValueError(f"unknown worker request {op!r}")
+    limit = timeout if timeout is not None else w.timeout
+    if w.server is not None:
+        from . import remote
+
+        try:
+            return _answer(op, *remote.run(w.server, op, payload, cache, limit, cancelled, progress))
+        except remote.Unreachable as e:
+            if not w.local:
+                raise WorkerError(f"{e}, and this PC has no audio worker set up to scan instead") from e
+            log.warning("%s: this step runs on this PC", e)
+            if progress:
+                progress(remote.ON_THIS_PC)
+    return _local(w, op, payload, cache, limit, cancelled, progress)
+
+
+def _local(
+    w: Worker,
+    op: Op,
+    payload: Mapping[str, object],
+    cache: Path | None,
+    limit: float,
+    cancelled: Callable[[], bool],
+    progress: Callable[[str], object] | None,
+) -> JSONObject:
+    """One request run by this PC's worker, as a process of its own."""
     req = request(w, op, payload)
     if cache is not None:
         cache.mkdir(parents=True, exist_ok=True)
@@ -260,16 +396,16 @@ def call(
     ]
     for t in threads:
         t.start()
-    limit = time.monotonic() + (timeout if timeout is not None else w.timeout)
+    deadline = time.monotonic() + limit
     while proc.poll() is None:
         if cancelled():
             proc.kill()
             proc.wait()
             raise WorkerCancelled("cancelled")
-        if time.monotonic() > limit:
+        if time.monotonic() > deadline:
             proc.kill()
             proc.wait()
-            raise WorkerError(f"the worker took longer than {round(timeout or w.timeout)} s and was stopped")
+            raise WorkerError(f"the worker took longer than {round(limit)} s and was stopped")
         time.sleep(0.1)
     for t in threads:
         t.join(timeout=5)
@@ -447,8 +583,24 @@ def rendered(ans: JSONObject, out: Path, asked: Collection[str] = ()) -> JSONObj
 
 
 def ping(w: Worker) -> JSONObject:
-    """The worker's own report: its Python, its packages, ffmpeg and the models it can find."""
-    ans = call(w, "ping", {}, timeout=PING_TIMEOUT)
+    """The worker's own report: its Python, its packages, ffmpeg and the models it can find. With the home server
+    chosen, the server's worker's (where: server, and the service's version); when it can't be reached, this PC's
+    worker's, if one is set up, with a note that says so."""
+    if w.server is None:
+        return _ping_view(call(w, "ping", {}, timeout=PING_TIMEOUT))
+    from . import remote
+
+    try:
+        out, code, tail, service = remote.ping(w.server)
+    except remote.Unreachable as e:
+        if not w.local:
+            raise WorkerError(f"{e}, and this PC has no audio worker set up") from e
+        got = _local(w, "ping", {}, None, PING_TIMEOUT, lambda: False, None)
+        return {**_ping_view(got), "where": "pc", "note": f"{e}: this PC's worker answered instead"}
+    return {**_ping_view(_answer("ping", out, code, tail)), "where": "server", "service": service}
+
+
+def _ping_view(ans: JSONObject) -> JSONObject:
     raw_pk, raw_md = ans.get("packages"), ans.get("models")
     pk: dict[object, object] = raw_pk if isinstance(raw_pk, dict) else {}
     md: dict[object, object] = raw_md if isinstance(raw_md, dict) else {}

@@ -418,6 +418,7 @@ function xsRender(m) {
   go.disabled = xsBusy(s);
   go.textContent = xsRemoving(s) ? "Removing…" : xsBusy(s) ? "Setting up…" : s.settings === "ours" ? "Set up again" : "Set up audio scan";
   rm.classList.toggle("hidden", !s.made || xsBusy(s));
+  const tok = $("#xp-token", m); if (tok) tok.placeholder = s.server_token ? "Saved. Paste a new one to replace it" : "Paste it here";
   const keep = $("#xs-py", m), typed = keep ? keep.value : "";
   more.innerHTML = xsMore(s);
   const py = $("#xs-py", m); if (py) py.value = typed;
@@ -496,6 +497,13 @@ const explicitSettings = {
       ${path("xp-script", "Worker script", "explicit_worker.py, wherever you keep it.", st.explicit_worker, "C:\\PomonaWorker\\explicit_worker.py")}
       ${path("xp-models", "Model folder", "Holds faster-whisper-base, faster-whisper-small and demucs.", st.explicit_models, "C:\\PomonaWorker\\models")}
       ${path("xp-ffmpeg", "ffmpeg folder", "Holds ffmpeg.exe and ffprobe.exe. Leave it empty to use the ffmpeg on PATH.", st.explicit_ffmpeg, "C:\\ffmpeg\\bin")}
+      <div class="set-row"><span>Where scans run<small>This PC, or the scan service on your home server (tools/server/setup_scan_service.ps1 sets it up there). When the server can't be reached, scans run on this PC if its worker is set up.</small></span>
+        <select id="xp-where">${[["pc", "This PC"], ["server", "The home server"]].map(([v, l]) => `<option value="${v}" ${(st.explicit_where || "pc") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+      <div id="xp-srv" class="${st.explicit_where === "server" ? "" : "hidden"}">
+        ${path("xp-server", "Server's address", "Its name or IP address, and :port when it isn't 47811.", st.explicit_server, "192.168.1.20:47811")}
+        <div class="set-row xp-path"><span>Server's token<small>From the token file the setup script made on the server. It stays on this PC and is never shown again.</small><input type="password" id="xp-token" value="" placeholder="Paste it here" autocomplete="off" spellcheck="false"></span></div>
+        ${path("xp-shared", "Folder the server reads itself", "Songs in it are named by their path, so nothing is uploaded (the NAS music share, as this PC names it). Any other song is uploaded for its scan.", st.explicit_shared, "M:\\Music")}
+      </div>
       <div class="set-row"><span>Test the worker<small id="xp-test-line">Runs it once and lists what it found.</small></span><button id="xp-test">Test worker</button></div>`;
   },
   bind(m) {
@@ -506,9 +514,16 @@ const explicitSettings = {
       try { await setSave({plugins: {explicit: {hands_off: e.target.checked}}}); }
       catch (err) { e.target.checked = !e.target.checked; toast(err.message, "bad"); }
     };
-    [["xp-py", "explicit_python"], ["xp-script", "explicit_worker"], ["xp-models", "explicit_models"], ["xp-ffmpeg", "explicit_ffmpeg"]].forEach(([id, key]) => {
+    [["xp-py", "explicit_python"], ["xp-script", "explicit_worker"], ["xp-models", "explicit_models"], ["xp-ffmpeg", "explicit_ffmpeg"], ["xp-server", "explicit_server"], ["xp-shared", "explicit_shared"]].forEach(([id, key]) => {
       $(`#${id}`, m).onchange = e => save({[key]: e.target.value.trim()});
     });
+    $("#xp-where", m).onchange = e => { $("#xp-srv", m).classList.toggle("hidden", e.target.value !== "server"); save({explicit_where: e.target.value}); };
+    // the token is sent once and never comes back: the field only says whether one is saved (xsRender)
+    $("#xp-token", m).onchange = async e => {
+      try { const r = await api("plugin/explicit/server_token", {token: e.target.value.trim()}); toast(r.server_token ? "The server's token is saved." : "The server's token is removed."); XP.data = null; xsLoad(m); }
+      catch (err) { toast(err.message, "bad"); }
+      finally { e.target.value = ""; }
+    };
     $("#xp-test", m).onclick = async () => {
       const line = $("#xp-test-line", m), b = $("#xp-test", m);
       line.textContent = "Starting the worker…"; b.disabled = true;
@@ -517,7 +532,8 @@ const explicitSettings = {
         if (!r.ok) line.textContent = r.error;
         else {
           const pk = Object.entries(r.packages || {}).map(([k, v]) => `${k} ${v || "missing"}`).join(", ");
-          line.textContent = `${r.ready ? "Ready" : "Not ready"}: Python ${r.python}; ${pk}${r.missing.length ? `. Missing: ${r.missing.join(", ")}` : ""}.`;
+          const where = r.where === "server" ? ` on the home server (scan service ${r.service})` : r.where === "pc" ? " on this PC" : "";
+          line.textContent = `${r.ready ? "Ready" : "Not ready"}${where}: Python ${r.python}; ${pk}${r.missing.length ? `. Missing: ${r.missing.join(", ")}` : ""}.${r.note ? ` ${xpSentence(r.note)}` : ""}`;
         }
       } catch (e) { line.textContent = e.message; } finally { b.disabled = false; }
     };

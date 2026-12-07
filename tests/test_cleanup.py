@@ -333,6 +333,7 @@ def test_the_explicit_routes_are_the_plugins_now():
         ("ask", "POST"),
         ("close", "POST"),
         ("ping", "POST"),
+        ("server_token", "POST"),
         ("setup", "POST"),
         ("remove_worker", "POST"),
     ]
