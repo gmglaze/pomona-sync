@@ -194,16 +194,11 @@ ul.entries>li{margin:7px 0}
 </nav>
 <h2 id="unreleased">Unreleased</h2>
 <ul class="entries" id="unreleased-list">
-<li>Scans can run on a home server: with Where scans run set to The home server (Settings, Explicit content), each step of a scan or a clean runs in a scan service there (<code>tools/scan_service.py</code>) with the same worker script, and its answers, excerpts and clean copies come back as if this PC had made them.</li>
-<li>A song in the folder the server reads itself (<code>M:\Music</code> by default) is read there by its path; any other song is uploaded for its scan, once.</li>
-<li>When the home server can't be reached, the step runs on this PC if its worker is set up, and Activity says so; an error the server reports stops the step as before.</li>
-<li>The server's token is pasted into Settings once, kept in its own file in Pomona's data folder, and never shown again, logged or sent anywhere but to the server.</li>
-<li>Test worker asks the home server's worker when scans run there, and says when this PC's worker answered instead.</li>
-<li><code>tools/server/setup_scan_service.ps1</code> sets the service up on the server: the worker's packages from the pinned lock, the pinned models, the token, and a task that starts it at boot. It prints the firewall rule to add.</li>
 </ul>
 <h2 id="v1.13.0">1.13.0 (unreleased)</h2>
-<p>On staging as 1.13.0-rc.1 (7 Dec 2026).</p>
+<p>On staging as 1.13.0-rc.1 and rc.2 (7 Dec 2026).</p>
 <ul class="entries">
+<li><b>Scans on the home server (rc.2).</b> Scans can run on a home server: with Where scans run set to The home server (Settings, Explicit content), each step of a scan or a clean runs in a scan service there (<code>tools/scan_service.py</code>) with the same worker script, and its answers, excerpts and clean copies come back as if this PC had made them. A song in the folder the server reads itself (<code>M:\Music</code> by default) is read there by its path; any other song is uploaded for its scan, once. When the home server can't be reached, the step runs on this PC if its worker is set up, and Activity says so; an error the server reports stops the step as before. The server's token is pasted into Settings once, kept in its own file in Pomona's data folder, and never shown again, logged or sent anywhere but to the server. Test worker asks the home server's worker when scans run there, and says when this PC's worker answered instead. <code>tools/server/setup_scan_service.ps1</code> sets the service up on the server: the worker's packages from the pinned lock, the pinned models, the token, and a task that starts it at boot. It prints the firewall rule to add.</li>
 <li><b>Albums without tags import.</b> An album none of whose songs has an album name, an album artist or track numbers (one converted from WAVs without tags, say) stopped with "album not identical or missing". It now takes them from its folder: the album from the folder's name ("Artist - Album (2024) Mp3 320kbps" gives the artist and "Album"), the album artist every song has, else the folder's, else Various Artists, and the track numbers in the order of the file names. A song that names no artist gets the album artist. The review and History say what was filled. Songs that disagree, or one song with a number when another has none, still stop the import as before.</li>
 <li><b>Choose a genre.</b> An import that stops because no song has a genre and neither your library nor Apple has one now asks for one in History; it imports again with the genre you give, which goes into your files once the album is sent.</li>
 <li><b>A dash inside brackets.</b> A file name like "Song (Remix - Breakdown Version)" no longer splits at that dash into an artist and a title.</li>
