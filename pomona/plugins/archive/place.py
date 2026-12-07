@@ -1,6 +1,9 @@
 """Where an album goes in the archive, which is laid out <Category>\\<Artist>\\<Album folder> (Club\\Some Artist\\Album
 One; a few albums sit directly in a category). The owner's rule (5 Dec 2026), in this order:
 
+  0. a chart (its folder's name fits a line of the chart folders setting, "Billboard Hot 100* = Charts\\Billboard Hot
+     100"): it goes in that place, made if need be, before anything else (the owner, 6 Dec 2026: weekly charts are
+     their own kind of album, kept apart from the artists' albums and from Various Artists compilations);
   a. an artist folder for its album artist is in the archive already, in any category: it goes in there. Names match
      ignoring case, spacing and punctuation ("Some  Artist" is "SOME-ARTIST"), and the first artist before "feat.",
      "ft.", "featuring", "&" or "," is tried too ("Some Artist feat. Another" goes to Some Artist). A folder with
@@ -34,6 +37,24 @@ from pathlib import Path
 from ... import incoming
 from ...core import catalog
 from ..base import check_lines
+
+# The chart folders a new install starts with (the owner's, 6 Dec 2026): album folder name pattern = place
+DEFAULT_CHARTS = "\n".join(
+    [
+        "Billboard Hot 100* = Charts\\Billboard Hot 100",
+        "Billboard Global 200* = Charts\\Billboard Global 200",
+        "Billboard Year End* = Charts\\Billboard Year End",
+        "*Official UK Top 100* = Charts\\UK Top 100",
+        "Billboard Japan* = Japanese\\Billboard Japan",
+        "Melon Top 100* = Korean\\Melon",
+        "멜론* = Korean\\Melon",
+        "Top 100 DJs Chart* = Club\\Charts\\Top 100 DJs",
+        "Top 100 EDM Chart* = Club\\Charts\\Top 100 EDM",
+        "*Tomorrowland*Top 100* = Club\\Charts\\Tomorrowland",
+        "*Beatport*Top 100* = Club\\Charts\\Beatport",
+    ]
+)
+MAX_CHART_DEPTH = 3  # folders in a chart's place (Club\\Charts\\Beatport)
 
 # The genre map a new install starts with (the owner's, 5 Dec 2026)
 DEFAULT_GENRES = "\n".join(
@@ -97,6 +118,13 @@ DEFAULT_GENRES = "\n".join(
         "Ranchera = Espanol",
         "Corridos = Espanol",
         "Banda = Espanol",
+        # added with 1.12.0-rc.5: Japanese and Chinese have categories of their own (the owner, 6 Dec 2026)
+        "J-Pop = Japanese",
+        "J-Rock = Japanese",
+        "Anime = Japanese",
+        "C-Pop = Chinese",
+        "Mandopop = Chinese",
+        "Cantopop = Chinese",
     ]
 )
 # a disc's folder in an album of several: CD1, Disc 2, and with the disc's own title, CD1 - Nonetheless (rc.3)
@@ -176,6 +204,46 @@ def category_for(genre: str | None, genres: Mapping[str, str]) -> str | None:
     for pattern, cat in genres.items():
         if "*" in pattern and any(fnmatch.fnmatchcase(k, pattern) for k in keys):
             return cat
+    return None
+
+
+def _place_parts(place: str) -> list[str]:
+    return [part.strip() for part in re.split(r"[\\/]", place) if part.strip()]
+
+
+def check_charts(v: object) -> str:
+    """The chart folders setting as it is saved: lines of "Folder name pattern = Place", the place one to three folder
+    names under the archive (Charts\\Billboard Hot 100). ValueError naming the first line that isn't."""
+    text = check_lines(v)
+    for n, line in _lines(text):
+        pattern, eq, where = line.partition("=")
+        parts = _place_parts(where)
+        if not eq or not pattern.strip() or not parts:
+            raise ValueError(f'line {n} isn\'t "Folder name = Place": {line[:60]}')
+        if len(parts) > MAX_CHART_DEPTH or any(folder_name(x) != x or x in (".", "..") for x in parts):
+            raise ValueError(f"line {n}: {where.strip()[:60]} isn't up to {MAX_CHART_DEPTH} folder names")
+    return text
+
+
+def chart_map(text: object) -> list[tuple[str, list[str]]]:
+    """The chart folders: (pattern, place's folder names), in the setting's order (a line that isn't one is passed
+    over). Only * and ? are wildcards in a pattern; case is ignored."""
+    out = []
+    for _n, line in _lines(text if isinstance(text, str) else ""):
+        pattern, eq, where = line.partition("=")
+        parts = _place_parts(where)
+        if eq and pattern.strip() and parts and all(folder_name(x) == x for x in parts):
+            out.append((pattern.strip(), parts))
+    return out
+
+
+def chart_for(name: str, charts: list[tuple[str, list[str]]]) -> tuple[str, list[str]] | None:
+    """The first chart line an album folder's name fits, or None."""
+    folded = unicodedata.normalize("NFC", name).casefold()
+    for pattern, parts in charts:
+        literal = unicodedata.normalize("NFC", pattern).casefold().replace("[", "[[]")
+        if fnmatch.fnmatchcase(folded, literal):
+            return pattern, parts
     return None
 
 
@@ -294,6 +362,14 @@ class Archive:
         k = name_key(name)
         return next((self.root / c for c in self.categories() if name_key(c) == k), self.root / name)
 
+    def place(self, parts: list[str]) -> Path:
+        """A chart's place (Charts\\Billboard Hot 100): each folder the one there whose name matches, else a new one."""
+        f = self.category(parts[0])
+        for part in parts[1:]:
+            k = name_key(part)
+            f = next((f / d for d in (_dirs(f) if f.is_dir() else []) if name_key(d) == k), f / part)
+        return f
+
 
 @dataclass(frozen=True)
 class Spot:
@@ -319,10 +395,21 @@ class Wait:
 
 
 def where(
-    archive: Archive, album_artist: str | None, genre: str | None, genres: Mapping[str, str], compilation: bool = False
+    archive: Archive,
+    album_artist: str | None,
+    genre: str | None,
+    genres: Mapping[str, str],
+    compilation: bool = False,
+    name: str = "",
+    charts: list[tuple[str, list[str]]] | None = None,
 ) -> Spot | Wait:
-    """Where an album goes (see the module's docstring): an artist folder that is there, else a new one in the
-    category its genre names (a compilation directly in it), else it waits."""
+    """Where an album goes (see the module's docstring): a chart's place when its folder's name (name) fits a chart
+    line, else an artist folder that is there, else a new one in the category its genre names (a compilation directly
+    in it), else it waits."""
+    chart = chart_for(name, charts or []) if name else None
+    if chart is not None:
+        spot = archive.place(chart[1])
+        return Spot(spot, f"a chart ({chart[0]}), so in {spot.relative_to(archive.root)}")
     wanted = category_for(genre, genres)
     for k in artist_keys(album_artist):
         found = archive.artist_folders(k)
