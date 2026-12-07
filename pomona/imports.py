@@ -56,6 +56,7 @@ class Entry(TypedDict):
     renamed_from: str | None  # the album's old name on the iPod, for an album renamed since it was sent
     counts: dict[str, int]
     reasons: list[str]  # why it needs the owner (or needed them)
+    asks: NotRequired[list[str]]  # what the owner can give to settle it: "genre" (concerns' ask)
     dismissed: float | None
     filed: dict[str, str | None] | None  # filing (pomona/filing.py): moved_to, or why it stayed
     ipod: str  # the iPod it was for (its UDID; "" for one from before 1.5.0)
@@ -101,6 +102,7 @@ def summary(uid: str, view: Mapping[str, Any], job_id: int | None = None) -> Ent
     rep = result.get("tag_report") or {}
     counts = _plan(result).get("counts") or {}
     out = outcome(view)
+    found = concerns.of_job(view) if out in NEEDS_OWNER else []
     return {
         "uid": uid,
         "job": job_id,
@@ -116,7 +118,8 @@ def summary(uid: str, view: Mapping[str, Any], job_id: int | None = None) -> Ent
         "outcome": out,
         "counts": {k: int(counts[k]) for k in COUNTED if counts.get(k)},
         "renamed_from": (_plan(result).get("renamed_from") or {}).get("album"),
-        "reasons": [c["reason"] for c in concerns.of_job(view)] if out in NEEDS_OWNER else [],
+        "reasons": [c["reason"] for c in found],
+        "asks": sorted({c["ask"] for c in found if "ask" in c}),
         "dismissed": view.get("dismissed"),
         "filed": result.get("filed") if isinstance(result.get("filed"), dict) else None,
         "ipod": str(view.get("ipod") or ""),

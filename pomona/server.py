@@ -81,6 +81,8 @@ def _paths_in(kind: str, body: dict) -> list:
         folder, files = body.get("folder"), body.get("files")
         if not isinstance(folder, str):
             raise ValueError("folder must be a path")
+        if "genre" in body and not _genre_ok(body["genre"]):
+            raise ValueError("genre must be a short name")
         if not files:
             return [folder]
         if not isinstance(files, list) or not all(_plain_name(f) for f in files):
@@ -101,6 +103,11 @@ def _paths_in(kind: str, body: dict) -> list:
             raise ValueError(f"paths must be a list of 1 to {MAX_DROP} paths")
         return paths
     return []
+
+
+def _genre_ok(g) -> bool:
+    """A genre the owner gives an album: absent, or a name of 1 to 60 printable characters."""
+    return g is None or (isinstance(g, str) and 0 < len(g.strip()) <= 60 and g.isprintable())
 
 
 def _count(n: int, word: str) -> str:

@@ -109,6 +109,7 @@ def check(
         store=files,
         policy=policy_lookup(Path(job.params.get("folder") or src)),
         contributors=contributors(),
+        source=Path(job.params.get("folder") or src),
     )
     if detect := opts.get("detect_bpm"):
         opts["bpm"] = missing_bpms(src, detect, files, log)
@@ -260,6 +261,7 @@ def review(
         "album": rep["album"],
         "album_artist": rep["album_artist"],
         "genre": rep["genre"],
+        "genre_given": job.params.get("genre") or None,  # the genre the owner gave (History's Choose a genre)
         "year": rep["year"],
         "cover": _cover(prep),
         "tracks": _tracks(prep),

@@ -495,7 +495,7 @@ def test_no_album_name_means_track_by_track(tmp_path, stubs):
     assert calls["tracks"] == [([1], "us")]
 
 
-@pytest.mark.parametrize("why", ["no track number", "catalogue off", "no album artist"])
+@pytest.mark.parametrize("why", ["no track number", "catalogue off", "album artists differ"])
 def test_when_the_catalogue_is_not_asked(tmp_path, stubs, why):
     if why == "no track number":
         src = album(tmp_path / "a", [(1, "First Song", None, None), (None, "Loose Song", None, None)])
@@ -503,8 +503,9 @@ def test_when_the_catalogue_is_not_asked(tmp_path, stubs, why):
     elif why == "catalogue off":
         src = album(tmp_path / "a", [(1, "First Song", None, None)])
         r = rules(catalog__enabled=False)
-    else:
-        src = album(tmp_path / "a", [(1, "First Song", None, None)], aa=None)
+    else:  # songs without any album artist get the one they share (7 Dec 2026): differing ones stay unsettled
+        src = album(tmp_path / "a", [(1, "First Song", None, None)])
+        album(src, [(2, "Second Song", None, None)], aa="Other Artist")
         r = RULES
     calls = stubs()
     _opts, s, _ = run(src, r)
