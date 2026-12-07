@@ -122,9 +122,12 @@ def decide(
     # 1. Apple catalogue: track by track for a download batch, and for a folder without one album name (which is
     # looked up that way, so its answer must be read that way too): one named after its folder (no song had a name)
     # or one whose songs disagree (which the cleaner then refuses)
-    per_track = not p0["album"] or p0["named_from_folder"] or (p0["album_artist"] or "").lower() in {
-        x.lower() for x in cr.get("per_track_album_artists", ["Various Artists"])
-    }
+    per_track = (
+        not p0["album"]
+        or p0["named_from_folder"]
+        or (p0["album_artist"] or "").lower()
+        in {x.lower() for x in cr.get("per_track_album_artists", ["Various Artists"])}
+    )
     cat, lookups = _ask_catalogue(p0, local, cr, per_track, cache_dir, log) if pol.catalog else (None, None)
     f["catalog"] = cat
     if cat and cat["ok"]:
