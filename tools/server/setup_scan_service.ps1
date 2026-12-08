@@ -151,7 +151,7 @@ $FfmpegDir = ''
 foreach ($d in @($Ffmpeg, (Join-Path $Ffmpeg 'bin'))) {
     if ((Test-Path -LiteralPath (Join-Path $d 'ffmpeg.exe')) -and (Test-Path -LiteralPath (Join-Path $d 'ffprobe.exe'))) { $FfmpegDir = $d; break }
 }
-if (-not $FfmpegDir) { Say "no ffmpeg.exe and ffprobe.exe in $Ffmpeg: the worker will look on PATH" }
+if (-not $FfmpegDir) { Say "no ffmpeg.exe and ffprobe.exe in ${Ffmpeg}: the worker will look on PATH" }
 
 $TokenFile = Join-Path $DataDir 'token.txt'
 $Config = Join-Path $ServiceDir 'config.json'
@@ -215,7 +215,15 @@ $trigger = New-ScheduledTaskTrigger -AtStartup
 $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 `
     -RestartInterval (New-TimeSpan -Minutes 1) -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
     -MultipleInstances IgnoreNew
-if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) { Stop-ScheduledTask -TaskName $TaskName }
+if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
+    Stop-ScheduledTask -TaskName $TaskName
+    # The venv's python.exe is a launcher that runs the real interpreter as its child, and stopping the task ends only
+    # the launcher: end the service's own processes too (its interpreter and any scan step it was running), or the new
+    # one finds its port taken.
+    Get-CimInstance Win32_Process -Filter "Name='python.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf($ServiceDir, [StringComparison]::OrdinalIgnoreCase) -ge 0 } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+}
 Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -RunLevel Limited `
     -User $cred.UserName -Password $cred.GetNetworkCredential().Password -Force | Out-Null
 Start-ScheduledTask -TaskName $TaskName
@@ -229,14 +237,20 @@ foreach ($i in 1..15) {
     Start-Sleep -Seconds 2
     try {
         $tok = (Get-Content -LiteralPath $TokenFile -Raw).Trim()
-        $health = Invoke-RestMethod -Uri "http://${here}:$Port/v1/health" -Headers @{ Authorization = "Bearer $tok" } -TimeoutSec 5
+        $health = Invoke-RestMethod -Uri "http://${here}:$Port/v1/health" -Headers @{ Authorization = "Bearer $tok" } -TimeoutSec 5 -UseBasicParsing
         break
     } catch { $health = $null }
 }
 if ($health) {
     Say "the service answers: version $($health.service), worker script $($health.worker)"
 } else {
-    Say "the service didn't answer yet: see $(Join-Path $DataDir 'work\scan_service.log')"
+    $info = Get-ScheduledTaskInfo -TaskName $TaskName -ErrorAction SilentlyContinue
+    $result = ''
+    if ($info) { $result = '{0:X8}' -f $info.LastTaskResult }
+    Say "the service didn't answer yet (the task's last result: 0x$result): see $(Join-Path $DataDir 'work\scan_service.log')"
+    if ($result -eq '80070569') {
+        Say "$ServiceUser may not log on as a batch job: in secpol.msc, Local Policies, User Rights Assignment, add it to Log on as a batch job, then run this again"
+    }
 }
 
 # ---- what is left for the owner -----------------------------------------------------------------------------------
