@@ -115,7 +115,11 @@ def scan(manager: Manager, job: Job) -> dict[str, object]:
     files = _files(job.params)
     job.tracks = len(files)
     ctx = service.context(job.say, lambda: job.cancelled)
-    sp = ScanProgress([_length(f) for f in files], job.set_progress)  # Activity's % (explicit/progress.py)
+    # Activity's % and the album tile's (explicit/progress.py), with the song it is on for that song's own chip
+    sp = ScanProgress(
+        [_length(f) for f in files],
+        lambda f: job.set_progress(f, files[min(sp.song, len(files) - 1)].name if files else None, sp.within),
+    )
     ctx.progress = sp.stage
     for p in ctx.pol.problems:
         job.say(f"rules: {p}")

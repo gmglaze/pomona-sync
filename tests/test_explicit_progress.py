@@ -109,6 +109,17 @@ def test_the_time_left_comes_once_it_is_a_tenth_along_and_twenty_seconds_in():
     assert j.progress_view() is None  # a finished job shows no bar
 
 
+def test_a_job_says_which_item_it_is_on_and_how_far_through_it():
+    """8 Dec 2026: a Scan again of one song showed its row's Scanning with no %; the song's own % goes beside it."""
+    j = _running(5)
+    j.set_progress(0.3)
+    assert "item" not in j.progress_view()  # a job that names no item shows the % only
+    j.set_progress(0.55, "02 Song.mp3", 0.1)
+    assert j.progress_view() == {"pct": 55, "left_s": None, "item": "02 Song.mp3", "item_pct": 10}
+    j.set_progress(0.6, "03 Next.mp3", 7)
+    assert j.progress_view()["item"] == "03 Next.mp3" and j.progress_view()["item_pct"] == 100
+
+
 def test_a_job_view_names_the_folder_it_works_on():
     assert Job("preview", "A job", {"folder": "C:/Music/Album"}, device=False).view()["folder"] == "C:/Music/Album"
     assert "folder" not in Job("refresh", "Read", {}, device=True).view()
@@ -124,4 +135,11 @@ def test_activity_draws_the_bar_and_an_album_tile_its_scans_percent():
     assert ".jprog{" in css
     xp = (ROOT / "pomona" / "plugins" / "explicit_content" / "ui" / "explicit.js").read_text(encoding="utf-8")
     assert "Scanning${xfPct(a)}" in xp and 'j.kind === "explicit.scan" && j.state === "running"' in xp
-    assert "${j.id}:${j.progress.pct}" in xp  # the tile is drawn again as its scan's % moves
+    assert "${j.id}:${j.progress.pct}:${j.progress.item_pct}" in xp  # the tile is drawn again as its scan's % moves
+    # the song it is on: its row's chip in the tile, and its entry in the list below, show that song's own %
+    assert (
+        's.status === "scanning" ? pct || ""' in xp
+        and "xfSongPct(a, s)" in xp
+        and "[s.now, s.file].includes(p.item)" in xp
+    )
+    assert 't.state === "referenced" ? xpPct(t)' in xp and "pcts !== XP.pcts" in xp

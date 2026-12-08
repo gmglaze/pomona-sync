@@ -134,12 +134,16 @@ class Job:
         self.progress: float | None = (
             None  # how far along a running job is (0 to 1), for a job that says (set_progress)
         )
+        self.progress_item: tuple[str, float] | None = None  # the item it works on now, and how far through it
 
-    def set_progress(self, fraction: float) -> None:
+    def set_progress(self, fraction: float, item: str | None = None, item_fraction: float = 0.0) -> None:
         """How far along this job is (0 to 1): Activity shows it as a % with the time left. It never goes back (8 Dec
-        2026: a scan's %, explicit_content/explicit/progress.py)."""
+        2026: a scan's %, explicit_content/explicit/progress.py). item: the one it works on now (a scan's song, by its
+        file name) and how far through that one, for the window to show beside it."""
         f = min(1.0, max(0.0, float(fraction)))
         self.progress = f if self.progress is None else max(self.progress, f)
+        if item is not None:
+            self.progress_item = (item, min(1.0, max(0.0, float(item_fraction))))
 
     def progress_view(self, now: float | None = None) -> JobProgress | None:
         """A running job's progress as the window shows it: the % done, and the seconds left at the pace so far once
@@ -149,7 +153,10 @@ class Job:
         p, now = self.progress, time.time() if now is None else now
         ran = now - self.started if self.started else 0.0
         left = round(ran * (1 - p) / p) if p >= LEFT_FROM and ran >= LEFT_AFTER_S else None
-        return {"pct": int(p * 100), "left_s": left}
+        view: JobProgress = {"pct": int(p * 100), "left_s": left}
+        if self.progress_item is not None:
+            view["item"], view["item_pct"] = self.progress_item[0], int(self.progress_item[1] * 100)
+        return view
 
     def say(self, m: str) -> None:
         line = f"{datetime.datetime.now():%H:%M:%S} {m}"

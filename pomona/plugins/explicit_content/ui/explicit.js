@@ -10,7 +10,7 @@ ICONS.ear = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-w
 ICONS.play = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l10.5-6.5z"/></svg>';
 ICONS.stop = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>';
 
-const XP = {data: null, sig: "", audio: new Audio(), playing: null, busy: false};
+const XP = {data: null, sig: "", pcts: "", audio: new Audio(), playing: null, busy: false};
 const XP_STATE = {review: ["Listen", "amber"], approved: ["Approved", "green"], failed: ["Stopped", "red"],
   needs_worker: ["Apple and lyrics only", ""], referenced: ["Scanning", "teal"], clean: ["Nothing to clean", ""], installed: ["Clean copy made", "green"],
   kept: ["Kept explicit", "green"]};
@@ -58,6 +58,15 @@ function renderExplicit(el) {
   icons(el);
   xpMarkPlaying(el);
 }
+/* A song a running scan is on now: how far through it, " 42%" (8 Dec 2026), or nothing; xpPcts says when they moved */
+const xpKey = x => String(x || "").replace(/[\\/]+$/, "").toLowerCase();
+const xpScans = () => (S.jobs || []).filter(j => j.kind === "explicit.scan" && j.state === "running" && j.progress && j.progress.item);
+const xpPcts = () => xpScans().map(j => `${j.id}:${j.progress.item}:${j.progress.item_pct}`).join(",");
+function xpPct(t) {
+  const f = String(t.file || ""), cut = Math.max(f.lastIndexOf("/"), f.lastIndexOf("\\"));
+  const j = xpScans().find(j => j.progress.item === f.slice(cut + 1) && xpKey(j.folder) === xpKey(f.slice(0, cut)));
+  return j && j.progress.item_pct !== undefined ? ` ${j.progress.item_pct}%` : "";
+}
 function xpTrack(t) {
   const [st, col] = XP_STATE[t.state] || [t.state, ""];
   const s = t.song || {}, l = t.lyrics || {};
@@ -66,7 +75,7 @@ function xpTrack(t) {
   const facts = [s.artist, s.version, s.apple ? `Apple: ${s.apple}` : (s.apple_note ? "no Apple match" : ""),
     l.found ? `lyrics: ${l.totals.strong} strong, ${l.totals.mild_clean} to clean, ${l.totals.mild_keep} kept` : (l.note || "")].filter(Boolean);
   return `<div class="xp-track" data-sha="${esc(t.sha)}">
-    <div class="xp-hd"><b title="${esc(t.file)}">${esc(t.name)}</b><span class="chip ${col}">${esc(st)}</span>${t.pending ? `<span class="chip amber">${t.pending} to listen to</span>` : ""}${xpCanKeep(t) ? (t.state === "clean" ? '<button class="xp-keep" data-act="keep" title="The scan heard nothing, but you did: no clean version; the song is marked EXPLICIT">Mark explicit</button>' : '<button class="xp-keep" data-act="keep" title="No clean version: the song stays as it is, marked EXPLICIT">Keep explicit</button>') : ""}</div>
+    <div class="xp-hd"><b title="${esc(t.file)}">${esc(t.name)}</b><span class="chip ${col}">${esc(st)}${t.state === "referenced" ? xpPct(t) : ""}</span>${t.pending ? `<span class="chip amber">${t.pending} to listen to</span>` : ""}${xpCanKeep(t) ? (t.state === "clean" ? '<button class="xp-keep" data-act="keep" title="The scan heard nothing, but you did: no clean version; the song is marked EXPLICIT">Mark explicit</button>' : '<button class="xp-keep" data-act="keep" title="No clean version: the song stays as it is, marked EXPLICIT">Keep explicit</button>') : ""}</div>
     <div class="dim small">${facts.map(esc).join(" · ")}</div>
     ${t.note ? `<div class="note ${t.state === "failed" ? "red" : ""}">${esc(xpSentence(t.note))}</div>` : ""}
     ${t.archive ? '<div class="note">In the archive folder: scanned there, never changed there. To clean it, copy its album to this PC and scan that copy.</div>' : ""}
@@ -213,8 +222,8 @@ setInterval(async () => {
   if (XP.busy || !T || !(open || running)) return;
   XP.busy = true;
   try {
-    const changed = await xpLoad(), at = cleanupBody("explicit");
-    if (at && changed && !(document.activeElement && document.activeElement.tagName === "SELECT")) renderExplicit(at);
+    const changed = await xpLoad(), at = cleanupBody("explicit"), pcts = xpPcts();   // a running scan's % too
+    if (at && (changed || pcts !== XP.pcts) && !(document.activeElement && document.activeElement.tagName === "SELECT")) { XP.pcts = pcts; renderExplicit(at); }
   } catch (e) { console.warn(e); } finally { XP.busy = false; }
 }, 4000);
 if (T) xpLoad().catch(() => {});
@@ -243,7 +252,7 @@ async function xfPlans(el, force) {
   let d;
   try { d = await api("plugin/explicit/flagged"); } catch (e) { console.warn(e); return; } finally { XF.busy = false; }
   if (!el || !el.isConnected) return;
-  const pcts = (S.jobs || []).filter(j => j.kind === "explicit.scan" && j.progress).map(j => `${j.id}:${j.progress.pct}`);
+  const pcts = (S.jobs || []).filter(j => j.kind === "explicit.scan" && j.progress).map(j => `${j.id}:${j.progress.pct}:${j.progress.item_pct}`);
   const sig = JSON.stringify(d) + pcts.join(",");   // a running scan's % redraws its tile too
   if (!force && sig === XF.sig && el.firstChild) return;
   XF.sig = sig;
@@ -310,14 +319,20 @@ function xfAlbum(a, ready) {
         <small>${n(a.songs.length)} ${a.asked ? "asked about" : `flagged${one ? `: ${esc(one.charAt(0).toLowerCase() + one.slice(1))}` : ""}`}${plan && plan.note && ["failed", "stopped"].includes(plan.state) ? ` &middot; <span class="red">${esc(plan.note)}</span>` : ""}</small>
         <small class="xf-where${done ? " green" : ""}">${where}</small></div>
         <div class="btns">${btns}</div></div>
-      <div class="xf-songs">${a.songs.map(s => xfSong(s, !one && !a.asked, ready && !busy ? a.uid : "", !busy && xfMarks(a))).join("")}</div>
+      <div class="xf-songs">${a.songs.map(s => xfSong(s, !one && !a.asked, ready && !busy ? a.uid : "", !busy && xfMarks(a), xfSongPct(a, s))).join("")}</div>
     </div></div>`;
 }
 /* The running scan of this album's folder, as Activity shows it: " 42%" (8 Dec 2026), or nothing */
-function xfPct(a) {
+function xfScanOf(a) {
   const key = x => String(x || "").replace(/[\\/]+$/, "").toLowerCase();
-  const j = (S.jobs || []).find(j => j.kind === "explicit.scan" && j.state === "running" && j.progress && key(j.folder) === key(a.folder));
-  return j ? ` ${j.progress.pct}%` : "";
+  return (S.jobs || []).find(j => j.kind === "explicit.scan" && j.state === "running" && j.progress && key(j.folder) === key(a.folder));
+}
+function xfPct(a) { const j = xfScanOf(a); return j ? ` ${j.progress.pct}%` : ""; }
+/* The song that scan is on now, by its file name: how far through it (8 Dec 2026: a Scan again of one song showed
+   its row's Scanning with no %, the album's own chip being the only one that had it), or nothing */
+function xfSongPct(a, s) {
+  const j = xfScanOf(a), p = j && j.progress;
+  return p && p.item && [s.now, s.file].includes(p.item) && p.item_pct !== undefined ? ` ${p.item_pct}%` : "";
 }
 /* An album the owner asked about from the iPod's views has its cover there; an import's comes from its folder */
 function xfCover(a) {
@@ -329,7 +344,7 @@ function xfLyrics(s) {   // what the published lyrics say, when it is known
   const t = XF_LYR[s.lyrics];
   return t ? `<small class="${s.lyrics === "strong" ? "amber" : "dim"}">${esc(t)}${s.lyrics === "strong" && (s.labels || []).length ? ` (${s.labels.map(esc).join(", ")})` : ""}</small>` : "";
 }
-function xfSong(s, why, uid, marks) {
+function xfSong(s, why, uid, marks, pct) {
   const [label, col] = XF_ST[s.status] || [s.status, ""];
   const heard = s.words ? `${s.words} word${s.words === 1 ? "" : "s"} heard${s.masked.length ? ` (${s.masked.map(esc).join(", ")})` : ""}`
     : s.scanned && s.status !== "scanning" ? "none heard" : "";
@@ -340,7 +355,7 @@ function xfSong(s, why, uid, marks) {
     <span class="xf-t">${esc(s.title)}${why && s.why ? `<small class="dim">${esc(xfCap(s.why))}</small>` : ""}${xfLyrics(s)}${stop}</span>
     <span class="xf-heard dim">${heard}${heard && sure ? " &middot; " : ""}${sure}</span>
     <span class="xf-one">${marks && s.sha && ["nothing", "not_explicit"].includes(s.status) ? `<button class="lnk" data-xf="mark" data-sha="${esc(s.sha)}" data-name="${esc(s.title)}" title="The scan heard nothing, but you did: no clean version; the song is marked EXPLICIT">Mark explicit</button>` : ""}${uid && (XF_SCAN.has(s.status) || XF_AGAIN.has(s.status)) ? `<button class="lnk" data-xf="scan1" data-uid="${esc(uid)}" data-file="${esc(s.now || s.file)}" title="Scans this song${XF_AGAIN.has(s.status) ? " again" : ""}">${XF_AGAIN.has(s.status) ? "Scan again" : "Scan"}</button>` : ""}
-    <span class="chip ${col}">${s.status === "scanning" ? '<span class="spin sm"></span>' : ""}${esc(label)}${s.status === "listen" && s.pending ? ` (${s.pending})` : ""}</span></span></div>`;
+    <span class="chip ${col}">${s.status === "scanning" ? '<span class="spin sm"></span>' : ""}${esc(label)}${s.status === "scanning" ? pct || "" : ""}${s.status === "listen" && s.pending ? ` (${s.pending})` : ""}</span></span></div>`;
 }
 const xfCap = t => t ? t.charAt(0).toUpperCase() + t.slice(1) : "";
 function xfOther(p) {
