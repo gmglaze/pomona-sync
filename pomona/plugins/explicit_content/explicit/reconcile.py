@@ -42,6 +42,7 @@ gets action "keep": listed, never cleaned. Ambiguous candidates (suspect) go to 
 BB2, a language model that would settle some of them first, is not part of phase 1."""
 
 from collections import Counter
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import cast
 
@@ -367,14 +368,28 @@ def carry_decisions(old: list[Candidate], new: list[Candidate], within_s: float 
 # ---- S3: the targeted re-reads --------------------------------------------------------------------------------------
 
 
-def targets(reads: list[Read], al: Alignment | None, pol: Policy, duration: float) -> list[list[float]]:
+def targets(
+    reads: list[Read], al: Alignment | None, pol: Policy, duration: float, said: Collection[Cls] = ()
+) -> list[list[float]]:
     """The windows the small model re-reads: three shifted windows (16 s, 16 s and 8 s) around each full-pass hit at
-    or over the gate, each sub-gate hit where the lyrics predict a word, and each expected word not heard."""
+    or over the gate, each sub-gate hit where the lyrics predict a word, each sub-gate hit of a class to clean that the
+    lyrics have anywhere (said: those classes), and each expected word not heard.
+
+    The third kind (8 Dec 2026): Afrojack's As Your Friend has its two strong words in a chant under the beat, in the
+    two stanzas the alignment always judged missing from this version (coverage under 0.42). The base passes heard
+    the f-word at 0.26 to 0.30 in every scan, under the gate, so whether the small model looked depended on the
+    alignment happening to line up there: three scans of six re-read it and sent the song to be listened to (a strong
+    word at 0.99), the other three left it clean. The owner heard the chant five times by ear. The lyrics saying the
+    song has such a word at all is now reason enough for the small model to look."""
     centers: list[float] = []
     usable = al is not None and al.coverage >= pol.min_coverage
     for h in hits([r for r in reads if r["pass"] != "small"], pol):
         cls = pol.cls_of(h.word["label"] or "")
-        if h.word["p"] >= pol.gate or (usable and al is not None and cls and al.predicted(h.word["t0"], cls)):
+        if (
+            h.word["p"] >= pol.gate
+            or (usable and al is not None and cls and al.predicted(h.word["t0"], cls))
+            or (cls in said and pol.action(cls) == "clean")
+        ):
             centers.append(h.word["t0"])
     if al is not None and usable:
         centers += [(e.window[0] + e.window[1]) / 2 for e in al.expected if e.window and not e.heard]
