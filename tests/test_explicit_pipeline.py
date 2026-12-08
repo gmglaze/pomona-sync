@@ -665,3 +665,20 @@ def test_nothing_new_needs_every_full_pass_hit_heard_before_and_the_same_lyrics(
     assert not pipeline.nothing_new(rec, reads, {**rec["lyrics"], "totals": {"strong": 9}}, now, ctx.pol)
     assert not pipeline.nothing_new({**rec, "state": "failed"}, reads, rec["lyrics"], now, ctx.pol)
     assert not pipeline.nothing_new(None, reads, rec["lyrics"], now, ctx.pol)
+
+
+def test_scan_again_re_reads_when_this_scan_would_and_the_last_one_did_not(tmp_path, monkeypatch, album):
+    """8 Dec 2026: As Your Friend's last scan heard the same two sub-gate words and re-read nothing, so a Scan again
+    kept "clean" without the small model ever looking."""
+    w, _log = fake(tmp_path, monkeypatch)
+    ctx = ctx_for(tmp_path, w)
+    rec = pipeline.scan_track(ctx, album)
+    assert rec["asr"]["passes"].get("small")  # this scan re-read its words
+    now = pipeline.listed(ctx.pol)
+    hit = rec["asr"]["hits"][0]
+    word = {"label": hit["label"], "t0": hit["t0"], "t1": hit["t1"], "p": 0.9, "m": hit["masked"], "w": "x"}
+    reads = [{"pass": "base0", "model": "base", "win": [0, 20], "words": [word]}]
+    assert pipeline.nothing_new(rec, reads, rec["lyrics"], now, ctx.pol, rereads=True)
+    looked_not = {**rec, "asr": {**rec["asr"], "passes": {"base0": 19, "base8": 18}}}
+    assert pipeline.nothing_new(looked_not, reads, rec["lyrics"], now, ctx.pol)  # this scan wouldn't either
+    assert not pipeline.nothing_new(looked_not, reads, rec["lyrics"], now, ctx.pol, rereads=True)

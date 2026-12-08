@@ -33,7 +33,7 @@ from ....core import tagwriteback
 from ....core.models import JSONObject
 from .. import lyricscheck
 from . import align, identify, install, reconcile, reference, worker
-from .policy import TECHNIQUES, Policy
+from .policy import CLASSES, TECHNIQUES, Cls, Policy
 from .protocol import Edit, LocateItem, Op, ProbeItem, Read
 from .record import Candidate, Output, Probe, Store, TrackRecord, approved, needs_decision, settle
 from .record import new as new_record
@@ -219,17 +219,29 @@ def listed(pol: Policy) -> dict[str, list[str]]:
 
 
 def nothing_new(
-    prev: TrackRecord | None, reads: list[Read], lyrics: object, now: dict[str, list[str]], pol: Policy
+    prev: TrackRecord | None,
+    reads: list[Read],
+    lyrics: object,
+    now: dict[str, list[str]],
+    pol: Policy,
+    rereads: bool = False,
 ) -> bool:
     """Whether a scan of audio scanned before has heard nothing the last scan didn't (5 Dec 2026: a Scan again took
     3 to 7 minutes a song; most of it re-reading and rendering words already found). True only when the last scan
     finished (S5 or later, settled), listened for its words with the same class and action as now, the lyric map is
     the same, and every hit of the full passes now is one of the last scan's hits or found words (the same word within
     a second). Then what it found is kept as it was, decisions, edits and excerpts included, and the small model,
-    the stems and the excerpts are skipped. Any doubt: the whole scan runs, as before."""
+    the stems and the excerpts are skipped. Any doubt: the whole scan runs, as before.
+
+    rereads: this scan would have the small model re-read somewhere (reconcile.targets). When the last scan re-read
+    nothing, its result is not kept: it was made without the look this scan wants (8 Dec 2026: As Your Friend's last
+    scan heard the same two sub-gate words, so a Scan again kept "clean" without ever re-reading them)."""
     if prev is None or prev["state"] not in ("review", "approved", "clean", "installed") or prev["stage"] < "S5":
         return False
     asr: Mapping[str, Any] = prev.get("asr") or {}
+    passes = asr.get("passes")
+    if rereads and not (isinstance(passes, dict) and passes.get("small")):
+        return False
     then = asr.get("listed")
     if not isinstance(then, dict) or any(label in then and then[label] != how for label, how in now.items()):
         return False  # an older record, or a word whose class or action changed since: scanned whole
@@ -293,11 +305,13 @@ def _audio(
     got = ans.get("duration")
     duration = float(got) if isinstance(got, (int, float)) and got > 0 else duration
     words_now = listed(pol)
-    if nothing_new(prev, reads, rec["lyrics"], words_now, pol) and prev is not None:
-        return _keep_last(ctx, rec, prev, path)
     al = align.align(ref.tokens, reads, pol, salt) if ref.usable else None
+    totals = rec["lyrics"]["totals"] if ref.usable else {}
+    said: list[Cls] = [c for c in CLASSES if totals.get(c)]  # the classes the lyrics have, anywhere
+    wins = reconcile.targets(reads, al, pol, duration, said=said)
+    if nothing_new(prev, reads, rec["lyrics"], words_now, pol, rereads=bool(wins)) and prev is not None:
+        return _keep_last(ctx, rec, prev, path)
     rec["stage"] = "S4" if al else "S3"
-    wins = reconcile.targets(reads, al, pol, duration)
     if wins:
         ctx.say(f"{path.name}: {len(wins)} targeted re-reads")
         reads += worker.reads(

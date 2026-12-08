@@ -66,7 +66,7 @@ function xpTrack(t) {
   const facts = [s.artist, s.version, s.apple ? `Apple: ${s.apple}` : (s.apple_note ? "no Apple match" : ""),
     l.found ? `lyrics: ${l.totals.strong} strong, ${l.totals.mild_clean} to clean, ${l.totals.mild_keep} kept` : (l.note || "")].filter(Boolean);
   return `<div class="xp-track" data-sha="${esc(t.sha)}">
-    <div class="xp-hd"><b title="${esc(t.file)}">${esc(t.name)}</b><span class="chip ${col}">${esc(st)}</span>${t.pending ? `<span class="chip amber">${t.pending} to listen to</span>` : ""}${xpCanKeep(t) ? '<button class="xp-keep" data-act="keep" title="No clean version: the song stays as it is, marked EXPLICIT">Keep explicit</button>' : ""}</div>
+    <div class="xp-hd"><b title="${esc(t.file)}">${esc(t.name)}</b><span class="chip ${col}">${esc(st)}</span>${t.pending ? `<span class="chip amber">${t.pending} to listen to</span>` : ""}${xpCanKeep(t) ? (t.state === "clean" ? '<button class="xp-keep" data-act="keep" title="The scan heard nothing, but you did: no clean version; the song is marked EXPLICIT">Mark explicit</button>' : '<button class="xp-keep" data-act="keep" title="No clean version: the song stays as it is, marked EXPLICIT">Keep explicit</button>') : ""}</div>
     <div class="dim small">${facts.map(esc).join(" · ")}</div>
     ${t.note ? `<div class="note ${t.state === "failed" ? "red" : ""}">${esc(xpSentence(t.note))}</div>` : ""}
     ${t.archive ? '<div class="note">In the archive folder: scanned there, never changed there. To clean it, copy its album to this PC and scan that copy.</div>' : ""}
@@ -104,27 +104,34 @@ function xpTechName(x, c) {
   return x === c.technique ? `${name} (suggested)` : name;
 }
 /* Keep explicit, the decision on the whole song: no clean version; the mark job marks it EXPLICIT (title,
-   file name, ITUNESADVISORY 1). Undo is there until it is marked. */
-const xpCanKeep = t => !["installed", "kept", "referenced"].includes(t.state) && !(t.song && t.song.marker === "CLEAN");
+   file name, ITUNESADVISORY 1). Undo is there until it is marked. A song the scan heard nothing in can be marked
+   explicit by hand as well (Mark explicit, 8 Dec 2026: a chant under the beat that no scan placed), when something
+   already says it may be: its lyrics have strong words, or Apple marks it explicit. Songs nothing points at get no
+   such button. */
+const xpSays = t => ((((t.lyrics || {}).totals) || {}).strong || 0) > 0 || (t.song || {}).apple === "explicit";
+const xpCanKeep = t => !["installed", "kept", "referenced"].includes(t.state) && !(t.song && t.song.marker === "CLEAN")
+  && (t.state !== "clean" || xpSays(t));
 function xpKept(t) {
   const k = t.kept; if (!k) return "";
-  if (k.marked) return `<div class="note">Kept explicit: marked EXPLICIT in its title and file name (ITUNESADVISORY 1). No clean version is made.${k.job ? ` To put its old tags back: <code>pomona restore-tags ${esc(k.job)}</code>` : ""}</div>`;
-  return `<div class="note xp-kept">Kept explicit: being marked EXPLICIT in its title and file name (Activity shows the job).
+  const what = k.was === "clean" ? "Marked explicit by you (the scan heard nothing)" : "Kept explicit";
+  if (k.marked) return `<div class="note">${what}: marked EXPLICIT in its title and file name (ITUNESADVISORY 1). No clean version is made.${k.job ? ` To put its old tags back: <code>pomona restore-tags ${esc(k.job)}</code>` : ""}</div>`;
+  return `<div class="note xp-kept">${what}: being marked EXPLICIT in its title and file name (Activity shows the job).
     ${t.note ? '<button data-act="keep">Try again</button>' : ""}<button class="ghost" data-act="undo_keep">Undo</button></div>`;
 }
-function xpConfirmKeep(t) {
-  modal(`<h3>Keep ${esc(t.name)} explicit?</h3>
-    <p>No clean version is made. The song stays as it is and is marked EXPLICIT: at the end of its title and its file name, with ITUNESADVISORY 1. Its old tags are kept, so they can be put back.</p>
-    <div class="btns"><button id="mc">Cancel</button><button class="primary" id="mo">Keep explicit</button></div>`, m => {
+function xpConfirmKeep(t, then) {   // then: what to do once it is kept (the album tile draws itself again)
+  const heard = t.state !== "clean";
+  modal(`<h3>${heard ? "Keep" : "Mark"} ${esc(t.name)} explicit?</h3>
+    <p>${heard ? "" : "The scan heard nothing in it, but you did. "}No clean version is made. The song stays as it is and is marked EXPLICIT: at the end of its title and its file name, with ITUNESADVISORY 1. Its old tags are kept, so they can be put back.</p>
+    <div class="btns"><button id="mc">Cancel</button><button class="primary" id="mo">${heard ? "Keep" : "Mark"} explicit</button></div>`, m => {
     $("#mc", m).onclick = closeModal;
-    $("#mo", m).onclick = () => { closeModal(); xpKeep(t.sha, "keep_explicit"); };
+    $("#mo", m).onclick = async () => { closeModal(); await xpKeep(t.sha, "keep_explicit"); if (then) then(); };
   });
 }
 async function xpKeep(sha, action) {
   try {
     const view = await api("plugin/explicit/decide", {sha, action});
     if (view.job) { S.watching.add(view.job.id); poll(); }
-    const i = XP.data.tracks.findIndex(t => t.sha === sha);
+    const i = XP.data ? XP.data.tracks.findIndex(t => t.sha === sha) : -1;
     if (i >= 0) XP.data.tracks[i] = view;
     const at = cleanupBody("explicit"); if (at) renderExplicit(at);
     cleanupRefresh();
@@ -225,6 +232,11 @@ const XF_ST = {not_scanned: ["Not scanned", ""], scanning: ["Scanning", "teal"],
   gone: ["Moved or gone", ""], unreadable: ["Couldn't be read", "red"]};
 const XF_SCAN = new Set(["not_scanned", "failed"]);
 const XF_AGAIN = new Set(["listen", "approved", "nothing", "not_explicit", "cleaned"]);   // scanned: Scan again rescans them
+const XF_FOUND = new Set(["listen", "approved", "cleaned", "kept"]);   // a song the scan or you found explicit words in
+/* Mark explicit on a song the scan heard nothing in (8 Dec 2026), only on an album something already says has explicit
+   words: a song found so, or lyrics with strong words. An album thought clean gets no such button. Not in the archive
+   folder, where Pomona changes nothing. */
+const xfMarks = a => !a.archive && a.songs.some(s => XF_FOUND.has(s.status) || s.lyrics === "strong");
 async function xfPlans(el, force) {
   if (XF.busy && !force) return;
   XF.busy = true;
@@ -297,7 +309,7 @@ function xfAlbum(a, ready) {
         <small>${n(a.songs.length)} ${a.asked ? "asked about" : `flagged${one ? `: ${esc(one.charAt(0).toLowerCase() + one.slice(1))}` : ""}`}${plan && plan.note && ["failed", "stopped"].includes(plan.state) ? ` &middot; <span class="red">${esc(plan.note)}</span>` : ""}</small>
         <small class="xf-where${done ? " green" : ""}">${where}</small></div>
         <div class="btns">${btns}</div></div>
-      <div class="xf-songs">${a.songs.map(s => xfSong(s, !one && !a.asked, ready && !busy ? a.uid : "")).join("")}</div>
+      <div class="xf-songs">${a.songs.map(s => xfSong(s, !one && !a.asked, ready && !busy ? a.uid : "", !busy && xfMarks(a))).join("")}</div>
     </div></div>`;
 }
 /* An album the owner asked about from the iPod's views has its cover there; an import's comes from its folder */
@@ -310,7 +322,7 @@ function xfLyrics(s) {   // what the published lyrics say, when it is known
   const t = XF_LYR[s.lyrics];
   return t ? `<small class="${s.lyrics === "strong" ? "amber" : "dim"}">${esc(t)}${s.lyrics === "strong" && (s.labels || []).length ? ` (${s.labels.map(esc).join(", ")})` : ""}</small>` : "";
 }
-function xfSong(s, why, uid) {
+function xfSong(s, why, uid, marks) {
   const [label, col] = XF_ST[s.status] || [s.status, ""];
   const heard = s.words ? `${s.words} word${s.words === 1 ? "" : "s"} heard${s.masked.length ? ` (${s.masked.map(esc).join(", ")})` : ""}`
     : s.scanned && s.status !== "scanning" ? "none heard" : "";
@@ -320,7 +332,7 @@ function xfSong(s, why, uid) {
   return `<div class="xf-song"><span class="num dim">${s.n ? String(s.n).padStart(2, "0") : ""}</span>
     <span class="xf-t">${esc(s.title)}${why && s.why ? `<small class="dim">${esc(xfCap(s.why))}</small>` : ""}${xfLyrics(s)}${stop}</span>
     <span class="xf-heard dim">${heard}${heard && sure ? " &middot; " : ""}${sure}</span>
-    <span class="xf-one">${uid && (XF_SCAN.has(s.status) || XF_AGAIN.has(s.status)) ? `<button class="lnk" data-xf="scan1" data-uid="${esc(uid)}" data-file="${esc(s.now || s.file)}" title="Scans this song${XF_AGAIN.has(s.status) ? " again" : ""}">${XF_AGAIN.has(s.status) ? "Scan again" : "Scan"}</button>` : ""}
+    <span class="xf-one">${marks && s.sha && ["nothing", "not_explicit"].includes(s.status) ? `<button class="lnk" data-xf="mark" data-sha="${esc(s.sha)}" data-name="${esc(s.title)}" title="The scan heard nothing, but you did: no clean version; the song is marked EXPLICIT">Mark explicit</button>` : ""}${uid && (XF_SCAN.has(s.status) || XF_AGAIN.has(s.status)) ? `<button class="lnk" data-xf="scan1" data-uid="${esc(uid)}" data-file="${esc(s.now || s.file)}" title="Scans this song${XF_AGAIN.has(s.status) ? " again" : ""}">${XF_AGAIN.has(s.status) ? "Scan again" : "Scan"}</button>` : ""}
     <span class="chip ${col}">${s.status === "scanning" ? '<span class="spin sm"></span>' : ""}${esc(label)}${s.status === "listen" && s.pending ? ` (${s.pending})` : ""}</span></span></div>`;
 }
 const xfCap = t => t ? t.charAt(0).toUpperCase() + t.slice(1) : "";
@@ -333,6 +345,7 @@ function xfOther(p) {
 async function xfAct(el, b, d) {
   const what = b.dataset.xf;
   if (what === "settings") return openSettings("explicit");
+  if (what === "mark") return xpConfirmKeep({sha: b.dataset.sha, name: b.dataset.name, state: "clean"}, () => xfPlans(el, true));
   if (what === "listen") {   // the song in the listening queue below
     const row = $(`.xp-track[data-sha="${CSS.escape(b.dataset.sha)}"]`);
     if (row) { row.scrollIntoView({behavior: "smooth", block: "start"}); row.classList.add("xf-flash"); setTimeout(() => row.classList.remove("xf-flash"), 1600); }
