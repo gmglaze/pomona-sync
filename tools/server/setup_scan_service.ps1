@@ -20,7 +20,8 @@ what a newer copy of the repository changed, and changes nothing else):
   3. The service folder: explicit_worker.py and scan_service.py copied from the repository, and the config.
   4. The token: a long random string in a file only the service's account and administrators can read.
   5. A Task Scheduler task that starts the service when the computer starts, as the account named, which must be
-     able to read the music share. The service is started and asked whether it is healthy.
+     able to read the music share; the account is allowed to log on as a batch job, which such a task needs. The service is
+     started and asked whether it is healthy.
 
 It never changes the firewall: it prints the rule to add (as administrator), limited to the home network and
 NordVPN Meshnet. Nothing else on this computer is touched.
@@ -87,6 +88,52 @@ function Say([string]$Text) { Write-Host "Pomona scan service: $Text" }
 function Stop-Setup([string]$Text) {
     Write-Host "Pomona scan service: stopped: $Text" -ForegroundColor Red
     exit 1
+}
+
+# Log on as a batch job, which a task that keeps a password logs on with. Task Scheduler doesn't grant it, and an account
+# made for the service doesn't have it (Administrators, Backup Operators and Performance Log Users do): Windows refuses
+# the task's logon (0xC000015B) and the task never runs. Added through LSA, as Local Security Policy does; adding a
+# right the account holds already changes nothing.
+function Grant-BatchLogon([string]$Account) {
+    $sid = (New-Object Security.Principal.NTAccount($Account)).Translate([Security.Principal.SecurityIdentifier])
+    if (-not ('PomonaLsa' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class PomonaLsa {
+    [StructLayout(LayoutKind.Sequential)]
+    struct LsaString { public ushort Length; public ushort MaximumLength; public IntPtr Buffer; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct LsaAttributes { public int Length; public IntPtr RootDirectory; public IntPtr ObjectName; public uint Attributes; public IntPtr SecurityDescriptor; public IntPtr SecurityQualityOfService; }
+    [DllImport("advapi32.dll")] static extern uint LsaOpenPolicy(IntPtr system, ref LsaAttributes attributes, uint access, out IntPtr policy);
+    [DllImport("advapi32.dll")] static extern uint LsaAddAccountRights(IntPtr policy, byte[] sid, LsaString[] rights, uint count);
+    [DllImport("advapi32.dll")] static extern uint LsaClose(IntPtr policy);
+    [DllImport("advapi32.dll")] static extern int LsaNtStatusToWinError(uint status);
+    const uint PolicyCreateAccount = 0x10, PolicyLookupNames = 0x800;
+    public static int Add(byte[] sid, string right) {
+        LsaAttributes attributes = new LsaAttributes();
+        attributes.Length = Marshal.SizeOf(typeof(LsaAttributes));
+        IntPtr policy;
+        uint status = LsaOpenPolicy(IntPtr.Zero, ref attributes, PolicyCreateAccount | PolicyLookupNames, out policy);
+        if (status != 0) return LsaNtStatusToWinError(status);
+        LsaString name = new LsaString();
+        name.Buffer = Marshal.StringToHGlobalUni(right);
+        name.Length = (ushort)(right.Length * 2);
+        name.MaximumLength = (ushort)((right.Length + 1) * 2);
+        try {
+            status = LsaAddAccountRights(policy, sid, new LsaString[] { name }, 1);
+            return status == 0 ? 0 : LsaNtStatusToWinError(status);
+        } finally {
+            Marshal.FreeHGlobal(name.Buffer);
+            LsaClose(policy);
+        }
+    }
+}
+'@
+    }
+    $bytes = [byte[]]::new($sid.BinaryLength)
+    $sid.GetBinaryForm($bytes, 0)
+    return [PomonaLsa]::Add($bytes, 'SeBatchLogonRight')
 }
 
 # ---- what the repository provides ---------------------------------------------------------------------------------
@@ -209,6 +256,9 @@ if ($LASTEXITCODE -ne 0) { Stop-Setup "the service can't use its config (it says
 # ---- 5. the task that starts it at boot ---------------------------------------------------------------------------
 $cred = Get-Credential -UserName $ServiceUser -Message "The password of $ServiceUser, which the scan service runs as (it must be able to read the music share). Task Scheduler keeps it."
 if (-not $cred) { Stop-Setup 'no password given: the task was not made' }
+$err = Grant-BatchLogon $ServiceUser
+if ($err -ne 0) { Stop-Setup "Windows didn't let $ServiceUser log on as a batch job (Windows error $err)" }
+Say "$ServiceUser may log on as a batch job, which its task needs"
 $action = New-ScheduledTaskAction -Execute $VenvPython -WorkingDirectory $ServiceDir `
     -Argument ('-I "{0}" --config "{1}"' -f (Join-Path $ServiceDir 'scan_service.py'), $Config)
 $trigger = New-ScheduledTaskTrigger -AtStartup
@@ -247,10 +297,7 @@ if ($health) {
     $info = Get-ScheduledTaskInfo -TaskName $TaskName -ErrorAction SilentlyContinue
     $result = ''
     if ($info) { $result = '{0:X8}' -f $info.LastTaskResult }
-    Say "the service didn't answer yet (the task's last result: 0x$result): see $(Join-Path $DataDir 'work\scan_service.log')"
-    if ($result -eq '80070569') {
-        Say "$ServiceUser may not log on as a batch job: in secpol.msc, Local Policies, User Rights Assignment, add it to Log on as a batch job, then run this again"
-    }
+    Say "the service didn't answer yet (the task's last result: 0x$result): tools\server\scan_service_status.ps1 says why"
 }
 
 # ---- what is left for the owner -----------------------------------------------------------------------------------
@@ -259,10 +306,19 @@ $names = @($env:COMPUTERNAME) + @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAct
 Write-Host ''
 Write-Host 'Left to do:'
 Write-Host ''
-Write-Host '1. Let Pomona connect: in a PowerShell started as administrator, add this firewall rule (the home network and'
-Write-Host '   NordVPN Meshnet only):'
-Write-Host ''
-Write-Host ("   New-NetFirewallRule -DisplayName '{0}' -Direction Inbound -Action Allow -Protocol TCP -LocalPort {1} -RemoteAddress {2},{3} -Profile Any" -f $TaskName, $Port, $Lan, $Meshnet)
+$rules = @(Get-NetFirewallRule -DisplayName $TaskName -ErrorAction SilentlyContinue)
+if ($rules.Count -eq 1) {
+    Write-Host ("1. The firewall rule '{0}' is there already: nothing to add." -f $TaskName)
+} elseif ($rules.Count -gt 1) {
+    Write-Host ("1. The firewall rule '{0}' is there {1} times; one is enough, and this removes the others:" -f $TaskName, $rules.Count)
+    Write-Host ''
+    Write-Host ("   Get-NetFirewallRule -DisplayName '{0}' | Select-Object -Skip 1 | Remove-NetFirewallRule" -f $TaskName)
+} else {
+    Write-Host '1. Let Pomona connect: in a PowerShell started as administrator, add this firewall rule (the home network and'
+    Write-Host '   NordVPN Meshnet only):'
+    Write-Host ''
+    Write-Host ("   New-NetFirewallRule -DisplayName '{0}' -Direction Inbound -Action Allow -Protocol TCP -LocalPort {1} -RemoteAddress {2},{3} -Profile Any" -f $TaskName, $Port, $Lan, $Meshnet)
+}
 Write-Host ''
 Write-Host '2. In Pomona on your PC: Settings, Explicit content:'
 Write-Host '     Where scans run: The home server'
@@ -271,5 +327,9 @@ if ($Port -ne 47811) { $suffix = ":$Port" }
 Write-Host ("     Server's address: this computer's name or address{0} (one of: {1})" -f $suffix, ($names -join ', '))
 Write-Host ("     Server's token: the one line in {0}. As administrator, this puts it on the clipboard:" -f $TokenFile)
 Write-Host ("       Get-Content -LiteralPath '{0}' | Set-Clipboard" -f $TokenFile)
-Write-Host ("     Folder the server reads itself: {0}" -f $LaptopPrefix)
+if ($SharedRoot) {
+    Write-Host ("     Folder the server reads itself: {0}" -f $LaptopPrefix)
+} else {
+    Write-Host '     Folder the server reads itself: empty (this server reads no folder, so every song is uploaded)'
+}
 Write-Host '   then press Test worker.'
