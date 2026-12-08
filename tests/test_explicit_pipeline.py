@@ -682,3 +682,18 @@ def test_scan_again_re_reads_when_this_scan_would_and_the_last_one_did_not(tmp_p
     looked_not = {**rec, "asr": {**rec["asr"], "passes": {"base0": 19, "base8": 18}}}
     assert pipeline.nothing_new(looked_not, reads, rec["lyrics"], now, ctx.pol)  # this scan wouldn't either
     assert not pipeline.nothing_new(looked_not, reads, rec["lyrics"], now, ctx.pol, rereads=True)
+
+
+def test_a_scan_tells_its_progress_stage_by_stage(tmp_path, monkeypatch, album):
+    """8 Dec 2026: Activity's % for a scan (explicit/progress.py); each worker request's stage, from its start to its
+    end, in the order a scan runs them."""
+    w, _log = fake(tmp_path, monkeypatch)
+    ctx = ctx_for(tmp_path, w)
+    told = []
+    ctx.progress = lambda stage, f: told.append((stage, f))
+    pipeline.scan_track(ctx, album)
+    order = [s for n, (s, _) in enumerate(told) if n == 0 or told[n - 1][0] != s]
+    assert order == ["passes", "rereads", "locate", "probes"]
+    for stage in order:
+        fs = [f for s, f in told if s == stage]
+        assert fs[0] == 0.0 and fs[-1] == 1.0

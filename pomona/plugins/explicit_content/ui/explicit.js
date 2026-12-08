@@ -243,7 +243,8 @@ async function xfPlans(el, force) {
   let d;
   try { d = await api("plugin/explicit/flagged"); } catch (e) { console.warn(e); return; } finally { XF.busy = false; }
   if (!el || !el.isConnected) return;
-  const sig = JSON.stringify(d);
+  const pcts = (S.jobs || []).filter(j => j.kind === "explicit.scan" && j.progress).map(j => `${j.id}:${j.progress.pct}`);
+  const sig = JSON.stringify(d) + pcts.join(",");   // a running scan's % redraws its tile too
   if (!force && sig === XF.sig && el.firstChild) return;
   XF.sig = sig;
   if (!d.albums.length && !d.other.length) { el.innerHTML = ""; return; }
@@ -290,7 +291,7 @@ function xfAlbum(a, ready) {
       : todo.length && ready && !busy ? `<button class="primary" data-xf="scan" data-uid="${esc(a.uid)}">${todo.some(s => s.status === "failed") ? "Scan again" : `Scan ${n(todo.length)}`}</button>` : "",
     !todo.length && ready && !busy && !(plan && plan.state === "waiting") && a.songs.some(s => XF_AGAIN.has(s.status))
       ? `<button data-xf="rescan" data-uid="${esc(a.uid)}" title="Scans the songs again with the words the scan knows now. Your decisions stay; a cleaned song gets a new clean copy only if new words need it.">Scan again</button>` : "",
-    busy ? '<span class="chip teal"><span class="spin sm"></span>Scanning</span>' : "",
+    busy ? `<span class="chip teal"><span class="spin sm"></span>Scanning${xfPct(a)}</span>` : "",
     listen.length ? `<button data-xf="listen" data-sha="${esc(listen[0].sha || "")}">Listen</button>` : "",
     a.review ? `<button ${done ? 'class="primary" ' : ""}data-xf="send" data-uid="${esc(a.uid)}" title="Checks the folder again, then shows what sending changes">Review and send</button>` : "",
     a.asked && !busy ? `<button data-xf="close" data-uid="${esc(a.uid)}" title="Takes this album's tile away. What its scans found is kept.">Close</button>` : "",
@@ -311,6 +312,12 @@ function xfAlbum(a, ready) {
         <div class="btns">${btns}</div></div>
       <div class="xf-songs">${a.songs.map(s => xfSong(s, !one && !a.asked, ready && !busy ? a.uid : "", !busy && xfMarks(a))).join("")}</div>
     </div></div>`;
+}
+/* The running scan of this album's folder, as Activity shows it: " 42%" (8 Dec 2026), or nothing */
+function xfPct(a) {
+  const key = x => String(x || "").replace(/[\\/]+$/, "").toLowerCase();
+  const j = (S.jobs || []).find(j => j.kind === "explicit.scan" && j.state === "running" && j.progress && key(j.folder) === key(a.folder));
+  return j ? ` ${j.progress.pct}%` : "";
 }
 /* An album the owner asked about from the iPod's views has its cover there; an import's comes from its folder */
 function xfCover(a) {

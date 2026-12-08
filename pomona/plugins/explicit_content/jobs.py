@@ -27,6 +27,7 @@ from ... import jobs
 from ...core.atcsync import SyncError
 from ...jobs.model import Job
 from .explicit import install, pipeline, service
+from .explicit.progress import ScanProgress
 from .explicit.record import TrackRecord, needs_decision, waiting
 from .explicit.worker import WorkerCancelled, WorkerError
 
@@ -97,20 +98,36 @@ def _folder_of(params: dict[str, Any]) -> str:
     return str(Path(str(params["file"])).parent) if params.get("file") else ""
 
 
+def _length(f: Path) -> float:
+    """A song's length in seconds, for how much of a scan job it is (0 when it can't be read: a typical song)."""
+    from mutagen import MutagenError
+    from mutagen.mp3 import MP3
+
+    try:
+        info = MP3(f).info
+        return float(info.length or 0.0) if info is not None else 0.0
+    except (OSError, MutagenError, ValueError) as e:
+        log.debug("no length for %s: %s: %s", f.name, type(e).__name__, e)
+        return 0.0
+
+
 def scan(manager: Manager, job: Job) -> dict[str, object]:
     files = _files(job.params)
     job.tracks = len(files)
     ctx = service.context(job.say, lambda: job.cancelled)
+    sp = ScanProgress([_length(f) for f in files], job.set_progress)  # Activity's % (explicit/progress.py)
+    ctx.progress = sp.stage
     for p in ctx.pol.problems:
         job.say(f"rules: {p}")
     plural = "s" if len(files) != 1 else ""
     job.say(f"scanning {len(files)} song{plural} for explicit words" + ("" if ctx.worker else f" ({ctx.worker_note})"))
     out: list[dict[str, object]] = []
     review = failed = 0
-    for f in files:
+    for n, f in enumerate(files):
         if job.cancelled:
             job.say("cancelled")
             break
+        sp.song_start(n)
         try:
             rec = pipeline.scan_track(ctx, f, rescan=bool(job.params.get("rescan")))
         except WorkerCancelled:
@@ -120,7 +137,9 @@ def scan(manager: Manager, job: Job) -> dict[str, object]:
             job.say(f"{f.name}: {type(e).__name__}: {e}")
             out.append({"file": f.name, "error": f"{type(e).__name__}: {e}"})
             failed += 1
+            sp.song_done(n)
             continue
+        sp.song_done(n)
         job.say(_line(rec))
         todo = waiting(rec)
         review += todo

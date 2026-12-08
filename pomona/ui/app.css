@@ -55,6 +55,7 @@ i[data-i]{display:inline-flex;width:18px;height:18px;flex:none} i[data-i] svg{wi
 .dot{width:9px;height:9px;border-radius:50%;background:var(--dim);flex:none} .dot.on{background:var(--green);box-shadow:0 0 0 4px rgba(63,181,127,.15)} .dot.warn{background:var(--accent)}
 .device b{font-weight:600} .device .meta{color:var(--muted);font-size:12px;margin-top:5px}
 .bar{height:6px;border-radius:4px;background:var(--input);overflow:hidden;margin-top:9px} .bar>span{display:block;height:100%;background:linear-gradient(90deg,var(--teal),var(--accent))}
+.jprog{display:flex;align-items:center;gap:10px;margin:2px 2px 6px} .jprog .bar{flex:1;margin-top:0} .jprog small{color:var(--dim);white-space:nowrap}
 .device .warnline{margin-top:9px;font-size:12px;color:var(--accentl);display:flex;gap:6px}
 #nav{display:flex;flex-direction:column;gap:2px}
 #nav a{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:9px;color:var(--muted);cursor:pointer;user-select:none}

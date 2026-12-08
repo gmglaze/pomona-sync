@@ -553,6 +553,13 @@ class RestoreResult(TypedDict):
 
 
 # ---- jobs ----------------------------------------------------------------------------------------------------------
+class JobProgress(TypedDict):
+    """How far along a running job is, as the window shows it (Job.progress_view)."""
+
+    pct: int  # 0 to 100
+    left_s: int | None  # seconds left at the pace so far; None until it is far enough along to say
+
+
 class JobView(TypedDict):
     """A job as the window, the inbox and its report on disk see it (Job.view); full=True adds result and params."""
 
@@ -571,6 +578,8 @@ class JobView(TypedDict):
     ipod_name: NotRequired[str]
     result: NotRequired[dict[str, object] | None]  # the kind's own result ({"trace": ...} for a crash)
     params: NotRequired[JSONObject]  # as the window, the command line or the inbox sent them
+    progress: NotRequired[JobProgress]  # a running job that says how far along it is
+    folder: NotRequired[str]  # the album folder a job works on, when its params name one
 
 
 # ---- the library snapshot the window shows -------------------------------------------------------------------------
