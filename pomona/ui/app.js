@@ -413,6 +413,18 @@ function renderSongs(el) {
     api("settings", {settings: {song_sort: S.songSort}}).catch(() => {}); });
   $("#sdel").onclick = () => confirmRemove([...S.sel]);
 }
+/* A running job that says how far along it is (an explicit scan, 8 Dec 2026): a bar, the %, and the time left at the
+   pace so far once the job is far enough along to say */
+function jobLeft(s) {
+  if (s < 60) return "less than a minute";
+  const m = Math.round(s / 60);
+  return m < 90 ? `about ${m} min` : `about ${(s / 3600).toFixed(1)} h`;
+}
+function jobProgress(j) {
+  const p = j.progress;
+  if (!p || j.state !== "running") return "";
+  return `<div class="jprog"><div class="bar"><span style="width:${p.pct}%"></span></div><small>${p.pct}% done${p.left_s !== null && p.left_s !== undefined ? ` &middot; ${jobLeft(p.left_s)} left` : ""}</small></div>`;
+}
 function renderActivity() {
   if (S.view !== "activity") return;
   const el = $("#view");
@@ -421,7 +433,7 @@ function renderActivity() {
       <b>${esc(j.title)}</b>${j.ipod_name && ((S.status || {}).devices || []).length > 1 ? `<span class="dim small">${esc(j.ipod_name)}</span>` : ""}${j.tracks ? `<span class="dim small">${j.tracks} song${j.tracks > 1 ? "s" : ""}</span>` : ""}<span class="chip ${j.state === "failed" ? "red" : j.verdict === "PASS" ? "green" : j.verdict === "CHECK" || j.state === "waiting" ? "amber" : j.state === "cancelled" ? "" : "teal"}">${esc(j.verdict || j.state)}</span>
       <span class="dim small" style="margin-left:auto">${new Date(j.created * 1000).toLocaleTimeString()}</span>
       ${["queued", "waiting"].includes(j.state) || (j.state === "running" && String(j.kind).includes(".")) ? `<button class="rowbtn cancel" data-id="${j.id}" style="opacity:1">Cancel</button>` : ""}</div>
-      ${j.error ? `<div class="note red">${esc(j.error)}</div>` : ""}${(j.log || []).length ? `<pre>${esc(j.log.join("\n"))}</pre>` : `<div class="dim small" style="padding:2px 2px 4px">Waiting its turn.</div>`}</div>`).join("")
+      ${jobProgress(j)}${j.error ? `<div class="note red">${esc(j.error)}</div>` : ""}${(j.log || []).length ? `<pre>${esc(j.log.join("\n"))}</pre>` : `<div class="dim small" style="padding:2px 2px 4px">Waiting its turn.</div>`}</div>`).join("")
     : `<div class="empty"><b>Nothing yet</b><span>Jobs you start appear here with their full log.</span></div>`;
   $$("pre", el).forEach(p => p.scrollTop = p.scrollHeight);
   $$(".cancel", el).forEach(b => b.onclick = async () => { await api("cancel", {id: +b.dataset.id}); toast("Cancelled; nothing was sent."); poll(); });

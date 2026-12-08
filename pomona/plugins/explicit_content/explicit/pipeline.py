@@ -32,7 +32,7 @@ from typing import Any
 from ....core import tagwriteback
 from ....core.models import JSONObject
 from .. import lyricscheck
-from . import align, identify, install, reconcile, reference, worker
+from . import align, identify, install, progress, reconcile, reference, worker
 from .policy import CLASSES, TECHNIQUES, Cls, Policy
 from .protocol import Edit, LocateItem, Op, ProbeItem, Read
 from .record import Candidate, Output, Probe, Store, TrackRecord, approved, needs_decision, settle
@@ -59,21 +59,34 @@ class Context:
     cancelled: Callable[[], bool] = lambda: False
     fetch_lyrics: reference.Fetch = field(default=lyricscheck.lines)
     salt: Callable[[], str] = field(default=lambda: secrets.token_hex(8))  # a new one for every scan
+    progress: Callable[[str, float], object] = lambda stage, fraction: None  # a stage this far along (progress.py)
 
 
 def _call(ctx: Context, op: Op, payload: Mapping[str, object], sha: str) -> JSONObject:
     w = ctx.worker
     if w is None:
         raise WorkerError(ctx.worker_note)
-    return worker.call(
+    stage, read = progress.stage_of(op, payload), progress.reader(op, payload)
+
+    def relay(m: str) -> None:  # the worker's line to the job's log, and to its progress when it says how far
+        ctx.say(f"  {m}")
+        if stage and (f := read(m)) is not None:
+            ctx.progress(stage, f)
+
+    if stage:
+        ctx.progress(stage, 0.0)
+    ans = worker.call(
         w,
         op,
         payload,
         cache=ctx.store.work_dir(sha),
         timeout=ctx.pol.worker_timeout_s,
         cancelled=ctx.cancelled,
-        progress=lambda m: ctx.say(f"  {m}"),
+        progress=relay,
     )
+    if stage:
+        ctx.progress(stage, 1.0)
+    return ans
 
 
 def scan_track(ctx: Context, path: Path, rescan: bool = False) -> TrackRecord:
