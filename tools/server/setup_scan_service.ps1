@@ -306,10 +306,19 @@ $names = @($env:COMPUTERNAME) + @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAct
 Write-Host ''
 Write-Host 'Left to do:'
 Write-Host ''
-Write-Host '1. Let Pomona connect: in a PowerShell started as administrator, add this firewall rule (the home network and'
-Write-Host '   NordVPN Meshnet only):'
-Write-Host ''
-Write-Host ("   New-NetFirewallRule -DisplayName '{0}' -Direction Inbound -Action Allow -Protocol TCP -LocalPort {1} -RemoteAddress {2},{3} -Profile Any" -f $TaskName, $Port, $Lan, $Meshnet)
+$rules = @(Get-NetFirewallRule -DisplayName $TaskName -ErrorAction SilentlyContinue)
+if ($rules.Count -eq 1) {
+    Write-Host ("1. The firewall rule '{0}' is there already: nothing to add." -f $TaskName)
+} elseif ($rules.Count -gt 1) {
+    Write-Host ("1. The firewall rule '{0}' is there {1} times; one is enough, and this removes the others:" -f $TaskName, $rules.Count)
+    Write-Host ''
+    Write-Host ("   Get-NetFirewallRule -DisplayName '{0}' | Select-Object -Skip 1 | Remove-NetFirewallRule" -f $TaskName)
+} else {
+    Write-Host '1. Let Pomona connect: in a PowerShell started as administrator, add this firewall rule (the home network and'
+    Write-Host '   NordVPN Meshnet only):'
+    Write-Host ''
+    Write-Host ("   New-NetFirewallRule -DisplayName '{0}' -Direction Inbound -Action Allow -Protocol TCP -LocalPort {1} -RemoteAddress {2},{3} -Profile Any" -f $TaskName, $Port, $Lan, $Meshnet)
+}
 Write-Host ''
 Write-Host '2. In Pomona on your PC: Settings, Explicit content:'
 Write-Host '     Where scans run: The home server'
@@ -318,5 +327,9 @@ if ($Port -ne 47811) { $suffix = ":$Port" }
 Write-Host ("     Server's address: this computer's name or address{0} (one of: {1})" -f $suffix, ($names -join ', '))
 Write-Host ("     Server's token: the one line in {0}. As administrator, this puts it on the clipboard:" -f $TokenFile)
 Write-Host ("       Get-Content -LiteralPath '{0}' | Set-Clipboard" -f $TokenFile)
-Write-Host ("     Folder the server reads itself: {0}" -f $LaptopPrefix)
+if ($SharedRoot) {
+    Write-Host ("     Folder the server reads itself: {0}" -f $LaptopPrefix)
+} else {
+    Write-Host '     Folder the server reads itself: empty (this server reads no folder, so every song is uploaded)'
+}
 Write-Host '   then press Test worker.'
