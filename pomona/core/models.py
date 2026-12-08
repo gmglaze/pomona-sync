@@ -558,6 +558,8 @@ class JobProgress(TypedDict):
 
     pct: int  # 0 to 100
     left_s: int | None  # seconds left at the pace so far; None until it is far enough along to say
+    item: NotRequired[str]  # the item it works on now (a scan's song, by its file name)
+    item_pct: NotRequired[int]  # how far through that item, 0 to 100
 
 
 class JobView(TypedDict):

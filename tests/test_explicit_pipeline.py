@@ -697,3 +697,24 @@ def test_a_scan_tells_its_progress_stage_by_stage(tmp_path, monkeypatch, album):
     for stage in order:
         fs = [f for s, f in told if s == stage]
         assert fs[0] == 0.0 and fs[-1] == 1.0
+
+
+def test_the_scan_job_reports_its_progress_to_the_end(tmp_path, monkeypatch, album):
+    """8 Dec 2026: Activity's % for a scan, from the job itself: it moves with the stages and reaches 100%."""
+    _roots(tmp_path)
+    fake(tmp_path, monkeypatch)
+    monkeypatch.setattr(service.pipeline.secrets, "token_hex", lambda n: SALT)
+    monkeypatch.setattr(
+        "pomona.plugins.explicit_content.lyricscheck.lines",
+        lambda *a, **k: {"found": True, "instrumental": False, "lines": LINES},
+    )
+    seen = []
+    job = jobs.Job("explicit_scan", "Scan", {"folder": str(album.parent), "files": [album.name]}, device=False)
+    real = job.set_progress
+    job.set_progress = lambda f, *a: (seen.append((f, job.state, job.view().get("progress"))), real(f, *a))[1]
+    j = jobs.Manager().run_now(job)
+    assert j.state == "done" and seen and seen[-1][0] == 1.0
+    assert [f for f, _, _ in seen] == sorted(f for f, _, _ in seen) and len({f for f, _, _ in seen}) > 3
+    # the song it is on, by its file name, for that song's own Scanning chip
+    views = [v for _, _, v in seen if v]
+    assert views and all(v["item"] == album.name for v in views) and views[-1]["item_pct"] >= 90
