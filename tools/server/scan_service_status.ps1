@@ -42,6 +42,17 @@ $Results = @{
     '80070569' = '{0} may not log on as a batch job: secpol.msc, Local Policies, User Rights Assignment, Log on as a batch job, add it'
 }
 
+# Why Windows refused a logon (a refused logon's status)
+$Refusals = @{
+    'C000015B' = 'the account may not log on this way: a task needs Log on as a batch job'
+    'C000006D' = 'a wrong user name or password'
+    'C000006A' = 'a wrong password'
+    'C0000071' = 'its password has expired'
+    'C0000072' = 'the account is disabled'
+    'C000006F' = 'outside its logon hours'
+    'C0000234' = 'the account is locked out'
+}
+
 # ---- the task -----------------------------------------------------------------------------------------------------
 $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
 $user = ''
@@ -79,6 +90,7 @@ if ($account) {
         # The account itself, or a group every signed-in account is in (Users, Authenticated Users)
         $has = @($holders | Where-Object { $_ -in @("*$sid", $name, $user, '*S-1-5-32-545', '*S-1-5-11') }).Count -gt 0
         Say ("{0} may log on as a batch job: {1}" -f $name, $has)
+        if (-not $has) { Say 'its task needs that right to run: run setup_scan_service.ps1 again, which grants it' }
         Remove-Item -LiteralPath $export -Force -ErrorAction SilentlyContinue
     }
 
@@ -87,7 +99,10 @@ if ($account) {
         $refused = @(Get-WinEvent -FilterHashtable @{ LogName = 'Security'; Id = 4625; StartTime = (Get-Date).AddDays(-1) } -MaxEvents 500 -ErrorAction Stop |
             Where-Object { $_.Properties.Count -gt 10 -and [string]$_.Properties[5].Value -eq $name } | Select-Object -First 5)
         foreach ($e in $refused) {
-            Say ("a logon refused at {0}: logon type {1}, status 0x{2:X8}, sub status 0x{3:X8}" -f $e.TimeCreated, $e.Properties[10].Value, $e.Properties[7].Value, $e.Properties[9].Value)
+            $status = '{0:X8}' -f $e.Properties[7].Value
+            $meaning = $Refusals[$status]
+            if (-not $meaning) { $meaning = 'see the Security log' }
+            Say ("a logon refused at {0}: logon type {1}, status 0x{2} ({3})" -f $e.TimeCreated, $e.Properties[10].Value, $status, $meaning)
         }
         if (-not $refused.Count) { Say "no refused logons for $name in the last day" }
     } catch {
