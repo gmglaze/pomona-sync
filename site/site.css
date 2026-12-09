@@ -147,6 +147,21 @@ h3 { font-weight: 720; font-stretch: 86%; font-size: 25px; line-height: 1.15; }
 
 /* ---- questions ---- */
 .faq { padding: 0 0 100px; }
+
+/* ---- clean versions (the Explicit content plugin) ---- */
+.clean { background: var(--band); padding: 100px 0; }
+.clean + .faq { padding-top: 100px; }
+.clean-lede { max-width: 66ch; font-size: 19px; color: #3a3e47; margin: 14px 0 0; }
+.clean ol { list-style: none; counter-reset: c; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 34px; margin: 44px 0 0; padding: 0; }
+.clean li { counter-increment: c; border-top: 3px solid var(--ink); padding-top: 18px; }
+.clean li::before { content: counter(c); display: block; font-stretch: 62%; font-weight: 250; font-size: 56px; line-height: 1; color: #c3c8d0; margin-bottom: 10px; }
+.clean li b { display: block; font-stretch: 86%; font-weight: 720; font-size: 21px; }
+.clean li span { color: #3a3e47; font-size: 16px; }
+.clean-more { display: grid; grid-template-columns: 1fr 1fr; gap: 34px; margin: 52px 0 0; }
+.clean-more h3 { margin: 0 0 6px; font-stretch: 86%; font-weight: 720; font-size: 20px; }
+.clean-more p { margin: 0; color: #3a3e47; font-size: 16px; }
+.clean-more .yours { border-left: 4px solid var(--amber); padding-left: 20px; }
+.clean-link { margin: 40px 0 0; font-weight: 600; }
 .faq h2 { margin-bottom: 30px; }
 .faq details { border-top: 1px solid var(--line); max-width: 860px; }
 .faq details:last-of-type { border-bottom: 1px solid var(--line); }
@@ -194,6 +209,7 @@ footer .small { color: #9aa0ab; max-width: 80ch; }
   .part, .part:nth-child(even) { grid-template-columns: 1fr; gap: 28px; padding: 52px 0; }
   .part:nth-child(even) .part-text { order: 0; }
   .care dl { grid-template-columns: 1fr 1fr; }
+  .clean ol { grid-template-columns: 1fr 1fr; }
   .themes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 640px) {
@@ -201,7 +217,7 @@ footer .small { color: #9aa0ab; max-width: 80ch; }
   .top nav a:not(.btn) { display: none; }
   .hero { padding-top: 44px; }
   .tracks { grid-template-columns: 1fr; }
-  .care dl, .how ol { grid-template-columns: 1fr; }
+  .care dl, .how ol, .clean ol, .clean-more { grid-template-columns: 1fr; }
   .themes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .part.part-wide .part-text { display: block; }
   .part-wide .play { margin-top: 18px; }
