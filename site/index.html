@@ -18,7 +18,7 @@
   <div class="wrap bar">
     <a class="brand" href="./"><img src="assets/icon-256.png" alt="" width="30" height="30">Pomona</a>
     <nav aria-label="Page">
-      <a href="#tour">Tour</a><a href="#care">Features</a><a href="#faq">Questions</a><a href="https://github.com/gmglaze/pomona-sync">GitHub</a>
+      <a href="#tour">Tour</a><a href="#care">Features</a><a href="#clean">Clean versions</a><a href="#faq">Questions</a><a href="https://github.com/gmglaze/pomona-sync">GitHub</a>
       <a class="btn primary" href="#get">Download</a>
     </nav>
   </div>
@@ -229,6 +229,30 @@
       <li><b>Check</b><span>Pomona tidies the tags and checks the album against Apple's catalogue. If something needs a look, it shows you what will change, song by song.</span></li>
       <li><b>Send</b><span>One pass. Pomona checks the result on the iPod, writes the cleaned tags back into your files, and can file the finished album away for you.</span></li>
     </ol>
+  </div>
+</section>
+
+<section class="clean" id="clean" aria-labelledby="clean-h">
+  <div class="wrap">
+    <h2 id="clean-h">Clean versions of explicit songs</h2>
+    <p class="clean-lede">The Explicit content plugin finds the explicit words in a song and makes a clean copy beside it for your iPod. It is the one part of Pomona that uses AI: speech recognition hears the words, and source separation pulls the voice apart from the music. Both run on your own computer, and you decide every edit.</p>
+    <ol>
+      <li><b>Listen</b><span>A speech model (Whisper) listens to the whole song twice, then listens closer wherever a word needs checking. The song's published lyrics say what to listen for.</span></li>
+      <li><b>Check</b><span>Pomona lines up what it heard with the lyrics and settles each word by clear rules, so a mishearing doesn't turn into an edit.</span></li>
+      <li><b>You decide</b><span>Each word comes with short excerpts of the ways to clean it: mute, repeat the line before, a splice of the same phrase from elsewhere in the song, and more. Approve one, or mark the word not explicit.</span></li>
+      <li><b>Clean copy</b><span>A second model (Demucs) separates the voice from the music, so the edit changes the voice while the beat plays on. The copy sits beside the original, marked CLEAN, and takes its place on the iPod.</span></li>
+    </ol>
+    <div class="clean-more">
+      <div>
+        <h3>On your PC, or a computer at home</h3>
+        <p>A scan takes a few minutes a song on a laptop. An always-on Windows computer at home can do it instead: Pomona makes the setup folder for it, and scans reach it from away too, through NordVPN Meshnet. <a href="home-server.html">Set up a home server</a></p>
+      </div>
+      <div class="yours">
+        <h3>Your music, your devices</h3>
+        <p>Clean versions are for your own listening: made from music you own, kept on your own computer and your own iPod. Pomona has no way to share them, and it doesn't open copy-protected files. Copyright rules differ from country to country, so check what yours allows.</p>
+      </div>
+    </div>
+    <p class="clean-link"><a href="docs/ai.html">How the AI works, how it was tested, and what comes next</a></p>
   </div>
 </section>
 
