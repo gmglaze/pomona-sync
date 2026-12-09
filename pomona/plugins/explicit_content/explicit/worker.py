@@ -114,14 +114,30 @@ def server_address(v: str) -> tuple[str, int]:
     return m.group(1).strip("[]"), port
 
 
+MAX_ADDRESSES = 4
+
+
+def server_addresses(v: str) -> list[tuple[str, int]]:
+    """Each (host, port) of a Settings value, in order: one address, or several separated by commas or spaces, tried
+    in that order (8 Dec 2026: the home network's first, then one that reaches the server from away, a Meshnet
+    address say). ValueError as server_address, or for none or more than MAX_ADDRESSES."""
+    parts = [p for p in re.split(r"[,\s]+", v.strip()) if p]
+    if not parts:
+        raise ValueError("the server's address is empty")
+    if len(parts) > MAX_ADDRESSES:
+        raise ValueError(f"the server's address can list at most {MAX_ADDRESSES} addresses")
+    return [server_address(p) for p in parts]
+
+
 def check_server(v: object) -> str:
-    """A Settings value for the home server's address: empty, or host[:port]."""
+    """A Settings value for the home server's address: empty, or host[:port], or several separated by commas or
+    spaces (kept as "a, b")."""
     if v == "":
         return ""
     if not isinstance(v, str) or len(v) > 300:
         raise ValueError("the server's address must be text")
-    server_address(v)
-    return v.strip()
+    server_addresses(v)
+    return ", ".join(p for p in re.split(r"[,\s]+", v.strip()) if p)
 
 
 def check_where(v: object) -> str:
@@ -591,13 +607,14 @@ def ping(w: Worker) -> JSONObject:
     from . import remote
 
     try:
-        out, code, tail, service = remote.ping(w.server)
+        out, code, tail, service, at = remote.ping(w.server)
     except remote.Unreachable as e:
         if not w.local:
             raise WorkerError(f"{e}, and this PC has no audio worker set up") from e
         got = _local(w, "ping", {}, None, PING_TIMEOUT, lambda: False, None)
         return {**_ping_view(got), "where": "pc", "note": f"{e}: this PC's worker answered instead"}
-    return {**_ping_view(_answer("ping", out, code, tail)), "where": "server", "service": service}
+    # at: the address that answered, when Settings list more than one
+    return {**_ping_view(_answer("ping", out, code, tail)), "where": "server", "service": service, "at": at}
 
 
 def _ping_view(ans: JSONObject) -> JSONObject:

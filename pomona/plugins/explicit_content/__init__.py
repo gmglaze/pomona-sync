@@ -207,7 +207,8 @@ class ExplicitContent(Plugin):
         Setting(
             "server",
             "Server's address",
-            "Its name or IP address, and :port when it isn't 47811.",
+            "Its name or IP address, and :port when it isn't 47811. Several, separated by commas, are tried in order:"
+            " the home network's first, then one that reaches the server from away (a Meshnet address, say).",
             "text",
             "",
             validate=_check("check_server"),
