@@ -32,7 +32,7 @@ from .explicit import service, worker
 
 KIT_NAME = "Pomona scan server setup"
 MARK = "pomona-setup-folder.json"  # a folder with it is one Pomona made, which making it again may write over
-TOKEN_NAME = "token.txt"
+KEY_FILE = "token.txt"
 PKG = Path(__file__).resolve().parent
 ROOT = PKG.parents[2]  # the repository, when Pomona runs from source
 # (where in the setup folder, where in the repository, where the built app carries it beside this module: the plugin's
@@ -112,7 +112,7 @@ def make(parent: Path | None = None) -> JSONObject:
         dest = folder / where
         dest.parent.mkdir(parents=True, exist_ok=True)
         fsutil.atomic_write_bytes(dest, data)
-    fsutil.atomic_write_bytes(folder / TOKEN_NAME, tok.encode("ascii"))
+    fsutil.atomic_write_bytes(folder / KEY_FILE, tok.encode("ascii"))
     made = {"made": datetime.datetime.now().isoformat(timespec="seconds"), "pomona": __version__}
     fsutil.atomic_write_bytes(folder / MARK, json.dumps(made, indent=1).encode("utf-8"))
     return {"folder": str(folder), "token_new": new}
@@ -180,7 +180,7 @@ def _shown(host: str, port: int) -> str:
 
 def probe(host: str, port: int, token: str) -> JSONObject | None:
     """The scan service at host:port, if it is one: {"address", "service", "worker", "addresses"}, or {"address",
-    "wrong_token": True} when it is one that has another token. The token is sent only to one that first refused a
+    "not_ours": True} when it is one that has another token. The token is sent only to one that first refused a
     request without it as the service does."""
     first = _get(host, port, None)
     if first is None or first[0] != 401 or not isinstance(first[1], dict) or first[1].get("code") != "unauthorized":
@@ -190,7 +190,7 @@ def probe(host: str, port: int, token: str) -> JSONObject | None:
         return None
     status, body = got
     if status == 401:
-        return {"address": _shown(host, port), "wrong_token": True}
+        return {"address": _shown(host, port), "not_ours": True}
     if status != 200 or not isinstance(body, dict) or "service" not in body or "protocol" not in body:
         return None
     listed = body.get("addresses")
@@ -235,7 +235,7 @@ def find(
     where = candidates(configured, mine)
     with concurrent.futures.ThreadPoolExecutor(PROBE_THREADS) as pool:
         hits = [h for h in pool.map(lambda hp: look(hp[0], hp[1], token), where) if h is not None]
-    good = [h for h in hits if not h.get("wrong_token")]
+    good = [h for h in hits if not h.get("not_ours")]
     return {
         "found": hits,
         "suggested": suggest(good[0]) if good else "",

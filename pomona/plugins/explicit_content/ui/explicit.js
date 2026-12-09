@@ -580,7 +580,7 @@ const explicitSettings = {
       b.disabled = true; use.classList.add("hidden"); line.textContent = "Looking on your home network…";
       try {
         const r = await api("plugin/explicit/find_server", {});
-        const good = r.found.filter(f => !f.wrong_token), other = r.found.filter(f => f.wrong_token);
+        const good = r.found.filter(f => !f.not_ours), other = r.found.filter(f => f.not_ours);
         if (r.suggested) {
           found = r.suggested;
           const now = $("#xp-server", m).value.trim();

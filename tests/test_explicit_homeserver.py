@@ -119,7 +119,7 @@ def test_the_scan_service_is_found_with_this_pcs_token(svc):
     host, port = svc.address.rsplit(":", 1)
     hit = homeserver.probe(host, int(port), svc.token)
     assert hit is not None and hit["address"] == svc.address and hit["service"] and hit["worker"]
-    assert homeserver.probe(host, int(port), TOKEN) == {"address": svc.address, "wrong_token": True}
+    assert homeserver.probe(host, int(port), TOKEN) == {"address": svc.address, "not_ours": True}
 
 
 def test_nothing_there_is_nothing_found(tmp_path):
