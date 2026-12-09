@@ -792,6 +792,14 @@ def test_the_window_has_the_review_workflow(api):
     assert 'data-xf="mark"' in xp and '["nothing", "not_explicit"].includes(s.status)' in xp
     assert '!a.archive && a.songs.some(s => XF_FOUND.has(s.status) || s.lyrics === "strong")' in xp
     assert "Marked explicit by you (the scan heard nothing)" in xp
+    # your music, your devices (9 Dec 2026): Settings, Explicit content says what clean versions are for, first
+    assert xp.index('<div class="note xp-yours">Clean versions are for your own listening') < xp.index(
+        "Audio scan</h3>"
+    )
+    assert "Pomona has no way to share them, and it doesn't open copy-protected files." in xp
+    from pomona.plugins.explicit_content import ExplicitContent
+
+    assert ExplicitContent.description.endswith("Clean copies are for your own listening, on your own devices.")
     ui = Path(__file__).resolve().parent.parent / "pomona" / "ui"
     for path in (ui / "app.js", ui / "app.css", *(ui.parent / "plugins" / "explicit_content" / "ui").iterdir()):
         text, name = path.read_text(encoding="utf-8"), path.name

@@ -521,7 +521,8 @@ function xsFinished(j) {
 const explicitSettings = {
   html(st, auto) {
     const path = (id, label, help, value, ph) => `<div class="set-row xp-path"><span>${label}<small>${help}</small><input type="text" id="${id}" value="${esc(value || "")}" placeholder="${esc(ph)}" spellcheck="false"></span></div>`;
-    return `<h3 class="set-h">Audio scan</h3>
+    return `<div class="note xp-yours">Clean versions are for your own listening: made from music you own, kept on your own computer and your own iPods. Pomona has no way to share them, and it doesn't open copy-protected files. Copyright rules differ from country to country, so check what yours allows.</div>
+      <h3 class="set-h">Audio scan</h3>
       <label class="set-row"><span>Scan the audio for explicit words<small>Off by default. Needs the audio worker: Set up audio scan gets it for you. Without it a scan checks Apple's flag and the lyrics only.</small></span><input type="checkbox" id="xp-on" ${st.explicit_scan ? "checked" : ""}></label>
       <label class="set-row"><span>Scan flagged songs on their own<small>When an import flags songs as maybe explicit, scan them in the background as soon as it does, so their results wait in Cleanup, Explicit content. Off: each scan waits there for your Go. Needs the audio scan on and set up.</small></span><input type="checkbox" id="xp-auto" ${auto ? "checked" : ""}></label>
       <div class="set-row xs-row"><span>Set up audio scan<small id="xs-line">Checking what's there…</small></span><button class="primary" id="xs-go">Set up audio scan</button><button class="hidden" id="xs-rm">Remove</button></div>

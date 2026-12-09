@@ -146,7 +146,8 @@ class ExplicitContent(Plugin):
     name = "Explicit content"
     description = (
         "Flags songs that may be explicit (Apple's catalogue and the lyrics), finds the explicit words in their audio, "
-        "lets you listen and make clean copies, and keeps an album in the incoming folder until they are settled."
+        "lets you listen and make clean copies, and keeps an album in the incoming folder until they are settled. "
+        "Clean copies are for your own listening, on your own devices."
     )
     part_of_pomona = True
     settings = (
