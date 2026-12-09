@@ -174,7 +174,7 @@ ul.entries>li{margin:7px 0}
 <h2>On this page</h2>
 <ol>
 <li><a href="#unreleased">Unreleased</a></li>
-<li><a href="#v1.13.0">1.13.0 (unreleased)</a></li>
+<li><a href="#v1.13.0">1.13.0 (9 Dec 2026)</a></li>
 <li><a href="#v1.12.0">1.12.0 (7 Dec 2026)</a></li>
 <li><a href="#v1.11.0">1.11.0 (5 Dec 2026)</a></li>
 <li><a href="#v1.10.0">1.10.0 (5 Dec 2026)</a></li>
@@ -195,8 +195,8 @@ ul.entries>li{margin:7px 0}
 <h2 id="unreleased">Unreleased</h2>
 <ul class="entries" id="unreleased-list">
 </ul>
-<h2 id="v1.13.0">1.13.0 (unreleased)</h2>
-<p>On staging as 1.13.0-rc.1 and rc.2 (7 Dec 2026), rc.3 to rc.7 (8 Dec 2026).</p>
+<h2 id="v1.13.0">1.13.0 (9 Dec 2026)</h2>
+<p>On staging as release candidates 1.13.0-rc.1 (7 Dec 2026) to 1.13.0-rc.7 (8 Dec 2026), used with the home scan server along the way, at home and away on a hotspot; this release is rc.7's code.</p>
 <ul class="entries">
 <li><b>Set up a home server, from Pomona (rc.7).</b> Settings, Explicit content, with Where scans run set to The home server, has <b>Make the setup folder</b>: a folder in Downloads to copy to the server, where double-clicking Setup.cmd sets the scan service up. It asks Windows for an administrator, offers to install Python 3.14 and ffmpeg with winget when they are missing, makes the service a Windows account of its own with a random password only Task Scheduler keeps, adds the firewall rule (the home network and NordVPN Meshnet only), and takes this PC's token from the folder, then removes it from there, so nothing is copied back. <b>Find the server</b> then looks for it on the home network and offers its address, with its Meshnet address after it, and <b>Use it</b> saves them. The scan service now lists its own addresses for that (version 1.1). A new page on the website, <a href="https://pomona-sync.pages.dev/home-server.html">scanning for explicit words</a>, walks through the plugin, the audio scan on a PC and the home server; the privacy page lists the home server.</li>
 <li><b>The home server from away (rc.6).</b> The server's address in Settings can list more than one, separated by commas, tried in order: the home network's first, then one that reaches the server from away (a Meshnet address, say). Away from home the first can't be reached, so steps go to the next, and the one that answered is tried first for the next 15 minutes so each step doesn't wait for the other; after that they are tried in order again. A connection lost while a step runs moves to the other address. Activity says when steps go to another address, and Test worker names the one that answered. Only when none answers does the step run on this PC.</li>

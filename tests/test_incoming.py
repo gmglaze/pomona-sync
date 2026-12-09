@@ -27,6 +27,9 @@ def new(tmp_path):
     for i, name in enumerate(("Old", "Middle", "Newest")):
         f = album_folder(n / f"{name} Folder", ["Song"], album=f"{name} Album", album_artist="Some Artist")
         _touch(f, time.time() - 3600 * (3 - i))
+        # apart in when they were made too: Windows sorts by that (st_birthtime, which _touch can't set), and two made
+        # within one tick of its clock tie and swap (seen 9 Dec 2026 on CI's Windows runner)
+        time.sleep(0.05)
     album_folder(n / "_to_delete", ["Song"], album="Gone")
     album_folder(n / ".hidden", ["Song"], album="Hidden")
     (n / "Empty").mkdir()
