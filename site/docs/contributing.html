@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contributing to Pomona: Pomona docs</title>
+<style>
+/* Shared by every page in docs/ (tests/test_docs.py checks that the block is the same on each). */
+:root{--navy:#102A43;--navy2:#1B3A5C;--slate:#627D98;--slate2:#9FB3C8;--line:#D9E2EC;--tint:#F0F4F8;
+  --amber:#E8A33D;--amber2:#F7D9A8;--amber-ink:#8A5A0B;--green:#2E7D5B;--teal:#1B7F79;--red:#C0392B;--ink:#1F2A37}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:70px}
+body{margin:0;background:#fff;color:var(--ink);font:16.5px/1.6 Calibri,Carlito,"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif}
+h1,h2,h3,h4{font-family:Cambria,Caladea,Georgia,"Times New Roman",serif;color:var(--navy);line-height:1.25}
+a{color:var(--teal)} a:hover{color:var(--navy)}
+.wrap{max-width:1060px;margin:0 auto;padding:0 28px}
+/* top nav */
+.topnav{position:sticky;top:0;z-index:10;background:var(--navy);border-bottom:3px solid var(--amber)}
+.topnav .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-height:54px;padding-top:4px;padding-bottom:4px}
+.topnav .brand{color:#fff;text-decoration:none;font:700 19px Cambria,Caladea,Georgia,serif;margin-right:16px}
+.topnav .brand span{color:var(--amber)}
+.topnav .page{color:#C9D6E3;text-decoration:none;font-size:15px;padding:5px 10px;border-radius:6px}
+.topnav .page:hover{color:#fff;background:rgba(255,255,255,.10)}
+.topnav .page[aria-current="page"]{color:var(--navy);background:var(--amber);font-weight:700}
+/* page header */
+.hero{background:linear-gradient(180deg,var(--navy2),var(--navy));padding:34px 0 30px}
+.hero .eyebrow{margin:0 0 8px;color:var(--amber);font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.hero h1{margin:0 0 10px;color:#fff;font-size:38px}
+.hero .lede{margin:0;max-width:52em;color:#C9D6E3;font-size:18px}
+.hero .lede code{background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.18);color:#fff}
+main{padding:26px 28px 34px}
+h2{margin:44px 0 12px;padding-top:14px;border-top:1px solid var(--line);font-size:29px}
+h3{margin:28px 0 8px;font-size:21px}
+h4{margin:18px 0 6px;font-size:17px}
+p,li{max-width:58em}
+ul,ol{padding-left:24px}
+li{margin:4px 0}
+li>ul,li>ol{margin:4px 0}
+.muted{color:var(--slate)}
+.small{font-size:14.5px}
+/* code */
+code{font:.86em/1.4 Consolas,"Cascadia Mono",Menlo,"DejaVu Sans Mono",monospace;background:var(--tint);border:1px solid var(--line);
+  border-radius:4px;padding:1px 5px;color:var(--navy);overflow-wrap:anywhere}
+pre{margin:12px 0 16px;padding:14px 18px;overflow-x:auto;background:var(--navy);color:#E8EFF6;border-radius:10px;
+  font:13.5px/1.55 Consolas,"Cascadia Mono",Menlo,"DejaVu Sans Mono",monospace}
+pre code{background:none;border:0;padding:0;color:inherit;font:inherit;overflow-wrap:normal}
+pre .c{color:var(--slate2)}
+pre .k{color:var(--amber)}
+/* tables */
+.tablewrap{overflow-x:auto;margin:12px 0 18px}
+table{width:100%;border-collapse:collapse;font-size:15px;line-height:1.45}
+th{padding:8px 10px;background:var(--navy);color:#fff;text-align:left;font-weight:700;vertical-align:bottom}
+td{padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+tbody tr:nth-child(even) td{background:var(--tint)}
+td.n,th.n{width:2.6em;text-align:center;color:var(--slate);font-weight:700}
+td code,th code{font-size:.84em}
+table.kv td:first-child{white-space:nowrap;font-weight:700;color:var(--navy)}
+/* contents */
+.toc{margin:0 0 8px;padding:14px 22px 10px;background:var(--tint);border:1px solid var(--line);border-radius:12px}
+.toc h2{margin:0 0 4px;padding:0;border:0;font-size:17px;letter-spacing:.04em;text-transform:uppercase;color:var(--slate)}
+.toc ol{margin:6px 0 4px;padding-left:22px;columns:2;column-gap:40px}
+.toc li{margin:0 0 3px;break-inside:avoid}
+.toc a{text-decoration:none;color:var(--navy)} .toc a:hover{color:var(--teal);text-decoration:underline}
+/* cards and callouts */
+.card{margin:14px 0;padding:14px 20px;background:#fff;border:1px solid var(--line);border-radius:12px}
+.card>h3:first-child,.card>h4:first-child{margin-top:4px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px;margin:14px 0}
+.grid .card{margin:0}
+.grid .card h3{margin:2px 0 6px;font-size:19px}
+.grid .card p{margin:0}
+a.card{display:block;color:var(--ink);text-decoration:none}
+a.card:hover{color:var(--ink);border-color:var(--amber);box-shadow:0 4px 14px rgba(16,42,67,.10)}
+a.card h3{color:var(--navy)}
+.bar{border-left:5px solid var(--amber)}
+.callout{margin:16px 0;padding:11px 18px 12px;background:#fff;border:1px solid var(--line);border-left:5px solid var(--teal);border-radius:8px}
+.callout>:first-child{margin-top:0} .callout>:last-child{margin-bottom:0}
+.callout .label{display:block;margin-bottom:3px;font-size:12.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--teal)}
+.callout.invariant,.callout.warn{border-left-color:var(--red)}
+.callout.invariant .label,.callout.warn .label{color:var(--red)}
+.callout.decision{border-left-color:var(--amber)}
+.callout.decision .label{color:var(--amber-ink)}
+.callout.ok{border-left-color:var(--green)}
+.callout.ok .label{color:var(--green)}
+/* the invariants, as a numbered list of red-bar cards */
+ol.invariants{list-style:none;padding:0;counter-reset:inv}
+ol.invariants>li{position:relative;max-width:none;margin:10px 0;padding:10px 16px 10px 58px;background:#fff;border:1px solid var(--line);
+  border-left:5px solid var(--red);border-radius:8px;counter-increment:inv}
+ol.invariants>li::before{content:counter(inv);position:absolute;left:14px;top:10px;width:28px;height:28px;border-radius:50%;
+  background:var(--navy);color:var(--amber);font:700 14px/28px Calibri,Carlito,sans-serif;text-align:center}
+/* numbered steps */
+.step{position:relative;margin:12px 0;padding:10px 18px 10px 64px;background:#fff;border:1px solid var(--line);border-radius:12px}
+.step>.num{position:absolute;left:16px;top:12px;width:32px;height:32px;border-radius:50%;background:var(--navy);color:var(--amber);
+  font:700 16px/32px Calibri,Carlito,sans-serif;text-align:center}
+.step>h3{margin:4px 0 6px;font-size:19px}
+.step>ul{margin:6px 0}
+/* contracts */
+.contract{margin:16px 0;padding:12px 20px 12px;background:#fff;border:1px solid var(--line);border-left:5px solid var(--navy);border-radius:10px}
+.contract>h3{margin:4px 0 8px}
+.tag{display:inline-block;min-width:2.6em;margin-right:8px;padding:1px 8px;border-radius:12px;background:var(--navy);color:var(--amber);
+  font:700 14px/1.6 Calibri,Carlito,sans-serif;text-align:center;vertical-align:2px}
+.pill{display:inline-block;padding:0 8px;border-radius:10px;font-size:13px;font-weight:700;line-height:1.7}
+.pill.ok{background:#E3F1EA;color:var(--green)} .pill.warn{background:#F8E1DE;color:var(--red)}
+.pill.info{background:#E0F0EF;color:var(--teal)} .pill.amber{background:var(--amber2);color:var(--amber-ink)}
+/* diagrams */
+figure.diagram{margin:18px 0 22px;padding:14px 14px 10px;background:#fff;border:1px solid var(--line);border-radius:12px}
+figure.diagram svg{display:block;width:100%;height:auto}
+figure.diagram figcaption{margin-top:8px;color:var(--slate);font-size:14.5px}
+.dg text{font-family:Calibri,Carlito,"Segoe UI",Arial,sans-serif;font-size:13px;fill:var(--navy)}
+.dg .h{font-family:Cambria,Caladea,Georgia,serif;font-size:15px;font-weight:700}
+.dg .b{font-weight:700}
+.dg .s{font-size:11.5px;fill:var(--slate)}
+.dg .m{font-family:Consolas,"Cascadia Mono",Menlo,"DejaVu Sans Mono",monospace;font-size:11px}
+.dg .w{fill:#fff} .dg .wa{fill:var(--amber)} .dg .ws{fill:var(--slate2)}
+.dg .r{fill:var(--red)} .dg .g{fill:var(--green)} .dg .tl{fill:var(--teal)} .dg .am{fill:var(--amber-ink)}
+.dg .bx{fill:#fff;stroke:var(--slate2);stroke-width:1.2}
+.dg .bx.tint{fill:var(--tint)} .dg .bx.navy{fill:var(--navy);stroke:var(--navy)}
+.dg .bx.amber{fill:#FDF3E1;stroke:var(--amber)} .dg .bx.red{fill:#FBECEA;stroke:var(--red)}
+.dg .bx.green{fill:#E8F3EE;stroke:var(--green)} .dg .bx.teal{fill:#E5F2F1;stroke:var(--teal)}
+.dg .lane{fill:var(--tint);stroke:none} .dg .lane2{fill:#fff;stroke:var(--line)}
+.dg .ln{fill:none;stroke:var(--slate);stroke-width:1.5}
+.dg .ln.dash{stroke-dasharray:5 4} .dg .ln.thin{stroke-width:1}
+.dg .ln.navy{stroke:var(--navy);stroke-width:2} .dg .ln.amber{stroke:var(--amber);stroke-width:2.2}
+.dg .ln.red{stroke:var(--red)} .dg .ln.green{stroke:var(--green)} .dg .ln.teal{stroke:var(--teal)}
+.dg .life{stroke:var(--slate2);stroke-width:1.5;stroke-dasharray:4 4}
+.dg .dot{fill:var(--navy)} .dg .dot.amber{fill:var(--amber)}
+.dg .ah{fill:var(--slate)} .dg .ah.red{fill:var(--red)} .dg .ah.green{fill:var(--green)} .dg .ah.teal{fill:var(--teal)}
+.dg .ah.navy{fill:var(--navy)} .dg .ah.amber{fill:var(--amber)}
+/* details */
+details{margin:14px 0;padding:10px 18px;background:#fff;border:1px solid var(--line);border-radius:10px}
+details[open]{padding-bottom:14px}
+summary{cursor:pointer;color:var(--navy);font-weight:700}
+dl.defs{margin:10px 0}
+dl.defs dt{margin-top:10px;font-weight:700;color:var(--navy)}
+dl.defs dd{margin:2px 0 0 22px;max-width:56em}
+/* changelog */
+.sub{margin:20px 0 4px;font-weight:700;color:var(--navy)}
+ul.entries>li{margin:7px 0}
+/* footer */
+.foot{margin-top:20px;padding:18px 28px 30px;border-top:1px solid var(--line);color:var(--slate);font-size:14.5px}
+.foot p{margin:4px 0}
+@media (max-width:760px){.toc ol{columns:1} .hero h1{font-size:30px} main{padding:20px 18px}}
+@media print{
+  .topnav{display:none} .hero{background:none;padding:10px 0} .hero h1{color:var(--navy)} .hero .lede{color:var(--ink)}
+  pre{background:var(--tint);color:var(--navy);border:1px solid var(--line)} a{color:inherit}
+  h2,h3,.card,.callout,.step,figure.diagram,ol.invariants>li{break-inside:avoid}
+}
+</style>
+</head>
+<body>
+<nav class="topnav" aria-label="Pomona docs">
+<div class="wrap">
+<a class="brand" href="index.html">Pomona <span>docs</span></a>
+<a class="page" href="index.html">Home</a>
+<a class="page" href="architecture.html">Architecture</a>
+<a class="page" href="ai.html">AI in Pomona</a>
+<a class="page" href="explicit-plugin-design.html">Explicit plugin design</a>
+<a class="page" href="testing.html">Testing</a>
+<a class="page" href="releasing.html">Releasing</a>
+<a class="page" href="contributing.html" aria-current="page">Contributing</a>
+<a class="page" href="privacy.html">Privacy</a>
+<a class="page" href="changelog.html">Changelog</a>
+<a class="page" href="third-party-notices.html">Third-party notices</a>
+</div>
+</nav>
+<header class="hero">
+<div class="wrap">
+<p class="eyebrow">Pomona developer docs</p>
+<h1>Contributing to Pomona</h1>
+<p class="lede">The ground rules for any change, by a person or by an agent session. Pomona writes to people's iPods and to their music files, so most rules here protect one of those two.</p>
+</div>
+</header>
+<main class="wrap">
+<nav class="toc" aria-label="On this page">
+<h2>On this page</h2>
+<ol>
+<li><a href="#branches">Branches, tags and releases</a></li>
+<li><a href="#setup">Setting up a clone</a></li>
+<li><a href="#checks">The checks every change must pass</a></li>
+<li><a href="#change">How to make a change</a></li>
+<li><a href="#privacy">Privacy</a></li>
+<li><a href="#hot-files">One writer per hot file</a></li>
+<li><a href="#invariants">The invariants</a></li>
+<li><a href="#reporting">Reporting a package</a></li>
+</ol>
+</nav>
+<p>Read <a href="architecture.html">Architecture</a> first for how the parts fit together, and <a href="testing.html">Testing</a> for the test suite and the device simulator.</p>
+
+<h2 id="branches">Branches, tags and releases</h2>
+<pre><code>session/YYYYMMDD-&lt;topic&gt;   -&gt;   stage   -&gt;   main</code></pre>
+<p>The diagram of branches, tags, signing and which copies trust which key is on <a href="releasing.html#branches">Releasing</a>.</p>
+<ul>
+<li><b>Work on a session branch</b> made from the latest <code>stage</code>: <code>session/YYYYMMDD-&lt;topic&gt;</code>, or <code>session/YYYYMMDD-wpN-&lt;slug&gt;</code> for a work package of the review plan (<code>session/20261129-wp16-docs</code>). One package, one branch, one pull request into <code>stage</code>.</li>
+<li><b>Rebase on <code>stage</code></b> before asking for a review. Never force-push <code>stage</code> or <code>main</code>.</li>
+<li><b><code>stage</code> is promoted to <code>main</code></b> by pull request. <code>stage</code> feeds the staging site and pre-releases, <code>main</code> the production site and releases (<a href="releasing.html">Releasing</a>).</li>
+<li><b>In a session with several agents</b>, each agent commits to its own branch in its own worktree and does not push, merge, tag or release. The coordinating session reviews each branch and merges it.</li>
+</ul>
+<div class="callout decision">
+<span class="label">Tags and releases are the maintainer's</span>
+<p>A tag <code>v1.2.0-rc.N</code> on <code>stage</code> publishes a pre-release (signed automatically with the staging key); a tag <code>v1.2.0</code> on <code>main</code> publishes a release, which waits for the maintainer's approval of its signing. The tag must match <code>__version__</code> in <code>pomona/__init__.py</code>. Only the maintainer, or a session the maintainer has asked in so many words, pushes a tag, and only after the maintainer says go.</p>
+</div>
+
+<h2 id="setup">Setting up a clone</h2>
+<pre><code>pip install -r requirements.txt -r requirements-dev.txt
+pip install pre-commit &amp;&amp; pre-commit install            <span class="c"># once per clone</span>
+git config blame.ignoreRevsFile .git-blame-ignore-revs  <span class="c"># once per clone, so git blame skips the reformat</span>
+set POMONA_FAKE=1 &amp; python -m pomona ui                 <span class="c"># fake mode: try the app without touching an iPod</span></code></pre>
+<ul>
+<li><b>Pre-commit hooks.</b> After <code>pre-commit install</code>, every commit runs ruff and ruff format on the Python files it touches and the privacy scan over the whole repo, as CI does; <code>pre-commit run --all-files</code> runs them on everything. The ruff in <code>.pre-commit-config.yaml</code> is pinned to the same version as in <code>requirements-dev.txt</code> (<code>tests/test_lint_config.py</code> checks it): bump both together.</li>
+<li><b>Blame.</b> The code was reformatted in one commit, which <code>git blame</code> skips after <code>git config blame.ignoreRevsFile .git-blame-ignore-revs</code> (GitHub's blame view skips it already).</li>
+<li><b>Fake mode</b> (<code>POMONA_FAKE=1</code>, <code>pomona/fakeipod.py</code>). With a backup of a real iPod in the data folder, it imitates that iPod from the newest backup and changes nothing, so verdicts read CHECK. Without one, in a source checkout, a simulated iPod with a few made-up albums stands in and changes apply. An installed build never loads the simulator.</li>
+<li><b>Running from source on Windows.</b> Install Python 3.14 or newer, then double-click <code>Pomona.bat</code>. The first run creates a private environment in <code>%LOCALAPPDATA%\Pomona\venv</code>. <code>install_shortcuts.bat</code> adds Desktop, Start menu and Send to shortcuts.</li>
+</ul>
+
+<h2 id="checks">The checks every change must pass</h2>
+<p>CI runs all of these on every push to a session branch, <code>stage</code> or <code>main</code>, and on pull requests (<code>.github/workflows/ci.yml</code>). Run them locally first, with a throwaway data folder:</p>
+<pre><code>pip install -r requirements.txt -r requirements-dev.txt
+export POMONA_DATA=/tmp/pomona-dev          <span class="c"># Windows: set POMONA_DATA=%TEMP%\pomona-dev</span>
+
+python tools/privacy_scan.py                <span class="c"># nothing personal in the repo (see Privacy below)</span>
+python tools/check_code.py                  <span class="c"># undefined names and similar mistakes (pyflakes)</span>
+python -m ruff check pomona tools tests     <span class="c"># the lint rules in pyproject.toml</span>
+python -m ruff format --check pomona tools tests
+python -m mypy                              <span class="c"># strict on pomona/core, explicit, cleanup and workersetup; the default checks on the rest</span>
+python -m bandit -c pyproject.toml -r pomona -q
+python -m pytest -q --cov=pomona --cov-branch --cov-report=term   <span class="c"># the coverage gate is in pyproject.toml</span></code></pre>
+<div class="tablewrap"><table class="kv">
+<thead><tr><th>Check</th><th>What it catches</th></tr></thead>
+<tbody>
+<tr><td>Privacy scan</td><td>anything personal in the repo (<a href="#privacy">Privacy</a> below)</td></tr>
+<tr><td>Code check</td><td>undefined names and similar mistakes (pyflakes)</td></tr>
+<tr><td>Ruff, ruff format</td><td>the lint rules in <code>pyproject.toml</code>, and the code as <code>ruff format</code> writes it</td></tr>
+<tr><td>mypy</td><td>types: strict on <code>pomona/core</code>, <code>pomona/plugins/explicit_content/explicit</code>, <code>pomona/cleanup</code> and <code>pomona/plugins/explicit_content/workersetup</code>, the default checks on the rest (settings in <code>pyproject.toml</code>)</td></tr>
+<tr><td>bandit</td><td>the security lint (each skip is explained in <code>pyproject.toml</code>)</td></tr>
+<tr><td>pytest</td><td>the suite, with the coverage gate</td></tr>
+</tbody>
+</table></div>
+<p>CI also runs pip-audit on <code>requirements-lock.txt</code> and the audio worker's lock, the tests on Windows and Linux with Python 3.14 and 3.15, the Windows build from the lock file with the built exe's selfcheck (a hang prints where it hung, and a startup error prints <code>app.log</code>), and CodeQL (on <code>stage</code>, <code>main</code> and pull requests).</p>
+<h3 id="lint">What the lint rules ask of new code</h3>
+<p>The reasons are in <code>pyproject.toml</code>.</p>
+<ul>
+<li>No function above complexity 15 (ruff C90), and no file excused. Split a long function into named steps.</li>
+<li>No blind <code>except Exception</code> and no <code>try/except/pass</code>. Catch what can really happen, and log it. Where catching everything is right (a worker that must not die, an optional online check, a device or Win32 call), the line says why: <code># noqa: BLE001 - &lt;why&gt;</code>, or <code># broad on purpose: &lt;why&gt;</code> when the handler logs the traceback. <code>tests/test_logging.py</code> checks each reason, and refuses <code>contextlib.suppress(Exception)</code>.</li>
+<li>One logger per module, <code>log = logging.getLogger(__name__)</code>, with no handler of its own.</li>
+<li>Lines of at most 120 characters, as <code>ruff format</code> writes them.</li>
+</ul>
+<div class="callout">
+<span class="label">Windows too</span>
+<p>The code must work on Windows: build paths with <code>pathlib</code>, write files through <code>pomona/core/fsutil.py</code> (it retries the swap when another program holds the file for a moment), and keep <code>.bat</code> and <code>.cmd</code> files in CRLF (<code>.gitattributes</code>).</p>
+</div>
+
+<h2 id="change">How to make a change</h2>
+<ul>
+<li><b>Write the failing test first</b>, then the change that makes it pass. A known problem that isn't fixed yet gets a test marked <code>@pytest.mark.xfail(strict=True, reason="WPn: what is wrong")</code>; the change that fixes it removes the marker (strict makes an unexpected pass fail CI). See <a href="testing.html#xfails">Testing</a>.</li>
+<li><b>A refactor changes no behaviour, and proves it</b>: existing tests stay as they were, and a seeded comparison of the old and new code on many inputs gives identical results (<a href="testing.html#unchanged">Testing, "Proving behaviour unchanged"</a>).</li>
+<li><b>Keep each commit focused</b>, with a message that says why, in plain, specific English.</li>
+<li><b>No em dashes</b> in UI text, docs or commit messages. Use a hyphen, or rewrite the sentence.</li>
+<li><b>Add a changelog line</b> under "Unreleased" for each change: what a user notices, in plain words, or a line starting "Development:" for a change only developers see. The changelog is <code>docs/changelog.html</code>: a new line is a new <code>&lt;li&gt;</code> at the top of the list under Unreleased, in plain HTML (<code>&lt;code&gt;</code> for code, <code>&lt;a&gt;</code> for links), as the comment at the top of that file says. In a session with several agents, an agent puts its lines in its report instead, and the coordinating session adds them.</li>
+<li><b>Keep the docs pages healthy.</b> The pages in <code>docs/</code> share one style block and one nav bar; a new page goes into every page's nav, and <code>tests/test_docs.py</code> checks the markup, the links, the nav, the style and the dashes. The website serves a copy of them at <code>/docs/</code>: after changing a page, run <code>python tools/site/publish_docs.py</code> so <code>site/docs/</code> matches, in the same commit (<code>tests/test_docs.py</code> fails while they differ).</li>
+</ul>
+<div class="callout decision">
+<span class="label">The coverage gate only goes up</span>
+<p>Don't lower the coverage gate (<code>fail_under</code> in <code>pyproject.toml</code>). It is only ever raised, by the coordinating session or the maintainer.</p>
+</div>
+
+<h2 id="privacy">Privacy</h2>
+<p>The repository is public. It must never hold anything from the maintainer's own library or computer.</p>
+<ul>
+<li>No names of real albums, songs, artists, folders or devices from anyone's library: not in code, tests, fixtures, docs or commit messages. Use made-up ones: "Example Artist", "Album One", "First Song", "Simulated iPod".</li>
+<li>No home-folder paths, no device identifiers (serials, UDIDs), no iPod database contents. Schemas are fine: the simulator's <code>tests/fixtures/medialibrary_schema.sql</code> is DDL only.</li>
+<li>No music. The only MP3 in the repo is the silent fixture <code>tests/fixtures/silence.mp3</code>; tests build everything else from it, or frame by frame with <code>tools/make_fixtures.py</code>.</li>
+<li>Lyrics are never stored, shown or logged, in the app or in tests.</li>
+<li><code>tools/privacy_scan.py</code> refuses device database copies, tag backups, music files, files over 2 MB, Windows user paths and home-folder paths, e-mail addresses and token-shaped secrets, in every text file git would publish (these HTML pages too). The maintainer keeps extra private patterns (one regular expression per line) in a file outside the repo, named by the environment variable <code>POMONA_PRIVATE_PATTERNS</code>, so the repo never contains the words it guards against. Set it when you have that file.</li>
+</ul>
+<div class="callout warn">
+<span class="label">The private patterns file</span>
+<p>Never print, copy or commit its contents.</p>
+</div>
+<p>What the app itself sends off the computer is on <a href="privacy.html">Privacy</a>.</p>
+
+<h2 id="hot-files">One writer per hot file</h2>
+<p>Some files are where most changes land, and two branches changing them at once conflict line by line. The coordinating session (or the maintainer) gives each work package the files it may change. While a branch is open, nobody else writes the hot files it holds; a change needed elsewhere is the smallest one possible, in its own commit, explained in the report.</p>
+<div class="tablewrap"><table>
+<thead><tr><th>Hot file</th><th>Why it's hot, and how to change it</th></tr></thead>
+<tbody>
+<tr><td><code>pomona/jobs/manager.py</code>, <code>pipeline.py</code>, <code>album.py</code>, <code>model.py</code></td><td>the queue, the one device pipeline and the job model: every device job depends on them. A new kind of job is a new file in <code>pomona/jobs/kinds/</code> and one line in <code>kinds/__init__.py</code> (<a href="architecture.html#c4">Architecture, C4</a>)</td></tr>
+<tr><td><code>pomona/server.py</code></td><td>the local API's checks and route tables. A new route goes into <code>GET_ROUTES</code> or <code>POST_ROUTES</code>, never past the checks</td></tr>
+<tr><td><code>pomona/config.py</code></td><td>the data folder, rules and settings that every module reads</td></tr>
+<tr><td><code>pomona/cli.py</code></td><td>one function per subcommand</td></tr>
+<tr><td><code>pomona/app.py</code></td><td>the desktop shell's start-up, the token hand-off, the updater's busy check</td></tr>
+<tr><td><code>pomona/updater.py</code>, <code>.github/workflows/release.yml</code></td><td>signed updates: a mistake here can install the wrong thing on every copy</td></tr>
+<tr><td><code>pomona/core/atcsync.py</code>, <code>pomona/core/ipodsession.py</code></td><td>the device session: a change needs a check on a real iPod, not only the simulator</td></tr>
+<tr><td><code>pomona/core/tagclean.py</code>, <code>pomona/core/tagwriteback.py</code></td><td>the tag policy and the write-back into the user's files</td></tr>
+<tr><td><code>pomona/core/models.py</code></td><td>the shared data shapes: add to them, and rename only with every user in the same branch</td></tr>
+<tr><td><code>.github/workflows/ci.yml</code>, <code>pyproject.toml</code></td><td>CI's gates and the lint, type and coverage settings</td></tr>
+<tr><td><code>tests/conftest.py</code>, <code>tests/sim/</code></td><td>fixtures every test uses. New test files are free for anyone</td></tr>
+<tr><td><code>docs/changelog.html</code></td><td>in a session with several agents, the coordinating session's only</td></tr>
+</tbody>
+</table></div>
+
+<h2 id="invariants">The invariants</h2>
+<p>These protect the iPod and the user's files. Weakening any of them needs the maintainer's go-ahead, given in so many words; a test that pins one is never loosened to make a change pass. <a href="architecture.html#invariants">Architecture, "The invariants"</a> lists each with the code that enforces it.</p>
+<ol class="invariants">
+<li>Back up the iPod's database before every write; read it back after and give a PASS or CHECK verdict.</li>
+<li>The Media anchor never moves, and a mismatch with iTunes' copy stops the job before any write.</li>
+<li>The staging folder is empty before and after ReadyForSync. Every manifest request is checked before anything is sent, and other assets are refused with FileError 16. Nothing is sent on a failed check.</li>
+<li>The audio of every cleaned or written-back file stays byte-identical to the source (SHA-256), or the job stops.</li>
+<li>Write-back is atomic, verified and backed up, and a backup is never overwritten.</li>
+<li>Tag policy v2 stays as <code>tests/test_tag_policy.py</code> defines it: ITUNESADVISORY is 1 for explicit, 2 for clean, absent otherwise.</li>
+<li>Lyrics are never stored, shown or logged, and nothing personal goes into the repo.</li>
+<li>The command line is a dry run unless <code>--yes</code>, for every command that changes the iPod or your files.</li>
+<li>No update installs while a device job runs; updates install silently, without a dialog.</li>
+<li>The local API answers only its own name on 127.0.0.1, with this run's token, and the window's page stays under its strict Content-Security-Policy.</li>
+<li>No em dashes in UI text or docs.</li>
+</ol>
+
+<h2 id="reporting">Reporting a package</h2>
+<p>When a package is done, its report (the pull request description, or an agent's final message to the coordinating session) gives:</p>
+<ul>
+<li>the branch and its commits (hashes);</li>
+<li>what changed and why;</li>
+<li>the tests added, and the full test count;</li>
+<li>coverage, in total and for the modules the package touched;</li>
+<li>anything left undone, or decided differently from the plan, and why;</li>
+<li>the changelog lines to add under "Unreleased";</li>
+<li>anything the maintainer must do (a setting on GitHub, a check on the real iPod, a decision).</li>
+</ul>
+</main>
+<footer class="foot wrap">
+<p>Last changed 9 Dec 2026, describing 1.13.0. Published at <a href="https://pomona-sync.pages.dev/docs/">pomona-sync.pages.dev/docs</a>; the pages are plain HTML in the repository's <code>docs/</code> folder.</p>
+</footer>
+</body>
+</html>

@@ -152,6 +152,7 @@ ul.entries>li{margin:7px 0}
 <a class="brand" href="index.html">Pomona <span>docs</span></a>
 <a class="page" href="index.html">Home</a>
 <a class="page" href="architecture.html">Architecture</a>
+<a class="page" href="ai.html">AI in Pomona</a>
 <a class="page" href="explicit-plugin-design.html" aria-current="page">Explicit plugin design</a>
 <a class="page" href="testing.html">Testing</a>
 <a class="page" href="releasing.html">Releasing</a>
@@ -163,7 +164,7 @@ ul.entries>li{margin:7px 0}
 </nav>
 <header class="hero">
 <div class="wrap">
-<p class="eyebrow">Pomona design, 2 Dec 2026</p>
+<p class="eyebrow">Pomona design, 2 Dec 2026: built in 1.9.0</p>
 <h1>Explicit content as a plugin: the design</h1>
 <p class="lede">Phase 1 of moving everything about explicit content out of the base app and into a bundled plugin: where the base app reaches it today, where the line should go, what the plugin API needs for it, how an existing install carries on, and the steps to get there with every test green.</p>
 </div>
@@ -183,7 +184,12 @@ ul.entries>li{margin:7px 0}
 <li><a href="#questions">8. Open questions and the owner's answers</a></li>
 </ol>
 </nav>
-<p>Written 2 Dec 2026 against <code>session/20261201-explicit-plugin</code>, which is <code>stage</code> at 691683b (1.8.0-rc.2) plus the handover file. This is a proposal to weigh: nothing here is decided until the owner says Go, and no code has changed. For the plugin framework as it is today see <a href="architecture.html#plugins">Architecture, Plugins</a>; for the explicit-content pipeline, <a href="architecture.html#explicit">Architecture, Explicit content</a>.</p>
+<p>Written 2 Dec 2026 against <code>session/20261201-explicit-plugin</code>, which is <code>stage</code> at 691683b (1.8.0-rc.2) plus the handover file. It was written as a proposal to weigh; the owner said Go the same day, and it was built in 1.9.0 (4 Dec 2026). For the plugin framework as it is today see <a href="architecture.html#plugins">Architecture, Plugins</a>; for the explicit-content pipeline, <a href="architecture.html#explicit">Architecture, Explicit content</a>.</p>
+
+<div class="callout decision">
+<span class="label">Built: this page is the record of the design</span>
+<p>Explicit content has been one of Pomona's own plugins since 1.9.0 (4 Dec 2026), shaped as this page describes, and has grown since: scans on a home server, the setup folder for one, closer re-reads and a progress bar in 1.13.0. This page is kept as written, for why the plugin is shaped as it is. For the plugin as it is today see <a href="architecture.html#explicit">Architecture, The explicit-content pipeline</a> and <a href="architecture.html#plugins">Plugins</a>; for its AI, how it was evaluated and where it is going, <a href="ai.html">AI in Pomona</a>.</p>
+</div>
 
 <h2 id="in-short">In short</h2>
 <div class="callout ok">
