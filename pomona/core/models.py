@@ -96,6 +96,9 @@ class TagPlan(TypedDict):
     keep_sort_album: str | None
     keep_sort_aa: str | None
     width: int  # digits in a track number
+    filled: list[str]  # what no song had and the album was given: album, album artist, track numbers (as said)
+    numbers: dict[str, int]  # file name -> track number, when no song had one (by file name); else empty
+    named_from_folder: bool  # the album's name is its folder's: no song had one
 
 
 class BpmDetect(TypedDict):
@@ -132,6 +135,7 @@ class CleanOptions(TypedDict, total=False):
     marker_style: str  # "word" (" EXPLICIT") or "bracket" (" (Explicit)")
     detect_bpm: BpmDetect  # a missing BPM is detected (jobs/album.py fills bpm before the cleaner runs)
     bpm: dict[str, int]  # source file name -> the BPM detected for it, set only where the file has none
+    source_folder: str  # the album's own folder, when the songs read are a selection's staged copies
 
 
 class CleanedFile(TypedDict):
@@ -307,6 +311,7 @@ class Concern(TypedDict):
     code: str  # failed, not_ready, explicit, lyrics, flag, split, duplicate_numbers, check
     reason: str
     song: NotRequired[int]  # its track number
+    ask: NotRequired[str]  # what the owner can give to settle it ("genre"): the window offers it
 
 
 # ---- Apple's catalogue -----------------------------------------------------------------------------------------------
@@ -548,6 +553,15 @@ class RestoreResult(TypedDict):
 
 
 # ---- jobs ----------------------------------------------------------------------------------------------------------
+class JobProgress(TypedDict):
+    """How far along a running job is, as the window shows it (Job.progress_view)."""
+
+    pct: int  # 0 to 100
+    left_s: int | None  # seconds left at the pace so far; None until it is far enough along to say
+    item: NotRequired[str]  # the item it works on now (a scan's song, by its file name)
+    item_pct: NotRequired[int]  # how far through that item, 0 to 100
+
+
 class JobView(TypedDict):
     """A job as the window, the inbox and its report on disk see it (Job.view); full=True adds result and params."""
 
@@ -566,6 +580,8 @@ class JobView(TypedDict):
     ipod_name: NotRequired[str]
     result: NotRequired[dict[str, object] | None]  # the kind's own result ({"trace": ...} for a crash)
     params: NotRequired[JSONObject]  # as the window, the command line or the inbox sent them
+    progress: NotRequired[JobProgress]  # a running job that says how far along it is
+    folder: NotRequired[str]  # the album folder a job works on, when its params name one
 
 
 # ---- the library snapshot the window shows -------------------------------------------------------------------------

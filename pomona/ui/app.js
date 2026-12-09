@@ -413,6 +413,18 @@ function renderSongs(el) {
     api("settings", {settings: {song_sort: S.songSort}}).catch(() => {}); });
   $("#sdel").onclick = () => confirmRemove([...S.sel]);
 }
+/* A running job that says how far along it is (an explicit scan, 8 Dec 2026): a bar, the %, and the time left at the
+   pace so far once the job is far enough along to say */
+function jobLeft(s) {
+  if (s < 60) return "less than a minute";
+  const m = Math.round(s / 60);
+  return m < 90 ? `about ${m} min` : `about ${(s / 3600).toFixed(1)} h`;
+}
+function jobProgress(j) {
+  const p = j.progress;
+  if (!p || j.state !== "running") return "";
+  return `<div class="jprog"><div class="bar"><span style="width:${p.pct}%"></span></div><small>${p.pct}% done${p.left_s !== null && p.left_s !== undefined ? ` &middot; ${jobLeft(p.left_s)} left` : ""}</small></div>`;
+}
 function renderActivity() {
   if (S.view !== "activity") return;
   const el = $("#view");
@@ -421,7 +433,7 @@ function renderActivity() {
       <b>${esc(j.title)}</b>${j.ipod_name && ((S.status || {}).devices || []).length > 1 ? `<span class="dim small">${esc(j.ipod_name)}</span>` : ""}${j.tracks ? `<span class="dim small">${j.tracks} song${j.tracks > 1 ? "s" : ""}</span>` : ""}<span class="chip ${j.state === "failed" ? "red" : j.verdict === "PASS" ? "green" : j.verdict === "CHECK" || j.state === "waiting" ? "amber" : j.state === "cancelled" ? "" : "teal"}">${esc(j.verdict || j.state)}</span>
       <span class="dim small" style="margin-left:auto">${new Date(j.created * 1000).toLocaleTimeString()}</span>
       ${["queued", "waiting"].includes(j.state) || (j.state === "running" && String(j.kind).includes(".")) ? `<button class="rowbtn cancel" data-id="${j.id}" style="opacity:1">Cancel</button>` : ""}</div>
-      ${j.error ? `<div class="note red">${esc(j.error)}</div>` : ""}${(j.log || []).length ? `<pre>${esc(j.log.join("\n"))}</pre>` : `<div class="dim small" style="padding:2px 2px 4px">Waiting its turn.</div>`}</div>`).join("")
+      ${jobProgress(j)}${j.error ? `<div class="note red">${esc(j.error)}</div>` : ""}${(j.log || []).length ? `<pre>${esc(j.log.join("\n"))}</pre>` : `<div class="dim small" style="padding:2px 2px 4px">Waiting its turn.</div>`}</div>`).join("")
     : `<div class="empty"><b>Nothing yet</b><span>Jobs you start appear here with their full log.</span></div>`;
   $$("pre", el).forEach(p => p.scrollTop = p.scrollHeight);
   $$(".cancel", el).forEach(b => b.onclick = async () => { await api("cancel", {id: +b.dataset.id}); toast("Cancelled; nothing was sent."); poll(); });
@@ -583,7 +595,7 @@ function openSheet(r) {
   $("#sh-x").onclick = () => { clearInterval(t); closeSheet(); };
   go.onclick = async () => {
     clearInterval(t);
-    const j = await api("send", {folder: r.folder, files: r.files || undefined, remove_missing: !part && !!($("#o-rm") && $("#o-rm").checked), rebuild: !part && !!p.split_on_ipod});
+    const j = await api("send", {folder: r.folder, files: r.files || undefined, genre: r.genre_given || undefined, remove_missing: !part && !!($("#o-rm") && $("#o-rm").checked), rebuild: !part && !!p.split_on_ipod});
     S.watching.add(j.id); closeSheet(); toast(`Sending ${r.album}…`); setView("activity"); poll();
   };
   $("#sheet-wrap").classList.remove("hidden");
@@ -720,8 +732,28 @@ function impRow(e) {
       <span class="chips">${e.outcome === "running" ? '<span class="spin sm"></span>' : ""}<span class="chip ${IMP_CHIP[e.outcome] || ""}">${esc(IMP_LABEL[e.outcome] || e.outcome)}</span>${counts}${impFiled(e)}</span>
       <span class="dim small when">${esc(impWhen(e.created))}</span></div>
     ${e.reasons.length && (e.attention || open) ? `<div class="reasons">${e.reasons.map(x => `<div>${esc(x)}</div>`).join("")}</div>` : ""}
-    ${e.attention ? `<div class="btns">${e.outcome === "review" ? '<button class="primary rv">Review</button>' : ""}<button class="dm">Dismiss</button></div>` : ""}
+    ${e.attention ? `<div class="btns">${e.outcome === "review" ? '<button class="primary rv">Review</button>' : ""}${e.outcome === "failed" && (e.asks || []).includes("genre") ? '<button class="primary gn">Choose a genre</button>' : ""}<button class="dm">Dismiss</button></div>` : ""}
     ${open ? `<div class="detail">${impDetail(IMP.detail.get(e.uid))}</div>` : ""}</div>`;
+}
+/* An import that stopped because no song has a genre and none was found: the owner names one, and it imports again */
+function chooseGenre(e) {
+  const known = [...new Set(S.lib.albums.map(a => a.genre).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const name = e.album || (e.folder || "").split(/[\\/]/).pop();
+  modal(`<h3>Choose a genre for ${esc(name)}</h3>
+    <p>No song has one, and neither your library nor Apple has one for this artist. It goes on every song, and into your files once the album is sent.</p>
+    <input id="g-in" list="g-list" maxlength="60" placeholder="Genre" style="width:100%"><datalist id="g-list">${known.map(g => `<option value="${esc(g)}">`).join("")}</datalist>
+    <div class="btns"><button id="g-x">Cancel</button><button class="primary" id="g-go" disabled>Import with this genre</button></div>`, m => {
+    const inp = $("#g-in", m), go = $("#g-go", m);
+    inp.oninput = () => { go.disabled = !inp.value.trim(); };
+    $("#g-x", m).onclick = closeModal;
+    go.onclick = async () => {
+      const genre = inp.value.trim(); closeModal();
+      await api("dismiss", {uid: e.uid}).catch(() => {});
+      startPreview(e.folder, {files: e.files || undefined, genre});
+      loadImports();
+    };
+    inp.focus();
+  });
 }
 function impDetail(d) {
   if (!d) return '<div class="dim small">Loading…</div>';
@@ -790,7 +822,8 @@ function renderImports(el) {
   $$(".imp-row", el).forEach(row => {
     const uid = row.dataset.uid, e = IMP.list.find(x => x.uid === uid);
     $(".hd", row).onclick = () => impToggle(uid);
-    const rv = $(".rv", row), dm = $(".dm", row);
+    const rv = $(".rv", row), dm = $(".dm", row), gn = $(".gn", row);
+    if (gn) gn.onclick = () => chooseGenre(e);
     if (rv) rv.onclick = async () => { const d = IMP.detail.get(uid) || await api("imports/" + uid); if (d.review) openReview(d.review, uid); else toast("Nothing to review: import it again.", "bad"); };
     if (dm) dm.onclick = async () => { await api("dismiss", {uid}); e.attention = false; poll(); loadImports(); };
   });

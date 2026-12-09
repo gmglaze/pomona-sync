@@ -32,7 +32,16 @@ TOOL = CleanupTool(
         "flags to match the titles."
     ),
     job_kinds=("explicit.scan", "explicit.clean", "explicit.mark"),
-    settings_keys=("explicit_scan", "explicit_python", "explicit_worker", "explicit_models", "explicit_ffmpeg"),
+    settings_keys=(
+        "explicit_scan",
+        "explicit_python",
+        "explicit_worker",
+        "explicit_models",
+        "explicit_ffmpeg",
+        "explicit_where",
+        "explicit_server",
+        "explicit_shared",
+    ),
     ui="explicit",
     state=state,
     replaces=("flags",),

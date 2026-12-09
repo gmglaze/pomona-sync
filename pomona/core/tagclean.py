@@ -106,18 +106,60 @@ def fix_contractions(text: str | None) -> str | None:
 
 def from_filename(stem: str) -> _FromName:
     """Title, artist and track number from a filename like "05. Artist - Title", "05 - Artist - Title",
-    "Artist - Title"."""
+    "Artist - Title". A " - " inside brackets is part of the title ("Song (Remix - Breakdown Version)")."""
     out: _FromName = {}
     m = re.match(r"^\s*(\d{1,3})\s*(?:[.\-_)]\s*|\s+)(.*)$", stem)
     rest = stem
     if m:
         out["track"], rest = int(m.group(1)), m.group(2)
-    if " - " in rest:
-        a, t = rest.split(" - ", 1)
-        out["artist"], out["title"] = a.strip(), t.strip()
+    split = top_level_split(rest)
+    if split:
+        out["artist"], out["title"] = split[0].strip(), split[1].strip()
     else:
         out["title"] = rest.strip()
     return out
+
+
+def top_level_split(text: str, sep: str = " - ") -> tuple[str, str] | None:
+    """text split at the first sep outside brackets, or None if there is none there."""
+    depth = 0
+    for i, c in enumerate(text):
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth = max(0, depth - 1)
+        elif depth == 0 and text.startswith(sep, i):
+            return text[:i], text[i + len(sep) :]
+    return None
+
+
+VARIOUS = "Various Artists"
+_VA = {"va", "v.a.", "v/a", "various", "various artists"}
+# a format note: a file format, a bit rate, a sample rate or depth (not inside a longer word: "Orbit" is a title)
+_FORMAT = re.compile(r"(?<![a-z])(mp3|flac|wav|aiff?|alac|aac|m4a|ogg|opus|wma|kbps|khz|bit|lossless)(?![a-z])", re.I)
+_TRAILING_FORMAT = re.compile(
+    r"(?:\s+(?:mp3|flac|wav|aiff?|alac|aac|m4a|ogg|opus|wma|web|lossless)(?:\s*\d{2,4}\s*(?:kbps|k)?)?"
+    r"|\s+\d{2,4}\s*kbps)+\s*$",
+    re.I,
+)
+
+
+def folder_album(name: str) -> tuple[str | None, str]:
+    """(the artist, the album) an album folder's name gives: "Artist - Album (2024) Mp3 320kbps" gives ("Artist",
+    "Album"); a name without a " - " outside brackets is all album. Leading underscores go, and so do bracketed years
+    and format notes and trailing format notes ("Mp3 320kbps"); "VA" and its kin are Various Artists."""
+    n = name.strip().lstrip("_").strip()
+    n = re.sub(
+        r"\s*[\(\[]([^()\[\]]*)[\)\]]",
+        lambda m: "" if re.fullmatch(r"\s*\d{4}\s*", m.group(1)) or _FORMAT.search(m.group(1)) else m.group(0),
+        n,
+    )
+    n = _TRAILING_FORMAT.sub("", n).strip() or name.strip()
+    split = top_level_split(n)
+    if not split or not split[0].strip() or not split[1].strip():
+        return None, n
+    artist, album = split[0].strip(), split[1].strip()
+    return (VARIOUS if artist.casefold() in _VA else artist), album
 
 
 def read_tags(path: Path, data: bytes | None = None) -> ID3:
@@ -228,13 +270,24 @@ def plan_album(folder: Path, defaults: CleanOptions | None = None, store: TrackF
     files = sorted(Path(folder).glob("*.mp3"))
     tags = {f: read_tags(f, store.load(f)) for f in files}
     albums, aas = _values(tags, "TALB"), _values(tags, "TPE2")
+    source = Path(defaults.get("source_folder") or folder)  # the album's own folder (a selection is staged)
     issues: list[str] = []
+    filled: list[str] = []  # what no song had, and the album was given (untagged songs: 7 Dec 2026)
     album = defaults.get("album") or _only(albums)
+    if album is None and not albums and files:
+        album = folder_album(source.name)[1]
+        filled.append(f'album "{album}", from the folder\'s name')
     if album is None:
         issues.append(f"album not identical or missing: {albums}")
     aa = defaults.get("album_artist") or _only(aas)
+    if aa is None and not aas and files:
+        aa, why = _album_artist_for(tags, source.name, tuple(defaults.get("feat_separators", [";"])))
+        filled.append(f'album artist "{aa}", {why}')
     if aa is None:
         issues.append(f"album artist not identical or missing: {aas}")
+    numbers = _numbers_by_name(files, tags, source)
+    if numbers:
+        filled.append(f"track numbers 1 to {max(numbers.values())}, in the order of the file names")
     counts = collections.Counter(g for t in tags.values() if (g := _txt(t, "TCON")))
     genre, genre_fill = _album_genre(counts, len(tags), defaults.get("genre"))
     if genre is None and genre_fill is None:
@@ -252,8 +305,45 @@ def plan_album(folder: Path, defaults: CleanOptions | None = None, store: TrackF
         "issues": issues,
         "keep_sort_album": _shared(tags, "TSOA"),
         "keep_sort_aa": _shared(tags, "TSO2"),
-        "width": max(2, len(str(len(files)))),
+        "width": max(2, len(str(max([len(files), *numbers.values()])))),
+        "filled": filled,
+        "numbers": numbers,
+        "named_from_folder": bool(album) and not albums and not defaults.get("album"),
     }
+
+
+def _album_artist_for(tags: Mapping[Path, ID3], folder_name: str, seps: Sequence[str]) -> tuple[str, str]:
+    """(the album artist, why) for songs none of which has one: the artist every song has (its first, before any
+    guests), else the artist the folder's name gives, else Various Artists."""
+    firsts = {(split_artists(_txt(t, "TPE1"), seps) or [""])[0] for t in tags.values()}
+    if len(firsts) == 1 and (only := next(iter(firsts))):
+        return only, "the artist every song has"
+    artist, _album = folder_album(folder_name)
+    if artist:
+        return artist, "from the folder's name"
+    return VARIOUS, "as the songs' artists differ" if any(firsts) else "as no song names its artist"
+
+
+def _numbers_by_name(files: Sequence[Path], tags: Mapping[Path, ID3], source: Path) -> dict[str, int]:
+    """Track numbers for songs none of which has one (not even in its file name): their places in the album folder's
+    list of MP3s by name, as Explorer sorts them (a selection's songs keep their places in the whole album).
+    Empty when any song has a number: a gap then is a real one, which the cleaner names."""
+    if not files or any(_txt(t, "TRCK") for t in tags.values()):
+        return {}
+    staged = {f.name for f in files}
+    if source != files[0].parent:  # a selection: the album's other songs count too (a number there: a real gap)
+        try:
+            if any(_txt(read_tags(p), "TRCK") for p in source.glob("*.mp3") if p.name not in staged):
+                return {}
+        except OSError as e:
+            log.debug("the album folder's other songs not read: %s", e)
+    try:
+        names = sorted((p.name for p in source.glob("*.mp3")), key=str.casefold)
+    except OSError:
+        names = []
+    if not {f.name for f in files} <= set(names):
+        names = sorted((f.name for f in files), key=str.casefold)
+    return {f.name: names.index(f.name) + 1 for f in files}
 
 
 def _values(tags: Mapping[Path, ID3], key: str) -> set[str]:
@@ -394,8 +484,9 @@ def _clean_track(
     allowed = allowed_frames(opts.get("keep_optional", DEFAULT_OPTIONAL))
     changes += _drop_unlisted(t, allowed, opts.get("keep_frames") or ())
     changes += _set_album_values(t, p)
+    changes += _artist_from_album_artist(t, p["album_artist"])
     changes += _set_year(t, p["year"])
-    trk, n = _track_number(t, f.name, opts, len(p["files"]))
+    trk, n = _track_number(t, f.name, opts, len(p["files"]), p["numbers"])
     old_title, new_title = _new_title(t, n, marker, p["album_artist"], opts)
     changes += _set_advisory(t, marker)
     changes += _set_title(t, old_title, new_title)
@@ -464,6 +555,17 @@ def _drop_unlisted(t: ID3, allowed: set[str], extra: tuple[str, ...] | list[str]
     return changes
 
 
+def _artist_from_album_artist(t: ID3, album_artist: str | None) -> list[str]:
+    """A song that names no artist (not even in its file name) gets the album's artist, unless that is Various
+    Artists, which names nobody."""
+    from mutagen.id3 import TPE1
+
+    if _txt(t, "TPE1") or not album_artist or album_artist == VARIOUS:
+        return []
+    t.setall("TPE1", [TPE1(encoding=3, text=album_artist)])
+    return [f"TPE1: None -> {album_artist!r} (the album artist)"]
+
+
 def _set_album_values(t: ID3, p: TagPlan) -> list[str]:
     """Album, album artist and genre: the album's own values (a mixed album keeps the track's genre)."""
     from mutagen.id3 import TALB, TCON, TPE2
@@ -491,11 +593,14 @@ def _set_year(t: ID3, album_year: str | None) -> list[str]:
     return [f"year: {old_y!r} -> {y!r}"] if old_y != y else []
 
 
-def _track_number(t: ID3, name: str, opts: CleanOptions, n_files: int) -> tuple[str | None, int]:
-    """(the TRCK text, the track number): its leading digits, or the override for a one-file album."""
+def _track_number(
+    t: ID3, name: str, opts: CleanOptions, n_files: int, numbers: Mapping[str, int] | None = None
+) -> tuple[str | None, int]:
+    """(the TRCK text, the track number): its leading digits, or the override for a one-file album, or (no song of
+    the album had one) its place by file name (plan_album's numbers)."""
     trk = _txt(t, "TRCK")
     m = re.match(r"\d+", trk) if trk else None
-    n = int(m.group()) if m else None
+    n = int(m.group()) if m else (numbers or {}).get(name)
     if opts.get("track_override") and n_files == 1:
         n = int(opts["track_override"])
     if n is None:

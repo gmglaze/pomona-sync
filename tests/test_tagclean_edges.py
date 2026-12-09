@@ -328,8 +328,8 @@ def test_a_single_track_can_be_renumbered(tmp_path):
             TCON(encoding=3, text="Pop"),
         ],
     )
-    with pytest.raises(ValueError, match="no track number"):
-        tagclean.clean_album(tmp_path / "a", tmp_path / "out")
+    tagclean.clean_album(tmp_path / "a", tmp_path / "out")  # no number anywhere: its place by name (7 Dec 2026)
+    assert str(ID3(str(tmp_path / "out" / "Loose.mp3"))["TRCK"]) == "01"
     tagclean.clean_album(tmp_path / "a", tmp_path / "out2", {"track_override": "7"})
     assert str(ID3(str(tmp_path / "out2" / "Loose.mp3"))["TRCK"]) == "07"
 

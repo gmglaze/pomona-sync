@@ -89,7 +89,8 @@ def run(lines, heard_full, duration, heard_small=None, apple=None, lyrics_found=
     reads = full_pass("base0", tl, duration, hear=heard_full) + full_pass("base8", tl, duration, 8, hear=heard_full)
     al = align.align(ref.tokens, reads, POL, SALT) if ref.usable else None
     if heard_small is not None:
-        reads += window_reads(reconcile.targets(reads, al, POL, duration), tl, hear=heard_small)
+        said = [c for c in policy.CLASSES if ref.lyrics["totals"].get(c)] if ref.usable else []  # as the pipeline
+        reads += window_reads(reconcile.targets(reads, al, POL, duration, said=said), tl, hear=heard_small)
         al = align.align(ref.tokens, reads, POL, SALT) if ref.usable else None
     cands, unplaced = reconcile.reconcile(reads, al, ref.lyrics, apple, POL, duration)
     return cands, unplaced, al

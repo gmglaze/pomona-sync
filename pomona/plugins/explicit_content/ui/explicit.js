@@ -10,7 +10,7 @@ ICONS.ear = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-w
 ICONS.play = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l10.5-6.5z"/></svg>';
 ICONS.stop = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>';
 
-const XP = {data: null, sig: "", audio: new Audio(), playing: null, busy: false};
+const XP = {data: null, sig: "", pcts: "", audio: new Audio(), playing: null, busy: false};
 const XP_STATE = {review: ["Listen", "amber"], approved: ["Approved", "green"], failed: ["Stopped", "red"],
   needs_worker: ["Apple and lyrics only", ""], referenced: ["Scanning", "teal"], clean: ["Nothing to clean", ""], installed: ["Clean copy made", "green"],
   kept: ["Kept explicit", "green"]};
@@ -58,6 +58,15 @@ function renderExplicit(el) {
   icons(el);
   xpMarkPlaying(el);
 }
+/* A song a running scan is on now: how far through it, " 42%" (8 Dec 2026), or nothing; xpPcts says when they moved */
+const xpKey = x => String(x || "").replace(/[\\/]+$/, "").toLowerCase();
+const xpScans = () => (S.jobs || []).filter(j => j.kind === "explicit.scan" && j.state === "running" && j.progress && j.progress.item);
+const xpPcts = () => xpScans().map(j => `${j.id}:${j.progress.item}:${j.progress.item_pct}`).join(",");
+function xpPct(t) {
+  const f = String(t.file || ""), cut = Math.max(f.lastIndexOf("/"), f.lastIndexOf("\\"));
+  const j = xpScans().find(j => j.progress.item === f.slice(cut + 1) && xpKey(j.folder) === xpKey(f.slice(0, cut)));
+  return j && j.progress.item_pct !== undefined ? ` ${j.progress.item_pct}%` : "";
+}
 function xpTrack(t) {
   const [st, col] = XP_STATE[t.state] || [t.state, ""];
   const s = t.song || {}, l = t.lyrics || {};
@@ -66,7 +75,7 @@ function xpTrack(t) {
   const facts = [s.artist, s.version, s.apple ? `Apple: ${s.apple}` : (s.apple_note ? "no Apple match" : ""),
     l.found ? `lyrics: ${l.totals.strong} strong, ${l.totals.mild_clean} to clean, ${l.totals.mild_keep} kept` : (l.note || "")].filter(Boolean);
   return `<div class="xp-track" data-sha="${esc(t.sha)}">
-    <div class="xp-hd"><b title="${esc(t.file)}">${esc(t.name)}</b><span class="chip ${col}">${esc(st)}</span>${t.pending ? `<span class="chip amber">${t.pending} to listen to</span>` : ""}${xpCanKeep(t) ? '<button class="xp-keep" data-act="keep" title="No clean version: the song stays as it is, marked EXPLICIT">Keep explicit</button>' : ""}</div>
+    <div class="xp-hd"><b title="${esc(t.file)}">${esc(t.name)}</b><span class="chip ${col}">${esc(st)}${t.state === "referenced" ? xpPct(t) : ""}</span>${t.pending ? `<span class="chip amber">${t.pending} to listen to</span>` : ""}${xpCanKeep(t) ? (t.state === "clean" ? '<button class="xp-keep" data-act="keep" title="The scan heard nothing, but you did: no clean version; the song is marked EXPLICIT">Mark explicit</button>' : '<button class="xp-keep" data-act="keep" title="No clean version: the song stays as it is, marked EXPLICIT">Keep explicit</button>') : ""}</div>
     <div class="dim small">${facts.map(esc).join(" · ")}</div>
     ${t.note ? `<div class="note ${t.state === "failed" ? "red" : ""}">${esc(xpSentence(t.note))}</div>` : ""}
     ${t.archive ? '<div class="note">In the archive folder: scanned there, never changed there. To clean it, copy its album to this PC and scan that copy.</div>' : ""}
@@ -104,27 +113,34 @@ function xpTechName(x, c) {
   return x === c.technique ? `${name} (suggested)` : name;
 }
 /* Keep explicit, the decision on the whole song: no clean version; the mark job marks it EXPLICIT (title,
-   file name, ITUNESADVISORY 1). Undo is there until it is marked. */
-const xpCanKeep = t => !["installed", "kept", "referenced"].includes(t.state) && !(t.song && t.song.marker === "CLEAN");
+   file name, ITUNESADVISORY 1). Undo is there until it is marked. A song the scan heard nothing in can be marked
+   explicit by hand as well (Mark explicit, 8 Dec 2026: a chant under the beat that no scan placed), when something
+   already says it may be: its lyrics have strong words, or Apple marks it explicit. Songs nothing points at get no
+   such button. */
+const xpSays = t => ((((t.lyrics || {}).totals) || {}).strong || 0) > 0 || (t.song || {}).apple === "explicit";
+const xpCanKeep = t => !["installed", "kept", "referenced"].includes(t.state) && !(t.song && t.song.marker === "CLEAN")
+  && (t.state !== "clean" || xpSays(t));
 function xpKept(t) {
   const k = t.kept; if (!k) return "";
-  if (k.marked) return `<div class="note">Kept explicit: marked EXPLICIT in its title and file name (ITUNESADVISORY 1). No clean version is made.${k.job ? ` To put its old tags back: <code>pomona restore-tags ${esc(k.job)}</code>` : ""}</div>`;
-  return `<div class="note xp-kept">Kept explicit: being marked EXPLICIT in its title and file name (Activity shows the job).
+  const what = k.was === "clean" ? "Marked explicit by you (the scan heard nothing)" : "Kept explicit";
+  if (k.marked) return `<div class="note">${what}: marked EXPLICIT in its title and file name (ITUNESADVISORY 1). No clean version is made.${k.job ? ` To put its old tags back: <code>pomona restore-tags ${esc(k.job)}</code>` : ""}</div>`;
+  return `<div class="note xp-kept">${what}: being marked EXPLICIT in its title and file name (Activity shows the job).
     ${t.note ? '<button data-act="keep">Try again</button>' : ""}<button class="ghost" data-act="undo_keep">Undo</button></div>`;
 }
-function xpConfirmKeep(t) {
-  modal(`<h3>Keep ${esc(t.name)} explicit?</h3>
-    <p>No clean version is made. The song stays as it is and is marked EXPLICIT: at the end of its title and its file name, with ITUNESADVISORY 1. Its old tags are kept, so they can be put back.</p>
-    <div class="btns"><button id="mc">Cancel</button><button class="primary" id="mo">Keep explicit</button></div>`, m => {
+function xpConfirmKeep(t, then) {   // then: what to do once it is kept (the album tile draws itself again)
+  const heard = t.state !== "clean";
+  modal(`<h3>${heard ? "Keep" : "Mark"} ${esc(t.name)} explicit?</h3>
+    <p>${heard ? "" : "The scan heard nothing in it, but you did. "}No clean version is made. The song stays as it is and is marked EXPLICIT: at the end of its title and its file name, with ITUNESADVISORY 1. Its old tags are kept, so they can be put back.</p>
+    <div class="btns"><button id="mc">Cancel</button><button class="primary" id="mo">${heard ? "Keep" : "Mark"} explicit</button></div>`, m => {
     $("#mc", m).onclick = closeModal;
-    $("#mo", m).onclick = () => { closeModal(); xpKeep(t.sha, "keep_explicit"); };
+    $("#mo", m).onclick = async () => { closeModal(); await xpKeep(t.sha, "keep_explicit"); if (then) then(); };
   });
 }
 async function xpKeep(sha, action) {
   try {
     const view = await api("plugin/explicit/decide", {sha, action});
     if (view.job) { S.watching.add(view.job.id); poll(); }
-    const i = XP.data.tracks.findIndex(t => t.sha === sha);
+    const i = XP.data ? XP.data.tracks.findIndex(t => t.sha === sha) : -1;
     if (i >= 0) XP.data.tracks[i] = view;
     const at = cleanupBody("explicit"); if (at) renderExplicit(at);
     cleanupRefresh();
@@ -206,8 +222,8 @@ setInterval(async () => {
   if (XP.busy || !T || !(open || running)) return;
   XP.busy = true;
   try {
-    const changed = await xpLoad(), at = cleanupBody("explicit");
-    if (at && changed && !(document.activeElement && document.activeElement.tagName === "SELECT")) renderExplicit(at);
+    const changed = await xpLoad(), at = cleanupBody("explicit"), pcts = xpPcts();   // a running scan's % too
+    if (at && (changed || pcts !== XP.pcts) && !(document.activeElement && document.activeElement.tagName === "SELECT")) { XP.pcts = pcts; renderExplicit(at); }
   } catch (e) { console.warn(e); } finally { XP.busy = false; }
 }, 4000);
 if (T) xpLoad().catch(() => {});
@@ -225,13 +241,19 @@ const XF_ST = {not_scanned: ["Not scanned", ""], scanning: ["Scanning", "teal"],
   gone: ["Moved or gone", ""], unreadable: ["Couldn't be read", "red"]};
 const XF_SCAN = new Set(["not_scanned", "failed"]);
 const XF_AGAIN = new Set(["listen", "approved", "nothing", "not_explicit", "cleaned"]);   // scanned: Scan again rescans them
+const XF_FOUND = new Set(["listen", "approved", "cleaned", "kept"]);   // a song the scan or you found explicit words in
+/* Mark explicit on a song the scan heard nothing in (8 Dec 2026), only on an album something already says has explicit
+   words: a song found so, or lyrics with strong words. An album thought clean gets no such button. Not in the archive
+   folder, where Pomona changes nothing. */
+const xfMarks = a => !a.archive && a.songs.some(s => XF_FOUND.has(s.status) || s.lyrics === "strong");
 async function xfPlans(el, force) {
   if (XF.busy && !force) return;
   XF.busy = true;
   let d;
   try { d = await api("plugin/explicit/flagged"); } catch (e) { console.warn(e); return; } finally { XF.busy = false; }
   if (!el || !el.isConnected) return;
-  const sig = JSON.stringify(d);
+  const pcts = (S.jobs || []).filter(j => j.kind === "explicit.scan" && j.progress).map(j => `${j.id}:${j.progress.pct}:${j.progress.item_pct}`);
+  const sig = JSON.stringify(d) + pcts.join(",");   // a running scan's % redraws its tile too
   if (!force && sig === XF.sig && el.firstChild) return;
   XF.sig = sig;
   if (!d.albums.length && !d.other.length) { el.innerHTML = ""; return; }
@@ -278,7 +300,7 @@ function xfAlbum(a, ready) {
       : todo.length && ready && !busy ? `<button class="primary" data-xf="scan" data-uid="${esc(a.uid)}">${todo.some(s => s.status === "failed") ? "Scan again" : `Scan ${n(todo.length)}`}</button>` : "",
     !todo.length && ready && !busy && !(plan && plan.state === "waiting") && a.songs.some(s => XF_AGAIN.has(s.status))
       ? `<button data-xf="rescan" data-uid="${esc(a.uid)}" title="Scans the songs again with the words the scan knows now. Your decisions stay; a cleaned song gets a new clean copy only if new words need it.">Scan again</button>` : "",
-    busy ? '<span class="chip teal"><span class="spin sm"></span>Scanning</span>' : "",
+    busy ? `<span class="chip teal"><span class="spin sm"></span>Scanning${xfPct(a)}</span>` : "",
     listen.length ? `<button data-xf="listen" data-sha="${esc(listen[0].sha || "")}">Listen</button>` : "",
     a.review ? `<button ${done ? 'class="primary" ' : ""}data-xf="send" data-uid="${esc(a.uid)}" title="Checks the folder again, then shows what sending changes">Review and send</button>` : "",
     a.asked && !busy ? `<button data-xf="close" data-uid="${esc(a.uid)}" title="Takes this album's tile away. What its scans found is kept.">Close</button>` : "",
@@ -297,8 +319,20 @@ function xfAlbum(a, ready) {
         <small>${n(a.songs.length)} ${a.asked ? "asked about" : `flagged${one ? `: ${esc(one.charAt(0).toLowerCase() + one.slice(1))}` : ""}`}${plan && plan.note && ["failed", "stopped"].includes(plan.state) ? ` &middot; <span class="red">${esc(plan.note)}</span>` : ""}</small>
         <small class="xf-where${done ? " green" : ""}">${where}</small></div>
         <div class="btns">${btns}</div></div>
-      <div class="xf-songs">${a.songs.map(s => xfSong(s, !one && !a.asked, ready && !busy ? a.uid : "")).join("")}</div>
+      <div class="xf-songs">${a.songs.map(s => xfSong(s, !one && !a.asked, ready && !busy ? a.uid : "", !busy && xfMarks(a), xfSongPct(a, s))).join("")}</div>
     </div></div>`;
+}
+/* The running scan of this album's folder, as Activity shows it: " 42%" (8 Dec 2026), or nothing */
+function xfScanOf(a) {
+  const key = x => String(x || "").replace(/[\\/]+$/, "").toLowerCase();
+  return (S.jobs || []).find(j => j.kind === "explicit.scan" && j.state === "running" && j.progress && key(j.folder) === key(a.folder));
+}
+function xfPct(a) { const j = xfScanOf(a); return j ? ` ${j.progress.pct}%` : ""; }
+/* The song that scan is on now, by its file name: how far through it (8 Dec 2026: a Scan again of one song showed
+   its row's Scanning with no %, the album's own chip being the only one that had it), or nothing */
+function xfSongPct(a, s) {
+  const j = xfScanOf(a), p = j && j.progress;
+  return p && p.item && [s.now, s.file].includes(p.item) && p.item_pct !== undefined ? ` ${p.item_pct}%` : "";
 }
 /* An album the owner asked about from the iPod's views has its cover there; an import's comes from its folder */
 function xfCover(a) {
@@ -310,7 +344,7 @@ function xfLyrics(s) {   // what the published lyrics say, when it is known
   const t = XF_LYR[s.lyrics];
   return t ? `<small class="${s.lyrics === "strong" ? "amber" : "dim"}">${esc(t)}${s.lyrics === "strong" && (s.labels || []).length ? ` (${s.labels.map(esc).join(", ")})` : ""}</small>` : "";
 }
-function xfSong(s, why, uid) {
+function xfSong(s, why, uid, marks, pct) {
   const [label, col] = XF_ST[s.status] || [s.status, ""];
   const heard = s.words ? `${s.words} word${s.words === 1 ? "" : "s"} heard${s.masked.length ? ` (${s.masked.map(esc).join(", ")})` : ""}`
     : s.scanned && s.status !== "scanning" ? "none heard" : "";
@@ -320,8 +354,8 @@ function xfSong(s, why, uid) {
   return `<div class="xf-song"><span class="num dim">${s.n ? String(s.n).padStart(2, "0") : ""}</span>
     <span class="xf-t">${esc(s.title)}${why && s.why ? `<small class="dim">${esc(xfCap(s.why))}</small>` : ""}${xfLyrics(s)}${stop}</span>
     <span class="xf-heard dim">${heard}${heard && sure ? " &middot; " : ""}${sure}</span>
-    <span class="xf-one">${uid && (XF_SCAN.has(s.status) || XF_AGAIN.has(s.status)) ? `<button class="lnk" data-xf="scan1" data-uid="${esc(uid)}" data-file="${esc(s.now || s.file)}" title="Scans this song${XF_AGAIN.has(s.status) ? " again" : ""}">${XF_AGAIN.has(s.status) ? "Scan again" : "Scan"}</button>` : ""}
-    <span class="chip ${col}">${s.status === "scanning" ? '<span class="spin sm"></span>' : ""}${esc(label)}${s.status === "listen" && s.pending ? ` (${s.pending})` : ""}</span></span></div>`;
+    <span class="xf-one">${marks && s.sha && ["nothing", "not_explicit"].includes(s.status) ? `<button class="lnk" data-xf="mark" data-sha="${esc(s.sha)}" data-name="${esc(s.title)}" title="The scan heard nothing, but you did: no clean version; the song is marked EXPLICIT">Mark explicit</button>` : ""}${uid && (XF_SCAN.has(s.status) || XF_AGAIN.has(s.status)) ? `<button class="lnk" data-xf="scan1" data-uid="${esc(uid)}" data-file="${esc(s.now || s.file)}" title="Scans this song${XF_AGAIN.has(s.status) ? " again" : ""}">${XF_AGAIN.has(s.status) ? "Scan again" : "Scan"}</button>` : ""}
+    <span class="chip ${col}">${s.status === "scanning" ? '<span class="spin sm"></span>' : ""}${esc(label)}${s.status === "scanning" ? pct || "" : ""}${s.status === "listen" && s.pending ? ` (${s.pending})` : ""}</span></span></div>`;
 }
 const xfCap = t => t ? t.charAt(0).toUpperCase() + t.slice(1) : "";
 function xfOther(p) {
@@ -333,6 +367,7 @@ function xfOther(p) {
 async function xfAct(el, b, d) {
   const what = b.dataset.xf;
   if (what === "settings") return openSettings("explicit");
+  if (what === "mark") return xpConfirmKeep({sha: b.dataset.sha, name: b.dataset.name, state: "clean"}, () => xfPlans(el, true));
   if (what === "listen") {   // the song in the listening queue below
     const row = $(`.xp-track[data-sha="${CSS.escape(b.dataset.sha)}"]`);
     if (row) { row.scrollIntoView({behavior: "smooth", block: "start"}); row.classList.add("xf-flash"); setTimeout(() => row.classList.remove("xf-flash"), 1600); }
@@ -418,6 +453,7 @@ function xsRender(m) {
   go.disabled = xsBusy(s);
   go.textContent = xsRemoving(s) ? "Removing…" : xsBusy(s) ? "Setting up…" : s.settings === "ours" ? "Set up again" : "Set up audio scan";
   rm.classList.toggle("hidden", !s.made || xsBusy(s));
+  const tok = $("#xp-token", m); if (tok) tok.placeholder = s.server_token ? "Saved. Paste a new one to replace it" : "Paste it here";
   const keep = $("#xs-py", m), typed = keep ? keep.value : "";
   more.innerHTML = xsMore(s);
   const py = $("#xs-py", m); if (py) py.value = typed;
@@ -496,6 +532,15 @@ const explicitSettings = {
       ${path("xp-script", "Worker script", "explicit_worker.py, wherever you keep it.", st.explicit_worker, "C:\\PomonaWorker\\explicit_worker.py")}
       ${path("xp-models", "Model folder", "Holds faster-whisper-base, faster-whisper-small and demucs.", st.explicit_models, "C:\\PomonaWorker\\models")}
       ${path("xp-ffmpeg", "ffmpeg folder", "Holds ffmpeg.exe and ffprobe.exe. Leave it empty to use the ffmpeg on PATH.", st.explicit_ffmpeg, "C:\\ffmpeg\\bin")}
+      <div class="set-row"><span>Where scans run<small>This PC, or the scan service on your home server, an always-on Windows computer at home (Set up a home server, below, makes what it needs). When the server can't be reached, scans run on this PC if its worker is set up.</small></span>
+        <select id="xp-where">${[["pc", "This PC"], ["server", "The home server"]].map(([v, l]) => `<option value="${v}" ${(st.explicit_where || "pc") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+      <div id="xp-srv" class="${st.explicit_where === "server" ? "" : "hidden"}">
+        <div class="set-row"><span>Set up a home server<small>Makes a folder to copy to the server. There, double-click Setup.cmd: it installs the scan service and all it needs, and takes this PC's token for the server, so nothing needs copying back. Then press Find the server.</small><small id="xp-kit-line" class="hidden xp-said"></small></span><button id="xp-kit">Make the setup folder</button><button class="hidden" id="xp-kit-show">Show it</button></div>
+        <div class="set-row"><span>Find the server<small id="xp-find-line">Looks for the scan service on your home network, once its setup is done.</small></span><button id="xp-find">Find the server</button><button class="hidden primary" id="xp-find-use">Use it</button></div>
+        ${path("xp-server", "Server's address", "Its name or IP address, and :port when it isn't 47811. List more than one, separated by commas, and they are tried in order: the home network's first, then one that reaches the server from away (a Meshnet address, say).", st.explicit_server, "192.168.1.20:47811, 100.64.0.20")}
+        <div class="set-row xp-path"><span>Server's token<small>Made the setup folder here? Then it is saved already. Otherwise the one line of the token file on the server. It stays on this PC and is never shown again.</small><input type="password" id="xp-token" value="" placeholder="Paste it here" autocomplete="off" spellcheck="false"></span></div>
+        ${path("xp-shared", "Folder the server reads itself", "Songs in it are named by their path, so nothing is uploaded (the NAS music share, as this PC names it). Any other song is uploaded for its scan.", st.explicit_shared, "M:\\Music")}
+      </div>
       <div class="set-row"><span>Test the worker<small id="xp-test-line">Runs it once and lists what it found.</small></span><button id="xp-test">Test worker</button></div>`;
   },
   bind(m) {
@@ -506,9 +551,53 @@ const explicitSettings = {
       try { await setSave({plugins: {explicit: {hands_off: e.target.checked}}}); }
       catch (err) { e.target.checked = !e.target.checked; toast(err.message, "bad"); }
     };
-    [["xp-py", "explicit_python"], ["xp-script", "explicit_worker"], ["xp-models", "explicit_models"], ["xp-ffmpeg", "explicit_ffmpeg"]].forEach(([id, key]) => {
+    [["xp-py", "explicit_python"], ["xp-script", "explicit_worker"], ["xp-models", "explicit_models"], ["xp-ffmpeg", "explicit_ffmpeg"], ["xp-server", "explicit_server"], ["xp-shared", "explicit_shared"]].forEach(([id, key]) => {
       $(`#${id}`, m).onchange = e => save({[key]: e.target.value.trim()});
     });
+    $("#xp-where", m).onchange = e => { $("#xp-srv", m).classList.toggle("hidden", e.target.value !== "server"); save({explicit_where: e.target.value}); };
+    // the token is sent once and never comes back: the field only says whether one is saved (xsRender)
+    $("#xp-token", m).onchange = async e => {
+      try { const r = await api("plugin/explicit/server_token", {token: e.target.value.trim()}); toast(r.server_token ? "The server's token is saved." : "The server's token is removed."); XP.data = null; xsLoad(m); }
+      catch (err) { toast(err.message, "bad"); }
+      finally { e.target.value = ""; }
+    };
+    // Set up a home server (homeserver.py): the setup folder, made in Downloads, and Find the server
+    let kitFolder = "", found = "";
+    $("#xp-kit", m).onclick = async () => {
+      const b = $("#xp-kit", m), line = $("#xp-kit-line", m);
+      b.disabled = true;
+      try {
+        const r = await api("plugin/explicit/server_kit", {});
+        kitFolder = r.folder;
+        line.textContent = `Made: ${r.folder}. ${r.token_new ? "A new token for the server is saved here. " : ""}It holds this PC's token for the server until the setup there takes it, so keep it private.`;
+        line.classList.remove("hidden"); $("#xp-kit-show", m).classList.remove("hidden");
+        XP.data = null; xsLoad(m);
+      } catch (e) { toast(e.message, "bad"); } finally { b.disabled = false; }
+    };
+    $("#xp-kit-show", m).onclick = () => { if (kitFolder) api("reveal", {path: kitFolder}).catch(e => toast(e.message, "bad")); };
+    $("#xp-find", m).onclick = async () => {
+      const b = $("#xp-find", m), line = $("#xp-find-line", m), use = $("#xp-find-use", m);
+      b.disabled = true; use.classList.add("hidden"); line.textContent = "Looking on your home network…";
+      try {
+        const r = await api("plugin/explicit/find_server", {});
+        const good = r.found.filter(f => !f.not_ours), other = r.found.filter(f => f.not_ours);
+        if (r.suggested) {
+          found = r.suggested;
+          const now = $("#xp-server", m).value.trim();
+          line.textContent = `Found the scan service at ${good[0].address} (version ${good[0].service}). ` + (now === found ? "Settings have it already." : `Use ${found} as the server's address?`);
+          use.classList.toggle("hidden", now === found);
+        } else if (other.length) line.textContent = `A scan service answered at ${other.map(f => f.address).join(", ")}, but it has another token: run Setup.cmd from a setup folder made here again there.`;
+        else line.textContent = `No scan service answered on ${r.networks.length ? r.networks.join(", ") : "this PC's home network"}. Is the server on, and its setup done?`;
+      } catch (e) { line.textContent = e.message; } finally { b.disabled = false; }
+    };
+    $("#xp-find-use", m).onclick = async () => {
+      try {
+        await api("settings", {settings: {explicit_server: found, explicit_where: "server"}});
+        $("#xp-server", m).value = found; $("#xp-find-use", m).classList.add("hidden");
+        $("#xp-find-line", m).textContent = `The server's address is ${found}. Test worker checks it.`;
+        XP.data = null; xsLoad(m);
+      } catch (e) { toast(e.message, "bad"); }
+    };
     $("#xp-test", m).onclick = async () => {
       const line = $("#xp-test-line", m), b = $("#xp-test", m);
       line.textContent = "Starting the worker…"; b.disabled = true;
@@ -517,7 +606,8 @@ const explicitSettings = {
         if (!r.ok) line.textContent = r.error;
         else {
           const pk = Object.entries(r.packages || {}).map(([k, v]) => `${k} ${v || "missing"}`).join(", ");
-          line.textContent = `${r.ready ? "Ready" : "Not ready"}: Python ${r.python}; ${pk}${r.missing.length ? `. Missing: ${r.missing.join(", ")}` : ""}.`;
+          const where = r.where === "server" ? ` on the home server (scan service ${r.service}${r.at ? `, at ${r.at}` : ""})` : r.where === "pc" ? " on this PC" : "";
+          line.textContent = `${r.ready ? "Ready" : "Not ready"}${where}: Python ${r.python}; ${pk}${r.missing.length ? `. Missing: ${r.missing.join(", ")}` : ""}.${r.note ? ` ${xpSentence(r.note)}` : ""}`;
         }
       } catch (e) { line.textContent = e.message; } finally { b.disabled = false; }
     };

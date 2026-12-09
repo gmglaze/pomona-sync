@@ -143,7 +143,11 @@ def test_what_the_cleaner_could_not_settle_reads_as_one_reason_each():
         {"code": "failed", "reason": "The songs don't share one album name: is this more than one album?"},
     ]
     assert concerns.from_error("ValueError: genre missing on every track; give a default") == [
-        {"code": "failed", "reason": "No song has a genre, and the iPod has none for this artist"}
+        {
+            "code": "failed",
+            "reason": "No song has a genre, and neither your library nor Apple has one for this artist: choose one",
+            "ask": "genre",
+        }
     ]
     assert concerns.from_error("ValueError: 07 Untitled.mp3: no track number") == [
         {"code": "failed", "reason": "07 Untitled.mp3 has no track number"}

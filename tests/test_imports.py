@@ -21,6 +21,7 @@ from test_device_jobs import clean_session, passed, run
 NOT_FOUND = {"found": False, "instrumental": False, "strong": 0, "mild": 0, "labels": [], "match": None}
 STRONG = {"found": True, "instrumental": False, "strong": 2, "mild": 0, "labels": ["s-word"], "match": {"id": 1}}
 LOUD = "02 Loud Song: may be explicit: its published lyrics have strong words"
+GENRE_ASK = "No song has a genre, and neither your library nor Apple has one for this artist: choose one"
 
 
 @pytest.fixture(autouse=True)
@@ -339,10 +340,10 @@ def test_what_needs_the_owner_and_what_does_not(tmp_path):
     got = {Path(e["folder"]).name + e["outcome"]: (e["attention"], e["reasons"]) for e in imports.entries(m)}
     assert got == {
         "Areview": (True, ["split on the iPod"]),
-        "Bfailed": (True, ["No song has a genre, and the iPod has none for this artist"]),
+        "Bfailed": (True, [GENRE_ASK]),
         "Ccheck": (True, ["The iPod didn't show what was sent: #2: no cover"]),
         "Dadded": (False, []),
-        "Efailed": (False, ["No song has a genre, and the iPod has none for this artist"]),
+        "Efailed": (False, [GENRE_ASK]),
         "Freview": (True, []),
         "Fcancelled": (False, []),
     }

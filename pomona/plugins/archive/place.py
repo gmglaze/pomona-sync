@@ -52,6 +52,7 @@ DEFAULT_CHARTS = "\n".join(
         "Top 100 EDM Chart* = Club\\Charts\\Top 100 EDM",
         "*Tomorrowland*Top 100* = Club\\Charts\\Tomorrowland",
         "*Beatport*Top 100* = Club\\Charts\\Beatport",
+        "*New Music Releases Week* = Charts\\New Music Releases",
     ]
 )
 MAX_CHART_DEPTH = 3  # folders in a chart's place (Club\\Charts\\Beatport)

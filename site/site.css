@@ -175,6 +175,16 @@ footer .small { color: #9aa0ab; max-width: 80ch; }
 .page th, .page td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--line); }
 .page th { font-weight: 650; background: var(--band); }
 
+/* ---- the guide pages (home-server.html) ---- */
+.guide .lede { font-size: 19px; color: var(--muted); max-width: 68ch; }
+.guide h3 { font-size: 21px; margin: 30px 0 8px; }
+.guide code { background: var(--band); padding: 1px 6px; border-radius: 4px; font-size: .92em; }
+.guide-fig { margin: 34px 0 8px; }
+.guide-fig svg { width: 100%; height: auto; font-family: inherit; }
+.steps { counter-reset: step; list-style: none; padding: 0; margin: 14px 0; }
+.steps li { counter-increment: step; position: relative; padding: 0 0 14px 46px; max-width: 70ch; }
+.steps li::before { content: counter(step); position: absolute; left: 0; top: -2px; width: 30px; height: 30px; border-radius: 50%; background: var(--amber); color: var(--ink); font-weight: 700; display: grid; place-items: center; font-size: 15px; }
+
 /* ---- narrower screens ---- */
 @media (max-width: 960px) {
   .hero-top { grid-template-columns: 1fr; gap: 26px; }

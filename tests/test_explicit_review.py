@@ -268,6 +268,15 @@ def test_keep_explicit_and_undo(tmp_path):
     assert service.decide({"sha": approved["sha"], "action": "undo_keep"})["state"] == "approved"
 
 
+def test_a_song_the_scan_heard_nothing_in_can_be_marked_explicit_and_undone(tmp_path):
+    """8 Dec 2026 (Mark explicit): a chant under the beat that no scan placed; the owner heard it. It is Keep explicit
+    on a song settled clean, and its undo puts the clean state back."""
+    sha = rec_for(song(tmp_path / "Album"), "clean", [])["sha"]
+    view = service.decide({"sha": sha, "action": "keep_explicit"})
+    assert view["state"] == "kept" and view["kept"]["was"] == "clean" and view["kept"]["marked"] is None
+    assert service.decide({"sha": sha, "action": "undo_keep"})["state"] == "clean"
+
+
 @pytest.mark.parametrize(
     ("state", "marker", "action", "error"),
     [
@@ -777,6 +786,12 @@ def test_the_window_has_the_review_workflow(api):
     assert "The folder stayed where it is: ${esc(d.filed.why)}" in app_js  # History says why, in its words
     xp = req("/static/plugins/explicit/ui/explicit.js")[2]
     assert '"keep_explicit"' in xp and '"undo_keep"' in xp and "Keep explicit" in xp and 'kept: ["Kept explicit"' in xp
+    # Mark explicit (8 Dec 2026): on a song the scan heard nothing in, only where something already says it may be
+    # explicit (its lyrics' strong words or Apple, in the queue; a song found so or strong lyrics, on an album tile)
+    assert 't.state !== "clean" || xpSays(t)' in xp and '(t.song || {}).apple === "explicit"' in xp
+    assert 'data-xf="mark"' in xp and '["nothing", "not_explicit"].includes(s.status)' in xp
+    assert '!a.archive && a.songs.some(s => XF_FOUND.has(s.status) || s.lyrics === "strong")' in xp
+    assert "Marked explicit by you (the scan heard nothing)" in xp
     ui = Path(__file__).resolve().parent.parent / "pomona" / "ui"
     for path in (ui / "app.js", ui / "app.css", *(ui.parent / "plugins" / "explicit_content" / "ui").iterdir()):
         text, name = path.read_text(encoding="utf-8"), path.name

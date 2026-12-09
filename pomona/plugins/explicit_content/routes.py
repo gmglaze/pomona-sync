@@ -11,7 +11,9 @@ route has (host, origin, token, size, JSON, and every path a request names check
                       stands, their MP3 found on this PC (evidence.py; an album opened has its lyrics looked up)
   POST ask            the owner asks about songs: an album's tile in Cleanup with them, and a scan (asked.py)
   POST close          the owner closes an asked album's tile
-  POST ping           Settings' Test worker
+  POST ping           Settings' Test worker (the home server's worker when Settings send scans there)
+  POST server_token   the home server's token saved (or removed, for ""); never sent back (GET setup says only
+                      whether one is saved)
   POST setup          queue Set up audio scan
   POST remove_worker  queue the worker's removal
 
@@ -348,6 +350,36 @@ def ping(host: Host, body: dict[str, Any]) -> JSONObject:
     return service.ping()
 
 
+def server_token(host: Host, body: dict[str, Any]) -> JSONObject:
+    from .explicit import service
+
+    return {"server_token": service.save_server_token(body.get("token", ""))}
+
+
+# ---- Set up a home server (homeserver.py) ----------------------------------------------------------------------------
+def kit_paths(body: Params) -> list[object]:
+    """The folder the setup folder goes in, when the window names one (else Downloads)."""
+    folder = body.get("folder")
+    if folder in (None, ""):
+        return []
+    if not isinstance(folder, str):
+        raise ValueError("folder must be a path")
+    return [folder]
+
+
+def server_kit(host: Host, body: dict[str, Any]) -> JSONObject:
+    from . import homeserver
+
+    folder = body.get("folder")
+    return homeserver.make(Path(folder) if isinstance(folder, str) and folder else None)
+
+
+def find_server(host: Host, body: dict[str, Any]) -> JSONObject:
+    from . import homeserver
+
+    return homeserver.find()
+
+
 # ---- Set up audio scan and Remove (workersetup/) ---------------------------------------------------------------------
 def _worker_jobs(host: Host) -> list[Any]:
     return [j for j in _jobs(host) if j.kind in SETUP_JOBS]
@@ -357,10 +389,11 @@ def setup_view(host: Host, body: dict[str, Any]) -> JSONObject:
     """What the Settings section shows, and the last setup or removal (Activity has its log)."""
     from ... import config
     from . import workersetup
+    from .explicit import service
 
     made = _worker_jobs(host)
     view = workersetup.view(config.settings(), size=bool(body.get("size")))
-    return {**view, "job": dict(made[-1].view()) if made else None}
+    return {**view, "job": dict(made[-1].view()) if made else None, "server_token": bool(service.server_token())}
 
 
 def _busy(host: Host) -> str | None:
@@ -412,6 +445,9 @@ ROUTES = (
     Route("ask", "POST", ask, paths=ask_paths),
     Route("close", "POST", close),
     Route("ping", "POST", ping),
+    Route("server_token", "POST", server_token),
+    Route("server_kit", "POST", server_kit, paths=kit_paths),
+    Route("find_server", "POST", find_server),
     Route("setup", "POST", set_up),
     Route("remove_worker", "POST", remove_worker),
 )

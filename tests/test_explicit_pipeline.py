@@ -665,3 +665,56 @@ def test_nothing_new_needs_every_full_pass_hit_heard_before_and_the_same_lyrics(
     assert not pipeline.nothing_new(rec, reads, {**rec["lyrics"], "totals": {"strong": 9}}, now, ctx.pol)
     assert not pipeline.nothing_new({**rec, "state": "failed"}, reads, rec["lyrics"], now, ctx.pol)
     assert not pipeline.nothing_new(None, reads, rec["lyrics"], now, ctx.pol)
+
+
+def test_scan_again_re_reads_when_this_scan_would_and_the_last_one_did_not(tmp_path, monkeypatch, album):
+    """8 Dec 2026: As Your Friend's last scan heard the same two sub-gate words and re-read nothing, so a Scan again
+    kept "clean" without the small model ever looking."""
+    w, _log = fake(tmp_path, monkeypatch)
+    ctx = ctx_for(tmp_path, w)
+    rec = pipeline.scan_track(ctx, album)
+    assert rec["asr"]["passes"].get("small")  # this scan re-read its words
+    now = pipeline.listed(ctx.pol)
+    hit = rec["asr"]["hits"][0]
+    word = {"label": hit["label"], "t0": hit["t0"], "t1": hit["t1"], "p": 0.9, "m": hit["masked"], "w": "x"}
+    reads = [{"pass": "base0", "model": "base", "win": [0, 20], "words": [word]}]
+    assert pipeline.nothing_new(rec, reads, rec["lyrics"], now, ctx.pol, rereads=True)
+    looked_not = {**rec, "asr": {**rec["asr"], "passes": {"base0": 19, "base8": 18}}}
+    assert pipeline.nothing_new(looked_not, reads, rec["lyrics"], now, ctx.pol)  # this scan wouldn't either
+    assert not pipeline.nothing_new(looked_not, reads, rec["lyrics"], now, ctx.pol, rereads=True)
+
+
+def test_a_scan_tells_its_progress_stage_by_stage(tmp_path, monkeypatch, album):
+    """8 Dec 2026: Activity's % for a scan (explicit/progress.py); each worker request's stage, from its start to its
+    end, in the order a scan runs them."""
+    w, _log = fake(tmp_path, monkeypatch)
+    ctx = ctx_for(tmp_path, w)
+    told = []
+    ctx.progress = lambda stage, f: told.append((stage, f))
+    pipeline.scan_track(ctx, album)
+    order = [s for n, (s, _) in enumerate(told) if n == 0 or told[n - 1][0] != s]
+    assert order == ["passes", "rereads", "locate", "probes"]
+    for stage in order:
+        fs = [f for s, f in told if s == stage]
+        assert fs[0] == 0.0 and fs[-1] == 1.0
+
+
+def test_the_scan_job_reports_its_progress_to_the_end(tmp_path, monkeypatch, album):
+    """8 Dec 2026: Activity's % for a scan, from the job itself: it moves with the stages and reaches 100%."""
+    _roots(tmp_path)
+    fake(tmp_path, monkeypatch)
+    monkeypatch.setattr(service.pipeline.secrets, "token_hex", lambda n: SALT)
+    monkeypatch.setattr(
+        "pomona.plugins.explicit_content.lyricscheck.lines",
+        lambda *a, **k: {"found": True, "instrumental": False, "lines": LINES},
+    )
+    seen = []
+    job = jobs.Job("explicit_scan", "Scan", {"folder": str(album.parent), "files": [album.name]}, device=False)
+    real = job.set_progress
+    job.set_progress = lambda f, *a: (seen.append((f, job.state, job.view().get("progress"))), real(f, *a))[1]
+    j = jobs.Manager().run_now(job)
+    assert j.state == "done" and seen and seen[-1][0] == 1.0
+    assert [f for f, _, _ in seen] == sorted(f for f, _, _ in seen) and len({f for f, _, _ in seen}) > 3
+    # the song it is on, by its file name, for that song's own Scanning chip
+    views = [v for _, _, v in seen if v]
+    assert views and all(v["item"] == album.name for v in views) and views[-1]["item_pct"] >= 90

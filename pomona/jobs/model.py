@@ -11,7 +11,7 @@ from pathlib import Path
 
 from .. import config, jobs
 from ..core import fsutil
-from ..core.models import JobView, JSONObject
+from ..core.models import JobProgress, JobView, JSONObject
 
 _ids = itertools.count(1)
 log = logging.getLogger(__name__)
@@ -21,6 +21,8 @@ log = logging.getLogger(__name__)
 DEVICE_KINDS = frozenset({"refresh", "send", "replace", "remove", "renumber", "fix_covers", "flag_explicit", "wifi"})
 LOCAL_KINDS = frozenset({"preview", "audit", "keep", "unzip"})
 KEEP_FINISHED = 200  # finished jobs kept in memory (their reports stay on disk)
+LEFT_FROM = 0.10  # a running job's time left is given once it is this far along (the pace before that says little)
+LEFT_AFTER_S = 20.0  # and this long into its run
 
 
 def plugin_kinds() -> frozenset[str]:
@@ -129,6 +131,32 @@ class Job:
         self.temp_paths = []  # working folders removed when the job ends, whatever happens
         self.keep_work = False  # set when a failed write-back leaves the cleaned copies needed
         self.told_ended = False  # the plugins have been told it ended (Manager._ended): once only
+        self.progress: float | None = (
+            None  # how far along a running job is (0 to 1), for a job that says (set_progress)
+        )
+        self.progress_item: tuple[str, float] | None = None  # the item it works on now, and how far through it
+
+    def set_progress(self, fraction: float, item: str | None = None, item_fraction: float = 0.0) -> None:
+        """How far along this job is (0 to 1): Activity shows it as a % with the time left. It never goes back (8 Dec
+        2026: a scan's %, explicit_content/explicit/progress.py). item: the one it works on now (a scan's song, by its
+        file name) and how far through that one, for the window to show beside it."""
+        f = min(1.0, max(0.0, float(fraction)))
+        self.progress = f if self.progress is None else max(self.progress, f)
+        if item is not None:
+            self.progress_item = (item, min(1.0, max(0.0, float(item_fraction))))
+
+    def progress_view(self, now: float | None = None) -> JobProgress | None:
+        """A running job's progress as the window shows it: the % done, and the seconds left at the pace so far once
+        it is LEFT_FROM along and LEFT_AFTER_S into its run (None before)."""
+        if self.progress is None or self.state != "running":
+            return None
+        p, now = self.progress, time.time() if now is None else now
+        ran = now - self.started if self.started else 0.0
+        left = round(ran * (1 - p) / p) if p >= LEFT_FROM and ran >= LEFT_AFTER_S else None
+        view: JobProgress = {"pct": int(p * 100), "left_s": left}
+        if self.progress_item is not None:
+            view["item"], view["item_pct"] = self.progress_item[0], int(self.progress_item[1] * 100)
+        return view
 
     def say(self, m: str) -> None:
         line = f"{datetime.datetime.now():%H:%M:%S} {m}"
@@ -153,6 +181,10 @@ class Job:
             "tracks": self.tracks,
             "log": self.log if full else self.log[-6:],
         }
+        if (prog := self.progress_view()) is not None:
+            v["progress"] = prog
+        if isinstance(self.params, dict) and isinstance(self.params.get("folder"), str):
+            v["folder"] = self.params["folder"]  # which album a job works on (an album tile shows its scan's %)
         if self.device:
             from ..devices import main
 

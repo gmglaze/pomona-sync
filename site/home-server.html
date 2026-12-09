@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scanning for explicit words, and a home server for it: Pomona Music Sync</title>
+<meta name="description" content="How to switch on Pomona's Explicit content plugin, set up its audio scan on your PC, and run the scans on an always-on computer at home instead.">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap bar">
+    <a class="brand" href="./"><img src="assets/icon-256.png" alt="" width="34" height="34"><span>Pomona</span></a>
+    <nav><a href="./#care">Features</a><a href="./#faq">FAQ</a><a href="https://github.com/gmglaze/pomona-sync">GitHub</a></nav>
+  </div>
+</header>
+<main class="wrap page guide">
+  <h1>Scanning for explicit words</h1>
+  <p class="lede">Pomona's Explicit content plugin finds songs with explicit words and can make clean versions of them. It checks Apple's flag and the published lyrics, and, once you set it up, listens to the song itself. Listening is heavy work, three to seven minutes a song on a laptop, so it can run on an always-on computer at home instead of your PC.</p>
+
+  <figure class="guide-fig">
+    <svg viewBox="0 0 880 250" role="img" aria-labelledby="hs-t hs-d" xmlns="http://www.w3.org/2000/svg">
+      <title id="hs-t">Where scans run</title>
+      <desc id="hs-d">Pomona on your PC sends each song's scan to the scan service on the home server over your home network. Away from home, it reaches the same server through NordVPN Meshnet. When the server can't be reached, the scan runs on the PC, if its audio scan is set up there.</desc>
+      <rect x="20" y="60" width="230" height="120" rx="14" fill="#f3f4f6" stroke="#e3e6ea"/>
+      <text x="135" y="105" text-anchor="middle" font-size="22" font-weight="700" fill="#16181d">Your PC</text>
+      <text x="135" y="135" text-anchor="middle" font-size="16" fill="#5a6070">Pomona</text>
+      <text x="135" y="158" text-anchor="middle" font-size="14" fill="#5a6070">the audio scan, if set up here</text>
+      <rect x="630" y="60" width="230" height="120" rx="14" fill="#fff6e8" stroke="#e8a33d"/>
+      <text x="745" y="105" text-anchor="middle" font-size="22" font-weight="700" fill="#16181d">Home server</text>
+      <text x="745" y="135" text-anchor="middle" font-size="16" fill="#5a6070">the scan service</text>
+      <text x="745" y="158" text-anchor="middle" font-size="14" fill="#5a6070">starts with the computer</text>
+      <path d="M262 100 H 618" stroke="#16181d" stroke-width="2.5" marker-end="url(#hs-a)"/>
+      <text x="440" y="88" text-anchor="middle" font-size="15" fill="#16181d">at home: your home network</text>
+      <path d="M262 145 H 618" stroke="#e8a33d" stroke-width="2.5" stroke-dasharray="7 6" marker-end="url(#hs-a2)"/>
+      <text x="440" y="172" text-anchor="middle" font-size="15" fill="#16181d">away: NordVPN Meshnet</text>
+      <text x="440" y="228" text-anchor="middle" font-size="14" fill="#5a6070">Neither answers? The scan runs on your PC, if its audio scan is set up there.</text>
+      <defs>
+        <marker id="hs-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#16181d"/></marker>
+        <marker id="hs-a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#e8a33d"/></marker>
+      </defs>
+    </svg>
+  </figure>
+
+  <h2>Switch it on</h2>
+  <p>In Pomona: <b>Settings, Plugins</b>, switch on <b>Explicit content</b>. It gets a tab in Cleanup, where flagged albums wait for you, and its own group in Settings.</p>
+
+  <h2>Scan on your PC</h2>
+  <ol class="steps">
+    <li>Install ffmpeg. In a terminal: <code>winget install Gyan.FFmpeg</code></li>
+    <li>Install the Python install manager from <a href="https://www.python.org/downloads/windows/">python.org</a>, or Python 3.14 (64-bit) itself.</li>
+    <li>In Pomona: <b>Settings, Explicit content, Set up audio scan</b>. It gets the scanner's packages and models, about 1 GB, each file checked against Pomona's list, and Activity shows each step.</li>
+    <li>Switch on <b>Scan the audio for explicit words</b>, then press <b>Test worker</b>.</li>
+  </ol>
+
+  <h2>Scan on a home server</h2>
+  <p>Any always-on Windows 10 or 11 computer at home will do, 64-bit, with about 3 GB free. You don't need the PC's audio scan for this; with it, scans still run when the server is off.</p>
+  <ol class="steps">
+    <li>In Pomona: <b>Settings, Explicit content</b>, set <b>Where scans run</b> to <b>The home server</b>.</li>
+    <li>Press <b>Make the setup folder</b>. A folder called <i>Pomona scan server setup</i> appears in your Downloads. It holds the key your PC will use with the server, so keep it to yourself.</li>
+    <li>Copy that folder to the server's own disk, then double-click <b>Setup.cmd</b> there and say yes when Windows asks for an administrator.</li>
+    <li>Answer its questions: if the server lacks Python 3.14 or ffmpeg, it asks before it installs them. The first run downloads about 1 GB.</li>
+    <li>When it says <i>the service answers</i>, go back to your PC and press <b>Find the server</b>, then <b>Use it</b>, then <b>Test worker</b>.</li>
+  </ol>
+
+  <h3>What the setup does on the server</h3>
+  <table>
+    <tr><th>Part</th><th>What it does</th></tr>
+    <tr><td>Python and ffmpeg</td><td>Uses the ones there, or installs them with winget once you say yes.</td></tr>
+    <tr><td>The scanner</td><td>A folder of its own, <code>C:\PomonaScan</code>: the scanner's packages and its models, each checked like on your PC.</td></tr>
+    <tr><td>Its account</td><td>A Windows account of its own, <i>pomona-scan</i>, with a random password only Task Scheduler keeps.</td></tr>
+    <tr><td>Starting</td><td>A Task Scheduler task, <i>Pomona scan service</i>, starts the scanner whenever the server starts.</td></tr>
+    <tr><td>The firewall</td><td>A rule that lets your home network and NordVPN Meshnet reach the scanner, and nothing else.</td></tr>
+    <tr><td>The key</td><td>The setup takes the key from the folder, then removes it from there. Your PC already has it, so nothing needs copying back.</td></tr>
+  </table>
+  <p>Running Setup.cmd again is safe: it repairs what is missing and leaves the rest as it is.</p>
+
+  <h2>Scans while you are away</h2>
+  <p>Away from home, your home network's address can't be reached. With NordVPN Meshnet on, on both computers, your PC can still reach the server. Find the server keeps the server's Meshnet address after its home one, and Pomona tries them in that order. You can also type both into <b>Server's address</b>, separated by a comma. Activity says which address the scans went to.</p>
+
+  <h2>When something isn't right</h2>
+  <table>
+    <tr><th>Pomona says</th><th>What to do</th></tr>
+    <tr><td>No scan service answered</td><td>Check that the server is on and its setup finished with <i>the service answers</i>, and that both computers are on the same home network.</td></tr>
+    <tr><td>A scan service answered, but it has another token</td><td>That server was set up from another folder. Make the setup folder again on this PC and run its Setup.cmd on the server.</td></tr>
+    <tr><td>The server can't be reached: scanning on this PC</td><td>The server is off or out of reach. The scan carries on on your PC, if its audio scan is set up.</td></tr>
+  </table>
+  <p>On the server, <code>tools\server\scan_service_status.ps1</code> in the setup folder, run in a PowerShell started as administrator, shows how the scanner is doing and why it isn't running. It changes nothing.</p>
+
+  <h2>What leaves your computers</h2>
+  <p>Setting up the scanner downloads its packages from PyPI and the PyTorch package index, and its models from Hugging Face; with your yes, winget gets Python and ffmpeg. Nothing about you or your music goes with those requests. Songs go from your PC to your own server only, to be scanned there, and nowhere else. See the <a href="privacy.html">privacy page</a>.</p>
+</main>
+<footer><div class="wrap"><p class="small">Pomona is an independent project, not affiliated with, endorsed by or sponsored by Apple Inc. iPod, iPod touch, iPhone, iTunes and Apple are trademarks of Apple Inc. NordVPN and Meshnet are trademarks of their owners.</p></div></footer>
+</body>
+</html>

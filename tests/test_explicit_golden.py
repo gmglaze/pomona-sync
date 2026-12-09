@@ -323,3 +323,64 @@ def test_a_decision_moves_to_the_same_word_in_a_new_scan():
     cands[0]["decision"] = {"by": "human", "action": "approve", "technique": "mute", "offset_ms": -20, "at": 1.0}
     assert reconcile.carry_decisions(cands, again) == 1
     assert again[0]["decision"]["offset_ms"] == -20
+
+
+# ---- a sub-gate word the lyrics have, heard where the alignment doesn't predict it (8 Dec 2026, As Your Friend) ----
+# The chant under the chorus: the base passes hear its f-word at 0.26 to 0.30 only, over a chorus the alignment
+# matched, while the lyrics put the chant in a later stanza it judges missing from this version. Nothing predicted the
+# word, so the small model never looked at it in three scans of six.
+
+CHANT_LYRICS = [
+    "alba brio cello dune",
+    "ember fable gleam harbor",
+    "",
+    "prism quill rune sable",
+    "tidal umber vale wisp",
+]
+CHANT_LYRICS += ["", "isle jade f*** lumen", "kite mosaic nimbus opal"]
+CHANT_SUNG = [
+    "alba brio cello dune",
+    "ember fable gleam harbor",
+    "",
+    "prism quill takka rune sable",
+    "tidal umber vale wisp",
+]
+CHANT_T = time_of(CHANT_SUNG, 2, 2)  # the chant's word, over the chorus
+CHANT_DUR = 60.0
+
+
+def _chant(small=None):
+    """(reads, alignment, lyrics) of the chant over the chorus: the base passes hear its f-word under the gate."""
+    ref, tl = lyrics(CHANT_LYRICS), sing(CHANT_SUNG)
+    hear = lambda win, t0, w: ("f***", 0.28) if t0 == CHANT_T else (w, 0.9)  # noqa: E731
+    reads = full_pass("base0", tl, CHANT_DUR, hear=hear) + full_pass("base8", tl, CHANT_DUR, 8, hear=hear)
+    al = align.align(ref.tokens, reads, POL, SALT)
+    if small is not None:
+        reads += window_reads(reconcile.targets(reads, al, POL, CHANT_DUR, said=["strong"]), tl, hear=small)
+    return reads, al, ref
+
+
+def test_a_sub_gate_word_the_lyrics_have_is_re_read_where_the_alignment_does_not_predict_it():
+    reads, al, _ref = _chant()
+    assert al.dropped == [3] and al.predicted(CHANT_T, "strong") is None  # its stanza counts as missing
+    around = [CHANT_T - 10, CHANT_T + 6]
+    assert around not in reconcile.targets(reads, al, POL, CHANT_DUR)  # before: nothing looked at it
+    assert around in reconcile.targets(reads, al, POL, CHANT_DUR, said=["strong"])
+
+
+def test_the_small_models_look_sends_such_a_song_to_be_listened_to():
+    reads, al, ref = _chant(small=lambda win, t0, w: ("f***", 0.99) if t0 == CHANT_T else (w, 0.9))
+    cands, _ = reconcile.reconcile(reads, al, ref.lyrics, None, POL, CHANT_DUR)
+    c = only(cands, CHANT_T)
+    assert c["status"] != "dropped" and "small" in c["evidence"]["models"]
+
+
+def test_only_a_sub_gate_word_of_a_class_the_lyrics_have_and_the_policy_cleans_is_re_read():
+    def read(label):
+        w = {"t0": 50.0, "t1": 50.3, "p": 0.28, "k": "k", "label": label, "m": "x"}
+        return [{"pass": "base0", "model": "base", "win": [40.0, 60.0], "words": [w]}]
+
+    assert len(reconcile.targets(read("f-word"), None, POL, DUR, said=["strong"])) == 3
+    assert reconcile.targets(read("f-word"), None, POL, DUR, said=["mild_clean"]) == []  # the lyrics have no such word
+    assert reconcile.targets(read("f-word"), None, POL, DUR) == []  # no lyrics
+    assert reconcile.targets(read("dm-word"), None, POL, DUR, said=["mild_keep"]) == []  # a word the policy keeps

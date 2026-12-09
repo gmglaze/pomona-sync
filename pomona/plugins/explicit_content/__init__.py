@@ -15,8 +15,10 @@ these run. What stays in the base app either way: the EXPLICIT added for an albu
 marker and ITUNESADVISORY conventions, the iPod's explicit flags (flag_explicit), the badges and the clean versus
 explicit swap.
 
-Its five settings stay where they always were, at the top of settings.json (Setting.stored_as), and its records and
-worker in <data>/explicit and <data>/worker (data_folders). Its job kinds keep their old names as aliases, so a queued
+Its five settings stay where they always were, at the top of settings.json (Setting.stored_as), with the three that
+send scans to the home server's scan service beside them (explicit_where, explicit_server, explicit_shared; that
+server's token is kept in a file of its own, explicit/service.py), and its records and worker in <data>/explicit and
+<data>/worker (data_folders). Its job kinds keep their old names as aliases, so a queued
 explicit_scan or an automation script that names one still works. It starts switched on for an install that used it
 before (starts_on), and off for a new one."""
 
@@ -192,6 +194,35 @@ class ExplicitContent(Plugin):
             validate=_check("check_ffmpeg"),
             stored_as="explicit_ffmpeg",
         ),
+        # The home server's scan service (tools/scan_service.py, explicit/remote.py): where each scan step runs
+        Setting(
+            "where",
+            "Where scans run",
+            "This PC, or the scan service on the home server (Set up a home server makes what it needs).",
+            "choice",
+            "pc",
+            choices=(("pc", "This PC"), ("server", "The home server")),
+            stored_as="explicit_where",
+        ),
+        Setting(
+            "server",
+            "Server's address",
+            "Its name or IP address, and :port when it isn't 47811. Several, separated by commas, are tried in order:"
+            " the home network's first, then one that reaches the server from away (a Meshnet address, say).",
+            "text",
+            "",
+            validate=_check("check_server"),
+            stored_as="explicit_server",
+        ),
+        Setting(
+            "shared",
+            "Folder the server reads itself",
+            "Songs in it are named by their path, not uploaded (the NAS music share, as this PC names it).",
+            "path",
+            "M:\\Music",  # worker.SHARED_DEFAULT
+            validate=_check("check_shared"),
+            stored_as="explicit_shared",
+        ),
     )
     jobs = (
         JobKind(
@@ -245,6 +276,19 @@ class ExplicitContent(Plugin):
         ("pomona/plugins/explicit_content/workersetup/worker-lock.txt", "pomona/plugins/explicit_content/workersetup"),
         # beside the setup code in the app, which copies it
         ("tools/explicit_worker.py", "pomona/plugins/explicit_content/workersetup"),
+        # what the setup folder for a home server takes (homeserver.py FILES), beside the code that makes it
+        *(
+            (f, "pomona/plugins/explicit_content/serverkit")
+            for f in (
+                "tools/server/kit/Setup.cmd",
+                "tools/server/kit/README.html",
+                "tools/server/setup_scan_service.ps1",
+                "tools/server/scan_service_status.ps1",
+                "tools/server/fetch_models.py",
+                "tools/scan_service.py",
+                "pomona/plugins/explicit_content/workersetup/models.py",
+            )
+        ),
     )
 
     def watch(self, host: Host) -> list[Proposal]:
