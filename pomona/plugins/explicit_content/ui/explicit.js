@@ -532,11 +532,13 @@ const explicitSettings = {
       ${path("xp-script", "Worker script", "explicit_worker.py, wherever you keep it.", st.explicit_worker, "C:\\PomonaWorker\\explicit_worker.py")}
       ${path("xp-models", "Model folder", "Holds faster-whisper-base, faster-whisper-small and demucs.", st.explicit_models, "C:\\PomonaWorker\\models")}
       ${path("xp-ffmpeg", "ffmpeg folder", "Holds ffmpeg.exe and ffprobe.exe. Leave it empty to use the ffmpeg on PATH.", st.explicit_ffmpeg, "C:\\ffmpeg\\bin")}
-      <div class="set-row"><span>Where scans run<small>This PC, or the scan service on your home server (tools/server/setup_scan_service.ps1 sets it up there). When the server can't be reached, scans run on this PC if its worker is set up.</small></span>
+      <div class="set-row"><span>Where scans run<small>This PC, or the scan service on your home server, an always-on Windows computer at home (Set up a home server, below, makes what it needs). When the server can't be reached, scans run on this PC if its worker is set up.</small></span>
         <select id="xp-where">${[["pc", "This PC"], ["server", "The home server"]].map(([v, l]) => `<option value="${v}" ${(st.explicit_where || "pc") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
       <div id="xp-srv" class="${st.explicit_where === "server" ? "" : "hidden"}">
+        <div class="set-row"><span>Set up a home server<small>Makes a folder to copy to the server. There, double-click Setup.cmd: it installs the scan service and all it needs, and takes this PC's token for the server, so nothing needs copying back. Then press Find the server.</small><small id="xp-kit-line" class="hidden xp-said"></small></span><button id="xp-kit">Make the setup folder</button><button class="hidden" id="xp-kit-show">Show it</button></div>
+        <div class="set-row"><span>Find the server<small id="xp-find-line">Looks for the scan service on your home network, once its setup is done.</small></span><button id="xp-find">Find the server</button><button class="hidden primary" id="xp-find-use">Use it</button></div>
         ${path("xp-server", "Server's address", "Its name or IP address, and :port when it isn't 47811. List more than one, separated by commas, and they are tried in order: the home network's first, then one that reaches the server from away (a Meshnet address, say).", st.explicit_server, "192.168.1.20:47811, 100.64.0.20")}
-        <div class="set-row xp-path"><span>Server's token<small>From the token file the setup script made on the server. It stays on this PC and is never shown again.</small><input type="password" id="xp-token" value="" placeholder="Paste it here" autocomplete="off" spellcheck="false"></span></div>
+        <div class="set-row xp-path"><span>Server's token<small>Made the setup folder here? Then it is saved already. Otherwise the one line of the token file on the server. It stays on this PC and is never shown again.</small><input type="password" id="xp-token" value="" placeholder="Paste it here" autocomplete="off" spellcheck="false"></span></div>
         ${path("xp-shared", "Folder the server reads itself", "Songs in it are named by their path, so nothing is uploaded (the NAS music share, as this PC names it). Any other song is uploaded for its scan.", st.explicit_shared, "M:\\Music")}
       </div>
       <div class="set-row"><span>Test the worker<small id="xp-test-line">Runs it once and lists what it found.</small></span><button id="xp-test">Test worker</button></div>`;
@@ -558,6 +560,43 @@ const explicitSettings = {
       try { const r = await api("plugin/explicit/server_token", {token: e.target.value.trim()}); toast(r.server_token ? "The server's token is saved." : "The server's token is removed."); XP.data = null; xsLoad(m); }
       catch (err) { toast(err.message, "bad"); }
       finally { e.target.value = ""; }
+    };
+    // Set up a home server (homeserver.py): the setup folder, made in Downloads, and Find the server
+    let kitFolder = "", found = "";
+    $("#xp-kit", m).onclick = async () => {
+      const b = $("#xp-kit", m), line = $("#xp-kit-line", m);
+      b.disabled = true;
+      try {
+        const r = await api("plugin/explicit/server_kit", {});
+        kitFolder = r.folder;
+        line.textContent = `Made: ${r.folder}. ${r.token_new ? "A new token for the server is saved here. " : ""}It holds this PC's token for the server until the setup there takes it, so keep it private.`;
+        line.classList.remove("hidden"); $("#xp-kit-show", m).classList.remove("hidden");
+        XP.data = null; xsLoad(m);
+      } catch (e) { toast(e.message, "bad"); } finally { b.disabled = false; }
+    };
+    $("#xp-kit-show", m).onclick = () => { if (kitFolder) api("reveal", {path: kitFolder}).catch(e => toast(e.message, "bad")); };
+    $("#xp-find", m).onclick = async () => {
+      const b = $("#xp-find", m), line = $("#xp-find-line", m), use = $("#xp-find-use", m);
+      b.disabled = true; use.classList.add("hidden"); line.textContent = "Looking on your home network…";
+      try {
+        const r = await api("plugin/explicit/find_server", {});
+        const good = r.found.filter(f => !f.not_ours), other = r.found.filter(f => f.not_ours);
+        if (r.suggested) {
+          found = r.suggested;
+          const now = $("#xp-server", m).value.trim();
+          line.textContent = `Found the scan service at ${good[0].address} (version ${good[0].service}). ` + (now === found ? "Settings have it already." : `Use ${found} as the server's address?`);
+          use.classList.toggle("hidden", now === found);
+        } else if (other.length) line.textContent = `A scan service answered at ${other.map(f => f.address).join(", ")}, but it has another token: run Setup.cmd from a setup folder made here again there.`;
+        else line.textContent = `No scan service answered on ${r.networks.length ? r.networks.join(", ") : "this PC's home network"}. Is the server on, and its setup done?`;
+      } catch (e) { line.textContent = e.message; } finally { b.disabled = false; }
+    };
+    $("#xp-find-use", m).onclick = async () => {
+      try {
+        await api("settings", {settings: {explicit_server: found, explicit_where: "server"}});
+        $("#xp-server", m).value = found; $("#xp-find-use", m).classList.add("hidden");
+        $("#xp-find-line", m).textContent = `The server's address is ${found}. Test worker checks it.`;
+        XP.data = null; xsLoad(m);
+      } catch (e) { toast(e.message, "bad"); }
     };
     $("#xp-test", m).onclick = async () => {
       const line = $("#xp-test-line", m), b = $("#xp-test", m);

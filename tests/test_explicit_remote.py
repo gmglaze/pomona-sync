@@ -269,7 +269,7 @@ def test_a_step_waiting_its_turn_says_so(svc, monkeypatch):
 def test_test_worker_asks_the_servers_worker(svc):
     _server_settings(svc.address, svc.token, local=False)
     got = service.ping()
-    assert got["ok"] and got["ready"] and got["where"] == "server" and got["service"] == "1.0"
+    assert got["ok"] and got["ready"] and got["where"] == "server" and got["service"] == "1.1"
     assert got["packages"] == {"numpy": "2.0", "torch": None}
 
 
