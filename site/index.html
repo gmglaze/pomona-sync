@@ -195,7 +195,7 @@
         <div class="part-text">
           <span class="part-no">9</span>
           <h3>Plugins for what you need</h3>
-          <p>Switch on only what you use: clean versions of explicit songs, made and checked on your own PC; fixes for titles with an underscore where a character belongs; and copying chosen folders to your Android phone.</p>
+          <p>Switch on only what you use: clean versions of explicit songs, made and checked on your own PC or a home server; fixes for titles with an underscore where a character belongs; every finished album archived to your NAS; other formats converted to MP3; and chosen folders copied to your Android phone.</p>
           <button class="play" data-play="plugins">Play this part</button>
         </div>
         <figure class="win"><img src="img/plugins.webp" width="1600" height="709" loading="lazy" alt="Pomona's Settings on Plugins: Explicit content, Tag cleanup and Phone sync, each with a switch, and a place to add plugin folders."></figure>
@@ -211,7 +211,7 @@
       <div><dt>One album, first time</dt><dd>No copy, sync, delete, copy again. An album lands as one album with its cover and track order, and one iTunes split into pieces is rebuilt as one.</dd></div>
       <div><dt>One tag policy</dt><dd>Official titles from Apple's public catalogue, zero-padded track numbers, a four-digit year, a genre and one 600 by 600 cover. Tracker junk, disc numbers and compilation flags, gone.</dd></div>
       <div><dt>Hands off</dt><dd>Drop albums in and walk away: they go straight onto the iPod unless something needs you. Pomona waits for the iPod, and can reach it over Wi-Fi at home.</dd></div>
-      <div><dt>Explicit and clean</dt><dd>EXPLICIT or CLEAN in the title and filename, and the E badge on the iPod to match. An optional audio scan finds the words, and you approve each clean edit by ear.</dd></div>
+      <div><dt>Explicit and clean</dt><dd>EXPLICIT or CLEAN in the title and filename, and the E badge on the iPod to match. An optional audio scan finds the words, on your PC or a home server, and you approve each clean edit by ear.</dd></div>
       <div><dt>Every iPod its own</dt><dd>Each iPod keeps its own library, history and rules. A second iPod can hold just the folders you choose of the main one's music.</dd></div>
       <div><dt>Fix in place</dt><dd>The same audio with better tags is fixed on the iPod without sending it again. A replaced song keeps its date added and its play count.</dd></div>
       <div><dt>Safe by default</dt><dd>A backup of the music database on the iPod before every write, and a read-back check after. Your files only get their cleaned tags, with the old ones kept.</dd></div>
@@ -238,8 +238,9 @@
     <details><summary>Do I still need iTunes?</summary><p>Only its driver. Windows talks to the iPod through Apple Mobile Device Service, which is installed with iTunes or the Apple Devices app. The iPod needs to have been synced by one of them once. Quit iTunes while Pomona sends.</p></details>
     <details><summary>Which devices does it support?</summary><p>It's used every day with the iPod touch (6th and 7th generation). The iPhone uses the same sync protocol but hasn't been tested yet; reports are welcome on GitHub.</p></details>
     <details><summary>Can it look after more than one iPod?</summary><p>Yes. Each iPod has its own library, history and settings, and the window shows whichever you pick. A second iPod can keep just the folders you choose, sent whenever it's plugged in.</p></details>
-    <details><summary>Can it make clean versions of explicit songs?</summary><p>Yes, with the Explicit content plugin that comes with Pomona. It checks the published lyrics, listens for the words on your own PC, and offers several kinds of edit for each one. Nothing replaces a song until you've approved its edit. The speech and separation models it uses are downloaded from their authors when you set the scan up; Pomona doesn't ship them.</p></details>
+    <details><summary>Can it make clean versions of explicit songs?</summary><p>Yes, with the Explicit content plugin that comes with Pomona. It checks the published lyrics, listens for the words on your own PC or a computer of yours at home, and offers several kinds of edit for each one. Nothing replaces a song until you've approved its edit. The speech and separation models it uses are downloaded from their authors when you set the scan up; Pomona doesn't ship them.</p></details>
     <details><summary>Is it safe for my library?</summary><p>Every write starts with a backup of the music database on the iPod (the newest 10 are kept) and ends with a read-back check. Nothing is removed unless you ask, or switch on a cleanup that does it for you. Your original files only get their cleaned tags, with the old tags saved for an exact restore.</p></details>
+    <details><summary>Does Pomona use AI?</summary><p>In one place: the Explicit content plugin listens for explicit words with speech recognition (Whisper) and separates the voice from the music (Demucs) to clean them, on your own computers, never in a cloud AI service. The models only hear; rules and you decide, and every clean edit is one you approved by ear. Pomona itself was built with an AI coding agent, inside its tests and checks. <a href="docs/ai.html">AI in Pomona</a> tells the whole story.</p></details>
     <details><summary>Can the scan for explicit words run on another computer?</summary><p>Yes. The Explicit content plugin's audio scan can run on an always-on Windows computer at home: Pomona makes a setup folder for it, and you double-click Setup.cmd there. It works away from home too, through NordVPN Meshnet. See <a href="home-server.html">scanning for explicit words</a>.</p></details>
     <details><summary>Does it collect anything?</summary><p>Pomona sends nothing about you or your music to the project. It looks names up in Apple's public catalogue and, with the Explicit content plugin, in lrclib.net, and you can switch both off. See the <a href="privacy.html">privacy page</a>.</p></details>
     <details><summary>Is it free?</summary><p>Yes. Pomona is open source under the GNU GPL v3.0. The sync session is a Python port of <a href="https://github.com/fbiba/rustunes">rustunes</a> (MIT).</p></details>
@@ -284,7 +285,7 @@
 
 <footer>
   <div class="wrap">
-    <p><a href="https://github.com/gmglaze/pomona-sync">Source code</a> &nbsp; <a href="https://github.com/gmglaze/pomona-sync/releases">All releases</a> &nbsp; <a href="privacy.html">Privacy</a> &nbsp; <a href="home-server.html">Explicit words and a home server</a> &nbsp; <a href="https://github.com/gmglaze/pomona-sync/issues">Report a problem</a></p>
+    <p><a href="https://github.com/gmglaze/pomona-sync">Source code</a> &nbsp; <a href="https://github.com/gmglaze/pomona-sync/releases">All releases</a> &nbsp; <a href="privacy.html">Privacy</a> &nbsp; <a href="home-server.html">Explicit words and a home server</a> &nbsp; <a href="docs/ai.html">AI in Pomona</a> &nbsp; <a href="docs/">Developer docs</a> &nbsp; <a href="https://github.com/gmglaze/pomona-sync/issues">Report a problem</a></p>
     <p class="small">Pomona is an independent project, not affiliated with, endorsed by or sponsored by Apple Inc. iPod, iPod touch, iPhone, iTunes and Apple are trademarks of Apple Inc., registered in the U.S. and other countries.</p>
   </div>
 </footer>

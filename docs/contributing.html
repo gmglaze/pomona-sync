@@ -152,6 +152,7 @@ ul.entries>li{margin:7px 0}
 <a class="brand" href="index.html">Pomona <span>docs</span></a>
 <a class="page" href="index.html">Home</a>
 <a class="page" href="architecture.html">Architecture</a>
+<a class="page" href="ai.html">AI in Pomona</a>
 <a class="page" href="explicit-plugin-design.html">Explicit plugin design</a>
 <a class="page" href="testing.html">Testing</a>
 <a class="page" href="releasing.html">Releasing</a>
@@ -254,7 +255,7 @@ python -m pytest -q --cov=pomona --cov-branch --cov-report=term   <span class="c
 <li><b>Keep each commit focused</b>, with a message that says why, in plain, specific English.</li>
 <li><b>No em dashes</b> in UI text, docs or commit messages. Use a hyphen, or rewrite the sentence.</li>
 <li><b>Add a changelog line</b> under "Unreleased" for each change: what a user notices, in plain words, or a line starting "Development:" for a change only developers see. The changelog is <code>docs/changelog.html</code>: a new line is a new <code>&lt;li&gt;</code> at the top of the list under Unreleased, in plain HTML (<code>&lt;code&gt;</code> for code, <code>&lt;a&gt;</code> for links), as the comment at the top of that file says. In a session with several agents, an agent puts its lines in its report instead, and the coordinating session adds them.</li>
-<li><b>Keep the docs pages healthy.</b> The pages in <code>docs/</code> share one style block and one nav bar; a new page goes into every page's nav, and <code>tests/test_docs.py</code> checks the markup, the links, the nav, the style and the dashes.</li>
+<li><b>Keep the docs pages healthy.</b> The pages in <code>docs/</code> share one style block and one nav bar; a new page goes into every page's nav, and <code>tests/test_docs.py</code> checks the markup, the links, the nav, the style and the dashes. The website serves a copy of them at <code>/docs/</code>: after changing a page, run <code>python tools/site/publish_docs.py</code> so <code>site/docs/</code> matches, in the same commit (<code>tests/test_docs.py</code> fails while they differ).</li>
 </ul>
 <div class="callout decision">
 <span class="label">The coverage gate only goes up</span>
@@ -325,7 +326,7 @@ python -m pytest -q --cov=pomona --cov-branch --cov-report=term   <span class="c
 </ul>
 </main>
 <footer class="foot wrap">
-<p>Last changed 28 Nov 2026, describing the code on <code>stage</code> at 988cc6d. These pages are plain HTML: open them in a browser (github.com shows .html files as source).</p>
+<p>Last changed 9 Dec 2026, describing 1.13.0. Published at <a href="https://pomona-sync.pages.dev/docs/">pomona-sync.pages.dev/docs</a>; the pages are plain HTML in the repository's <code>docs/</code> folder.</p>
 </footer>
 </body>
 </html>

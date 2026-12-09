@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI in Pomona: Pomona docs</title>
+<style>
+/* Shared by every page in docs/ (tests/test_docs.py checks that the block is the same on each). */
+:root{--navy:#102A43;--navy2:#1B3A5C;--slate:#627D98;--slate2:#9FB3C8;--line:#D9E2EC;--tint:#F0F4F8;
+  --amber:#E8A33D;--amber2:#F7D9A8;--amber-ink:#8A5A0B;--green:#2E7D5B;--teal:#1B7F79;--red:#C0392B;--ink:#1F2A37}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:70px}
+body{margin:0;background:#fff;color:var(--ink);font:16.5px/1.6 Calibri,Carlito,"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif}
+h1,h2,h3,h4{font-family:Cambria,Caladea,Georgia,"Times New Roman",serif;color:var(--navy);line-height:1.25}
+a{color:var(--teal)} a:hover{color:var(--navy)}
+.wrap{max-width:1060px;margin:0 auto;padding:0 28px}
+/* top nav */
+.topnav{position:sticky;top:0;z-index:10;background:var(--navy);border-bottom:3px solid var(--amber)}
+.topnav .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-height:54px;padding-top:4px;padding-bottom:4px}
+.topnav .brand{color:#fff;text-decoration:none;font:700 19px Cambria,Caladea,Georgia,serif;margin-right:16px}
+.topnav .brand span{color:var(--amber)}
+.topnav .page{color:#C9D6E3;text-decoration:none;font-size:15px;padding:5px 10px;border-radius:6px}
+.topnav .page:hover{color:#fff;background:rgba(255,255,255,.10)}
+.topnav .page[aria-current="page"]{color:var(--navy);background:var(--amber);font-weight:700}
+/* page header */
+.hero{background:linear-gradient(180deg,var(--navy2),var(--navy));padding:34px 0 30px}
+.hero .eyebrow{margin:0 0 8px;color:var(--amber);font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.hero h1{margin:0 0 10px;color:#fff;font-size:38px}
+.hero .lede{margin:0;max-width:52em;color:#C9D6E3;font-size:18px}
+.hero .lede code{background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.18);color:#fff}
+main{padding:26px 28px 34px}
+h2{margin:44px 0 12px;padding-top:14px;border-top:1px solid var(--line);font-size:29px}
+h3{margin:28px 0 8px;font-size:21px}
+h4{margin:18px 0 6px;font-size:17px}
+p,li{max-width:58em}
+ul,ol{padding-left:24px}
+li{margin:4px 0}
+li>ul,li>ol{margin:4px 0}
+.muted{color:var(--slate)}
+.small{font-size:14.5px}
+/* code */
+code{font:.86em/1.4 Consolas,"Cascadia Mono",Menlo,"DejaVu Sans Mono",monospace;background:var(--tint);border:1px solid var(--line);
+  border-radius:4px;padding:1px 5px;color:var(--navy);overflow-wrap:anywhere}
+pre{margin:12px 0 16px;padding:14px 18px;overflow-x:auto;background:var(--navy);color:#E8EFF6;border-radius:10px;
+  font:13.5px/1.55 Consolas,"Cascadia Mono",Menlo,"DejaVu Sans Mono",monospace}
+pre code{background:none;border:0;padding:0;color:inherit;font:inherit;overflow-wrap:normal}
+pre .c{color:var(--slate2)}
+pre .k{color:var(--amber)}
+/* tables */
+.tablewrap{overflow-x:auto;margin:12px 0 18px}
+table{width:100%;border-collapse:collapse;font-size:15px;line-height:1.45}
+th{padding:8px 10px;background:var(--navy);color:#fff;text-align:left;font-weight:700;vertical-align:bottom}
+td{padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+tbody tr:nth-child(even) td{background:var(--tint)}
+td.n,th.n{width:2.6em;text-align:center;color:var(--slate);font-weight:700}
+td code,th code{font-size:.84em}
+table.kv td:first-child{white-space:nowrap;font-weight:700;color:var(--navy)}
+/* contents */
+.toc{margin:0 0 8px;padding:14px 22px 10px;background:var(--tint);border:1px solid var(--line);border-radius:12px}
+.toc h2{margin:0 0 4px;padding:0;border:0;font-size:17px;letter-spacing:.04em;text-transform:uppercase;color:var(--slate)}
+.toc ol{margin:6px 0 4px;padding-left:22px;columns:2;column-gap:40px}
+.toc li{margin:0 0 3px;break-inside:avoid}
+.toc a{text-decoration:none;color:var(--navy)} .toc a:hover{color:var(--teal);text-decoration:underline}
+/* cards and callouts */
+.card{margin:14px 0;padding:14px 20px;background:#fff;border:1px solid var(--line);border-radius:12px}
+.card>h3:first-child,.card>h4:first-child{margin-top:4px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px;margin:14px 0}
+.grid .card{margin:0}
+.grid .card h3{margin:2px 0 6px;font-size:19px}
+.grid .card p{margin:0}
+a.card{display:block;color:var(--ink);text-decoration:none}
+a.card:hover{color:var(--ink);border-color:var(--amber);box-shadow:0 4px 14px rgba(16,42,67,.10)}
+a.card h3{color:var(--navy)}
+.bar{border-left:5px solid var(--amber)}
+.callout{margin:16px 0;padding:11px 18px 12px;background:#fff;border:1px solid var(--line);border-left:5px solid var(--teal);border-radius:8px}
+.callout>:first-child{margin-top:0} .callout>:last-child{margin-bottom:0}
+.callout .label{display:block;margin-bottom:3px;font-size:12.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--teal)}
+.callout.invariant,.callout.warn{border-left-color:var(--red)}
+.callout.invariant .label,.callout.warn .label{color:var(--red)}
+.callout.decision{border-left-color:var(--amber)}
+.callout.decision .label{color:var(--amber-ink)}
+.callout.ok{border-left-color:var(--green)}
+.callout.ok .label{color:var(--green)}
+/* the invariants, as a numbered list of red-bar cards */
+ol.invariants{list-style:none;padding:0;counter-reset:inv}
+ol.invariants>li{position:relative;max-width:none;margin:10px 0;padding:10px 16px 10px 58px;background:#fff;border:1px solid var(--line);
+  border-left:5px solid var(--red);border-radius:8px;counter-increment:inv}
+ol.invariants>li::before{content:counter(inv);position:absolute;left:14px;top:10px;width:28px;height:28px;border-radius:50%;
+  background:var(--navy);color:var(--amber);font:700 14px/28px Calibri,Carlito,sans-serif;text-align:center}
+/* numbered steps */
+.step{position:relative;margin:12px 0;padding:10px 18px 10px 64px;background:#fff;border:1px solid var(--line);border-radius:12px}
+.step>.num{position:absolute;left:16px;top:12px;width:32px;height:32px;border-radius:50%;background:var(--navy);color:var(--amber);
+  font:700 16px/32px Calibri,Carlito,sans-serif;text-align:center}
+.step>h3{margin:4px 0 6px;font-size:19px}
+.step>ul{margin:6px 0}
+/* contracts */
+.contract{margin:16px 0;padding:12px 20px 12px;background:#fff;border:1px solid var(--line);border-left:5px solid var(--navy);border-radius:10px}
+.contract>h3{margin:4px 0 8px}
+.tag{display:inline-block;min-width:2.6em;margin-right:8px;padding:1px 8px;border-radius:12px;background:var(--navy);color:var(--amber);
+  font:700 14px/1.6 Calibri,Carlito,sans-serif;text-align:center;vertical-align:2px}
+.pill{display:inline-block;padding:0 8px;border-radius:10px;font-size:13px;font-weight:700;line-height:1.7}
+.pill.ok{background:#E3F1EA;color:var(--green)} .pill.warn{background:#F8E1DE;color:var(--red)}
+.pill.info{background:#E0F0EF;color:var(--teal)} .pill.amber{background:var(--amber2);color:var(--amber-ink)}
+/* diagrams */
+figure.diagram{margin:18px 0 22px;padding:14px 14px 10px;background:#fff;border:1px solid var(--line);border-radius:12px}
+figure.diagram svg{display:block;width:100%;height:auto}
+figure.diagram figcaption{margin-top:8px;color:var(--slate);font-size:14.5px}
+.dg text{font-family:Calibri,Carlito,"Segoe UI",Arial,sans-serif;font-size:13px;fill:var(--navy)}
+.dg .h{font-family:Cambria,Caladea,Georgia,serif;font-size:15px;font-weight:700}
+.dg .b{font-weight:700}
+.dg .s{font-size:11.5px;fill:var(--slate)}
+.dg .m{font-family:Consolas,"Cascadia Mono",Menlo,"DejaVu Sans Mono",monospace;font-size:11px}
+.dg .w{fill:#fff} .dg .wa{fill:var(--amber)} .dg .ws{fill:var(--slate2)}
+.dg .r{fill:var(--red)} .dg .g{fill:var(--green)} .dg .tl{fill:var(--teal)} .dg .am{fill:var(--amber-ink)}
+.dg .bx{fill:#fff;stroke:var(--slate2);stroke-width:1.2}
+.dg .bx.tint{fill:var(--tint)} .dg .bx.navy{fill:var(--navy);stroke:var(--navy)}
+.dg .bx.amber{fill:#FDF3E1;stroke:var(--amber)} .dg .bx.red{fill:#FBECEA;stroke:var(--red)}
+.dg .bx.green{fill:#E8F3EE;stroke:var(--green)} .dg .bx.teal{fill:#E5F2F1;stroke:var(--teal)}
+.dg .lane{fill:var(--tint);stroke:none} .dg .lane2{fill:#fff;stroke:var(--line)}
+.dg .ln{fill:none;stroke:var(--slate);stroke-width:1.5}
+.dg .ln.dash{stroke-dasharray:5 4} .dg .ln.thin{stroke-width:1}
+.dg .ln.navy{stroke:var(--navy);stroke-width:2} .dg .ln.amber{stroke:var(--amber);stroke-width:2.2}
+.dg .ln.red{stroke:var(--red)} .dg .ln.green{stroke:var(--green)} .dg .ln.teal{stroke:var(--teal)}
+.dg .life{stroke:var(--slate2);stroke-width:1.5;stroke-dasharray:4 4}
+.dg .dot{fill:var(--navy)} .dg .dot.amber{fill:var(--amber)}
+.dg .ah{fill:var(--slate)} .dg .ah.red{fill:var(--red)} .dg .ah.green{fill:var(--green)} .dg .ah.teal{fill:var(--teal)}
+.dg .ah.navy{fill:var(--navy)} .dg .ah.amber{fill:var(--amber)}
+/* details */
+details{margin:14px 0;padding:10px 18px;background:#fff;border:1px solid var(--line);border-radius:10px}
+details[open]{padding-bottom:14px}
+summary{cursor:pointer;color:var(--navy);font-weight:700}
+dl.defs{margin:10px 0}
+dl.defs dt{margin-top:10px;font-weight:700;color:var(--navy)}
+dl.defs dd{margin:2px 0 0 22px;max-width:56em}
+/* changelog */
+.sub{margin:20px 0 4px;font-weight:700;color:var(--navy)}
+ul.entries>li{margin:7px 0}
+/* footer */
+.foot{margin-top:20px;padding:18px 28px 30px;border-top:1px solid var(--line);color:var(--slate);font-size:14.5px}
+.foot p{margin:4px 0}
+@media (max-width:760px){.toc ol{columns:1} .hero h1{font-size:30px} main{padding:20px 18px}}
+@media print{
+  .topnav{display:none} .hero{background:none;padding:10px 0} .hero h1{color:var(--navy)} .hero .lede{color:var(--ink)}
+  pre{background:var(--tint);color:var(--navy);border:1px solid var(--line)} a{color:inherit}
+  h2,h3,.card,.callout,.step,figure.diagram,ol.invariants>li{break-inside:avoid}
+}
+</style>
+</head>
+<body>
+<nav class="topnav" aria-label="Pomona docs">
+<div class="wrap">
+<a class="brand" href="index.html">Pomona <span>docs</span></a>
+<a class="page" href="index.html">Home</a>
+<a class="page" href="architecture.html">Architecture</a>
+<a class="page" href="ai.html" aria-current="page">AI in Pomona</a>
+<a class="page" href="explicit-plugin-design.html">Explicit plugin design</a>
+<a class="page" href="testing.html">Testing</a>
+<a class="page" href="releasing.html">Releasing</a>
+<a class="page" href="contributing.html">Contributing</a>
+<a class="page" href="privacy.html">Privacy</a>
+<a class="page" href="changelog.html">Changelog</a>
+<a class="page" href="third-party-notices.html">Third-party notices</a>
+</div>
+</nav>
+<header class="hero">
+<div class="wrap">
+<p class="eyebrow">Pomona developer docs</p>
+<h1>AI in Pomona</h1>
+<p class="lede">Pomona uses AI in one place: its Explicit content plugin listens to songs for explicit words and helps make clean versions of them, with models that run on the owner's own computers. Everything else in Pomona is plain, deterministic code. Pomona itself was built with an AI coding agent, inside the checks this page describes.</p>
+</div>
+</header>
+<main class="wrap">
+<nav class="toc" aria-label="On this page">
+<h2>On this page</h2>
+<ol>
+<li><a href="#glance">At a glance</a></li>
+<li><a href="#where">Where the AI is, and where it isn't</a></li>
+<li><a href="#pipeline">What the models do in a scan</a></li>
+<li><a href="#models">The models and how they run</a></li>
+<li><a href="#evaluate">How we evaluated it</a></li>
+<li><a href="#case">A case worked through: the quiet chant</a></li>
+<li><a href="#refine">How it was refined, version by version</a></li>
+<li><a href="#faster">Making it faster</a></li>
+<li><a href="#gpu">Next: the move to a GPU</a></li>
+<li><a href="#built">AI in how Pomona was built</a></li>
+</ol>
+</nav>
+
+<h2 id="glance">At a glance</h2>
+<div class="grid">
+<div class="card bar"><h3>One feature uses AI</h3><p>The Explicit content plugin: speech recognition (Whisper) hears the words, and source separation (Demucs) splits the voice from the music to find and remove them. Syncing, tagging and filing use no AI.</p></div>
+<div class="card bar"><h3>On your own computers</h3><p>The models run on the PC or on a home server on the home network, never in a cloud AI service. Their files come from their authors' pages, each checked against a pinned size and SHA-256.</p></div>
+<div class="card bar"><h3>A person decides</h3><p>The models hear; rules and a person decide. Every word goes to a listening queue with short excerpts, and a clean version is made only from what was approved.</p></div>
+<div class="card bar"><h3>Built with an AI agent</h3><p>Claude Code wrote most of the code, tests and these docs under the owner's direction: 1.0.0 to 1.13.0 in under two weeks, 370 commits, 3,041 tests, an 85% branch-coverage gate, and releases signed by the owner.</p></div>
+</div>
+
+<h2 id="where">Where the AI is, and where it isn't</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>Part of Pomona</th><th>AI?</th><th>How it works instead</th></tr></thead>
+<tbody>
+<tr><td>Explicit content: hearing the words</td><td><span class="pill amber">yes</span></td><td>Whisper speech recognition, two full listens and closer re-reads (below)</td></tr>
+<tr><td>Explicit content: finding and removing a word</td><td><span class="pill amber">yes</span></td><td>Demucs separates the vocal from the music, so an edit changes the voice and leaves the beat</td></tr>
+<tr><td>Explicit content: deciding</td><td><span class="pill info">no</span></td><td>published lyrics, an alignment and a table of rules, then the owner listens and decides</td></tr>
+<tr><td>Tags, covers, Apple's catalogue</td><td><span class="pill info">no</span></td><td>a tag policy (an allowlist), Apple's public catalogue search, word lists; the tag cleanup tool was asked for "from a word list, no AI"</td></tr>
+<tr><td>Sending to the iPod</td><td><span class="pill info">no</span></td><td>the device's own sync protocol (a port of rustunes), planned, written and read back</td></tr>
+<tr><td>Filing, archiving, plugins</td><td><span class="pill info">no</span></td><td>rules the owner sets</td></tr>
+</tbody>
+</table></div>
+<p>That boundary is deliberate: the models do what only a model can (hear a word in a song), and everything that decides, writes or sends is code with tests. A model's mistake can put a word in the listening queue or miss one; it can't change a file on its own.</p>
+
+<h2 id="pipeline">What the models do in a scan</h2>
+<figure class="diagram">
+<svg class="dg" viewBox="0 0 960 400" role="img" aria-labelledby="ai1-title ai1-desc" xmlns="http://www.w3.org/2000/svg">
+<title id="ai1-title">A scan for explicit words, and who does each part</title>
+<desc id="ai1-desc">Five stages left to right. Expect: the rules identify the song and build a masked map of the published lyrics. Listen: Whisper base listens twice in 20 second windows, Whisper small re-reads around each candidate, and the rules gate, align and settle each word. Prepare: Demucs separates the stems to find each word's exact start and how loud the voice is, and the rules make an excerpt for each way of cleaning it. Decide: the owner listens and approves, marks a word not explicit, or keeps or marks the song explicit. Clean copy: the chosen edits are made on the stems and spliced into the original, every other sample checked identical, and the copy tagged CLEAN.</desc>
+<defs>
+<marker id="ai1-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs>
+<rect class="lane" x="0" y="44" width="960" height="104"/>
+<rect class="lane2" x="0" y="152" width="960" height="104"/>
+<rect class="lane" x="0" y="260" width="960" height="104"/>
+<text class="b" x="12" y="100">AI models</text>
+<text class="b" x="12" y="208">Rules (code)</text>
+<text class="b" x="12" y="316">The owner</text>
+<text class="h" x="182" y="30" text-anchor="middle">1 Expect</text>
+<text class="h" x="352" y="30" text-anchor="middle">2 Listen</text>
+<text class="h" x="522" y="30" text-anchor="middle">3 Prepare</text>
+<text class="h" x="692" y="30" text-anchor="middle">4 Decide</text>
+<text class="h" x="862" y="30" text-anchor="middle">5 Clean copy</text>
+<!-- AI lane -->
+<rect class="bx amber" x="277" y="56" width="150" height="80" rx="9"/>
+<text class="b" x="289" y="78">Whisper base</text>
+<text class="s" x="289" y="96">2 full listens, 20 s windows,</text>
+<text class="s" x="289" y="110">the second 8 s later;</text>
+<text class="s" x="289" y="124">Whisper small re-reads</text>
+<rect class="bx amber" x="447" y="56" width="150" height="80" rx="9"/>
+<text class="b" x="459" y="78">Demucs stems</text>
+<text class="s" x="459" y="96">each word's exact start,</text>
+<text class="s" x="459" y="110">how loud the voice is,</text>
+<text class="s" x="459" y="124">donors for a splice</text>
+<rect class="bx amber" x="787" y="56" width="150" height="80" rx="9"/>
+<text class="b" x="799" y="78">The edits</text>
+<text class="s" x="799" y="96">made on the vocal stem</text>
+<text class="s" x="799" y="110">(mute, repeat, reverse,</text>
+<text class="s" x="799" y="124">splice and others)</text>
+<!-- rules lane -->
+<rect class="bx" x="107" y="164" width="150" height="80" rx="9"/>
+<text class="b" x="119" y="186">Identify, lyrics</text>
+<text class="s" x="119" y="204">the original in Apple's</text>
+<text class="s" x="119" y="218">catalogue; a masked map</text>
+<text class="s" x="119" y="232">of the published lyrics</text>
+<rect class="bx" x="277" y="164" width="150" height="80" rx="9"/>
+<text class="b" x="289" y="186">Gate, align, rules</text>
+<text class="s" x="289" y="204">confidence 0.35, lyrics</text>
+<text class="s" x="289" y="218">alignment, a rule table</text>
+<text class="s" x="289" y="232">settles every candidate</text>
+<rect class="bx" x="447" y="164" width="150" height="80" rx="9"/>
+<text class="b" x="459" y="186">Excerpts</text>
+<text class="s" x="459" y="204">12 s to listen to, one</text>
+<text class="s" x="459" y="218">per way of cleaning; the</text>
+<text class="s" x="459" y="232">suggested one marked</text>
+<rect class="bx" x="787" y="164" width="150" height="80" rx="9"/>
+<text class="b" x="799" y="186">Splice and check</text>
+<text class="s" x="799" y="204">only the edits change;</text>
+<text class="s" x="799" y="218">every other sample checked;</text>
+<text class="s" x="799" y="232">tagged CLEAN beside it</text>
+<!-- owner lane -->
+<rect class="bx green" x="617" y="272" width="150" height="80" rx="9"/>
+<text class="b" x="629" y="294">Listen and decide</text>
+<text class="s" x="629" y="312">approve an edit, Not</text>
+<text class="s" x="629" y="326">explicit, or keep or mark</text>
+<text class="s" x="629" y="340">the song explicit</text>
+<!-- the path -->
+<path class="ln" d="M257,204 L270,204 L270,96 L277,96" marker-end="url(#ai1-a)"/>
+<path class="ln" d="M352,136 L352,164" marker-end="url(#ai1-a)"/>
+<path class="ln" d="M427,204 L440,204 L440,96 L447,96" marker-end="url(#ai1-a)"/>
+<path class="ln" d="M522,136 L522,164" marker-end="url(#ai1-a)"/>
+<path class="ln" d="M597,204 L692,204 L692,272" marker-end="url(#ai1-a)"/>
+<path class="ln" d="M767,312 L780,312 L780,96 L787,96" marker-end="url(#ai1-a)"/>
+<path class="ln" d="M862,136 L862,164" marker-end="url(#ai1-a)"/>
+<text class="s" x="12" y="388">Nothing is kept as text: the worker answers with masked labels ("f***"), times and confidences, and Pomona refuses an answer that could hold a word.</text>
+</svg>
+<figcaption>A scan, stage by stage. Amber is a model at work, white is code, green is the owner. The stages are S1 to S9 in <a href="architecture.html#explicit">Architecture, The explicit-content pipeline</a>.</figcaption>
+</figure>
+<p>The models never see the lyrics and never decide. Whisper turns audio into words with timestamps and a confidence for each; the worker keeps only the listed words (as labels such as "f-word") and a salted hash of every other word, so the lyrics and transcripts never leave the scan as text. Pomona's own code then lines those up with the published lyrics, applies its rules and puts what is left in front of the owner.</p>
+
+<h2 id="models">The models and how they run</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>Model</th><th>Used for</th><th>Why this one</th></tr></thead>
+<tbody>
+<tr><td>Whisper base (faster-whisper, 145 MB)</td><td>the two full listens of every song</td><td>fast enough on a laptop's CPU for a whole song twice, with word timestamps</td></tr>
+<tr><td>Whisper small (faster-whisper, 484 MB)</td><td>re-reads: 16 s and 8 s windows around each candidate and each word the lyrics predict</td><td>clearly better on quiet and sung words, too slow to run over a whole song on a CPU; so the fast model finds where to look and the better one looks closely there</td></tr>
+<tr><td>Demucs htdemucs</td><td>the vocal, drums, bass and other stems around each word</td><td>locating a word's start where its first consonant begins, measuring how much of the sound there is voice, and edits that change the voice while the music plays on</td></tr>
+</tbody>
+</table></div>
+<dl class="defs">
+<dt>A worker of its own</dt><dd>The models run in a separate Python process, <code>tools/explicit_worker.py</code>, one request at a time over a small JSON protocol. Pomona never imports torch, Whisper or Demucs, so its installer doesn't grow and a model problem can't take the app down.</dd>
+<dt>Set up with one button</dt><dd>Settings, Explicit content, Set up audio scan installs the worker from a hash-pinned lock file (checked by pip-audit in CI), copies the script and downloads the models from their authors' Hugging Face pages, each file checked against its pinned size and SHA-256. Pomona never ships or hosts model weights.</dd>
+<dt>How Whisper is run</dt><dd>CPU, 8-bit weights (<code>int8</code>), English forced, beam size 5, word timestamps on and conditioning on the previous window off. Each setting is there because a measured failure needed it (next section).</dd>
+<dt>Where</dt><dd>On the PC, below normal priority, or on a home server that runs the same worker script behind a small scan service; when the server can't be reached, the step runs on the PC. See <a href="architecture.html#explicit">Architecture</a>.</dd>
+</dl>
+
+<h2 id="evaluate">How we evaluated it</h2>
+<p>There is no labelled test set for "explicit words in remixes", so the pipeline was built against three kinds of evidence, and each finding became a setting, a rule or a test.</p>
+<div class="step"><span class="num">1</span><h3>The published lyrics as the reference</h3><p>Every scan starts from the original song's published lyrics: which strong and mild words, how many, in which stanza. The scan's job is then to find those words in this particular recording, which may be a remix that drops a verse, moves the chorus or adds a chopped vocal. The rule table compares the two: heard where the lyrics put it, heard where they don't, expected but not heard.</p></div>
+<div class="step"><span class="num">2</span><h3>Real songs, checked by ear</h3><p>The owner listened to real albums and remixes and said what was there, to the second. Those answers settled every disagreement between the models and the lyrics, and they calibrated the timing: Whisper's word timestamps ran about 38 ms late at the start and 67 ms early at the end, so an edit window is the word's start minus 45 ms to its end plus 70 ms, which landed within 7 ms and 3 ms of what the owner heard, always on the safe side. Ways of cleaning a word were judged the same way, by A/B listening: pitch shifting was dropped because it didn't hide the word, and repeats snapped to whole beats were dropped because they sounded like an effect.</p></div>
+<div class="step"><span class="num">3</span><h3>Failure modes, measured and then guarded</h3>
+<div class="tablewrap"><table>
+<thead><tr><th>What went wrong</th><th>What guards it now</th></tr></thead>
+<tbody>
+<tr><td>Whisper skipped most of a long song and returned "clean" in seconds</td><td>20 s windows, 16 s apart, each read on its own</td></tr>
+<tr><td>Language detection picked the wrong language for a pop song</td><td>English forced</td></tr>
+<tr><td>Text from one window repeated into the next</td><td>conditioning on the previous text off</td></tr>
+<tr><td>Low-confidence words invented out of noise</td><td>a confidence gate of 0.35; under it a word counts only where the lyrics support it</td></tr>
+<tr><td>The same window heard a word on one pass and missed it on the next</td><td>a second full pass 8 s later, then the larger model's re-reads</td></tr>
+<tr><td>A short last window "heard" a run of profanity over an instrumental outro</td><td>the tail rule: a hit only in the short last window that the re-reads don't repeat is dropped</td></tr>
+<tr><td>Speech recognition on the separated vocal was worse than on the full mix</td><td>words are heard on the full mix; the stems are used only to place and edit them</td></tr>
+<tr><td>Muting a word removed the melody too, in a breakdown where the "synth" was a vocal sample</td><td>the vocal's share of the sound in the window picks the suggested technique: mute under 20%, otherwise a repeat or a splice from elsewhere in the song</td></tr>
+</tbody>
+</table></div></div>
+<div class="step"><span class="num">4</span><h3>A golden set, as tests</h3><p>The real cases were rebuilt as synthetic evidence (made-up lyrics of invented words, a sung timeline, and model reads that hear it right, mishear it, loop or hallucinate the way the real songs did), so the alignment and the rule table are tested on every change without running a model. A fake worker answers the protocol for end-to-end tests of the jobs, the scan service and the window. 351 of Pomona's tests are the explicit plugin's.</p></div>
+
+<h2 id="case">A case worked through: the quiet chant</h2>
+<div class="callout decision">
+<span class="label">8 Dec 2026</span>
+<p>One dance track has its f-word and p-word chanted under the beat in the last chorus, repeated five times. Its scans disagreed: three of the first seven sent the song to be listened to, the others called it clean. The owner confirmed by ear that the chant is there.</p>
+</div>
+<ol>
+<li><b>Measure.</b> The quick passes heard the f-word at 3:44 only faintly, with a confidence of 0.26 to 0.30, under the 0.35 gate. The larger model's re-read, which could have confirmed it, ran only when the lyrics alignment predicted that word in that spot, and here the alignment had judged the chant's stanza missing from the remix. Whether a scan caught it came down to chance in the quick passes.</li>
+<li><b>Change the rule, not the threshold.</b> Lowering the gate would have flooded the queue with false alarms on every song. Instead, a quiet word of a kind the song's lyrics contain anywhere now always gets the larger model's re-read, wherever it is heard (1.13.0-rc.3). A scan that re-reads also no longer reuses a result from a scan that didn't.</li>
+<li><b>Give the person the last word.</b> Mark explicit (rc.3) lets the owner mark a song the scan called clean, for a word heard that no scan placed, without making a clean version.</li>
+<li><b>Result.</b> The next scan, on the home server, sent the song to be listened to with four words at 3:44.8 to 3:52.3 (an s-word, the f-word and two p-words), matching what the owner heard. It found the first two of the chant's five repeats, so the next step is to look for a confirmed phrase again wherever it repeats.</li>
+</ol>
+
+<h2 id="refine">How it was refined, version by version</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>Version</th><th>What changed in the AI part</th></tr></thead>
+<tbody>
+<tr><td>1.2.0 (29 Nov 2026)</td><td>Phase 1 of the design: scan, listening queue, clean copies; the models in a worker process of their own</td></tr>
+<tr><td>1.3.0 (30 Nov)</td><td>Set up audio scan: the worker, its locked packages and the pinned models installed with one button</td></tr>
+<tr><td>1.7.0 (1 Dec)</td><td>Five more ways to clean a word, including a donor splice that finds the same phrase elsewhere in the song; the suggested one follows how loud the vocal is</td></tr>
+<tr><td>1.9.0 (4 Dec)</td><td>The pipeline became a plugin; the n-word and more strong words listened for; a word heard a few seconds from where the lyrics put it taken as the same word</td></tr>
+<tr><td>1.10.0 and 1.11.0 (5 Dec)</td><td>Scan again keeps every decision; scans below normal priority; a Scan again that hears nothing new keeps the last result instead of redoing the rest</td></tr>
+<tr><td>1.13.0 (9 Dec)</td><td>Scans on the home server, at home or away; closer re-reads of quiet words the lyrics have; Mark explicit; a progress bar with the time left</td></tr>
+</tbody>
+</table></div>
+
+<h2 id="faster">Making it faster</h2>
+<p>A full scan takes 3 to 7 minutes a song on a laptop's CPU, too much to run in the background while the owner works. It has been made lighter step by step, each step measured.</p>
+<div class="grid">
+<div class="card"><h3>A cascade of models</h3><p>The fast model listens to everything; the larger one listens only where there is something to check.</p></div>
+<div class="card"><h3>Don't redo what hasn't changed</h3><p>When a Scan again's two full listens hear what the last scan heard, the rest is skipped: a one-song rescan on the laptop took about 4 minutes.</p></div>
+<div class="card"><h3>Out of the owner's way</h3><p>Below normal priority on the PC; on a home server, the scan service runs each step there and Pomona only drives it. A song is uploaded once, by its SHA-256, or read from the music share the server can see.</p></div>
+<div class="card"><h3>Know where the time goes</h3><p>Timed on a real album on the server: the two listens are about 45% of a scan, the re-reads 25%, locating with the stems 20%, the excerpts 10%. The progress bar counts by those shares.</p></div>
+</div>
+<p>On the home server's CPU (a 4-core Core i3-12100), a first full scan of a four-song album took 22 minutes and a Scan again of the same songs 14 minutes, with the laptop free throughout. That is the baseline the GPU is measured against.</p>
+
+<h2 id="gpu">Next: the move to a GPU</h2>
+<p>Both model families are built for GPUs, and on a CPU they set the pace of the whole feature. The home server is being fitted with one.</p>
+<div class="tablewrap"><table>
+<thead><tr><th>Step</th><th>What</th><th>Status</th></tr></thead>
+<tbody>
+<tr><td>Hardware</td><td>A 70 W, slot-powered NVIDIA card with 16 GB (an RTX PRO 2000 Blackwell, or the RTX 2000 Ada); the server's only x16 slot freed by taking out a 10 Gb network card that links at 1 Gb there anyway; the 180 W power supply replaced by Lenovo's 260 W one for that model</td><td><span class="pill amber">chosen</span></td></tr>
+<tr><td>Software</td><td>The NVIDIA driver; a CUDA build of the worker from its own hash-pinned lock (PyTorch 2.7 or later with CUDA 12.8 supports the card, and the lock already has PyTorch 2.15 and CTranslate2 4.9.1); Whisper in 16-bit on the GPU, Demucs on the GPU, the CPU path kept as the fallback</td><td><span class="pill info">planned</span></td></tr>
+<tr><td>Measure</td><td>The same songs before and after: the time of each stage, and the words found, which must not get worse</td><td><span class="pill info">planned</span></td></tr>
+<tr><td>Spend the headroom</td><td>A larger Whisper model for the re-reads, and more of them, aimed at quiet and background words like the chant above; the server's own overnight queue (phase 2 of the server plan)</td><td><span class="pill info">planned</span></td></tr>
+<tr><td>Later</td><td>A local language model for the ambiguous cases the design set aside for phase 2 (messy names, conflicting evidence), on the same card</td><td><span class="pill info">idea</span></td></tr>
+</tbody>
+</table></div>
+<p class="muted small">No speed-up is claimed here until it has been measured on these songs; the numbers will be added to this page and the changelog when they are.</p>
+
+<h2 id="built">AI in how Pomona was built</h2>
+<p>Pomona was written with Claude Code, Anthropic's coding agent, as a pair programmer: it wrote most of the code, the tests and these docs, ran the checks and prepared the releases. The owner set the direction, made every product decision (recorded in the changelog and these pages), tested on real iPods, a real NAS and a real home server, and approved each production release. The commits it wrote say so: 329 of the 370 carry a Co-Authored-By line.</p>
+<figure class="diagram">
+<svg class="dg" viewBox="0 0 960 190" role="img" aria-labelledby="ai2-title ai2-desc" xmlns="http://www.w3.org/2000/svg">
+<title id="ai2-title">How a change written with the agent reaches users</title>
+<desc id="ai2-desc">The agent writes the change on a session branch. A pull request into stage runs CI: a privacy scan, lint, type checks, a security lint, dependency audits, tests on Windows and Linux with Python 3.14 and 3.15 and a coverage gate, and a build with a smoke test. A tag on stage publishes a release candidate signed with the staging key, which the owner tests. Stage goes to main by pull request, and a tag on main builds a release that waits for the owner's approval and is signed with his release key.</desc>
+<defs>
+<marker id="ai2-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs>
+<rect class="bx amber" x="10" y="40" width="160" height="104" rx="10"/>
+<text class="h" x="24" y="66">The agent</text>
+<text class="s" x="24" y="86">writes the change and its</text>
+<text class="s" x="24" y="100">tests on a session branch,</text>
+<text class="s" x="24" y="114">runs the checks locally</text>
+<rect class="bx" x="200" y="40" width="200" height="104" rx="10"/>
+<text class="h" x="214" y="66">CI on the pull request</text>
+<text class="s" x="214" y="86">privacy scan, ruff, mypy, bandit,</text>
+<text class="s" x="214" y="100">pip-audit, 3,041 tests on Windows</text>
+<text class="s" x="214" y="114">and Linux, 85% coverage gate,</text>
+<text class="s" x="214" y="128">build and smoke test</text>
+<rect class="bx" x="430" y="40" width="160" height="104" rx="10"/>
+<text class="h" x="444" y="66">Release candidate</text>
+<text class="s" x="444" y="86">from stage, signed with</text>
+<text class="s" x="444" y="100">the staging key, on the</text>
+<text class="s" x="444" y="114">staging update channel</text>
+<rect class="bx green" x="620" y="40" width="150" height="104" rx="10"/>
+<text class="h" x="634" y="66">The owner</text>
+<text class="s" x="634" y="86">uses it on real devices,</text>
+<text class="s" x="634" y="100">says what to change,</text>
+<text class="s" x="634" y="114">says when it ships</text>
+<rect class="bx navy" x="800" y="40" width="150" height="104" rx="10"/>
+<text class="h w" x="814" y="66">Release</text>
+<text class="s w" x="814" y="86">from main; waits for the</text>
+<text class="s w" x="814" y="100">owner's approval; signed</text>
+<text class="s w" x="814" y="114">with his release key</text>
+<path class="ln" d="M170,92 L200,92" marker-end="url(#ai2-a)"/>
+<path class="ln" d="M400,92 L430,92" marker-end="url(#ai2-a)"/>
+<path class="ln" d="M590,92 L620,92" marker-end="url(#ai2-a)"/>
+<path class="ln" d="M770,92 L800,92" marker-end="url(#ai2-a)"/>
+<path class="ln dash" d="M695,144 L695,168 L90,168 L90,144" marker-end="url(#ai2-a)"/>
+<text class="s" x="330" y="184">what the owner finds goes back to the agent as the next change</text>
+</svg>
+<figcaption>The path every change takes. The agent can't skip a step: CI must pass before a merge, and a production release can't be signed without the owner. Details in <a href="releasing.html">Releasing</a> and <a href="contributing.html">Contributing</a>.</figcaption>
+</figure>
+<dl class="defs">
+<dt>The numbers</dt><dd>First public source on 27 Nov 2026; 1.13.0 on 9 Dec 2026. 370 commits and 52 pull requests in that time; about 27,000 lines of Python in the app; 3,041 tests; branch coverage at least 85%, enforced in CI.</dd>
+<dt>Guard rails that are code, not good intentions</dt><dd>A privacy scan that fails the build on personal paths or names; strict type checks on the engine; a security lint where each exception is written down with its reason; dependency audits of both lock files; a device simulator built from a real iPod's database schema, so every device job runs end to end in CI; releases signed with keys the owner holds, a staging key for candidates and a release key for production.</dd>
+<dt>What the real world still caught</dt><dd>Some things only showed up outside CI, and each became a fix and a test: Windows refusing the scan service's logon until its account had the "log on as a batch job" right; a setup script that stopped at a parse error in the server's Windows PowerShell 5.1; two test folders made in the same tick of Windows' clock swapping order. Testing on the owner's own hardware is part of every release for that reason.</dd>
+<dt>The division of work</dt><dd>The agent is fast at the parts that are a lot of careful typing: code, tests, migrations, docs, checking its own work against the checks. The owner keeps the parts that are judgment: what to build, what a good result sounds like, what is safe to ship. The explicit plugin is the clearest case: the models and the code can find a word, and a person decides what happens to it.</dd>
+</dl>
+</main>
+<footer class="foot wrap">
+<p>Last changed 9 Dec 2026, describing 1.13.0. These pages are plain HTML; they are also published on the website at <a href="https://pomona-sync.pages.dev/docs/">pomona-sync.pages.dev/docs</a>.</p>
+</footer>
+</body>
+</html>
