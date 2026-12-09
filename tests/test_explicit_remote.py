@@ -312,11 +312,86 @@ def test_a_servers_address_is_a_host_and_a_port(value, host, port):
 
 
 @pytest.mark.parametrize(
-    "value", ["a b", "host:99999", "host:0", "ftp://host", "host/path", "user@host", "-host", "http://", 5, "x" * 301]
+    "value",
+    [
+        *("host:99999", "host:0", "ftp://host", "host/path", "user@host", "-host", "http://", 5, "x" * 301),
+        *(" , ", "a b c d e", "192.168.1.20, host:99999"),  # several: none, too many, one that isn't one
+    ],
 )
 def test_a_server_address_that_isnt_one_is_refused(value):
     with pytest.raises(ValueError):
         worker.check_server(value)
+
+
+def test_several_addresses_are_kept_in_order():
+    """8 Dec 2026: the home network's address first, then one that reaches the server from away."""
+    assert (
+        worker.check_server(" 192.168.1.20,100.64.0.20:47811  [::1]:5000 ")
+        == "192.168.1.20, 100.64.0.20:47811, [::1]:5000"
+    )
+    assert worker.server_addresses("192.168.1.20, 100.64.0.20") == [("192.168.1.20", 47811), ("100.64.0.20", 47811)]
+
+
+def _two(svc, monkeypatch, first_closed=True):
+    """The server's Settings with a dead address first (the home network's, when away) and the service second."""
+    monkeypatch.setattr(remote, "_ANSWERED", {})
+    monkeypatch.setattr(remote, "_SAID", {})
+    dead = f"127.0.0.1:{_closed_port()}"
+    return f"{dead}, {svc.address}" if first_closed else f"{svc.address}, {dead}"
+
+
+def test_the_next_address_is_tried_when_the_first_cant_be_reached(svc, monkeypatch):
+    address = _two(svc, monkeypatch)
+    w = _remote(svc)
+    w = dataclasses.replace(w, server=dataclasses.replace(w.server, address=address))
+    said = []
+    assert worker.call(w, "ping", {}, progress=said.append)["worker"]
+    assert said[0] == f"the home server answers at {svc.address}" and remote.ON_THIS_PC not in said
+    # the next step starts at the one that answered, and Activity isn't told again
+    tried = []
+    real = remote.http.client.HTTPConnection
+
+    def seen(host, port, **k):
+        tried.append(f"{host}:{port}")
+        return real(host, port, **k)
+
+    monkeypatch.setattr(remote.http.client, "HTTPConnection", seen)
+    said.clear()
+    worker.call(w, "ping", {}, progress=said.append)
+    assert set(tried) == {svc.address} and not any("answers at" in m for m in said)
+    # after a while (back home, say) they are tried in order again
+    monkeypatch.setattr(remote, "PREFER_S", 0.0)
+    tried.clear()
+    worker.call(w, "ping", {}, progress=said.append)
+    assert tried[0] != svc.address and tried[1] == svc.address
+
+
+def test_the_first_address_that_answers_is_used_and_nothing_is_said(svc, monkeypatch):
+    address = _two(svc, monkeypatch, first_closed=False)
+    w = _remote(svc)
+    w = dataclasses.replace(w, server=dataclasses.replace(w.server, address=address))
+    said = []
+    worker.call(w, "ping", {}, progress=said.append)
+    assert not any("answers at" in m for m in said)
+
+
+def test_when_no_address_answers_the_step_runs_here_and_says_why_for_each(tmp_path, monkeypatch):
+    install_fake_worker(tmp_path, monkeypatch)
+    a, b = _closed_port(), _closed_port()
+    _server_settings(f"127.0.0.1:{a}, 127.0.0.1:{b}", "t" * 40)
+    w, _ = service.worker_setup()
+    said = []
+    assert worker.call(w, "ping", {}, progress=said.append)["worker"] == "fake" and said[0] == remote.ON_THIS_PC
+    got = service.ping()
+    assert got["where"] == "pc" and "127.0.0.1: " in got["note"] and got["note"].count("127.0.0.1") == 2
+
+
+def test_test_worker_names_the_address_that_answered(svc, monkeypatch):
+    _server_settings(_two(svc, monkeypatch), svc.token, local=False)
+    got = service.ping()
+    assert got["ok"] and got["where"] == "server" and got["at"] == svc.address
+    _server_settings(svc.address, svc.token, local=False)
+    assert service.ping()["at"] == ""  # one address: nothing to say
 
 
 @pytest.mark.parametrize("value", ["M:\\Music", "\\\\your-nas\\Music", "Z:/Songs", ""])

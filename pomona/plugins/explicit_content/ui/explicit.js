@@ -535,7 +535,7 @@ const explicitSettings = {
       <div class="set-row"><span>Where scans run<small>This PC, or the scan service on your home server (tools/server/setup_scan_service.ps1 sets it up there). When the server can't be reached, scans run on this PC if its worker is set up.</small></span>
         <select id="xp-where">${[["pc", "This PC"], ["server", "The home server"]].map(([v, l]) => `<option value="${v}" ${(st.explicit_where || "pc") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
       <div id="xp-srv" class="${st.explicit_where === "server" ? "" : "hidden"}">
-        ${path("xp-server", "Server's address", "Its name or IP address, and :port when it isn't 47811.", st.explicit_server, "192.168.1.20:47811")}
+        ${path("xp-server", "Server's address", "Its name or IP address, and :port when it isn't 47811. List more than one, separated by commas, and they are tried in order: the home network's first, then one that reaches the server from away (a Meshnet address, say).", st.explicit_server, "192.168.1.20:47811, 100.64.0.20")}
         <div class="set-row xp-path"><span>Server's token<small>From the token file the setup script made on the server. It stays on this PC and is never shown again.</small><input type="password" id="xp-token" value="" placeholder="Paste it here" autocomplete="off" spellcheck="false"></span></div>
         ${path("xp-shared", "Folder the server reads itself", "Songs in it are named by their path, so nothing is uploaded (the NAS music share, as this PC names it). Any other song is uploaded for its scan.", st.explicit_shared, "M:\\Music")}
       </div>
@@ -567,7 +567,7 @@ const explicitSettings = {
         if (!r.ok) line.textContent = r.error;
         else {
           const pk = Object.entries(r.packages || {}).map(([k, v]) => `${k} ${v || "missing"}`).join(", ");
-          const where = r.where === "server" ? ` on the home server (scan service ${r.service})` : r.where === "pc" ? " on this PC" : "";
+          const where = r.where === "server" ? ` on the home server (scan service ${r.service}${r.at ? `, at ${r.at}` : ""})` : r.where === "pc" ? " on this PC" : "";
           line.textContent = `${r.ready ? "Ready" : "Not ready"}${where}: Python ${r.python}; ${pk}${r.missing.length ? `. Missing: ${r.missing.join(", ")}` : ""}.${r.note ? ` ${xpSentence(r.note)}` : ""}`;
         }
       } catch (e) { line.textContent = e.message; } finally { b.disabled = false; }

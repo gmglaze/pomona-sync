@@ -32,7 +32,7 @@ from ....core import fsutil
 from ....core.models import JSONObject
 from .protocol import PROTOCOL
 from .record import PROBE_NAME
-from .worker import NEEDS_WORKER, Server, WorkerCancelled, WorkerError, older, server_address
+from .worker import NEEDS_WORKER, Server, WorkerCancelled, WorkerError, older, server_addresses
 
 log = logging.getLogger(__name__)
 
@@ -86,25 +86,56 @@ def request(op: str, payload: Mapping[str, object], cache: Path | None) -> JSONO
     return req
 
 
+PREFER_S = 900.0  # the address that answered last is tried first for this long; then in order again (back home)
+_ANSWERED: dict[str, tuple[int, float]] = {}  # Settings' address: which of its addresses answered last, and when
+_SAID: dict[str, int] = {}  # Settings' address: the one Activity was last told about
+
+
 class Client:
-    """The scan service at one address, with its token."""
+    """The scan service at its address, or at the first of several that answers (Settings list them in order: the
+    home network's, then one that reaches it from away), with its token."""
 
     def __init__(self, srv: Server) -> None:
         self.srv = srv
-        self.host, self.port = server_address(srv.address)
+        self.hosts = server_addresses(srv.address)
+        last, when = _ANSWERED.get(srv.address, (0, 0.0))
+        self.at = last if last < len(self.hosts) and time.monotonic() - when < PREFER_S else 0
+
+    @property
+    def address(self) -> str:
+        """The address in use, as host:port."""
+        host, port = self.hosts[self.at]
+        return f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
 
     # ---- HTTP ------------------------------------------------------------------------------------------------------
 
     def _connect(self, read_s: float) -> http.client.HTTPConnection:
-        c = http.client.HTTPConnection(self.host, self.port, timeout=CONNECT_S)
-        try:
-            c.connect()
-        except OSError as e:
-            c.close()
-            raise Unreachable(f"the home server can't be reached ({_why(e)})") from e
-        if c.sock is not None:
-            c.sock.settimeout(read_s)
-        return c
+        """A connection to the address in use, else to the next that answers (a connection lost on the way home or
+        out moves to the other); Unreachable when none does."""
+        whys = []
+        for i in [self.at, *(i for i in range(len(self.hosts)) if i != self.at)]:
+            host, port = self.hosts[i]
+            c = http.client.HTTPConnection(host, port, timeout=CONNECT_S)
+            try:
+                c.connect()
+            except OSError as e:
+                c.close()
+                whys.append(_why(e) if len(self.hosts) == 1 else f"{host}: {_why(e)}")
+                continue
+            self.at = i
+            _ANSWERED[self.srv.address] = (i, time.monotonic())
+            if c.sock is not None:
+                c.sock.settimeout(read_s)
+            return c
+        raise Unreachable(f"the home server can't be reached ({'; '.join(whys)})")
+
+    def say_where(self, progress: Callable[[str], object] | None) -> None:
+        """Tell Activity when steps go to another of the server's addresses than the last one said (the first, at
+        the start)."""
+        if len(self.hosts) > 1 and _SAID.get(self.srv.address, 0) != self.at:
+            _SAID[self.srv.address] = self.at
+            if progress is not None:
+                progress(f"the home server answers at {self.address}")
 
     def _headers(self, body: bytes | None, ctype: str) -> dict[str, str]:
         h = {"Authorization": f"Bearer {self.srv.token}"}
@@ -365,6 +396,7 @@ def run(
     server can't be reached; WorkerCancelled, or WorkerError for anything the server says."""
     c = Client(srv)
     health = c.health()
+    c.say_where(progress)
     limit = health.get("max_upload")
     limit = limit if isinstance(limit, int) and not isinstance(limit, bool) and limit > 0 else MAX_SONG
     req = request(op, payload, cache)
@@ -380,8 +412,9 @@ def run(
         c.release(jid)
 
 
-def ping(srv: Server) -> tuple[bytes, int, list[str], str]:
-    """The server's worker's ping (as run gives an answer), and the service's version."""
+def ping(srv: Server) -> tuple[bytes, int, list[str], str, str]:
+    """The server's worker's ping (as run gives an answer), the service's version, and the address that answered
+    when Settings list more than one (else "")."""
     c = Client(srv)
     c.health()
     got = c.call("GET", "/v1/ping", read_s=PING_S)
@@ -390,4 +423,11 @@ def ping(srv: Server) -> tuple[bytes, int, list[str], str]:
     ans, code = got.get("answer"), got.get("code")
     tail = [str(x)[:300] for x in got.get("tail") or [] if isinstance(x, str)][-6:]
     out = json.dumps(ans).encode() if isinstance(ans, dict) else b""
-    return out, code if isinstance(code, int) and not isinstance(code, bool) else -1, tail, str(got.get("service"))[:20]
+    at = c.address if len(c.hosts) > 1 else ""
+    return (
+        out,
+        code if isinstance(code, int) and not isinstance(code, bool) else -1,
+        tail,
+        str(got.get("service"))[:20],
+        at,
+    )
