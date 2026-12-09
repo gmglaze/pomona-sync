@@ -152,6 +152,7 @@ ul.entries>li{margin:7px 0}
 <a class="brand" href="index.html">Pomona <span>docs</span></a>
 <a class="page" href="index.html" aria-current="page">Home</a>
 <a class="page" href="architecture.html">Architecture</a>
+<a class="page" href="ai.html">AI in Pomona</a>
 <a class="page" href="explicit-plugin-design.html">Explicit plugin design</a>
 <a class="page" href="testing.html">Testing</a>
 <a class="page" href="releasing.html">Releasing</a>
@@ -165,17 +166,18 @@ ul.entries>li{margin:7px 0}
 <div class="wrap">
 <p class="eyebrow">Pomona developer docs</p>
 <h1>Pomona developer docs</h1>
-<p class="lede">Pomona is a Windows desktop app, with a command line, that loads MP3 albums onto an iPod touch's own Music app without iTunes, in one pass, each album's tags cleaned first. These pages are for the people and agent sessions who work on it.</p>
+<p class="lede">Pomona is a Windows desktop app, with a command line, that loads MP3 albums onto an iPod touch's own Music app without iTunes, in one pass, each album's tags cleaned first, and looks after them there: plugins for explicit content, tag cleanup, NAS archiving and more. These pages are for the people and agent sessions who work on it, and for anyone curious how it is built.</p>
 </div>
 </header>
 <main class="wrap">
 <div class="callout">
 <span class="label">Reading these pages</span>
-<p>They are plain HTML files, each one complete on its own: open them in a browser from a clone or a download (github.com shows .html files as source). New here? Read <a href="architecture.html">Architecture</a> first for how the parts fit together, then <a href="contributing.html">Contributing</a> for the ground rules and <a href="testing.html">Testing</a> for the suite and the device simulator.</p>
+<p>They are published on the website at <a href="https://pomona-sync.pages.dev/docs/">pomona-sync.pages.dev/docs</a>, and they are plain HTML files in the repository's <code>docs/</code> folder, each complete on its own (github.com shows .html files as source, so open them on the website or from a clone). New here? Read <a href="architecture.html">Architecture</a> first for how the parts fit together, <a href="ai.html">AI in Pomona</a> for where AI is used and how Pomona was built with it, then <a href="contributing.html">Contributing</a> for the ground rules and <a href="testing.html">Testing</a> for the suite and the device simulator.</p>
 </div>
 <div class="grid">
 <a class="card bar" href="architecture.html"><h3>Architecture</h3><p>The layers, a send from folder to iPod and back, the sync protocol, the invariants, the shared contracts and where state lives.</p></a>
-<a class="card bar" href="explicit-plugin-design.html"><h3>Explicit plugin design</h3><p>A proposal (2 Dec 2026): explicit content as a bundled plugin, the plugin API additions it needs, migration and the plan.</p></a>
+<a class="card bar" href="ai.html"><h3>AI in Pomona</h3><p>Where AI is used (the Explicit content plugin) and where it isn't, the models, how they were evaluated and refined, making scans faster, the move to a GPU, and how Pomona was built with an AI coding agent.</p></a>
+<a class="card bar" href="explicit-plugin-design.html"><h3>Explicit plugin design</h3><p>The design (2 Dec 2026) that made explicit content a bundled plugin, built in 1.9.0: the plugin API additions, migration and the plan. Kept as the record of why it is shaped as it is.</p></a>
 <a class="card bar" href="testing.html"><h3>Testing</h3><p>The suite and its fixtures, the device simulator and what it assumes, the strict xfails and the coverage gate.</p></a>
 <a class="card bar" href="releasing.html"><h3>Releasing</h3><p>Branches, release candidates and releases, the signing keys and who trusts them, the privacy gate and the lock file.</p></a>
 <a class="card bar" href="contributing.html"><h3>Contributing</h3><p>The ground rules for a change: branches, setting up, the checks, privacy, the hot files, the invariants, reporting.</p></a>
@@ -183,10 +185,10 @@ ul.entries>li{margin:7px 0}
 <a class="card bar" href="changelog.html"><h3>Changelog</h3><p>What changed in each version, newest first, with the Unreleased changes on top.</p></a>
 <a class="card bar" href="third-party-notices.html"><h3>Third-party notices</h3><p>rustunes' MIT license, the libraries and their licenses, the online services, Pomona's own license.</p></a>
 </div>
-<p class="muted small">Also in the repository: <a href="../README.md">README.md</a> (the front page on GitHub: what Pomona is and how to install it), <a href="../LICENSE">LICENSE</a> (GPL-3.0), and <code>site/</code>, the product website, with its own user-facing privacy page.</p>
+<p class="muted small">Also in the repository: <a href="https://github.com/gmglaze/pomona-sync/blob/main/README.md">README.md</a> (the front page on GitHub: what Pomona is and how to install it), <a href="https://github.com/gmglaze/pomona-sync/blob/main/LICENSE">LICENSE</a> (GPL-3.0), and <code>site/</code>, the product website (<a href="https://pomona-sync.pages.dev">pomona-sync.pages.dev</a>), with its own user-facing privacy page and these pages copied into <code>site/docs/</code> by <code>tools/site/publish_docs.py</code>.</p>
 </main>
 <footer class="foot wrap">
-<p>Last changed 28 Nov 2026, describing the code on <code>stage</code> at 988cc6d. These pages are plain HTML: open them in a browser (github.com shows .html files as source).</p>
+<p>Last changed 9 Dec 2026, describing 1.13.0. Published at <a href="https://pomona-sync.pages.dev/docs/">pomona-sync.pages.dev/docs</a>.</p>
 </footer>
 </body>
 </html>

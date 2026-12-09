@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<!-- The changelog. Add each new change as one li element at the top of the list under Unreleased (the ul with id unreleased-list), in plain HTML: code for code, a for links, no em or en dashes. A release moves those entries under a new version heading (an h2 with id v1.2.0, say) and leaves Unreleased empty. In a session with several agents only the coordinating session edits this file. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Changelog: Pomona docs</title>
+<style>
+/* Shared by every page in docs/ (tests/test_docs.py checks that the block is the same on each). */
+:root{--navy:#102A43;--navy2:#1B3A5C;--slate:#627D98;--slate2:#9FB3C8;--line:#D9E2EC;--tint:#F0F4F8;
+  --amber:#E8A33D;--amber2:#F7D9A8;--amber-ink:#8A5A0B;--green:#2E7D5B;--teal:#1B7F79;--red:#C0392B;--ink:#1F2A37}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:70px}
+body{margin:0;background:#fff;color:var(--ink);font:16.5px/1.6 Calibri,Carlito,"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif}
+h1,h2,h3,h4{font-family:Cambria,Caladea,Georgia,"Times New Roman",serif;color:var(--navy);line-height:1.25}
+a{color:var(--teal)} a:hover{color:var(--navy)}
+.wrap{max-width:1060px;margin:0 auto;padding:0 28px}
+/* top nav */
+.topnav{position:sticky;top:0;z-index:10;background:var(--navy);border-bottom:3px solid var(--amber)}
+.topnav .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-height:54px;padding-top:4px;padding-bottom:4px}
+.topnav .brand{color:#fff;text-decoration:none;font:700 19px Cambria,Caladea,Georgia,serif;margin-right:16px}
+.topnav .brand span{color:var(--amber)}
+.topnav .page{color:#C9D6E3;text-decoration:none;font-size:15px;padding:5px 10px;border-radius:6px}
+.topnav .page:hover{color:#fff;background:rgba(255,255,255,.10)}
+.topnav .page[aria-current="page"]{color:var(--navy);background:var(--amber);font-weight:700}
+/* page header */
+.hero{background:linear-gradient(180deg,var(--navy2),var(--navy));padding:34px 0 30px}
+.hero .eyebrow{margin:0 0 8px;color:var(--amber);font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.hero h1{margin:0 0 10px;color:#fff;font-size:38px}
+.hero .lede{margin:0;max-width:52em;color:#C9D6E3;font-size:18px}
+.hero .lede code{background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.18);color:#fff}
+main{padding:26px 28px 34px}
+h2{margin:44px 0 12px;padding-top:14px;border-top:1px solid var(--line);font-size:29px}
+h3{margin:28px 0 8px;font-size:21px}
+h4{margin:18px 0 6px;font-size:17px}
+p,li{max-width:58em}
+ul,ol{padding-left:24px}
+li{margin:4px 0}
+li>ul,li>ol{margin:4px 0}
+.muted{color:var(--slate)}
+.small{font-size:14.5px}
+/* code */
+code{font:.86em/1.4 Consolas,"Cascadia Mono",Menlo,"DejaVu Sans Mono",monospace;background:var(--tint);border:1px solid var(--line);
+  border-radius:4px;padding:1px 5px;color:var(--navy);overflow-wrap:anywhere}
+pre{margin:12px 0 16px;padding:14px 18px;overflow-x:auto;background:var(--navy);color:#E8EFF6;border-radius:10px;
+  font:13.5px/1.55 Consolas,"Cascadia Mono",Menlo,"DejaVu Sans Mono",monospace}
+pre code{background:none;border:0;padding:0;color:inherit;font:inherit;overflow-wrap:normal}
+pre .c{color:var(--slate2)}
+pre .k{color:var(--amber)}
+/* tables */
+.tablewrap{overflow-x:auto;margin:12px 0 18px}
+table{width:100%;border-collapse:collapse;font-size:15px;line-height:1.45}
+th{padding:8px 10px;background:var(--navy);color:#fff;text-align:left;font-weight:700;vertical-align:bottom}
+td{padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+tbody tr:nth-child(even) td{background:var(--tint)}
+td.n,th.n{width:2.6em;text-align:center;color:var(--slate);font-weight:700}
+td code,th code{font-size:.84em}
+table.kv td:first-child{white-space:nowrap;font-weight:700;color:var(--navy)}
+/* contents */
+.toc{margin:0 0 8px;padding:14px 22px 10px;background:var(--tint);border:1px solid var(--line);border-radius:12px}
+.toc h2{margin:0 0 4px;padding:0;border:0;font-size:17px;letter-spacing:.04em;text-transform:uppercase;color:var(--slate)}
+.toc ol{margin:6px 0 4px;padding-left:22px;columns:2;column-gap:40px}
+.toc li{margin:0 0 3px;break-inside:avoid}
+.toc a{text-decoration:none;color:var(--navy)} .toc a:hover{color:var(--teal);text-decoration:underline}
+/* cards and callouts */
+.card{margin:14px 0;padding:14px 20px;background:#fff;border:1px solid var(--line);border-radius:12px}
+.card>h3:first-child,.card>h4:first-child{margin-top:4px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px;margin:14px 0}
+.grid .card{margin:0}
+.grid .card h3{margin:2px 0 6px;font-size:19px}
+.grid .card p{margin:0}
+a.card{display:block;color:var(--ink);text-decoration:none}
+a.card:hover{color:var(--ink);border-color:var(--amber);box-shadow:0 4px 14px rgba(16,42,67,.10)}
+a.card h3{color:var(--navy)}
+.bar{border-left:5px solid var(--amber)}
+.callout{margin:16px 0;padding:11px 18px 12px;background:#fff;border:1px solid var(--line);border-left:5px solid var(--teal);border-radius:8px}
+.callout>:first-child{margin-top:0} .callout>:last-child{margin-bottom:0}
+.callout .label{display:block;margin-bottom:3px;font-size:12.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--teal)}
+.callout.invariant,.callout.warn{border-left-color:var(--red)}
+.callout.invariant .label,.callout.warn .label{color:var(--red)}
+.callout.decision{border-left-color:var(--amber)}
+.callout.decision .label{color:var(--amber-ink)}
+.callout.ok{border-left-color:var(--green)}
+.callout.ok .label{color:var(--green)}
+/* the invariants, as a numbered list of red-bar cards */
+ol.invariants{list-style:none;padding:0;counter-reset:inv}
+ol.invariants>li{position:relative;max-width:none;margin:10px 0;padding:10px 16px 10px 58px;background:#fff;border:1px solid var(--line);
+  border-left:5px solid var(--red);border-radius:8px;counter-increment:inv}
+ol.invariants>li::before{content:counter(inv);position:absolute;left:14px;top:10px;width:28px;height:28px;border-radius:50%;
+  background:var(--navy);color:var(--amber);font:700 14px/28px Calibri,Carlito,sans-serif;text-align:center}
+/* numbered steps */
+.step{position:relative;margin:12px 0;padding:10px 18px 10px 64px;background:#fff;border:1px solid var(--line);border-radius:12px}
+.step>.num{position:absolute;left:16px;top:12px;width:32px;height:32px;border-radius:50%;background:var(--navy);color:var(--amber);
+  font:700 16px/32px Calibri,Carlito,sans-serif;text-align:center}
+.step>h3{margin:4px 0 6px;font-size:19px}
+.step>ul{margin:6px 0}
+/* contracts */
+.contract{margin:16px 0;padding:12px 20px 12px;background:#fff;border:1px solid var(--line);border-left:5px solid var(--navy);border-radius:10px}
+.contract>h3{margin:4px 0 8px}
+.tag{display:inline-block;min-width:2.6em;margin-right:8px;padding:1px 8px;border-radius:12px;background:var(--navy);color:var(--amber);
+  font:700 14px/1.6 Calibri,Carlito,sans-serif;text-align:center;vertical-align:2px}
+.pill{display:inline-block;padding:0 8px;border-radius:10px;font-size:13px;font-weight:700;line-height:1.7}
+.pill.ok{background:#E3F1EA;color:var(--green)} .pill.warn{background:#F8E1DE;color:var(--red)}
+.pill.info{background:#E0F0EF;color:var(--teal)} .pill.amber{background:var(--amber2);color:var(--amber-ink)}
+/* diagrams */
+figure.diagram{margin:18px 0 22px;padding:14px 14px 10px;background:#fff;border:1px solid var(--line);border-radius:12px}
+figure.diagram svg{display:block;width:100%;height:auto}
+figure.diagram figcaption{margin-top:8px;color:var(--slate);font-size:14.5px}
+.dg text{font-family:Calibri,Carlito,"Segoe UI",Arial,sans-serif;font-size:13px;fill:var(--navy)}
+.dg .h{font-family:Cambria,Caladea,Georgia,serif;font-size:15px;font-weight:700}
+.dg .b{font-weight:700}
+.dg .s{font-size:11.5px;fill:var(--slate)}
+.dg .m{font-family:Consolas,"Cascadia Mono",Menlo,"DejaVu Sans Mono",monospace;font-size:11px}
+.dg .w{fill:#fff} .dg .wa{fill:var(--amber)} .dg .ws{fill:var(--slate2)}
+.dg .r{fill:var(--red)} .dg .g{fill:var(--green)} .dg .tl{fill:var(--teal)} .dg .am{fill:var(--amber-ink)}
+.dg .bx{fill:#fff;stroke:var(--slate2);stroke-width:1.2}
+.dg .bx.tint{fill:var(--tint)} .dg .bx.navy{fill:var(--navy);stroke:var(--navy)}
+.dg .bx.amber{fill:#FDF3E1;stroke:var(--amber)} .dg .bx.red{fill:#FBECEA;stroke:var(--red)}
+.dg .bx.green{fill:#E8F3EE;stroke:var(--green)} .dg .bx.teal{fill:#E5F2F1;stroke:var(--teal)}
+.dg .lane{fill:var(--tint);stroke:none} .dg .lane2{fill:#fff;stroke:var(--line)}
+.dg .ln{fill:none;stroke:var(--slate);stroke-width:1.5}
+.dg .ln.dash{stroke-dasharray:5 4} .dg .ln.thin{stroke-width:1}
+.dg .ln.navy{stroke:var(--navy);stroke-width:2} .dg .ln.amber{stroke:var(--amber);stroke-width:2.2}
+.dg .ln.red{stroke:var(--red)} .dg .ln.green{stroke:var(--green)} .dg .ln.teal{stroke:var(--teal)}
+.dg .life{stroke:var(--slate2);stroke-width:1.5;stroke-dasharray:4 4}
+.dg .dot{fill:var(--navy)} .dg .dot.amber{fill:var(--amber)}
+.dg .ah{fill:var(--slate)} .dg .ah.red{fill:var(--red)} .dg .ah.green{fill:var(--green)} .dg .ah.teal{fill:var(--teal)}
+.dg .ah.navy{fill:var(--navy)} .dg .ah.amber{fill:var(--amber)}
+/* details */
+details{margin:14px 0;padding:10px 18px;background:#fff;border:1px solid var(--line);border-radius:10px}
+details[open]{padding-bottom:14px}
+summary{cursor:pointer;color:var(--navy);font-weight:700}
+dl.defs{margin:10px 0}
+dl.defs dt{margin-top:10px;font-weight:700;color:var(--navy)}
+dl.defs dd{margin:2px 0 0 22px;max-width:56em}
+/* changelog */
+.sub{margin:20px 0 4px;font-weight:700;color:var(--navy)}
+ul.entries>li{margin:7px 0}
+/* footer */
+.foot{margin-top:20px;padding:18px 28px 30px;border-top:1px solid var(--line);color:var(--slate);font-size:14.5px}
+.foot p{margin:4px 0}
+@media (max-width:760px){.toc ol{columns:1} .hero h1{font-size:30px} main{padding:20px 18px}}
+@media print{
+  .topnav{display:none} .hero{background:none;padding:10px 0} .hero h1{color:var(--navy)} .hero .lede{color:var(--ink)}
+  pre{background:var(--tint);color:var(--navy);border:1px solid var(--line)} a{color:inherit}
+  h2,h3,.card,.callout,.step,figure.diagram,ol.invariants>li{break-inside:avoid}
+}
+</style>
+</head>
+<body>
+<nav class="topnav" aria-label="Pomona docs">
+<div class="wrap">
+<a class="brand" href="index.html">Pomona <span>docs</span></a>
+<a class="page" href="index.html">Home</a>
+<a class="page" href="architecture.html">Architecture</a>
+<a class="page" href="ai.html">AI in Pomona</a>
+<a class="page" href="explicit-plugin-design.html">Explicit plugin design</a>
+<a class="page" href="testing.html">Testing</a>
+<a class="page" href="releasing.html">Releasing</a>
+<a class="page" href="contributing.html">Contributing</a>
+<a class="page" href="privacy.html">Privacy</a>
+<a class="page" href="changelog.html" aria-current="page">Changelog</a>
+<a class="page" href="third-party-notices.html">Third-party notices</a>
+</div>
+</nav>
+<header class="hero">
+<div class="wrap">
+<p class="eyebrow">Pomona developer docs</p>
+<h1>Changelog</h1>
+<p class="lede">What changed in each version of Pomona, newest first: what a user notices in plain words, and the lines starting "Development:" for changes only developers see.</p>
+</div>
+</header>
+<main class="wrap">
+<nav class="toc" aria-label="On this page">
+<h2>On this page</h2>
+<ol>
+<li><a href="#unreleased">Unreleased</a></li>
+<li><a href="#v1.13.0">1.13.0 (9 Dec 2026)</a></li>
+<li><a href="#v1.12.0">1.12.0 (7 Dec 2026)</a></li>
+<li><a href="#v1.11.0">1.11.0 (5 Dec 2026)</a></li>
+<li><a href="#v1.10.0">1.10.0 (5 Dec 2026)</a></li>
+<li><a href="#v1.9.0">1.9.0 (4 Dec 2026)</a></li>
+<li><a href="#v1.8.0">1.8.0 (3 Dec 2026)</a></li>
+<li><a href="#v1.7.0">1.7.0 (1 Dec 2026)</a></li>
+<li><a href="#v1.6.0">1.6.0 (30 Nov 2026)</a></li>
+<li><a href="#v1.5.0">1.5.0 (30 Nov 2026)</a></li>
+<li><a href="#v1.4.0">1.4.0 (30 Nov 2026)</a></li>
+<li><a href="#v1.3.2">1.3.2 (30 Nov 2026)</a></li>
+<li><a href="#v1.3.1">1.3.1 (30 Nov 2026)</a></li>
+<li><a href="#v1.3.0">1.3.0 (30 Nov 2026)</a></li>
+<li><a href="#v1.2.0">1.2.0 (29 Nov 2026)</a></li>
+<li><a href="#v1.1.0">1.1.0 (29 Nov 2026)</a></li>
+<li><a href="#v1.0.0">1.0.0 (27 Nov 2026)</a></li>
+</ol>
+</nav>
+<h2 id="unreleased">Unreleased</h2>
+<ul class="entries" id="unreleased-list">
+<li>Development: the developer docs are published on the website at <a href="https://pomona-sync.pages.dev/docs/">/docs/</a> (<code>site/docs/</code> is the copy of <code>docs/</code> that <code>tools/site/publish_docs.py</code> makes, and <code>tests/test_docs.py</code> fails while they differ), and the README links them there: github.com showed the links as HTML source. A new page, <a href="ai.html">AI in Pomona</a>: where AI is used (the Explicit content plugin) and where it isn't, the models, how they were evaluated and refined, making scans faster, the move to a GPU, and how Pomona was built with an AI coding agent. The README describes 1.13.0 and its plugins; the explicit plugin design is marked as built in 1.9.0 (the architecture page said 1.8.0); the testing page lists every test file and today's counts; the privacy page lists the home server and Find the server. The website's home page describes the Explicit content plugin, its AI and the home server.</li>
+</ul>
+<h2 id="v1.13.0">1.13.0 (9 Dec 2026)</h2>
+<p>On staging as release candidates 1.13.0-rc.1 (7 Dec 2026) to 1.13.0-rc.7 (8 Dec 2026), used with the home scan server along the way, at home and away on a hotspot; this release is rc.7's code.</p>
+<ul class="entries">
+<li><b>Set up a home server, from Pomona (rc.7).</b> Settings, Explicit content, with Where scans run set to The home server, has <b>Make the setup folder</b>: a folder in Downloads to copy to the server, where double-clicking Setup.cmd sets the scan service up. It asks Windows for an administrator, offers to install Python 3.14 and ffmpeg with winget when they are missing, makes the service a Windows account of its own with a random password only Task Scheduler keeps, adds the firewall rule (the home network and NordVPN Meshnet only), and takes this PC's token from the folder, then removes it from there, so nothing is copied back. <b>Find the server</b> then looks for it on the home network and offers its address, with its Meshnet address after it, and <b>Use it</b> saves them. The scan service now lists its own addresses for that (version 1.1). A new page on the website, <a href="https://pomona-sync.pages.dev/home-server.html">scanning for explicit words</a>, walks through the plugin, the audio scan on a PC and the home server; the privacy page lists the home server.</li>
+<li><b>The home server from away (rc.6).</b> The server's address in Settings can list more than one, separated by commas, tried in order: the home network's first, then one that reaches the server from away (a Meshnet address, say). Away from home the first can't be reached, so steps go to the next, and the one that answered is tried first for the next 15 minutes so each step doesn't wait for the other; after that they are tried in order again. A connection lost while a step runs moves to the other address. Activity says when steps go to another address, and Test worker names the one that answered. Only when none answers does the step run on this PC.</li>
+<li><b>The song being scanned shows its % too (rc.5).</b> A Scan again of one song showed the % only on the album's own chip, at the top of its tile; the song's row, and its entry in the list of words below, said just "Scanning". Each now says how far through that song the scan is ("Scanning 31%"). A scan on this PC, when the home server can't be reached, shows it the same way; it starts a little later there, since the PC first waits a few seconds for the server and then loads the model.</li>
+<li><b>A scan shows how far along it is (rc.4).</b> A running scan for explicit words has a bar in Activity with the % done and, once it is a tenth of the way, about how long is left at its pace so far. The album's tile in Cleanup says "Scanning 42%". Each song counts by its length, and within a song the listening passes, the re-reads, locating the words and the excerpts count by the share of time they took on a real album; a step a song doesn't need is skipped, so the bar jumps ahead. It never goes back. The % is a guide: some songs need much more re-reading than others.</li>
+<li><b>A quiet word the lyrics have gets a closer listen (rc.3).</b> A word the quick passes hear only faintly, under the bar for counting it, used to get the larger model's re-read only when the lyrics matched in that very spot. A chant under the beat, in a verse the lyrics place elsewhere, could then pass as clean in one scan and be found in the next (Afrojack's As Your Friend: found in three scans of six). Now any such word of a kind the song's lyrics have anywhere gets the re-read, and Scan again does that too for a song whose last scan didn't.</li>
+<li><b>Mark explicit (rc.3).</b> A song the scan heard nothing in can be marked explicit by hand when you hear it: it is Keep explicit for a song the scan called clean (no clean version; EXPLICIT in its title and file name, with ITUNESADVISORY 1), with Undo until it is marked. It is offered only where something already says the song may be explicit: on an album tile, when a song of the album has words found or kept, or lyrics with strong words; in the listening queue, when its lyrics have strong words or Apple marks it explicit. Albums thought clean get no such button.</li>
+<li><b>Scans on the home server (rc.2).</b> Scans can run on a home server: with Where scans run set to The home server (Settings, Explicit content), each step of a scan or a clean runs in a scan service there (<code>tools/scan_service.py</code>) with the same worker script, and its answers, excerpts and clean copies come back as if this PC had made them. A song in the folder the server reads itself (<code>M:\Music</code> by default) is read there by its path; any other song is uploaded for its scan, once. When the home server can't be reached, the step runs on this PC if its worker is set up, and Activity says so; an error the server reports stops the step as before. The server's token is pasted into Settings once, kept in its own file in Pomona's data folder, and never shown again, logged or sent anywhere but to the server. Test worker asks the home server's worker when scans run there, and says when this PC's worker answered instead. <code>tools/server/setup_scan_service.ps1</code> sets the service up on the server: the worker's packages from the pinned lock, the pinned models, the token, and a task that starts it at boot. It prints the firewall rule to add.</li>
+<li><b>The home server's setup, fixed on a real server.</b> <code>setup_scan_service.ps1</code> parses in Windows PowerShell 5.1, lets the service's account log on as a batch job (without that right Windows refused the task's logon and the service never started), ends the service's own processes when it stops the task, and says when the firewall rule is there already and when the shared folder should stay empty. <code>tools/server/scan_service_status.ps1</code>, run as administrator, shows how the service is doing and why it isn't running, and changes nothing.</li>
+<li><b>Albums without tags import.</b> An album none of whose songs has an album name, an album artist or track numbers (one converted from WAVs without tags, say) stopped with "album not identical or missing". It now takes them from its folder: the album from the folder's name ("Artist - Album (2024) Mp3 320kbps" gives the artist and "Album"), the album artist every song has, else the folder's, else Various Artists, and the track numbers in the order of the file names. A song that names no artist gets the album artist. The review and History say what was filled. Songs that disagree, or one song with a number when another has none, still stop the import as before.</li>
+<li><b>Choose a genre.</b> An import that stops because no song has a genre and neither your library nor Apple has one now asks for one in History; it imports again with the genre you give, which goes into your files once the album is sent.</li>
+<li><b>A dash inside brackets.</b> A file name like "Song (Remix - Breakdown Version)" no longer splits at that dash into an artist and a title.</li>
+<li><b>Archive: New Music Releases.</b> The weekly "New Music Releases Week ..." packs go to Charts\New Music Releases, one folder per week, like the charts.</li>
+</ul>
+<h2 id="v1.12.0">1.12.0 (7 Dec 2026)</h2>
+<p>On staging as release candidates 1.12.0-rc.1 (5 Dec 2026) to 1.12.0-rc.5 (6 Dec 2026), used with a real NAS along the way, the Archive plugin's hands-off copies among them; this release is rc.5's code. 1.10.0 and 1.11.0 were not released by themselves; this release carries them.</p>
+<ul class="entries">
+<li><b>Archive: chart folders (rc.5).</b> Weekly and yearly charts are their own kind of album, kept apart from the artists' albums and from Various Artists compilations. A new setting, Chart folders, sends an album whose folder name fits a line to its place, before the artist folder or the genre map is tried: Billboard Hot 100, Global 200 and Year End, and the UK Top 100, to Charts\&lt;chart&gt;; Melon to Korean\Melon; Billboard Japan to Japanese\Billboard Japan; the Top 100 DJs, Top 100 EDM, Tomorrowland and Beatport Top 100 charts to Club\Charts\&lt;chart&gt;. The genre map gains J-Pop, J-Rock and Anime to Japanese, and C-Pop, Mandopop and Cantopop to Chinese.</li>
+<li><b>Archive: genre map lines with a * (rc.4).</b> A line such as "*Latin* = Espanol" takes any genre it fits ("Alternative and Latin Rock", "Pop Latino"), once no line names the genre itself. The starting map sends any Spanish-language format to Espanol: anything with Latin, Reggaeton, Español or Mexican in it, and Salsa, Bachata, Cumbia, Merengue, Flamenco, Tango, Ranchera, Corridos and Banda.</li>
+<li><b>Hands-off no longer trips over itself (rc.3).</b> When a plugin found many plans at once with hands-off on (the Archive plugin's first look at a long list of albums), the pass that starts waiting plans could start one just before the look's own Go, which then failed and dropped the rest of that look's plans until the next one. A plan is now checked and taken in one step, and a plan already started is left as it is. Archive also takes a disc folder with its own title (CD1 - Nonetheless) for a disc.</li>
+<li><b>Archive: albums of several discs and compilations (rc.2).</b> An album whose songs sit in disc folders (Album\CD1, Album\Disc 2) goes to the archive whole, under the album's own name, however many of its discs are sent; rc.1 would have copied each disc as a folder named CD1 or CD2. A compilation, where most songs aren't by the album artist (Various Artists, a chart, a workout mix), goes directly in its category, as the archive keeps them (Korean\VA - Some Hits), unless the archive has a folder for its album artist already. The genre map starts with more genres seen in a real library: Asian Music to Korean, Fitness &amp; Workout, Workout, Meditative and Yoga to Gym, Electro, Electronique, Deep House, Tech House and Techno to Club, Urbano latino, Latino and Latin Music to Espanol, Soundtracks to Movie Soundtracks, Hard Rock and Alternative Rock to Rock, French Pop to Francais, and 80s to 80s.</li>
+<li><b>Archive, a new plugin.</b> Every album you import can now reach your archive folder (Settings, Import and filing: your NAS, say), and its copy there is kept in line with this PC's. Switch it on in Settings, Plugins; until then nothing changes, and the rest of Pomona still only reads the archive folder. Once an album is sent and its cleaned tags are written back, a plan to copy it shows on the plugin's page and waits for your Go (with hands-off on, it goes straight through). It goes into the folder of its album artist if the archive has one, in any category (Club\Some Artist\Album One), else into the category its genre names in the plugin's genre map (K-Pop to Korean, House to Club, Hip-Hop to Rap and so on; you can change it), in a new folder for the artist. An album whose genre isn't in the map waits, and the page says so, until you add it. After that, clean versions you make, tag fixes and new covers are copied the same way, and a file the album no longer has, such as an original replaced by its clean version, moves to the archive's own <code>_to_delete</code> beside the album. Nothing on this PC changes, and nothing in the archive is ever deleted or written over: each file is copied under a temporary name and checked (its size and SHA-256) before it takes its place, a new album appears whole or not at all, and a folder of the same name is never merged into ("Album One (2)" is used), unless it is a copy of this album already, made before (at least half its MP3s have names the album has): that one is brought in line instead, its files compared and only those that differ copied. With the archive out of reach (away from home), the albums wait and are copied once it is back. Filing an album into done changes nothing in the archive. Albums another plugin looks after, and albums from before you switched it on, are left alone. Three switches choose what it copies: after an import, clean versions, later changes.</li>
+<li><b>Development: plugin API 3.</b> A plugin can hear of every job that ends, of any kind (the app's own sends, another plugin's jobs), with <code>job_ended(host, job)</code>: a frozen copy of the job's kind, state, verdict, params and result, handed over on the runtime's own thread once the job has ended, never on the job's thread; the plans it returns are kept as its watch's, and its failure never touches the job. A setting can be of kind <code>lines</code>, text of several lines shown as a box. A plugin folder that uses either says <code>"api": 3</code>; one written for API 1 or 2 works as before (<a href="architecture.html#plugin-api3">Architecture</a>).</li>
+</ul>
+<h2 id="v1.11.0">1.11.0 (5 Dec 2026)</h2>
+<p>On staging as 1.11.0-rc.1 and rc.2 (5 Dec 2026). 1.10.0 was not released by itself; this release carries it. Not released by itself either: its code is in 1.12.0.</p>
+<ul class="entries">
+<li><b>The explicit scan is lighter (rc.2).</b> It runs below normal priority, so the computer stays usable while it listens (a Scan again of four songs held the laptop's CPU for 19 minutes). And Scan again doesn't redo what hasn't changed: once the two full listens hear nothing the last scan didn't (the same words in the same places, the same lyrics, and the words it listens for still cleaned or kept as before), what the last scan found is kept as it was, your decisions, edits and excerpts included, and the targeted re-reads, the stems and the excerpts are skipped: about a third of the time for a song like Dynamite. Anything new, and the whole scan runs as before.</li>
+<li><b>Songs found on the NAS too (rc.2).</b> A song's MP3 is looked for in the new and done folders, your music folders and, last, the new <b>Archive folder</b> (Settings, Import and filing: your NAS, say). Pomona keeps a list of the archive's albums, made in the background and made again twice a day, so a lookup never walks the whole share. A song found only there is scanned where it is, but Pomona changes nothing there: Make clean versions leaves it out and Keep explicit refuses it, saying to copy its album to this PC first; its tile says so too.</li>
+<li><b>Explicit status for every song, and scans you ask for.</b> An album's songs and the Songs list have an <b>Explicit</b> column: where a song's scan stands once it has one (words to hear, cleaned, nothing heard), else what its published lyrics say: strong words (which ones, as f-word and the like), clean, no lyrics found, or instrumental. Opening an album looks up the lyrics not known yet, in the background, a second or so a song; the Songs list shows what is known. <b>Scan for explicit words</b> over an album's songs (the ones you select, or all) or the Songs list's selection scans them from their MP3s on this PC, found in your music folders (the folder Pomona last sent the album from, else one whose tags name it), and again for songs scanned before. Each album in New has an <b>Explicit</b> button that shows all its songs in Cleanup, Explicit content. Albums you ask about get a tile there beside the ones imports flagged, with what the lyrics say for each song, a Scan or Scan again for each, and Close. Nothing is scanned unless an import flagged it or you asked; a click on a song's status opens its album's tile.</li>
+<li><b>Convert to MP3, a new plugin.</b> Drop an album in another format (FLAC, WAV, AIFF, ALAC or AAC, WMA, Ogg or Opus) and Pomona makes it a 320 kbps MP3 album; before, it skipped such a folder as having no MP3 album in it. Switch it on in Settings, Plugins. A drop shows its plan and waits for your Go (with <i>Act on drops without asking</i> on, it goes straight through): the songs of each album, where the MP3s go (the incoming folder, or the plugin's own MP3 folder), and, for AAC, WMA, Ogg Vorbis or Opus, that 320 kbps keeps everything those songs have but can't bring back what the lossy format already lost. A folder of album folders is each of them, as for a drop of MP3s; a folder of MP3s alone is imported as before. Each song's tags and cover come with it (the folder's cover image for a song without one of its own), and MP3s already in the folder are copied as they are. Every MP3 is checked (all of it reads, 320 kbps, as long as the song, its tags and cover) before anything else happens; only then the album's folder moves to <code>_to_delete</code> beside it, with its cue sheets and logs, and the new album is sent to the iPod shown, as any dropped album is. Nothing is deleted, and an album folder of that name already in the incoming folder is never written over ("Album (2)" is used). Cancel stops between songs and leaves the album as it was. It needs ffmpeg (<code>winget install --id Gyan.FFmpeg -e --source winget</code>); Pomona never downloads it.</li>
+<li><b>A plan can convert.</b> A plugin's plan has a Convert step now, beside Extract, Copy, Move and the rest.</li>
+</ul>
+<h2 id="v1.10.0">1.10.0 (5 Dec 2026)</h2>
+<p>On staging as 1.10.0-rc.1 to rc.4 (5 Dec 2026); not released by itself, its code is in 1.11.0.</p>
+<ul class="entries">
+<li><b>Scan again, for songs already scanned (rc.2).</b> An album's tile in Cleanup, Explicit content has <b>Scan again</b> once its songs are scanned: it listens to them again with the words the scan knows now (new strong words, say), and every decision you made stays with its word. A song you cleaned is scanned again from its original (in <code>_to_delete</code>): with nothing new its clean copy stays as it is; with new words it waits for a listen, and Clean then makes the clean copy again from the original, replacing the old copy, which is kept in <code>_to_delete</code> as "&lt;name&gt; (replaced &lt;date&gt;).mp3". A scan that stops leaves the cleaned song as it was. A clean copy Pomona made is never scanned as a song of its own any more (a folder scan used to, and its words could not be cleaned); such a record is settled when the copy is next scanned.</li>
+<li><b>Your settings are never written over (rc.4).</b> When another program held settings.json for a moment (an antivirus scan, say), Pomona read the default settings instead, and its next save, which it can make on its own, wrote those defaults over yours (Import without review switched on again, for one). Now Pomona keeps using the settings it last read, a save waits until the file can be opened again, and a file that isn't settings any more is kept beside it as settings.json.unreadable-&lt;time&gt; rather than lost. The trusted plugin folders and each plugin's waiting plans are kept the same way. Found by an independent code review.</li>
+<li><b>Scan again shows what it is doing (rc.3).</b> Every song a Scan again takes up spins from the moment it is queued until the scan has done it again; in rc.2 only the song being worked on spun, so a Scan again of four songs looked done after the first. A cleaned song now stands on its tile where the song it was made from stands: when a Scan again finds a new word in it, its tile says so and Listen opens it (rc.2 kept saying cleaned). A cleaned song left part way through a scan again, as when Pomona closes, is put back as cleaned the next time it is looked at.</li>
+<li><b>A quicker version check (rc.2).</b> The driver check behind the iPod card read every driver Windows has, about once a minute, while the window waited (rc.1 made the window's status take over a second now and then). It now reads only Apple's own driver folders, and the window gets the last reading while the next is taken in the background; a send's check still reads afresh.</li>
+<li><b>Sends stop when iOS or Apple's driver changed.</b> Each iPod remembers the versions its last good send used: its iOS (version and build) and, on this PC, the Apple Mobile Device Service and Apple's USB and network drivers. If any of them changed since, a send (or any job that writes) stops before writing anything and says what changed; the iPod card shows the same, with <b>Trust these versions</b> to go ahead. Reading the iPod is never stopped. A version Pomona can't read at the moment is not taken for a change. After each good send, Pomona keeps a copy of the driver it used (once per set of versions) in its data folder, under <code>apple-driver</code>, with each file's SHA-256, so an update that breaks syncing can be put back. <code>pomona apple-driver</code> shows the versions and each iPod's last good ones; <code>--copy DIR</code> copies the driver now in use.</li>
+<li><b>Download page and Apple's trademark guidelines.</b> The headline no longer carries an Apple product name in its largest type: it is about the albums, and the line beside it names <b>Pomona Music Sync</b> first, "for iPod touch" after. The page no longer makes Apple product names possessive ("the music database on the iPod", not "the iPod's").</li>
+</ul>
+<h2 id="v1.9.0">1.9.0 (4 Dec 2026)</h2>
+<p>On staging as release candidates 1.9.0-rc.1 to 1.9.0-rc.10 (3 to 4 Dec 2026); this release is rc.10's code.</p>
+<ul class="entries">
+<li><b>A new download page.</b> Light, with Pomona's own screenshots, a narrated video tour with chapters, and credits for the free-licensed music shown in them. The tour's captions are off until you press Show captions under it, and its voice says "iPod" as one word. The pictures and the video are made by the scripts in <code>tools/site/</code> (see <a href="releasing.html#site-pictures">Releasing</a>).</li>
+<li><b>Album sizes in MB.</b> An album's size reads in MB under 1 GB (30 MB, not 0.0 GB).</li>
+<li><b>Phone sync, a new plugin.</b> Keeps the folders you choose (your gym music, say) on your Android phones over USB, in the folder your music player reads. When a phone is plugged in, Pomona compares its files with yours and plans what it lacks: new files, and files changed here since (a re-tagged track). The first plan for each phone names the folder it found there (the one that already holds your folders) and waits for your Go, which also confirms that folder; after that, with the plugin's hands-off on, a phone gets what it lacks as soon as it is plugged in. It checks the phone has room first, copies the music and the covers, never removes anything from the phone, and a file takes its name only once it is all there, so a phone unplugged part way never has a half-copied song. It uses adb, Android's own tool for computers (install it with <code>winget install Google.PlatformTools</code>), and the phone needs USB debugging on. Settings, Plugins, Phone sync: the folder to copy from, the folders each phone keeps, and (if you want to choose it yourself) the folder on the phone. Off until you switch it on. Development: <code>pomona/plugins/phone_sync</code>; the phone is reached only through <code>adb.Adb</code>, so the tests use a phone that is a folder.</li>
+<li><b>Explicit content is a plugin.</b> The audio scan, the listening queue, clean versions, Set up audio scan, and their Settings group and Cleanup tab are now one of Pomona's own plugins, listed in Settings, Plugins. An install that used them before (the audio scan on, a worker set up, a record of a scan, or albums imported) starts with the plugin switched on; a new install starts with it off. That is decided once, and from then on the switch is yours. Its settings stay where they were. With it off, sends, filing, the iPod's explicit flags and the EXPLICIT for an album sold only as explicit work as for any album.</li>
+<li><b>Explicit content lives in Cleanup.</b> It has no item in the sidebar: its tab is the first in Cleanup, with the ear, and holds everything explicit, the explicit words and the iPod's explicit flags. With the plugin off, Explicit flags is a Cleanup tab of its own, as checking the iPod's flags against EXPLICIT or CLEAN in the titles is part of Pomona itself.</li>
+<li><b>Flagged songs scanned on their own.</b> When an import flags songs as maybe explicit and leaves them unscanned (stopped for review, or sent and kept in its folder until they are settled), Explicit content offers to scan just those songs: a plan in its tab with Go and Skip. With <b>Scan flagged songs on their own</b> on (Settings, Explicit content), the scan starts as soon as the songs are flagged, in the background, and what it heard waits in the listening queue: each word with how sure the scan is, what the lyrics say, and the edit it suggests. Needs the audio scan on and set up.</li>
+<li><b>A tile for each flagged album.</b> In the Explicit tab, each album an import flagged shows as a tile: its cover (from its folder, as it may not be on the iPod yet), artist, album and year, and a row for each flagged song with why it was flagged, where it stands (not scanned, scanning, words to listen to, nothing heard, cleaned) and what the scan heard, with how sure it was. Scan, Skip, and Listen, which goes to the song in the listening queue.</li>
+<li><b>A song whose scan stopped says so at once.</b> When a scan of several songs stops on one of them, that song shows Scan stopped and why, while the scan goes on with the others; before, every song of the scan kept its spinner until the whole scan ended. How sure the scan is now shows for every song it heard words in (it was missing), with how many of its reads heard the surest word; the words and how sure count only what the scan kept, not a misread it threw out.</li>
+<li><b>Plugins can compare the iPod's songs with their folders.</b> <code>Host.ipod_albums(songs=True)</code> gives each album's songs (track, title, artist) from the last library read. A plugin that keeps the iPod's copies of its albums up to date can now see titles and artists that are older on the iPod than in the folder, even when nothing in the folder is left to change.</li>
+<li><b>Store purchases with an MP3 copy are removed.</b> For music you buy, download and convert to MP3: with the new setting <i>Remove store purchases once their MP3 copy is on the iPod</i> (Settings, Import and filing; off until you switch it on), each library read removes the store songs, downloaded or not, that have an MP3 song of the same title by the same artist on that iPod. Songs the iPod added itself from your account can't be removed by a computer; Cleanup, Can't play, now says their MP3 copy is there and how to remove them on the iPod.</li>
+<li><b>More strong words.</b> The audio scan now also listens for the p-word, the d-word, cock, whore (with hoes and slut) and asshole as strong words, always cleaned: the import's lyrics screen already counted them, but the scan didn't listen for them. A masked lyric that could be either of two words of different strength ("d***": damn or the d-word) now counts as neither.</li>
+<li><b>Tag cleanup, in Cleanup.</b> A new plugin of Pomona's own: when a new import leaves a song title with an underscore Pomona can't settle on its own, its Cleanup tab lists it with what it could be (' : / ? ! and so on), the likeliest first, to pick, keep as is, or type. Pomona already settles Apple's official titles and contractions such as We_ll (We'll) itself; this is for what is left. A pick changes the song's title in its file, its old tags kept (restore-tags puts them back); an album already on the iPod then offers Update the iPod. An album whose plugin has its own title rules is left alone, and an import never stops for it. It starts switched on for an install that has imported albums.</li>
+<li><b>Explicit tile first, then send.</b> An album an import stopped for review because some songs may be explicit now leads to its tile in Cleanup, Explicit content: History's Review and the import's message go there while any flagged song waits. Once they are all settled, the tile and History offer <b>Review and send</b>, which checks the folder again (it has its clean versions now, and the check takes Apple's titles as this version has them) and opens the send sheet on that check. In the sheet, the flagged songs are one line, with Open in Explicit. The tile also says whether the album waits for you to send it or was sent and waits to be filed. History shows the cover from the album's folder when it isn't on the iPod yet.</li>
+<li><b>The n-word is listened for.</b> The audio scan now listens for the n-word as a strong word (always cleaned, however it is used), in the spellings lyrics and the speech recognition use and in masked forms. Before, only the import's lyrics screen counted it, so a flagged song was scanned without looking for it. A word in the scan's list may now have several spellings.</li>
+<li><b>A word heard a few seconds off is the same word.</b> When the lyrics put a word a few seconds from where the scan heard the same word, and nothing else accounts for either, the scan now takes them as one word, heard where it was. Before, the heard word stayed a maybe and the lyrics' word was listed again on its own, as a word to listen to that wasn't there.</li>
+<li><b>An old worker script is caught before a scan.</b> A worker script copied before this version of Pomona (one that can't make every edit Pomona asks for) is now named in Settings, Explicit content, as not set up, with the fix: press Set up audio scan, or copy tools/explicit_worker.py again. Before, a scan listened to a whole song first and stopped when it asked for an edit the old script didn't know.</li>
+<li><b>More for plugins (plugin API 2).</b> A plugin can now have routes and data folders of its own, scripts and styles in the window, settings checked as they are saved, its own checks on an album being sent and its own reasons to hold a folder from filing, Cleanup tools, the folder of a program it runs, its own lanes for jobs, job kinds the window and the automation inbox may start, and a self-check run on every release. A plugin can live in Cleanup rather than the sidebar, its plans shown in its tab, and its tool can take the place of one of Pomona's own. A plugin written for the first API works as before.</li>
+</ul>
+<h2 id="v1.8.0">1.8.0 (3 Dec 2026)</h2>
+<p>On staging as release candidates 1.8.0-rc.1 to 1.8.0-rc.18 (1 to 3 Dec 2026), used with real iPods along the way, a plugin's hands-off releases among them; this release is rc.18's code. 1.5.0 to 1.7.0 were not released by themselves; this release carries them.</p>
+<ul class="entries">
+<li><b>Settings in groups.</b> Settings has a list on the left (General, Appearance, iPods, Import and filing, Explicit content, Updates, Automation, Plugins, About) and shows one group at a time; other views can open a group directly.</li>
+<li><b>Plugins.</b> Features only some people want come as plugins, each off until switched on in Settings, Plugins. A plugin can watch a folder, claim what is dropped, run its own jobs (with Activity and History like any other), and treat its own albums its own way. What a plugin finds becomes a plan, listing every copy, rename, tag change and send, that waits for <b>Go</b> unless its hands-off switch is on (switching it on also starts the plans it found earlier that are still waiting); some plans (bulk clean-ups, archive catch-ups) only ever start on your Go.</li>
+<li><b>Plugins from a folder.</b> Settings, Plugins, Add a plugin folder loads a plugin kept outside Pomona, after you <b>Trust</b> exactly the files it is made of. If any of them changes, it is not loaded until you trust it again. A plugin that fails is switched off for that run and Pomona carries on.</li>
+<li><b>Zips.</b> Drop one or several .zip files and they are unpacked into the incoming folder and imported like folders; the zips are kept. A zip with no album in it is skipped with a note.</li>
+<li><b>Drops of many things.</b> Folders, songs and zips can be dropped together; a folder of album folders imports each album; a folder whose name has a dot is no longer taken for a file; the window says what it skipped.</li>
+<li><b>Renamed albums.</b> An album whose name changed in its tags (a symbol dropped, a spelling fixed) is renamed on the iPod when it is sent again, keeping its plays and dates, instead of appearing twice. The review and History say "renamed from". A plugin can also name the older names its albums may have on the iPod: an album found under one of them is updated in place the same way even when its song titles changed too, as long as its songs' audio matches.</li>
+<li><b>A plugin's page that stays still.</b> Each plan is one row with its buttons that opens to show its jobs and steps, and stays open or closed as you leave it; each group (waiting, under way, done, skipped) folds away, and Open all and Close all do every plan at once. The page no longer redraws while nothing changed, so it doesn't jump. Skip names the plan it set aside, and clicking that message brings it back. A plugin can show a picture beside a plan, such as a new release's cover.</li>
+<li><b>Updates only.</b> A plugin can bring the iPod's copy of an album up to its folder without ever adding an album the iPod doesn't have, or removing a song from one it has, for clean-ups across a whole library.</li>
+<li><b>Tempo.</b> A missing BPM can be filled from the music itself (for the kinds of album that use it); the value shows in the review before anything is written, and a BPM already set is never changed. Where a plugin knows a track's usual tempo, a song read at half (or double) its tempo is put right when the other reading fits the music nearly as well and lands close to the usual tempo: on a sample of tagged gym tracks this fixed 15 and doubled 2 that were tagged half-time.</li>
+<li><b>Back on screen when a monitor goes.</b> Taking a laptop off its dock no longer leaves the window on a monitor that is gone: a moment after the monitors change, the window is moved onto the nearest one that is there (shrunk only if it is too big for it). A maximized window stays maximized there, and a minimized one comes back there when you restore it. As a safety net, every half minute (and whenever you restore the window from the taskbar) Pomona also checks that its title bar is within reach and brings the window back if it isn't, so a window Windows put back on a monitor that has gone doesn't stay lost; a window you leave partly off the screen on purpose stays where it is.</li>
+<li><b>When the iPod asks to Trust this computer.</b> An iPod plugged in that hasn't trusted this computer (its Trust prompt not answered yet, or the trust lost) used to look connected while nothing worked. Now the window says so ("This iPod hasn't trusted this computer yet: unlock it and tap Trust (if Pomona still can't open it after that, unplug it and plug it back in)"), the iPod list shows it as waiting for Trust, and its jobs wait with the same words instead of failing. Pomona looks again every couple of seconds and reads the iPod as soon as the trust is there. Pomona still never asks an iPod for its trust itself.</li>
+<li><b>The list of iPods kept safe.</b> On Windows the list of iPods Pomona knows could not be opened for a moment while it was being saved, which Pomona took for an empty list, and a save at that moment could have left only the iPod in use on it. A refused read is now tried again, the list is never saved from a read that failed, and a list that can't be understood is kept aside under another name before a new one starts.</li>
+<li><b>An iPod that stops answering no longer holds everything up.</b> An iPod on Wi-Fi that went to sleep in the middle of a sync could leave its job waiting for ever, and with it every other job (other iPods' too) and the update. Each step with the iPod now has a time limit (two minutes for a file step): past it, that job stops saying the iPod didn't answer, and the next one runs.</li>
+<li><b>History puts what needs you first.</b> Imports that need you are at the top, then any still going; the finished ones are folded away below, by day, while anything above them waits. An import that needs you is always listed, however many came after it (one from days before had dropped out of a list of the newest 150).</li>
+<li><b>The iPod's health.</b> Every library read now looks for songs that can't play because their audio file is missing, and for store purchases never downloaded to the iPod. The iPod card says so and opens Cleanup's new Can't play tab, which offers to send the album again (which gives the songs their files back, plays kept), remove the songs, or keep a store album as it is. With Import without review on, Pomona sends such an album again by itself when it knows the album's folder. Any send now gives back a song whose file is missing.</li>
+<li><b>Store purchases the iPod added itself.</b> Songs bought from a store that the iPod downloaded from your Apple account were never put there by a computer, so no sync (Pomona's or iTunes') can remove or change them; Remove on one used to fail with a confusing count. Can't play now lists each album as <i>Artist - Album</i> with its cover, and for these offers <b>How to remove</b> (hide the purchase in the Apple Music app, then delete the album on the iPod) and <b>Hide here</b>. Remove, Send and their plans leave such songs alone, and say why if asked to touch them. <b>Check now</b> on the tab (and in the How to remove steps) is shown as a link, and changes when the pointer is over it.</li>
+<li><b>Covers after a sync.</b> An album just sent could show no cover in Albums until you went to another view and back: the window showed the new library while the iPod was still busy finishing its read, and a cover it couldn't get then was dropped. Such a cover is now asked for again as soon as the iPod is free.</li>
+<li><b>The update button on hover.</b> It turned dark when the pointer was over it, so it was hard to read and looked switched off; it now gets a little brighter, as Import does.</li>
+<li><b>A plugin's spinner stops when its work does.</b> The spinner beside a plugin in the sidebar kept going after its plans had finished, until you opened the plugin's page; it now stops with the last job.</li>
+</ul>
+<h2 id="v1.7.0">1.7.0 (1 Dec 2026)</h2>
+<p>On staging as 1.7.0-rc.1 (1 Dec 2026). 1.6.0 was not released by itself; this release carries it (and 1.5.0). Not released by itself either: its code is in 1.8.0.</p>
+<ul class="entries">
+<li><b>Songs that may be explicit, from the review.</b> When an import stops because songs may be explicit, the review (and the import in History) lists those songs with where each stands: not scanned, scanning, waiting for a listen, nothing to clean, not explicit, clean version made or kept explicit. <b>Scan</b> checks just those songs; Open the listening queue goes to Cleanup, Explicit content. With the audio scan off or not set up, it says so and links to Settings.</li>
+<li><b>Filing waits for them.</b> While the audio scan is on, an album stays in the incoming folder until every song its send flagged is settled, and History says which are still open.</li>
+<li><b>EXPLICIT on a confirmed song.</b> A new <b>Keep explicit</b> choice in the listening queue keeps a song as it is, with no clean version, and marks it EXPLICIT at the end of its title and in its file name, with the advisory tag set to explicit. When a clean version is made, the original is marked the same way before it moves to _to_delete. Old tags are backed up, so restore-tags puts them back. The next send updates the title and the iPod's E badge.</li>
+<li><b>Five more ways to clean a word.</b> Besides Mute, Repeat previous and Repeat next: vocal reverse, muffle, duck, full-mix reverse and a donor splice (the same phrase from elsewhere in the song, found automatically and named by its time). Each has an excerpt to play before choosing. The suggested one follows how loud the vocal is under the word: mute only when it is quiet, otherwise a repeat or a donor. The audio worker updates itself on its next run; nothing to install.</li>
+<li><b>Albums Apple's album search misses.</b> When the album search finds nothing, Pomona looks for the album through its songs and the artist; failing that, it looks up each song on its own and uses only confident matches. This brings official titles with feat. credits, restores lost letters ("Caf" becomes "Café") and Apple's explicit flags. A first lookup song by song can take a minute or two; answers are kept for 30 days.</li>
+<li><b>Apostrophes.</b> A title like "We_ll Be Ok" becomes "We'll Be Ok" (an underscore in place of an apostrophe in 'll, 's, 're, 've, 'd, n't and I'm). Other underscores are left alone.</li>
+</ul>
+<h2 id="v1.6.0">1.6.0 (30 Nov 2026)</h2>
+<p>On staging as 1.6.0-rc.2 (30 Nov 2026), after rc.1. 1.5.0 was not released by itself; this release carries it. Not released by itself either: its code is in 1.7.0.</p>
+<ul class="entries">
+<li><b>New.</b> A new view lists the album folders waiting in the incoming folder (Settings, Filing's "new" folder), newest first, each with its album, artist, songs and size, and marked "On the iPod" when the main iPod has it already. <b>Send</b> puts one on the main iPod, with or without review as Settings say, and once it is finished filing moves it to done. Nothing is sent on its own. The badge on New counts the albums the iPod doesn't have yet. <a href="architecture.html#incoming">Architecture</a> has the rules.</li>
+<li><b>What each iPod keeps.</b> Settings has a new iPods section: for each iPod, the folders whose albums it should hold (for an iPod touch 6th generation that carries part of the main iPod's music: a gym folder, a few artists). When that iPod connects and its library is read, Pomona sends it each album in those folders it doesn't have yet, one hands-off send per album; <b>Check now</b> does the same at once, and "Send when it connects" can be switched off. Nothing is ever removed from that iPod, and taking a folder off leaves its albums where they are. <a href="architecture.html#keep">Architecture</a> has the rules.</li>
+<li>When an iPod on Wi-Fi drops off the network during a sync (an iPod touch 6th generation did, part way through reading its database), the job now waits for it and starts again when it is back, as it does when a cable is pulled, instead of failing. A problem with this PC's own disk still stops the job and says so.</li>
+<li>When the iPod shown in the window is no longer connected and another one is, the window switches to the connected one (after the shown iPod's five minutes of use are up).</li>
+<li>New lists the most recently added folders first: by when each folder was added to the incoming folder, not by when its songs were last tagged (rc.2).</li>
+<li>Pomona opens on the iPod it showed when it was closed (rc.2). It used to open on whichever connected iPod was listed last, which could be the G6 on Wi-Fi with the G7 on the cable. An iPod that turns up on Wi-Fi no longer takes the window either; plugging one in by cable still does.</li>
+<li>The iPods are a dropdown on the device panel (rc.2): the panel shows the iPod shown, and a click on it (or Enter, or the down arrow) lists the others with how each is connected and its songs.</li>
+</ul>
+<h2 id="v1.5.0">1.5.0 (30 Nov 2026)</h2>
+<p>On staging as 1.5.0-rc.2 (30 Nov 2026), after rc.1; not released by itself, its code is in 1.6.0.</p>
+<ul class="entries">
+<li><b>Several iPods.</b> Each iPod now has its own library in Pomona, kept in its own folder with its own backups and covers, so plugging in a second iPod never touches the first one's. An iPod plugged in for the first time is read and can be used at once. When Pomona knows more than one iPod, a switcher under the device panel lists them (the main one first, each with how it is connected and its song count); a click shows that iPod's Albums, Songs and Cleanup, and drops go to the iPod shown. Pomona switches to an iPod as it is plugged in, unless the one shown is still connected and in use.</li>
+<li>Every job names its iPod and waits for it ("waiting: &lt;name&gt; isn't connected"), and a job waiting for one iPod never holds up another iPod's. Scripts and the automation inbox use the main iPod unless they name one (<code>"device"</code>), and History says which iPod each import went to.</li>
+<li>The main iPod stays the default for scripts and the command line, and only its sends file albums into the done folder. Settings, Main iPod, can make the shown iPod the main one.</li>
+<li>With Wi-Fi sync on, any iPod Pomona has read before can be reached over Wi-Fi, not only the main one; an iPod is always read the first time on the cable.</li>
+<li>The first start moves the library, backups and covers an earlier Pomona kept into the main iPod's own folder.</li>
+<li>rc.2: a drop to an iPod touch 6th generation over Wi-Fi stopped as it began ("MediaLibrary.sqlitedb-wal read as 3263072 bytes but the iPod counts 4132392"), twice running. Over Wi-Fi that iPod answers a large read with less than was asked for, and the library Pomona reads files with took the first answer as the whole piece. Pomona now reads every file off an iPod in 1 MB pieces and asks again until it has the whole file (<code>core/afcread.py</code>), for the database, covers and the cover check after a send.</li>
+<li>rc.2: while a sync runs over Wi-Fi, the device panel says "Syncing over Wi-Fi: keep the iPod on this network" (not "keep the iPod plugged in"), and "Nothing syncing" when idle; it counts only the shown iPod's jobs, and Activity names each job's iPod when there are several.</li>
+</ul>
+<h2 id="v1.4.0">1.4.0 (30 Nov 2026)</h2>
+<p>On staging as 1.4.0-rc.1 (30 Nov 2026); this release is its code. 1.3.3-rc.1 (the Wi-Fi check alone) went before it and was never released by itself.</p>
+<ul class="entries">
+<li><b>Sync over Wi-Fi.</b> With Settings, "Use Wi-Fi when the iPod isn't plugged in" on, Pomona reaches its main iPod over the home network when the cable is out: the window says "Connected over Wi-Fi", the library is read, and drops and other jobs run as they do over USB, through the same checked session. The iPod must allow Wi-Fi sync (iTunes' "Sync with this iPod over Wi-Fi") and be on the same network. The cable is used whenever it is in, being about six times faster (about 3.5 MB/s over Wi-Fi against 20 MB/s on USB, measured on an iPod touch 7th generation). Only the main iPod is ever reached over Wi-Fi; another iPod on the network is left alone, and a new main iPod is always one plugged in. <a href="architecture.html#wifi">Architecture</a> has the rules.</li>
+<li>When the iPod comes back (the cable plugged in again, or the iPod back on Wi-Fi after sleeping), its library is read again only if it changed since this run read it, instead of every time.</li>
+<li><b>Filing.</b> With Settings, Filing on, an album folder from the incoming folder moves to the done folder once it is finished: on the iPod, checked, and its cleaned tags written back. It stays when only some songs were sent, a song waits for an explicit-content decision, another job is using it, or the done folder has that name already, and History says why ("Moved to done" or "Stayed in new" on the import's line). Dropping an album that is already on the iPod files it too. <a href="architecture.html#filing">Architecture</a> has the rules.</li>
+<li>A send with nothing to change now writes the cleaned tags back to the folder too, as a send that changed something always did.</li>
+<li>A Wi-Fi check, the first step towards syncing without the cable. The new <code>wifi</code> job reads iTunes' "Sync with this iPod over Wi-Fi" setting on the main iPod, can turn it on or off, and with it on finds the iPod over the network, opens it there and times one read of its library database against the same read over USB. It is offered to scripts (the API and the automation inbox), not in the window yet. <a href="architecture.html#wifi">Architecture</a> has the details.</li>
+<li>Pomona's sessions, its idle check and its cover reader now ask for the USB connection by name, so with Wi-Fi sync on they keep to the cable, even when it is pulled just as a session opens.</li>
+</ul>
+<h2 id="v1.3.2">1.3.2 (30 Nov 2026)</h2>
+<p>On staging as 1.3.2-rc.1 (30 Nov 2026); this release is its code.</p>
+<ul class="entries">
+<li>Pomona now works with one iPod, its <b>main iPod</b>, and leaves any other alone. With a second iPod plugged in, Pomona used to read it as if it were the first, replacing what it knew of the first iPod's library, and a queued drop would have gone to whichever iPod was plugged in. Now the first iPod Pomona reads becomes its main iPod, and another iPod is never opened (so it never asks "Trust this computer?"), read or written: the window says "Another iPod is plugged in. Pomona works only with ... for now.", jobs wait for the main iPod and name it, and with the main iPod plugged in a note says any other is left alone. Settings shows the main iPod, with <b>Forget</b> to use another one: the next iPod plugged in on its own takes its place. Keeping several iPods side by side, each with its own library, comes next. <a href="architecture.html#devices">Architecture</a> has the rules (since 1.5.0, several iPods side by side).</li>
+</ul>
+<h2 id="v1.3.1">1.3.1 (30 Nov 2026)</h2>
+<p>On staging as 1.3.1-rc.1 (30 Nov 2026); this release is its code.</p>
+<ul class="entries">
+<li>A request Pomona refuses before reading it (the wrong host, origin or token) now gets its answer reliably on Windows. The server answered without reading the request's small body, and closing a connection with unread data makes Windows reset it, sometimes before the answer arrived (seen once in CI). It now reads and drops a body of up to 64 KB first, for at most one second, since the caller is one Pomona doesn't trust, then answers and closes.</li>
+</ul>
+<h2 id="v1.3.0">1.3.0 (30 Nov 2026)</h2>
+<p>On staging as release candidates 1.3.0-rc.1 and 1.3.0-rc.2 (30 Nov 2026); Set up audio scan and Remove were run on the maintainer's PC with rc.1. This release is rc.2's code.</p>
+<ul class="entries">
+<li>Sizes under 1 MB show in KB in the audio worker's Remove confirm and its log, so a 20 KB file no longer reads as "1 MB".</li>
+<li><b>Set up audio scan</b>, a button in Settings, Explicit-content scan: it sets up everything the audio scan needs, without a script. In the background (Activity shows each step, and you can cancel), it gets Python 3.14 (with the Python install manager, or one you name), installs the worker's packages, copies the worker, finds ffmpeg and downloads the speech and music models, about 1 GB in all, into <code>%LOCALAPPDATA%\Pomona\worker</code>; then it points the worker settings at it, runs Test worker and switches the audio scan on when the test passes. Running it again skips every part already done, so it also repairs a worker and takes what a newer Pomona changed (the button then reads Set up again). If your settings name your own worker, it asks before switching them, and your own install stays as it is. Without ffmpeg it says how to get it (<code>winget install --id Gyan.FFmpeg -e --source winget</code>) and sets up the rest. The path fields stay for anyone who sets the worker up themselves. <b>Remove</b>, beside Set up again, deletes the worker folder Pomona made (only that folder, after a confirm that names it and its size), then clears the worker settings that pointed into it and switches the audio scan off; it waits for any scan or setup to end. Settings and the setup's confirm say where the speech and separation models come from (their authors' Hugging Face pages) and that their authors' terms cover them; Pomona never bundles or hosts them (<a href="third-party-notices.html#worker">Third-party notices</a>). An update that is ready waits while the worker is being set up or removed, and says so ("waiting for the audio scan setup to finish"). Development: <code>pomona/workersetup</code>, one module per step behind thin seams (programs, https, PATH), the job kinds <code>explicit_setup</code> and <code>explicit_remove_worker</code> on the explicit thread, <code>GET</code> and <code>POST /api/explicit_setup</code> and <code>POST /api/explicit_remove_worker</code> (not inbox kinds: they change Settings). Packages come only from the lock the app now ships (<code>pomona/workersetup/worker-lock.txt</code>, made by <code>tools/lock_worker.py</code> with uv for Windows and Python 3.14, torch from the PyTorch CPU index), installed with <code>pip --require-hashes</code>, wheels only; every model file is pinned to a Hugging Face revision, size and SHA-256, downloaded to a .part file, resumed after a cut and checked before it counts. Pomona's own copy of the worker script is refreshed before each scan when an update changes it. <a href="architecture.html#worker-setup">Architecture</a> has the steps and the rules.</li>
+</ul>
+<h2 id="v1.2.0">1.2.0 (29 Nov 2026)</h2>
+<p>On staging as release candidates 1.2.0-rc.1 to 1.2.0-rc.8 (29 Nov 2026), used with a real iPod along the way; this release is rc.8's code.</p>
+<ul class="entries">
+<li>Every path built from a value that came in a request (an import's id in History, a track's key and a probe's name in the explicit-content scan) is now checked to stay inside its folder where it is built (<code>fsutil.within</code>), as well as where the value arrives. The values were already checked at the routes; this makes each path builder safe on its own, and CodeQL can see it.</li>
+<li>Settings, Explicit-content scan: an <b>ffmpeg folder</b>. The worker uses the ffmpeg and ffprobe in it, by full path; left empty, it uses the ones on PATH as before. Test worker reports a folder that doesn't hold both.</li>
+<li>After an update, Pomona keeps its five newest installer logs and removes older ones; one is written per update.</li>
+<li>Dropping an album already on the iPod now says what happens: "Importing &lt;album&gt;: comparing it with the iPod", then either "all 14 songs checked against the iPod and already match the folder. Nothing to change." or what changed, such as "updated on the iPod: 1 replaced; 12 unchanged". It used to say only that the album was already on the iPod, which read as if it had been skipped.</li>
+<li>History's badge in the sidebar shows only the number of imports that need you. It no longer spins while an import runs: Activity's badge and the line under the menu already show that, and History is the record of what happened.</li>
+<li>The explicit-content worker now starts from the installed app. The app runs with <code>PYTHONPATH</code> set to its own folder, and the worker inherited it, so a worker on another Python (3.14 beside the app's 3.15) loaded the app's modules and stopped at once ("Module use of python315.dll conflicts with this version of Python"). The worker now starts without the app's <code>PYTHON</code> variables and PyInstaller's own.</li>
+<li>Pomona now runs on Python 3.15. The installer ships 3.15 (it shipped 3.12), the release lock is resolved for Windows and 3.15, and CI tests on Python 3.14 and 3.15 on Windows and Linux. Running from source needs Python 3.14 or newer (<code>Pomona.bat</code> checks it; it was 3.12). The explicit-content worker stays on Python 3.14 for now, because two of its audio packages have no Windows build for 3.15 yet; it runs as its own program, so the app and the worker can use different Pythons. The Windows build now bundles <code>python3t.dll</code>, which cryptography's 3.15 wheel needs and PyInstaller 6.22 leaves out, and a selfcheck that hangs now writes every thread's stack after two minutes instead of waiting out CI's limit.</li>
+<li>Explicit-content pipeline, phase 1: the Explicit content tool in the new Cleanup view, where you scan a folder, listen to each explicit word the scan found (masked, with short before-and-after excerpts), approve an edit or mark it not explicit, then make clean versions: a CLEAN copy beside the original (title and file name end CLEAN, ITUNESADVISORY 2), with the original moved into <code>_to_delete</code> and its tags kept so <code>pomona restore-tags</code> can put it back. The audio scan runs in a separate worker you install and name in Settings (Explicit-content scan, off by default, with Test worker); without it a scan checks Apple's flag and the lyrics only. Lyrics and transcripts are never stored or shown.</li>
+<li>The Cleanup view is the one place for things to fix, and Needs Attention moved into it: its tabs are Explicit content (which now also holds Explicit flags on the iPod), Covers (songs without a cover, and Find covers) and Duplicates (extra copies to remove, and track numbers used twice), with more kinds of audio cleanup to follow. Every button works as it did, and the leftover album records are a line on the page. Cleanup is always in the sidebar, whether or not the audio scan is switched on, and its one badge adds up what waits in each tool: the words to listen to and the songs to flag, the albums without a cover, the albums with duplicates. Development: each kind of cleanup is a tool registered by Pomona's own code (<code>pomona/cleanup</code>: a small contract naming the tool's job kinds, settings and UI module and reporting its state and badge, worked out on the server with the iPod's library), listed in order by <code>GET /api/cleanup</code>; nothing is loaded from disk or from other packages. The explicit pipeline, the job kinds and the <code>/api/explicit</code> routes are unchanged. <a href="architecture.html#cleanup-tools">Architecture</a> has the contract and the steps to add a tool.</li>
+<li>Hands-off import: a drop or Import now goes straight onto the iPod in the background unless something needs a look (a song that may be explicit, an album split on the iPod, two songs with one number, a folder the cleaner can't settle). Those wait under the new History view, which also lists what every import changed, song by song. A whole folder mirrors the album (songs gone from it leave the iPod); a selection of files never removes anything. Settings: "Import without review" (on; off brings back the review sheet first).</li>
+</ul>
+<h2 id="v1.1.0">1.1.0 (29 Nov 2026)</h2>
+<p>On staging as release candidates 1.1.0-rc.1 to 1.1.0-rc.14 (28 and 29 Nov 2026), used with a real iPod along the way; this release is rc.14's code.</p>
+<ul class="entries">
+<li>Sync sessions clean up after themselves (WP5). A session the iPod stops takes its operation file back out of the staging folder, so the next sync starts without anyone emptying it by hand. The database copy is pulled into a temporary folder and checked file by file before it counts, so a pull cut short never looks whole. A job whose iPod dropped off USB just as it started tries once more when the iPod is back. The cover reader closes its connection properly, and a message from the iPod claiming an impossible size is refused unread. For testing, <code>{"upload": {"keep_in_memory_mb": 0}}</code> in the rules file makes every upload stream from disk.</li>
+<li>Fix covers asks Apple only while the Apple catalogue and its covers are switched on in Settings. It used to look covers up at Apple even with the catalogue switched off; covers from the same song elsewhere on the iPod and from your own image files still work either way.</li>
+<li>The window really does reopen where it was left now. In rc.13 it worked out the screen's work area before the app had switched to real pixels, so on a 200% display that area came back half size and the window was squeezed into the top-left corner. The position is now worked out just before the window shows, once the app is DPI-aware.</li>
+<li>The window reopens where it was left, after a restart or an update. It used to be centred by Windows each time, and on 28 Nov it opened a little lower on each restart until its bottom, with the update button, was off the screen. Where it was is saved in <code>window.json</code> as it closes or as the app quits to install an update, and it is fitted wholly into the nearest monitor's work area as it opens, so it is never partly off screen, even after a monitor is unplugged.</li>
+<li>A preview straight after a send now shows what the send did. It used to plan against the backup the send took before it ran, so for that album it still showed the changes as to do. Pomona now keeps the read it takes after each session (<code>snapshot/db_&lt;uid&gt;</code>), and previews use the newest copy of the database it holds, a refresh's included.</li>
+<li>A song iTunes synced no longer looks like different audio once Pomona has written cleaned tags back into its file. The iPod records only the file's size, which the write-back changes, and an iTunes copy's length is seconds off the file's, so the next preview offered to send the song again (22 songs in 7 albums on 28 Nov). The tag backups record the size each file had before, so it still pairs as the same bytes, for files written back before this change too.</li>
+<li>Housekeeping: at start-up and once a day, job reports and the automation inbox's answers older than 90 days and catalogue and lyrics cache entries older than 30 days are deleted. Tag backups are kept for good, and database backups keep their rule (the newest 10).</li>
+<li>The window shows the version beside the name Pomona instead of on a line of its own.</li>
+<li>Development: the docs are HTML pages in <code>docs/</code> (a home page, architecture, testing, releasing, contributing, privacy, the changelog and the third-party notices), each one file with its style inline, a nav bar, a contents list and diagrams drawn in SVG: the layers, a send's data flow, the sync session, branches and releases, and the data folder. README is a short landing page that links them. <code>tests/test_docs.py</code> keeps the pages well formed, their links landing, their nav bar and style the same and free of em and en dashes, and README's links pointing at files that exist. 1030 tests, coverage 93.8%.</li>
+<li>On the command line, <code>flag-explicit</code>, <code>fix-covers</code>, <code>set-cover</code> and <code>renumber</code> are dry runs unless <code>--yes</code>, like
+every other command that changes the iPod or your files: without it they list what they would change, from the
+iPod's last read.</li>
+<li>A send reads each MP3 3 times instead of 10 to 11 (a preview once, a replace 3 times): the checks, the cleaner, the
+plan and the upload share one read, and the write-back still re-reads each source to catch changes. Peak memory
+for a large album is about one copy of it (at most 512 MiB) instead of two.</li>
+<li>Uploads to the iPod come from memory or are streamed in 4 MiB pieces, never read whole inside the device session.</li>
+<li>The catalogue and lyrics rate limits hold across threads (a lock and a monotonic clock), so two previews at once
+can't both send inside the gap.</li>
+<li>A damaged catalogue or lyrics cache entry is looked up again instead of failing the send or preview (before, a cut
+off lyrics cache file failed every send and preview for up to 30 days); cache entries are written crash-safe.</li>
+<li>Long file work in a device job (database pulls, write-back, a replace's checks, your cover images) runs off the
+event loop; the sync session no longer calls the deprecated <code>asyncio.get_event_loop()</code>.</li>
+<li>Development: docs/ARCHITECTURE.md (the layers, a send's data flow from folder to iPod, the sync protocol in
+summary, the invariants, the shared contracts and where state lives), CONTRIBUTING.md (the ground rules,
+condensed) and docs/TESTING.md (the suite and its fixtures, the device simulator and what it assumes, the strict
+xfails, the coverage gate), linked from README's "Develop". A test ties the inbox's job kinds to the API's.</li>
+<li>Development: CI's lint job runs mypy, strict on <code>pomona/core</code> and with mypy's default checks on the rest of the
+app (settings in <code>pyproject.toml</code>, mypy pinned in <code>requirements-dev.txt</code>). The data that passes between modules
+(folder tracks, iPod rows, plan actions, catalogue and lyrics results, the job view and others) is described once,
+as TypedDicts in <code>pomona/core/models.py</code>. Nothing changes at run time or in the JSON the window, the reports and
+the inbox receive.</li>
+<li>app.log names the module that wrote each line, and now records errors that used to pass in silence: a job that
+stops, a failed write-back, a cover that couldn't be fetched, a damaged APEv2 block left in a cleaned copy, an
+unreadable settings file, an inbox request file that couldn't be removed. Each job's report records the version of
+Pomona that ran it (<code>app_version</code>).</li>
+<li>Development: blind <code>except Exception</code> (BLE001), try/except/pass (S110) and SIM105 are on, with no file excused;
+every catch-all left says why on its line. A test checks that no log line carries the API token. 934 tests,
+coverage 93%.</li>
+<li>An update whose signature can't be right (a key this copy doesn't trust, or signed for another file or release) is
+refused before its installer is downloaded, and a download that failed its checksum or signature isn't fetched
+again until the release's files change. Before, such a release was downloaded in full every few minutes.</li>
+<li>A send now runs Apple's catalogue check, the lyrics screen and the tag cleaning before it connects to the iPod, so
+the iPod's connection isn't held while they run, and their lines come before "backup saved" in the job's log. A
+send that can't be prepared (a selected file missing, tags the cleaner refuses) stops before connecting, without
+taking a backup. A folder without a genre still gets the artist's usual genre as the iPod has it now.</li>
+<li>Development: <code>pomona/jobs.py</code> is now the <code>pomona/jobs/</code> package: the queue (<code>manager.py</code>), one device pipeline every
+iPod job runs through (back up, plan, send, read back, snapshot, check the anchor and the job's own checks;
+<code>pipeline.py</code>), and a small module per kind of job (<code>kinds/</code>). No function in it is above complexity 15 (the worst
+was 84), and no file is excused from the complexity rule any more. 883 tests, coverage 92.1%.</li>
+<li>The album check no longer crashes on a folder whose tracks carry different album names (KeyError 'collection')
+or on an unnumbered track whose lyrics have strong words (TypeError); the cleaner's own message, naming the
+problem, is what you see. A POST to the local API counts only on a path starting with /api/ (before, /api_settings
+acted as /api/settings; Host, Origin and the token were still required).</li>
+<li>Development: the longest functions are split into named steps, and nothing Pomona does changes. The command line
+has one function per subcommand. The local API makes every check (Host, Origin, token, body size, paths) in one
+place before a route runs, and its routes sit in two tables. The tag cleaner, the album decisions, the sync
+planner, the catalogue lookup and the window's start-up each read as a list of their steps. Ruff's complexity rule
+(C90) is on, at most 15; jobs.py is excused until its split lands. 863 tests, coverage 91.6%.</li>
+<li>Release candidates can be signed automatically with a separate staging key, which only copies on the staging
+channel trust and only for release candidates; releases still need the maintainer's approval and the release
+key. The signing step refuses a key that doesn't fit the tag.</li>
+<li>Development: the code is reformatted once with ruff format (line length 120), and <code>.git-blame-ignore-revs</code> lets
+<code>git blame</code> skip that commit. Lint is widened to ruff E, W, F, B, I, UP, RUF, SIM, PLE, PLW, ASYNC, PGH, PIE, T10
+and LOG, and CI also runs <code>ruff format --check</code>. Pre-commit hooks run ruff, ruff format and the privacy scan
+(README, "Develop"). The unused <code>tagclean.STRIP</code> list is gone. New tests cover the fix_covers fallback to Apple's
+cover, the <code>/api/art</code> cover file, the Settings switches and the <code>ui</code> and <code>serve</code> commands: 736 tests, coverage 90.5%.</li>
+<li>Updates are signed. An installed copy runs only an installer signed with the maintainer's release key (minisign),
+checked when it is downloaded and again right before it runs, as well as against its published SHA-256. Each
+release waits as a draft until the maintainer approves its signing on GitHub, so nothing is offered before then.
+Builds before this one take this release without a signature; from this one on, every update needs it.</li>
+<li>A file ending in two ID3v1 blocks (some tools leave an empty one in front of the one they add) no longer stops
+the send with "audio changed during tagging". Both count as tags, and the cleaned copy drops them all.</li>
+<li>An automation inbox, off until you turn on "Accept automation requests" in Settings. A script or agent that can
+reach Pomona's data folder but not its local API (Claude's shell on this PC, for one) can send jobs as files and
+read the outcome. Each request gets the API's own checks (this run's token, job kinds only, your music folders
+only, at most 10 minutes old), runs once and is marked "(automation)" in Activity. tools/pomona_inbox.py sends
+one and waits for the result.</li>
+<li>Sending a CLEAN version over its explicit original (or back) always re-sends the audio, even when the two
+files are the same size. A clean edit re-encoded at the same bit rate can be, and before this the explicit audio
+could have stayed on the iPod under the CLEAN title. (rc.3 also asked a same-size song to have the same length,
+which split renumbered songs that iTunes had synced into an add and a remove, losing their plays: their lengths on
+the iPod can be seconds off. rc.5 drops that; a preview caught it before anything was sent.)</li>
+<li>Mark explicit and Fix covers leave alone the songs this computer didn't sync (bought or added on the iPod), and
+say how many. Before, Mark explicit sent them with an id that names no song and read CHECK on every run.</li>
+<li>Fake mode (POMONA_FAKE=1) works without a backup in a source checkout: a simulated iPod with a few made-up albums
+stands in, and changes apply. With a real backup it still imitates that iPod and changes nothing. An installed
+build never loads the simulator.</li>
+<li>Development: a device simulator (tests/sim) built from a real iPod touch's database schema. Every device job
+(refresh, send, replace, remove, renumber, fix_covers, flag_explicit) and the command line now run end to end in
+CI and must reach PASS, and the checks that stop a job before it writes are tested too. Of the four problems it
+found, two are fixed (above), one is closed for the clean-edit case that matters (above), and the staging cleanup
+and the cover reader's connection wait for the device session work. 630 tests; coverage 89%, gate raised to 85%.</li>
+<li>Cover art from Apple's catalogue is fetched only from https addresses.</li>
+<li>Python 3.12 is now the lowest supported version for running from source (Pomona.bat checks it).</li>
+<li>Development: every GitHub Action is pinned to a commit, and each CI job gets only the permissions it needs; only
+the release job may write. The installer is built only from a hashed lock file (requirements-lock.txt, Windows,
+Python 3.12), with Inno Setup 6.7.4 pinned by SHA-256, and CI's Windows build installs the same lock on every push.
+CI adds CodeQL (Python and JavaScript), bandit and pip-audit, and runs the tests on Python 3.12 and 3.13 on
+Windows and Linux. Dependabot proposes weekly grouped updates.</li>
+<li>The window gets the API token in its address fragment (#t=), which is never sent to the server; the token is in
+no page or log any more (defect 2). Every response sends a strict Content-Security-Policy: scripts only from the
+app's own files, no inline script, event handlers or eval, images only from the app or data: URLs, no framing
+(defect 7). Inline style attributes are still allowed (the song list positions its rows with them).</li>
+<li>The API uses files and folders only inside your music folders (<code>library_roots</code> in rules.json, or your Music
+folder), or ones you picked, dropped on the window or on the shortcut in this run. Anything else is refused with
+a message naming the folder.</li>
+<li>An MP3 whose stray bytes before the audio happen to look like a frame header is now read correctly: the reader
+only locks on where a second frame follows. Before, such a file could reach the iPod with the wrong format,
+sample rate and channel count.</li>
+<li>Development: unit tests for the engine's pure logic (rustunes' signing vectors, synthetic MP3s for every frame
+layout built by tools/make_fixtures.py, catalogue and lyrics responses shaped like the real ones, album decisions,
+tag-cleaner and write-back edges, the sync planner's pairing rules). 541 tests; coverage 66%, gate raised to 60%.</li>
+</ul>
+<p>From 1.1.0-rc.1:</p>
+<p>Development: every push now runs ruff, the tests with a coverage gate (55%, up from 31% before these fixes, raised at each review gate),
+and the full Windows build with the exe's selfcheck, so a module the build leaves out shows up before a release.
+The release and the check share tools/build_exe.py, which lists the core modules itself.
+The engine is now a real subpackage, <code>pomona.core</code> (<code>from pomona.core import plan</code>), instead of flat modules
+found through a sys.path insert, so its module names can't clash with other installed packages.</p>
+<ul class="entries">
+<li>A title whose only change is a space removed from the end now reaches the iPod; before, the update was
+skipped and the album's send ended with CHECK.</li>
+</ul>
+<p class="sub">Fixes from the 27 Nov code review (see tests/test_regressions.py):</p>
+<ul class="entries">
+<li>The local API only answers requests addressed to its own name (127.0.0.1 or localhost and its port), so a web
+page that points its own domain at your computer (DNS rebinding) can't read the window or use the API, and a
+POST from any other page's origin is refused (defect 2). Every response sends security headers, so no other page
+can frame the window (defect 7). Settings are checked before they're saved (the theme is one of the five), and
+the page never shows a stored value as markup (defect 4). Request bodies are capped at 1 MB.</li>
+<li><code>pomona serve</code> uses a random port unless --port is given; the port and token are in app.port.</li>
+<li>Tag backups are never overwritten and restore exactly (defects 1 and 6). Every job has its own id, so two
+albums dropped together no longer share a backup, report or working folder. A job's old tags go to
+reports\tag_backups\&lt;job id&gt;\, one subfolder per album folder, with a manifest of every file and its SHA-256
+before and after. New command: <code>pomona restore-tags &lt;job id | backup folder | music folder&gt; [--only FILE]
+[--yes]</code>, a dry run unless --yes, which refuses any file that changed since its write-back (<code>--into FOLDER</code>
+restores a backup made by 1.0.0).</li>
+<li>Your MP3s are never left half-written: each tag write-back goes to a temporary file beside the original and is
+swapped in, retried if another program has the file open for a moment. If a write fails part-way, the files
+already done are listed and stay restorable. The app's own files (settings, rules, the job queue, reports, the
+cover-id counter) are written the same way.</li>
+<li>A rules.json that doesn't parse (one stray comma) is no longer silently ignored and then erased (defect 5): the
+window says so, a copy is kept as rules.json.bad, and Settings won't write over it until it's fixed.</li>
+<li>The job worker can't be stopped by one bad job any more: an unknown job kind is refused when it is queued, an
+old queue.json entry the app can't read is skipped, and an error outside a job is logged while the queue
+carries on (defect 3). The job list is read through a locked copy, so the window's status poll can no longer
+fail while jobs are being added (defect 8). Finished jobs beyond the newest 200 are dropped from memory.</li>
+<li>A job's working copies are removed when it ends, including a full copy of every album sent, unless a failed
+write-back still needs them. The "is iTunes open?" check is kept for 5 seconds instead of starting a Windows
+process on every status poll.</li>
+</ul>
+<h2 id="v1.0.0">1.0.0 (27 Nov 2026)</h2>
+<p>First public version, renamed from its working title. Promoted from 1.0.0-rc.7, which ran on the maintainer's
+PC (self-updated from rc.5, read a 12,800-song library with PASS).</p>
+<p class="sub">1.0.0-rc.7 (rc.6 was built but not published: its smoke test looked for the selfcheck report in the wrong folder):</p>
+<ul class="entries">
+<li>The full version (for example v1.0.0-rc.6) shows under the name in the sidebar and in app.log.</li>
+<li>A smaller build: libraries the app never loads (video codecs, an interactive Python shell and its code-completion
+data) are left out, so the installer is smaller and updates install faster. The release build now runs
+<code>Pomona.exe selfcheck</code>, which imports everything the app needs, and refuses to publish a build that misses one.</li>
+</ul>
+<p>1.0.0-rc.5: the same code as rc.4, published so an installed rc.4 can prove that it updates itself.</p>
+<p class="sub">New in 1.0.0-rc.4:</p>
+<ul class="entries">
+<li>Automatic updates from GitHub Releases: checked at start-up and then every 4 hours (production) or 5 minutes
+(staging), downloaded in the background and verified against the published SHA-256, installed silently at the next
+start-up or when you click the update button. Never during a sync. Settings: release channel, how often to check,
+Check now.</li>
+<li>Each release publishes Pomona-Setup.exe.sha256 next to the installer; each build knows its full version.</li>
+</ul>
+<p class="sub">Staging fixes in 1.0.0-rc.3:</p>
+<ul class="entries">
+<li>rc.2 would not start (a window set-up function was deleted by mistake). Restored, and two new checks would have
+caught it: a code check in CI for undefined names, and a test that starts the window code with a stand-in for pywebview.</li>
+</ul>
+<p class="sub">Staging fixes in 1.0.0-rc.2:</p>
+<ul class="entries">
+<li>Drag and drop no longer freezes the installed window: only the drop itself is handed to the desktop shell, from the
+drop overlay, instead of every drag event with the whole page attached. The overlay hides itself if a drag ends
+outside the window, and Esc closes it. It now says "Drop album folders or songs here".</li>
+<li>The installer recognises the Microsoft Store versions of iTunes and Apple Devices.</li>
+<li>Closing the window ends the app (nothing keeps running in the background).</li>
+<li>app.log records pywebview's messages, uncaught errors, slow requests and start-up details.</li>
+</ul>
+<ul class="entries">
+<li>Album sync without iTunes, in one pass: add, fix tags in place, replace audio (keeping date added and plays),
+remove; split albums rebuilt as one; partial selections leave the album's other songs alone.</li>
+<li>Tag policy v2 (an allowlist): the supported set is always populated, everything else removed; lyrics, composer
+and sort fields kept when present; untagged files filled from their filenames; covers at most 600x600.</li>
+<li>Explicit and clean handling: EXPLICIT / CLEAN in title and filename, the device's E flag, clean edits replace
+explicit originals as real audio swaps.</li>
+<li>Apple catalogue check, missing covers, the lyrics word-count screen.</li>
+<li>Window: Albums, Songs (track number column, small covers, remembered sort), Recently Added, Needs attention,
+Import (songs or album folders), multi-select drag and drop, Activity with live song counts, themed title bar,
+its own taskbar identity.</li>
+<li>Job queue that waits for the device and survives restarts; cancel queued jobs.</li>
+<li>Command line: status, list, preview, send, replace, remove, audit, fix-tags, flag-explicit, fix-covers,
+set-cover, renumber, remove-duplicates; local API (<code>pomona serve</code>).</li>
+<li>User data, rule overrides and settings in <code>%LOCALAPPDATA%\Pomona</code>; defaults in <code>pomona/default_rules.json</code>.</li>
+</ul>
+</main>
+<footer class="foot wrap">
+<p>Last changed 9 Dec 2026, describing 1.13.0. Published at <a href="https://pomona-sync.pages.dev/docs/">pomona-sync.pages.dev/docs</a>; the pages are plain HTML in the repository's <code>docs/</code> folder.</p>
+</footer>
+</body>
+</html>

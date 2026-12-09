@@ -152,6 +152,7 @@ ul.entries>li{margin:7px 0}
 <a class="brand" href="index.html">Pomona <span>docs</span></a>
 <a class="page" href="index.html">Home</a>
 <a class="page" href="architecture.html">Architecture</a>
+<a class="page" href="ai.html">AI in Pomona</a>
 <a class="page" href="explicit-plugin-design.html">Explicit plugin design</a>
 <a class="page" href="testing.html">Testing</a>
 <a class="page" href="releasing.html">Releasing</a>
@@ -181,10 +182,12 @@ ul.entries>li{margin:7px 0}
 <tr><td>Apple's public iTunes Search API</td><td>artist, album and song names</td><td>official titles, explicit flags, genre, a missing cover</td><td>Settings: "Check albums against Apple's catalogue"</td></tr>
 <tr><td>lrclib.net</td><td>artist, song and album name, song length</td><td>counting strong words in the published lyrics (the lyrics are never stored or shown)</td><td>Settings: "Screen published lyrics for explicit words"</td></tr>
 <tr><td>GitHub (api.github.com)</td><td>nothing about you: a request for the list of Pomona releases, with the app version</td><td>automatic updates</td><td>Settings: Updates</td></tr>
+<tr><td>Your own home server, when you choose it (the scan service)</td><td>the songs being scanned (uploaded once, by their SHA-256, unless the server reads them from a share it can see), each step of a scan or a clean, and the token the two share; to that computer only, over the home network or NordVPN Meshnet</td><td>running the scan for explicit words there instead of on this PC</td><td>Settings, Explicit content: Where scans run, and the server's address</td></tr>
+<tr><td>Your home network, when you press Find the server</td><td>a request to port 47811 on each address of this PC's own home networks; the token only to one that first refused a request without it as the scan service does</td><td>finding the scan service once its setup is done</td><td>only when you press Find the server (Settings, Explicit content)</td></tr>
 <tr><td>PyPI, the PyTorch package index (download.pytorch.org and its file host), Hugging Face, and python.org through the Python install manager</td><td>nothing about you or your music: requests for the audio worker's files. pip sends its usual details (its version, Python's, Windows' and the processor's); Hugging Face gets Pomona's version</td><td>setting up the audio scan's worker</td><td>only when you press Set up audio scan (Settings, Explicit-content scan)</td></tr>
 </tbody>
 </table></div>
-<p>Both lookups can be switched off in Settings, and Set up audio scan downloads only when you press it. Nothing else leaves your computer.</p>
+<p>Both lookups can be switched off in Settings, Set up audio scan downloads only when you press it, and the home server is used only when you choose it. Nothing else leaves your computer.</p>
 <div class="callout warn">
 <span class="label">Where the code goes further than the switch</span>
 <p>The catalogue switch covers the checks Pomona makes on its own, before a send or in a preview. When you ask for Fix covers, it looks up the songs still without a cover in Apple's catalogue (album, then single) even with the switch off. The product website's page doesn't say so yet.</p>
@@ -197,6 +200,7 @@ ul.entries>li{margin:7px 0}
 <tr><td>Apple's iTunes Search API</td><td><code>pomona/core/catalog.py</code>, <code>https://itunes.apple.com</code> (<code>search</code> and <code>lookup</code>); a missing cover from the https address the catalogue gives (<code>albumcheck.py</code> for a send or preview, and the <code>fix_covers</code> job)</td><td><code>catalog.enabled</code> in rules.json; the cover also <code>catalog.fetch_missing_cover</code> ("Use Apple's cover when an album has none"). Both switches govern the checks of a send or a preview; Fix covers (the <code>fix_covers</code> job, <code>pomona fix-covers</code>) asks Apple for the covers it can't find in your images or on the iPod whatever they say.</td><td>the answers in <code>cache/</code> for 30 days</td></tr>
 <tr><td>lrclib.net</td><td><code>pomona/plugins/explicit_content/lyricscheck.py</code>, <code>https://lrclib.net/api</code> (<code>get</code>, then <code>search</code>)</td><td><code>lyrics_check.enabled</code> in rules.json</td><td>only counts and word labels, in <code>cache/</code> for 30 days; never the lyrics</td></tr>
 <tr><td>Set up audio scan</td><td><code>pomona/plugins/explicit_content/workersetup/</code>: the worker environment's own pip installs <code>worker-lock.txt</code> from <code>https://pypi.org/simple</code> and <code>https://download.pytorch.org/whl/cpu</code>; <code>models.py</code> downloads pinned files from <code>https://huggingface.co</code> (redirects only to https); the Python install manager (<code>pymanager install</code>) gets Python 3.14 from python.org</td><td>none: it runs only as the <code>explicit_setup</code> job, which only the Settings button starts (<code>POST /api/explicit_setup</code>; the automation inbox doesn't offer it)</td><td>the worker in <code>worker/</code> (<a href="architecture.html#state">Where state lives</a>)</td></tr>
+<tr><td>Your home server</td><td><code>pomona/plugins/explicit_content/explicit/remote.py</code>, <code>http://&lt;the server's address&gt;:47811/v1/</code> (the scan service, <code>tools/scan_service.py</code>); <code>homeserver.py</code> for Find the server and the setup folder</td><td><code>explicit_where</code>, <code>explicit_server</code> and <code>explicit_shared</code> in settings.json; Find the server runs only from its button</td><td>here, nothing new; on the server, a song and its working files until the scan has fetched its answer (<code>keep_minutes</code>), then removed. The setup folder holds the token until the setup on the server takes it and removes it there.</td></tr>
 <tr><td>GitHub</td><td><code>pomona/updater.py</code>, <code>https://api.github.com/repos/gmglaze/pomona-sync/releases</code>, with an ETag; then a newer release's installer, its <code>.sha256</code> and its <code>.minisig</code></td><td><code>update_channel</code> and <code>update_minutes</code> in settings.json (Settings, Updates: the channel, and how often, from every 5 minutes to once a day). There is no off switch for the check itself; a copy run from source checks too but only reports what is available, and fake mode doesn't check.</td><td><code>updates/releases.json</code> and the downloaded release (<a href="architecture.html#state">Where state lives</a>)</td></tr>
 </tbody>
 </table></div>
@@ -213,7 +217,7 @@ ul.entries>li{margin:7px 0}
 <p>The repository's own privacy rules (no names from anyone's library, no music, the privacy scan) are on <a href="contributing.html#privacy">Contributing</a>.</p>
 </main>
 <footer class="foot wrap">
-<p>Last changed 28 Nov 2026, describing the code on <code>stage</code> at 988cc6d. These pages are plain HTML: open them in a browser (github.com shows .html files as source).</p>
+<p>Last changed 9 Dec 2026, describing 1.13.0. Published at <a href="https://pomona-sync.pages.dev/docs/">pomona-sync.pages.dev/docs</a>; the pages are plain HTML in the repository's <code>docs/</code> folder.</p>
 </footer>
 </body>
 </html>

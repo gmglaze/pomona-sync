@@ -13,6 +13,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
 PAGES = sorted(p.name for p in DOCS.glob("*.html"))
+SITE_DOCS = "https://pomona-sync.pages.dev/docs/"  # where the website serves them (tools/site/publish_docs.py)
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 # A <p> can't hold these: a browser would close the paragraph before each, and the </p> after it would be a stray.
 BLOCKS = {"address", "blockquote", "details", "div", "dl", "fieldset", "figure", "footer", "form", "header", "hr"}
@@ -161,4 +162,39 @@ def test_every_link_in_the_readme_points_at_a_file_that_exists():
     local = [t.partition("#")[0] for t in targets if not re.match(r"^[a-z][a-z0-9+.-]*:", t) and t.partition("#")[0]]
     assert local, "README links the docs pages"
     assert [t for t in local if not (ROOT / t).exists()] == []
-    assert {f"docs/{p}" for p in PAGES} <= set(local), "README's Docs list links every page"
+    # the pages as the website serves them (9 Dec 2026: github.com showed the local links as HTML source)
+    assert {f"{SITE_DOCS}{p}" for p in PAGES} <= set(targets), "README's Docs list links every page on the website"
+
+
+def test_the_website_serves_the_docs_as_they_are():
+    """site/docs/ is the copy of docs/ that tools/site/publish_docs.py makes; Cloudflare Pages serves it at /docs/."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("publish_docs", ROOT / "tools" / "site" / "publish_docs.py")
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.differences() == [], "run python tools/site/publish_docs.py and commit site/docs/ with the change"
+
+
+def test_publishing_copies_changed_pages_and_removes_old_ones(tmp_path):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("publish_docs", ROOT / "tools" / "site" / "publish_docs.py")
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    docs, out = tmp_path / "docs", tmp_path / "site" / "docs"
+    docs.mkdir()
+    (docs / "a.html").write_text("a")
+    (docs / "b.html").write_text("b")
+    out.mkdir(parents=True)
+    (out / "b.html").write_text("old b")
+    (out / "gone.html").write_text("gone")
+    assert mod.differences(docs, out) == [
+        "a.html: not published",
+        "b.html: changed",
+        "gone.html: no such page in docs/",
+    ]
+    assert mod.publish(docs, out) == ["copied a.html", "copied b.html", "removed gone.html"]
+    assert mod.differences(docs, out) == [] and (out / "b.html").read_text() == "b"
