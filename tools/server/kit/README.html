@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pomona scan server setup: read me first</title>
+<style>
+  body { font: 16px/1.55 "Segoe UI", system-ui, sans-serif; color: #1f2a37; max-width: 46rem; margin: 2.5rem auto; padding: 0 1.25rem; }
+  h1 { font-size: 1.6rem; margin-bottom: .25rem; }
+  h2 { font-size: 1.15rem; margin-top: 2rem; }
+  .lede { color: #4b5867; margin-top: 0; }
+  ol li { margin-bottom: .6rem; }
+  code { background: #eef2f6; padding: .1rem .3rem; border-radius: 3px; font-size: .92em; }
+  .note { border-left: 3px solid #c28a2c; padding: .4rem .9rem; background: #fbf6ec; }
+  table { border-collapse: collapse; width: 100%; font-size: .95rem; }
+  td { border-top: 1px solid #dde3ea; padding: .45rem .5rem .45rem 0; vertical-align: top; }
+  td:first-child { white-space: nowrap; font-weight: 600; padding-right: 1rem; }
+</style>
+</head>
+<body>
+<h1>Set up Pomona's scan server</h1>
+<p class="lede">This folder turns an always-on Windows computer at home into the place Pomona runs its scans for explicit words, so your PC doesn't have to.</p>
+
+<h2>On the server</h2>
+<ol>
+  <li>Copy this whole folder to the server's own disk (the desktop is fine).</li>
+  <li>Double-click <b>Setup.cmd</b> and say yes when Windows asks for an administrator.</li>
+  <li>Answer its questions: it asks before it installs Python 3.14 or ffmpeg, if the server lacks them. The first run downloads about 1 GB and takes a while.</li>
+  <li>When it says <i>the service answers</i>, it is done. It starts by itself whenever the server starts.</li>
+</ol>
+
+<h2>Back on your PC</h2>
+<p>In Pomona: Settings, Explicit content, with <b>Where scans run</b> set to <b>The home server</b>, press <b>Find the server</b>, then <b>Use it</b>. Nothing needs copying back: Pomona already has the server's token.</p>
+
+<h2>What the setup does</h2>
+<table>
+  <tr><td>Python and ffmpeg</td><td>Uses the ones the server has, or installs them with winget once you say yes.</td></tr>
+  <tr><td>The scanner</td><td>A folder of its own (<code>C:\PomonaScan</code>) with the scanner's packages, each checked against Pomona's list of exact versions, and its models, each checked against its size and fingerprint.</td></tr>
+  <tr><td>Its account</td><td>A Windows account of its own, <code>pomona-scan</code>, with a random password that only Task Scheduler keeps. If that account is there already and the setup didn't make it, it asks for its password.</td></tr>
+  <tr><td>The task</td><td>A Task Scheduler task, <i>Pomona scan service</i>, that starts the scanner when the server starts.</td></tr>
+  <tr><td>The firewall</td><td>A rule that lets the scanner be reached from your home network and NordVPN Meshnet only.</td></tr>
+  <tr><td>The token</td><td>This folder's <code>token.txt</code> is the key your PC uses to talk to the scanner. The setup takes it, then removes it from this folder. Until then, keep this folder private.</td></tr>
+</table>
+
+<p class="note">Running Setup.cmd again is safe: it repairs what is missing and leaves the rest as it is. To see how the scanner is doing, run <code>tools\server\scan_service_status.ps1</code> in a PowerShell started as administrator.</p>
+
+<p>More help: <a href="https://pomona-sync.pages.dev/home-server.html">pomona-sync.pages.dev/home-server.html</a></p>
+</body>
+</html>

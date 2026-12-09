@@ -198,7 +198,7 @@ class ExplicitContent(Plugin):
         Setting(
             "where",
             "Where scans run",
-            "This PC, or the scan service on the home server (tools/server/setup_scan_service.ps1 sets it up there).",
+            "This PC, or the scan service on the home server (Set up a home server makes what it needs).",
             "choice",
             "pc",
             choices=(("pc", "This PC"), ("server", "The home server")),
@@ -276,6 +276,19 @@ class ExplicitContent(Plugin):
         ("pomona/plugins/explicit_content/workersetup/worker-lock.txt", "pomona/plugins/explicit_content/workersetup"),
         # beside the setup code in the app, which copies it
         ("tools/explicit_worker.py", "pomona/plugins/explicit_content/workersetup"),
+        # what the setup folder for a home server takes (homeserver.py FILES), beside the code that makes it
+        *(
+            (f, "pomona/plugins/explicit_content/serverkit")
+            for f in (
+                "tools/server/kit/Setup.cmd",
+                "tools/server/kit/README.html",
+                "tools/server/setup_scan_service.ps1",
+                "tools/server/scan_service_status.ps1",
+                "tools/server/fetch_models.py",
+                "tools/scan_service.py",
+                "pomona/plugins/explicit_content/workersetup/models.py",
+            )
+        ),
     )
 
     def watch(self, host: Host) -> list[Proposal]:

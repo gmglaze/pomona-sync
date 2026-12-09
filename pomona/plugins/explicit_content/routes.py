@@ -356,6 +356,30 @@ def server_token(host: Host, body: dict[str, Any]) -> JSONObject:
     return {"server_token": service.save_server_token(body.get("token", ""))}
 
 
+# ---- Set up a home server (homeserver.py) ----------------------------------------------------------------------------
+def kit_paths(body: Params) -> list[object]:
+    """The folder the setup folder goes in, when the window names one (else Downloads)."""
+    folder = body.get("folder")
+    if folder in (None, ""):
+        return []
+    if not isinstance(folder, str):
+        raise ValueError("folder must be a path")
+    return [folder]
+
+
+def server_kit(host: Host, body: dict[str, Any]) -> JSONObject:
+    from . import homeserver
+
+    folder = body.get("folder")
+    return homeserver.make(Path(folder) if isinstance(folder, str) and folder else None)
+
+
+def find_server(host: Host, body: dict[str, Any]) -> JSONObject:
+    from . import homeserver
+
+    return homeserver.find()
+
+
 # ---- Set up audio scan and Remove (workersetup/) ---------------------------------------------------------------------
 def _worker_jobs(host: Host) -> list[Any]:
     return [j for j in _jobs(host) if j.kind in SETUP_JOBS]
@@ -422,6 +446,8 @@ ROUTES = (
     Route("close", "POST", close),
     Route("ping", "POST", ping),
     Route("server_token", "POST", server_token),
+    Route("server_kit", "POST", server_kit, paths=kit_paths),
+    Route("find_server", "POST", find_server),
     Route("setup", "POST", set_up),
     Route("remove_worker", "POST", remove_worker),
 )

@@ -58,3 +58,4 @@ td.plug{white-space:nowrap} .vt-row .plug{min-width:0;overflow:hidden}
 .xp-track.xf-flash,.xf-alb.xf-flash{outline:2px solid var(--accent);outline-offset:2px;transition:outline-color .3s}
 .xf-where{display:block;margin-top:2px} .xf-where.green{color:var(--green)}
 @media (max-width:760px){.xf-song{grid-template-columns:24px minmax(0,1fr) auto}.xf-heard{grid-column:2/4;grid-row:2;text-align:left;white-space:normal}.xf-heard:empty{display:none}.xf-one{grid-row:1;grid-column:3}}
+.set-row small.xp-said{display:block;margin-top:6px;padding:6px 9px;border-radius:6px;background:var(--notebg);color:var(--notetext);overflow-wrap:anywhere}

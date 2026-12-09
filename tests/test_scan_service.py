@@ -66,6 +66,20 @@ def test_every_request_needs_the_token(svc, token):
         assert code == 401 and got["code"] == "unauthorized"
 
 
+def test_health_lists_this_computers_addresses_for_find_the_server(svc, monkeypatch):
+    """8 Dec 2026: Pomona's Find the server keeps the home network's address and a Meshnet one beside it."""
+    infos = [
+        (2, 1, 6, "", (ip, 0)) for ip in ("192.168.1.20", "127.0.0.1", "100.90.1.2", "169.254.3.4", "192.168.1.20")
+    ]
+    with monkeypatch.context() as m:
+        m.setattr(ss.socket, "getaddrinfo", lambda *a, **k: infos)
+        assert ss.own_addresses() == ["192.168.1.20", "100.90.1.2"]
+        m.setattr(ss.socket, "getaddrinfo", lambda *a, **k: (_ for _ in ()).throw(OSError("no name")))
+        assert ss.own_addresses() == []
+    monkeypatch.setattr(ss, "own_addresses", lambda: ["192.168.1.20", "100.90.1.2"])
+    assert svc.call("GET", "/v1/health")[1]["addresses"] == ["192.168.1.20", "100.90.1.2"]
+
+
 def test_a_request_without_the_token_is_refused_before_its_body_is_read(svc):
     code, got = svc.call("POST", "/v1/jobs", {"request": {"protocol": 1, "op": "ping"}}, token=None)
     assert code == 401 and got["code"] == "unauthorized" and not svc.service.jobs
@@ -597,5 +611,12 @@ def test_the_setup_script_installs_the_lock_as_set_up_audio_scan_does():
         assert a in ps1, a
     assert "fetch_models.py" in ps1 and "worker-lock.txt" in ps1 and "#Requires -RunAsAdministrator" in ps1
     assert 'Write-Host ("   New-NetFirewallRule' in ps1  # the firewall rule is printed for the owner, never run
-    assert not [ln for ln in ps1.splitlines() if ln.lstrip().startswith("New-NetFirewallRule")]
+    # it adds the rule only when asked (-AddFirewallRule, which the setup folder's -Kit passes: 8 Dec 2026)
+    lines = ps1.splitlines()
+    runs = [
+        i for i, ln in enumerate(lines) if ln.lstrip().startswith(("New-NetFirewallRule", "$rules | Select-Object"))
+    ]
+    assert runs and all(
+        lines[i - 1].lstrip().startswith(("if ($AddFirewallRule", "} elseif ($AddFirewallRule")) for i in runs
+    )
     assert chr(0x2014) not in ps1 and chr(0x2013) not in ps1

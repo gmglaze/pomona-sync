@@ -65,7 +65,7 @@ from pathlib import Path
 from typing import IO, Any, cast
 from urllib.parse import parse_qs, urlsplit
 
-VERSION = "1.0"
+VERSION = "1.1"  # 1.1: health lists this computer's addresses, for Find the server
 PROTOCOL = 1
 OPS = ("ping", "asr", "locate", "probes", "render")
 # What a request may not set: the paths the worker writes or runs, and what the service decides
@@ -226,6 +226,21 @@ def load_config(path: Path) -> Config:
         max_job_s=_number(raw, "max_job_minutes") * 60.0,
         threads=_number(raw, "threads"),
     )
+
+
+def own_addresses() -> list[str]:
+    """This computer's IPv4 addresses, loopback and link-local aside: where Pomona may reach it, for its Find the
+    server, which keeps the home network's and a Meshnet one (100.64.0.0/10) to fall back to away from home."""
+    found: list[str] = []
+    try:
+        infos = socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)
+    except OSError:
+        infos = []
+    for info in infos:
+        ip = str(info[4][0])
+        if ip not in found and not ip.startswith(("127.", "169.254.", "0.")):
+            found.append(ip)
+    return found[:16]
 
 
 def script_version(path: str) -> str | None:
@@ -503,6 +518,7 @@ class Service:
             "running": running,
             "max_upload": self.cfg.max_upload,
             "max_request": self.cfg.max_request,
+            "addresses": own_addresses(),
         }
 
     def ping(self) -> dict[str, Any]:
