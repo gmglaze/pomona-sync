@@ -116,6 +116,9 @@ def decide(
     for x in p0["filled"]:
         f["notes"].append(f"No song had it, so the album gets: {x}")
         log(f"no song had it: {x}")
+    for x in p0["conformed"]:
+        f["notes"].append(f"The songs differed only by a guest, so the album gets: {x}")
+        log(f"songs differed only by a guest: {x}")
     names = [p0["album_artist"], p0["album"]] + [t["artist"] for t in local] + [t["title"] for t in local]
     korean = tagclean.is_korean(names, kp.get("artists", []))
 
