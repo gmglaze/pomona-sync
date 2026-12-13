@@ -97,6 +97,7 @@ class TagPlan(TypedDict):
     keep_sort_aa: str | None
     width: int  # digits in a track number
     filled: list[str]  # what no song had and the album was given: album, album artist, track numbers (as said)
+    conformed: list[str]  # what the songs disagreed on and the album was given: the lead album artist (as said)
     numbers: dict[str, int]  # file name -> track number, when no song had one (by file name); else empty
     named_from_folder: bool  # the album's name is its folder's: no song had one
 
