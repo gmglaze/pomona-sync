@@ -26,9 +26,10 @@ needs_ffmpeg = pytest.mark.skipif(FFMPEG is None, reason="ffmpeg isn't installed
 
 @pytest.fixture
 def on(places):
-    """The plugin switched on, with the incoming folder (music/new) set."""
+    """The plugin switched on, with the incoming folder (music/new) set, and drops waiting for Go (its setting off), so
+    a test can look at the plan before it runs."""
     music, _downloads = places
-    config.save_settings({"file_from": str(music / "new"), "plugins": {"convert": {"enabled": True}}})
+    config.save_settings({"file_from": str(music / "new"), "plugins": {"convert": {"enabled": True, "drop_go": False}}})
     return music / "new"
 
 
@@ -77,10 +78,10 @@ def test_a_drop_is_planned_waits_for_go_converts_and_sends_to_the_ipod_it_was_fo
     assert [j["kind"] for j in after.jobs] == ["convert.convert", "send"]
 
 
-def test_its_drop_setting_lets_a_drop_go_straight_through(places, on, monkeypatch):
-    downloads = places[1]
+def test_a_drop_goes_straight_through_unless_its_setting_says_wait(places, monkeypatch):
+    music, downloads = places
     monkeypatch.setattr(encode, "find", FakeFfmpeg)
-    config.save_settings({"plugins": {"convert": {"drop_go": True}}})
+    config.save_settings({"file_from": str(music / "new"), "plugins": {"convert": {"enabled": True}}})  # as it ships
     album = _album(downloads / "Album One")
     app = server.App(fake=True, watch=False)
     plan = app.plugins.claim([DropItem(str(album), "folder")], store.FAKE)[0][0]["proposal"]
