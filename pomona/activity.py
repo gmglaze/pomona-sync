@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 
@@ -372,12 +373,19 @@ def _job_row(j: jobs.Job, names: Mapping[str, str]) -> Row:
 
 
 # ---- the new albums ----------------------------------------------------------------------------------------------
+def _said(text: str) -> str:
+    """text as compared for _new_sub: its letters and digits only, in lower case ("Poupi's Incredible Adventures!" is
+    what the folder "Komiku - Poupi's Incredible Adventures (2018)" says, after its artist)."""
+    return " ".join(re.sub(r"[\W_]+", " ", text.casefold()).split())
+
+
 def _new_sub(a: Mapping[str, Any]) -> str:
     """A new album's second line: its album artist, and its folder's name unless that only says "<artist> - <album>"
-    again ("Mira Vale · Mira Vale - Night Train" read twice; 14 Dec 2026)."""
+    again, with or without a year or a download's notes after it ("Mira Vale · Mira Vale - Night Train" read twice,
+    and "Komiku · Komiku - Poupi's Incredible Adventures (2018)"; 14 Dec 2026). A folder named for something else
+    (another artist, or one of the owner's own folders) still shows."""
     artist, album, name = str(a.get("album_artist") or ""), str(a.get("album") or ""), str(a.get("name") or "")
-    plain = " ".join(f"{artist} - {album}".split()).casefold()
-    shown = name if album and " ".join(name.split()).casefold() != plain else ""
+    shown = name if album and not _said(name).startswith(_said(f"{artist} - {album}")) else ""
     return " · ".join(x for x in (artist, shown) if x)
 
 

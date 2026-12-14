@@ -103,22 +103,33 @@ async def shoot(data: Path, url: str, out: Path, prefix: str, only: set[str]) ->
         await s.view("songs")
         if want("songs"):
             await s.snap("songs")
-        await s.view("incoming")
-        if want("new"):
-            await s.snap("new")
+        await s.view("activity")
+        if want("ready"):  # Activity's Ready to import: the albums waiting in the incoming folder (New before 1.14)
+            await s.snap("ready")
         folder = glob.glob(str(data / "Music" / "New" / "*Ukulele*"))[0]
         await asyncio.to_thread((data / "drop.txt").write_text, folder, "utf-8")  # dropped on the window
         await s.view("albums", 2500)
         if want("importing"):
             await s.snap("importing", 300)
         await until(pg, "!document.body.innerText.includes('Importing')")
+        # the import's row in Activity's Done group, opened: what changed, song by song (History before 1.14), then
+        # its log, which ends with the iPod read back
         await s.view("activity")
+        await until(pg, "!document.querySelector('.act-sec.running')")
+        await pg.click("details.act-sec.done > summary")
+        row = pg.locator(".act-row", has_text="Relaxing Ukulele").first
+        await row.locator(".hd").first.click()
+        await pg.wait_for_timeout(1500)
+        await row.evaluate("r => r.scrollIntoView({block: 'start'})")
+        if want("changes"):
+            await s.snap("changes", 1200)
+        await row.locator("details > summary:text-is('Log')").click()
+        # the log's end: the songs uploaded with their covers, the iPod read back (covers 8/8) and the tags written back
+        await row.locator("details pre").evaluate(
+            "p => { p.scrollTop = p.scrollHeight; p.scrollIntoView({block: 'end'}); }"
+        )
         if want("activity"):
-            await s.snap("activity")
-        await s.view("imports")
-        await pg.click(".imp-row >> nth=0")
-        if want("history"):
-            await s.snap("history", 1500)
+            await s.snap("activity", 1200)
         await s.view("cleanup")
         if want("cleanup"):
             await pg.click('button:has-text("Covers"), a:has-text("Covers")')
