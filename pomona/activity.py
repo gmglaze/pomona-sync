@@ -391,7 +391,8 @@ def _ready_note(apple: Mapping[str, Any]) -> Row | None:
         parts.append(f"Checking {_plural(checking, 'album')} against Apple Music{wait}")
     if left:
         parts.append(
-            f"{_plural(left, 'album')} not matched on Apple Music {'is' if left == 1 else 'are'}n't listed: drop one on Pomona to import it"
+        verb = "isn't" if left == 1 else "aren't"
+        parts.append(f"{_plural(left, 'album')} not matched on Apple Music {verb} listed: drop one on Pomona to import it")
         )
     if not parts:
         return None
