@@ -224,6 +224,9 @@ def test_an_album_split_on_the_ipod_has_no_single_album_id():
         ("genre", "Pop", "Pop", True),
         ("genre", "Pop", "pop", False),
         ("artist", "Nova", "NOVA", True),
+        ("artist", "Beyoncé", "Beyonce", True),  # accents too (14 Dec 2026): the iPod keeps its "Beyonce"
+        ("artist", "Emeli Sandé", "EMELI SANDE", True),
+        ("artist", "Nova", "Novak", False),
         ("artist", "Nova", None, False),
         ("artist", None, None, True),
         ("year", 2024, "2024", True),
