@@ -61,7 +61,7 @@ def songs_in(folder: Path, exts: tuple[str, ...] = (".mp3",)) -> list[os.DirEntr
         return []
 
 
-def _first_tags(path: str) -> tuple[str, str]:
+def first_tags(path: str) -> tuple[str, str]:
     """(album, album artist) from a song's ID3 tag (artist when there is no album artist)."""
     from mutagen.id3 import ID3, ID3NoHeaderError
 
@@ -101,7 +101,7 @@ def summary(folder: Path) -> Album | None:
         hit = _cache.get(key)
     if hit and hit[0] == sig:
         return hit[1]
-    album, artist = _first_tags(songs[0].path)
+    album, artist = first_tags(songs[0].path)
     a = Album(str(folder), folder.name, len(songs), sum(s.st_size for s in stats), newest, album, artist, added)
     with _lock:
         _cache[key] = (sig, a)

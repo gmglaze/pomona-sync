@@ -15,7 +15,7 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ..base import MAX_STEPS, MAX_TEXT, Proposal, Step
+from ..base import MAX_STEPS, MAX_TEXT, ActivityNote, Proposal, Step
 
 if TYPE_CHECKING:
     from ...imports import Flagged
@@ -54,7 +54,7 @@ def _plan(key: str, imp: Flagged, folder: Path, todo: list[str]) -> Proposal:
     songs = f"{n} flagged song{'s' if n != 1 else ''}"
     why = "; ".join(r for r in imp["reasons"] if r)
     steps = [Step("note", _clip(f), str(folder / f)) for f in todo[: MAX_STEPS - 1]]
-    steps.append(Step("note", "The results wait under Explicit words, ready to listen to"))
+    steps.append(Step("note", "The results wait in the album's row in Activity, ready to listen to"))
     return Proposal(
         key=key,
         title=_clip(f"Scan {songs} of {name}"),
@@ -63,6 +63,47 @@ def _plan(key: str, imp: Flagged, folder: Path, todo: list[str]) -> Proposal:
         kind="scan",
         params={"folder": str(folder), "files": todo},
     )
+
+
+# What a flagged song still waiting needs, as Activity's line says it (an unsettled status: service.OPEN)
+_NEEDS = {
+    "listen": "waiting for a listen",
+    "approved": "approved, clean version to make",
+    "failed": "scan stopped",
+    "unreadable": "couldn't be read",
+    "not_scanned": "not scanned yet",
+}
+
+
+def activity(host: Host) -> list[ActivityNote]:
+    """A note for each import whose flagged songs still wait in its folder (imports.flagged), for its row in Activity
+    (Plugin.activity, 14 Dec 2026): the row opens on this plugin's panel, and while a song waits for the owner (a
+    listen, a clean version to make, a scan that stopped, or one not scanned with no scan coming) the row needs them,
+    so a sent album held from filing by its flagged songs is in Needs you. A scan under way makes it busy instead."""
+    from ... import imports, jobs
+    from .explicit import service
+
+    manager = host.runtime.manager
+    scans = [(j.params, j.started) for j in manager.list_jobs() if j.kind == "explicit.scan" and j.state in jobs.ACTIVE]
+    scanning = service.scanning_in(scans)
+    out = []
+    for imp in imports.flagged(manager):
+        st = service.songs(Path(imp["folder"]), imp["files"], scanning)["songs"]
+        counts: dict[str, int] = {}
+        for x in st:
+            if isinstance(x, dict) and isinstance(x.get("status"), str):
+                counts[x["status"]] = counts.get(x["status"], 0) + 1
+        todo = {k: n for k, n in counts.items() if k in _NEEDS}
+        busy = counts.get("scanning", 0)
+        if todo:
+            what = ", ".join(f"{n} {_NEEDS[k]}" for k, n in todo.items())
+            line = f"Flagged as maybe explicit: {what}" + (f"; {busy} being scanned" if busy else "")
+        elif busy:
+            line = f"Scanning {busy} flagged song{'s' if busy != 1 else ''}"
+        else:
+            line = "Its flagged songs are settled: review and send it" if imp["review"] else ""
+        out.append(ActivityNote(imp["uid"], _clip(line), need=bool(todo), busy=bool(busy) and not todo, panel=True))
+    return out
 
 
 def _clip(text: str) -> str:

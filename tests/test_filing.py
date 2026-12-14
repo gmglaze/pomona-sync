@@ -4,6 +4,7 @@ the way it stays, and Activity says why. Settings: file_done, file_from, file_to
 
 import json
 import os
+from pathlib import Path
 
 import pytest
 
@@ -60,6 +61,21 @@ def test_a_finished_album_moves_to_done(library, sim_ipod):
     assert not src.exists() and len(list(dest.glob("*.mp3"))) == 2
     assert j.result["filed"] == {"moved_to": str(dest), "why": None}
     assert j.log[-1].endswith("filed: moved Album One to done")
+
+
+def test_a_filed_albums_row_in_activity_still_shows_its_cover(library, sim_ipod):
+    """14 Dec 2026: Done rows of albums filed after their import (5 Seconds of Summer, Anitta, Kylie Minogue) showed no
+    cover: it was looked for in the incoming folder they had left."""
+    from pomona import imports
+    from sim.media import jpeg
+
+    src = album_folder(library / "new" / "Album One", ["First Song", "Second Song"])
+    (src / "cover.jpg").write_bytes(jpeg((300, 300)))
+    j = _send(src)
+    assert j.state == "done" and not src.exists(), j.error
+    dest = library / "done" / "Album One"
+    assert imports.folder_of(jobs.Manager(), j.uid) == str(dest)
+    assert imports.cover(Path(imports.folder_of(jobs.Manager(), j.uid) or "")) is not None
 
 
 def test_an_album_already_on_the_ipod_is_filed_too_with_its_tags_written_back(library, sim_ipod, monkeypatch):
@@ -218,7 +234,7 @@ def test_settings_have_a_filing_section_and_history_shows_where_the_folder_went(
     js = req("/static/filing.js")[2]
     assert "const filingSettings" in js and 'id="fl-on"' in js and "file_from" in js and "file_to" in js
     assert "filingSettings.html(st)" in req("/static/settings.js")[2]  # in Settings, Import and filing
-    assert "function impFiled" in req("/static/app.js")[2]
+    assert "function actFiled(r)" in req("/static/activity.js")[2]  # a finished import's row in Activity
 
 
 def test_a_history_line_carries_the_filing_outcome(library, sim_ipod):

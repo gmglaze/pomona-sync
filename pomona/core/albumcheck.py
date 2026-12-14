@@ -108,14 +108,17 @@ def decide(
     if not pol.general:
         log(pol.describe())
     local = local_tracks(src, store)
-    for t in local:  # an untagged album's numbers by file name (tagclean._numbers_by_name)
-        if t["n"] is None and t["file"] in p0["numbers"]:
+    for t in local:  # the album's numbers as the cleaner will write them (untagged songs, numbers starting again)
+        if t["file"] in p0["numbers"]:
             t["n"] = p0["numbers"][t["file"]]
     kp, cr = rules.get("kpop", {}), rules.get("catalog", {})
     f: AlbumChecks = {"catalog": None, "titles": {}, "explicit": [], "flags": [], "notes": [], "extra": {}}
     for x in p0["filled"]:
         f["notes"].append(f"No song had it, so the album gets: {x}")
         log(f"no song had it: {x}")
+    for x in p0["conformed"]:
+        f["notes"].append(f"The songs disagreed, and the album settles it: {x}")
+        log(f"settled: {x}")
     names = [p0["album_artist"], p0["album"]] + [t["artist"] for t in local] + [t["title"] for t in local]
     korean = tagclean.is_korean(names, kp.get("artists", []))
 
@@ -210,7 +213,7 @@ def _ask_catalogue(
 
 def _unavailable(cat: CatalogResult) -> bool:
     """Whether the catalogue could not be asked at all (no network, an error): not an answer about the album."""
-    return (cat["reason"] or "").startswith("catalogue lookup unavailable")
+    return catalog.unavailable(cat)
 
 
 def _ask_album(p0: TagPlan, local: list[LocalTrack], cr: JSONObject, cache_dir: Path, log: Log) -> CatalogResult:

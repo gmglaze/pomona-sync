@@ -8,8 +8,14 @@ Rules (preferences, 26 Nov 2026):
   track number taken from its "NN. Artist - Title" filename
 - clear disc number, compilation, content group, grouping, subtitle, every URL frame
 - year: 4 digits only
-- album and album artist set and identical on every track (track artist may vary)
-- genre always set
+- album and album artist set and identical on every track (track artist may vary); songs whose album artists differ
+  only by a guest ("Bebe Rexha" on most, "Bebe Rexha & Faithless" on a few) get the one most songs have (13 Dec
+  2026); songs by different album artists still stop the album
+- track numbers that start again partway (a second disc numbered 01 on, as on Fever XXV Anniversary Edition: 23 songs,
+  12 then 11 numbered from 01) are numbered straight through: by disc where the songs' disc numbers differ, else by
+  the numbers their file names start with (13 Dec 2026); numbers that repeat any other way still stop the album
+- genre always set; a store's catch-all category tacked onto it ("Dance,Musique": Music in the store's language) is
+  dropped, and a genre that is only one counts as none (13 Dec 2026)
 - sort fields may stay, but the album-level ones (TSOA, TSO2) must match across the album or are cleared
 - track number: zero-padded number only ("01")
 - one front cover, at most 600x600, JPEG
@@ -34,6 +40,7 @@ above applies as written.
 import collections
 import hashlib
 import io
+import itertools
 import logging
 import re
 from collections.abc import Iterable, Mapping, Sequence
@@ -262,6 +269,45 @@ def _txt(t: ID3, k: str) -> str | None:
     return str(t[k].text[0]).strip() if k in t and t[k].text and str(t[k].text[0]).strip() else None
 
 
+# What may follow the lead artist in an album artist that credits a guest too: "Nova & Guest", "Nova, Guest",
+# "Nova feat. Guest", "Nova (with Guest)", "Nova x Guest". A word join needs a space before it ("Novax" is a name).
+GUEST_CREDIT = re.compile(r"\s*[&,;+]|\s+\(?(?:feat\.?|ft\.?|featuring|with|x|and|vs\.?)(?=\s|$)", re.I)
+
+# A store's catch-all category, which some downloads list after the real genre ("Dance,Musique"): Music in the
+# store's language, never a genre of its own.
+STORE_CATEGORIES = frozenset(
+    {"music", "musique", "musik", "musikk", "música", "musica", "muziek", "muzyka", "musiikki"}
+)
+
+
+def lead_album_artist(counts: Mapping[str, int]) -> str | None:
+    """The album artist for songs that disagree only by a guest: the one most songs have, when every other one is it
+    with a guest credited after it (13 songs "Bebe Rexha" and 4 "Bebe Rexha & <guest>": "Bebe Rexha"). None when
+    the songs name different artists, when another value is as common and isn't a guest credit of it, or when a name
+    merely starts the same ("Nova" and "Novak")."""
+    if len(counts) < 2:
+        return None
+    lead = min(counts, key=len)
+    if counts[lead] < max(counts.values()):
+        return None
+    key = lead.casefold()
+    for v in counts:
+        if v != lead and not (v[: len(lead)].casefold() == key and GUEST_CREDIT.match(v, len(lead))):
+            return None
+    return lead
+
+
+def real_genre(text: str | None) -> str | None:
+    """A genre without a store's catch-all category: "Dance,Musique" is Dance, "Musique" alone is no genre (None),
+    and a genre with none in it stays as it is ("Pop, Rock", "Dance/Electronic")."""
+    text = (text or "").strip()
+    parts = [x.strip() for x in re.split(r"[,;]", text) if x.strip()]
+    kept = [x for x in parts if x.casefold() not in STORE_CATEGORIES]
+    if len(kept) == len(parts):
+        return text or None
+    return ", ".join(kept) or None
+
+
 def plan_album(folder: Path, defaults: CleanOptions | None = None, store: TrackFiles | None = None) -> TagPlan:
     """Read the album and decide album-level values. defaults may give genre / album_artist. store: the job's files
     (read once; a store of its own if not given)."""
@@ -273,6 +319,7 @@ def plan_album(folder: Path, defaults: CleanOptions | None = None, store: TrackF
     source = Path(defaults.get("source_folder") or folder)  # the album's own folder (a selection is staged)
     issues: list[str] = []
     filled: list[str] = []  # what no song had, and the album was given (untagged songs: 7 Dec 2026)
+    conformed: list[str] = []  # what the songs disagreed on, and how the album settles it (13 Dec 2026)
     album = defaults.get("album") or _only(albums)
     if album is None and not albums and files:
         album = folder_album(source.name)[1]
@@ -283,12 +330,23 @@ def plan_album(folder: Path, defaults: CleanOptions | None = None, store: TrackF
     if aa is None and not aas and files:
         aa, why = _album_artist_for(tags, source.name, tuple(defaults.get("feat_separators", [";"])))
         filled.append(f'album artist "{aa}", {why}')
+    if aa is None and (lead := lead_album_artist(by_aa := _counts(tags, "TPE2"))):
+        aa = lead
+        n = sum(c for v, c in by_aa.items() if v != lead)
+        conformed.append(
+            f'album artist "{lead}", which {by_aa[lead]} of the songs have; the other {n} credit a guest too '
+            f"({', '.join(sorted(v for v in by_aa if v != lead))}), and keep them as their artist"
+        )
     if aa is None:
         issues.append(f"album artist not identical or missing: {aas}")
     numbers = _numbers_by_name(files, tags, source)
     if numbers:
         filled.append(f"track numbers 1 to {max(numbers.values())}, in the order of the file names")
-    counts = collections.Counter(g for t in tags.values() if (g := _txt(t, "TCON")))
+    else:
+        numbers, why = _straight_through(files, tags, source)
+        if why:
+            conformed.append(why)
+    counts = collections.Counter(g for t in tags.values() if (g := real_genre(_txt(t, "TCON"))))
     genre, genre_fill = _album_genre(counts, len(tags), defaults.get("genre"))
     if genre is None and genre_fill is None:
         issues.append("genre missing on every track; give a default")
@@ -307,6 +365,7 @@ def plan_album(folder: Path, defaults: CleanOptions | None = None, store: TrackF
         "keep_sort_aa": _shared(tags, "TSO2"),
         "width": max(2, len(str(max([len(files), *numbers.values()])))),
         "filled": filled,
+        "conformed": conformed,
         "numbers": numbers,
         "named_from_folder": bool(album) and not albums and not defaults.get("album"),
     }
@@ -322,6 +381,73 @@ def _album_artist_for(tags: Mapping[Path, ID3], folder_name: str, seps: Sequence
     if artist:
         return artist, "from the folder's name"
     return VARIOUS, "as the songs' artists differ" if any(firsts) else "as no song names its artist"
+
+
+# A song's number at the start of its file name: "01 - Title", "01. Title", "01 Title", "13_Title"
+NAME_NUMBER = re.compile(r"^\s*(\d{1,3})(?=\s|[-._)\]])")
+
+
+def _straight_through(files: Sequence[Path], tags: Mapping[Path, ID3], source: Path) -> tuple[dict[str, int], str]:
+    """({file name: track number}, why) for an album whose track numbers repeat because they start again partway,
+    as a second disc's do: numbered straight through by disc when the songs' disc numbers differ (disc 2's songs
+    after disc 1's highest number), else by the numbers their file names start with, when those are all different
+    and in each run the songs' own numbers rise ("01".."12", then "01".."11" again). ({}, "") when no number repeats,
+    a song has none, or the repeats fit neither way (then they stop the album, as ever). A selection's songs are
+    numbered within the whole album folder."""
+    songs = _album_songs(files, tags, source)
+    own: dict[str, int] = {}
+    for name, t in songs.items():
+        m = re.match(r"\d+", _txt(t, "TRCK") or "")
+        if not m:
+            return {}, ""
+        own[name] = int(m.group())
+    if len(set(own.values())) == len(own):
+        return {}, ""
+    picked = {f.name for f in files}
+    discs = {name: int(m.group()) if (m := re.match(r"\d+", _txt(t, "TPOS") or "")) else 0 for name, t in songs.items()}
+    if 0 not in discs.values() and len(set(discs.values())) > 1 and len({(discs[x], own[x]) for x in own}) == len(own):
+        offset: dict[int, int] = {}
+        total = 0
+        for d in sorted(set(discs.values())):
+            offset[d] = total
+            total += max(own[x] for x in own if discs[x] == d)
+        out = {x: offset[discs[x]] + own[x] for x in own}
+        later = ", ".join(f"disc {d} from {offset[d] + 1}" for d in sorted(offset) if offset[d])
+        why = f"track numbers 1 to {max(out.values())} straight through, by disc ({later}); the disc numbers go"
+        return {x: n for x, n in out.items() if x in picked}, why
+    by_name: dict[str, int] = {}
+    for x in own:
+        m = NAME_NUMBER.match(x)
+        if not m:
+            return {}, ""
+        by_name[x] = int(m.group(1))
+    if len(set(by_name.values())) != len(by_name):
+        return {}, ""
+    order = sorted(own, key=lambda x: by_name[x])
+    starts = [b for a, b in itertools.pairwise(order) if own[b] < own[a]]
+    if any(own[b] == own[a] for a, b in itertools.pairwise(order)) or not starts:
+        return {}, ""
+    first = by_name[starts[0]]
+    why = (
+        f"track numbers {by_name[order[0]]} to {by_name[order[-1]]} as the file names number them: the songs' own "
+        f"numbers start again at {own[starts[0]]:02d} from the song named {first:02d}"
+        + (f" (and {len(starts) - 1} more time{'s' if len(starts) > 2 else ''})" if len(starts) > 1 else "")
+    )
+    return {x: n for x, n in by_name.items() if x in picked}, why
+
+
+def _album_songs(files: Sequence[Path], tags: Mapping[Path, ID3], source: Path) -> dict[str, ID3]:
+    """Every song of the album, by file name: the files' own tags, and for a selection of some songs the album
+    folder's other songs too (unreadable ones left out)."""
+    songs = {f.name: tags[f] for f in files if f in tags}
+    if files and source != files[0].parent:
+        try:
+            for p in source.glob("*.mp3"):
+                if p.name not in songs:
+                    songs[p.name] = read_tags(p)
+        except OSError as e:
+            log.debug("the album folder's other songs not read: %s", e)
+    return songs
 
 
 def _numbers_by_name(files: Sequence[Path], tags: Mapping[Path, ID3], source: Path) -> dict[str, int]:
@@ -344,6 +470,11 @@ def _numbers_by_name(files: Sequence[Path], tags: Mapping[Path, ID3], source: Pa
     if not {f.name for f in files} <= set(names):
         names = sorted((f.name for f in files), key=str.casefold)
     return {f.name: names.index(f.name) + 1 for f in files}
+
+
+def _counts(tags: Mapping[Path, ID3], key: str) -> collections.Counter[str]:
+    """How many tracks have each value of a frame (tracks without one left out)."""
+    return collections.Counter(v for t in tags.values() if (v := _txt(t, key)) is not None)
 
 
 def _values(tags: Mapping[Path, ID3], key: str) -> set[str]:
@@ -571,7 +702,7 @@ def _set_album_values(t: ID3, p: TagPlan) -> list[str]:
     from mutagen.id3 import TALB, TCON, TPE2
 
     changes: list[str] = []
-    g = p["genre"] or (_txt(t, "TCON") if p["mixed_genres"] else None) or p["genre_fill"]
+    g = p["genre"] or (real_genre(_txt(t, "TCON")) if p["mixed_genres"] else None) or p["genre_fill"]
     for frame, cls, val in (("TALB", TALB, p["album"]), ("TPE2", TPE2, p["album_artist"]), ("TCON", TCON, g)):
         if _txt(t, frame) != val:
             changes.append(f"{frame}: {_txt(t, frame)!r} -> {val!r}")
@@ -596,11 +727,11 @@ def _set_year(t: ID3, album_year: str | None) -> list[str]:
 def _track_number(
     t: ID3, name: str, opts: CleanOptions, n_files: int, numbers: Mapping[str, int] | None = None
 ) -> tuple[str | None, int]:
-    """(the TRCK text, the track number): its leading digits, or the override for a one-file album, or (no song of
-    the album had one) its place by file name (plan_album's numbers)."""
+    """(the TRCK text, the track number): plan_album's number for it where it has one (no song of the album had a
+    number, or the numbers start again partway), else its leading digits, or the override for a one-file album."""
     trk = _txt(t, "TRCK")
     m = re.match(r"\d+", trk) if trk else None
-    n = int(m.group()) if m else (numbers or {}).get(name)
+    n = (numbers or {}).get(name) or (int(m.group()) if m else None)
     if opts.get("track_override") and n_files == 1:
         n = int(opts["track_override"])
     if n is None:

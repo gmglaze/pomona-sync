@@ -6,7 +6,7 @@ and acts on it, reached by the base app only through the plugin API (docs/explic
   routes.py    its routes at /api/plugin/explicit/... (the listening queue, decisions, flagged songs, the worker)
   cleanup.py   its Cleanup tool
   ui/          its window scripts and styles: the Cleanup tool, the Settings group, the flagged songs in the review
-               sheet and History
+               sheet and in the import's row in Activity
 
 While it is on: the catalogue's flags for an album Apple also sells clean (and for download batches and track by
 track matches) and the lyrics screen (album_checks), the filing gate (holds_folder, folder_moved), the ffmpeg folder
@@ -28,7 +28,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ..base import JobKind, Params, Plugin, Proposal, Setting
+from ..base import ActivityNote, JobKind, Params, Plugin, Proposal, Setting
 from . import cleanup
 from . import flagged as _flagged
 from . import routes as _routes
@@ -146,7 +146,8 @@ class ExplicitContent(Plugin):
     name = "Explicit content"
     description = (
         "Flags songs that may be explicit (Apple's catalogue and the lyrics), finds the explicit words in their audio, "
-        "lets you listen and make clean copies, and keeps an album in the incoming folder until they are settled."
+        "lets you listen and make clean copies, and keeps an album in the incoming folder until they are settled. "
+        "Clean copies are for your own listening, on your own devices."
     )
     part_of_pomona = True
     settings = (
@@ -295,6 +296,11 @@ class ExplicitContent(Plugin):
         """A plan to scan the songs an import flagged that wait unscanned (flagged.py): Go in its Cleanup tab, or
         straight through with hands-off on."""
         return _flagged.plans(host)
+
+    def activity(self, host: Host) -> list[ActivityNote]:
+        """Each import whose flagged songs still wait in its folder: where they stand, for its row in Activity, which
+        opens on this plugin's panel (the songs, Listen, Keep, Clean): flagged.py, 14 Dec 2026."""
+        return _flagged.activity(host)
 
     def album_checks(self, album: AlbumData, settings: Mapping[str, object]) -> AlbumFindings | None:
         """Apple's flags it doesn't mark and the lyrics screen (explicit/albumchecks.py)."""

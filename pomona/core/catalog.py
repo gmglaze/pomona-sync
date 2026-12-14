@@ -56,6 +56,15 @@ EDITION = re.compile(
     r"|\s-\s*(single|ep)$)",
     re.I,
 )
+# An edition named after the album without brackets ("Fever XXV Anniversary Edition", "Lover Deluxe Edition"): the
+# album key leaves it out as it leaves out a bracketed one, so the folder's name matches Apple's "Fever (XXV Edition)"
+# (13 Dec 2026: the album was not found, scored 0.29 against Apple's own). A Roman numeral counts in capitals only.
+TRAILING_EDITION = re.compile(
+    r"\s+(?:-\s*)?(?:(?:\d+(?:st|nd|rd|th)?|(?-i:[IVXLC]{2,6})|anniversary|deluxe|super|expanded|special|limited|"
+    r"collector'?s|bonus|tracks?|platinum|tour|remastered|legacy|complete|definitive)\s+)*"
+    r"(?:edition|version|deluxe|reissue|remaster(?:ed)?)\s*$",
+    re.I,
+)
 MARKER = re.compile(r"\s+(EXPLICIT|CLEAN)\s*$")
 # A karaoke, cover, tribute or sound-alike version of a song (they often come first in a song search).
 COVER_VERSION = re.compile(
@@ -145,6 +154,18 @@ def album_key(s: str | None) -> str:
     return _key(EDITION.sub("", s or ""))
 
 
+def match_key(s: str | None) -> str:
+    """An album's name as Apple's albums are matched to it: album_key, and an edition named without brackets left out
+    too ("Fever XXV Anniversary Edition" as "fever", like Apple's "Fever (XXV Edition)"; "Purple Rain Deluxe -
+    Expanded Edition" as "purple rain"). Only for finding the album on Apple: whether an album is on the iPod
+    already still tells "Fever XXV Anniversary Edition" from "Fever" (album_key). A name that is only an edition
+    word stays itself."""
+    base = EDITION.sub("", s or "")
+    for _ in range(2):
+        base = TRAILING_EDITION.sub("", base) or base
+    return _key(base)
+
+
 def art600(url100: object) -> str | None:
     """Apple's 600x600 cover URL from its 100x100 one, or None unless it is https: the caller fetches it with urlopen,
     which would open a file: or ftp: URL just as readily (the answer may also come from the cache folder)."""
@@ -203,6 +224,11 @@ def _pair_score(lt: CatalogQuery, lguests: set[str], a: AppleItem, multi_disc: b
     if ts >= 0.8 or (ts >= 0.5 and ds >= 0.5) or (num and ds == 1.0 and ts >= 0.3):
         return ts * 0.55 + ds * 0.25 + num * 0.1 + guest * 0.1
     return None
+
+
+def unavailable(cat: CatalogResult) -> bool:
+    """Whether the catalogue could not be asked at all (no network, an error): not an answer about the album."""
+    return (cat["reason"] or "").startswith("catalogue lookup unavailable")
 
 
 def lookup_album(
@@ -276,7 +302,7 @@ def _albums_of(results: list[AppleItem], album_artist: str) -> list[AppleItem]:
 def _search_albums(album_artist: str, album: str, cache_dir: Path, country: str) -> dict[int, AppleItem]:
     """collectionId -> album: a search for the artist and the album's name without its edition, else for the name."""
     cands: dict[int, AppleItem] = {}
-    for term in (f"{album_artist} {album_key(album) or album}", album):
+    for term in (f"{album_artist} {match_key(album) or album}", album):
         q = urllib.parse.urlencode({"term": term, "entity": "album", "country": country, "limit": 50})
         for c in _albums_of(get_json(f"{API}/search?{q}", cache_dir).get("results", []), album_artist):
             cands[c["collectionId"]] = c
@@ -321,14 +347,14 @@ def _albums_from_songs(
 ) -> dict[int, AppleItem]:
     """collectionId -> album: the albums of the songs a song search for the artist and the album's name finds, by
     this artist and with a name close to the album's (a single of one of its songs is not a candidate)."""
-    ak = album_key(album) or _key(album)
+    ak = match_key(album) or _key(album)
     q = urllib.parse.urlencode({"term": f"{album_artist} {ak}", "entity": "song", "country": country, "limit": 50})
     cands: dict[int, AppleItem] = {}
     for s in get_json(f"{API}/search?{q}", cache_dir).get("results", []):
         if s.get("wrapperType") != "track" or not s.get("collectionId") or s["collectionId"] in cands:
             continue
         c = _collection_of(s)
-        close = SequenceMatcher(None, ak, album_key(c.get("collectionName", ""))).ratio() >= NAME_CLOSE
+        close = SequenceMatcher(None, ak, match_key(c.get("collectionName", ""))).ratio() >= NAME_CLOSE
         if close and artist_ok(album_artist, c.get("artistName") or ""):
             cands[s["collectionId"]] = c
     return cands
@@ -352,10 +378,10 @@ def _albums_of_named_artist(
 def _score_albums(cands: dict[int, AppleItem], album: str, n_local: int) -> list[tuple[float, AppleItem]]:
     """[(score, album)], best first: names at least 0.6 alike, an exact name ahead, then the closest track count; on
     a tie the explicit edition first."""
-    ak = album_key(album)
+    ak = match_key(album)
     scored: list[tuple[float, AppleItem]] = []
     for c in cands.values():
-        sim = SequenceMatcher(None, ak, album_key(c.get("collectionName", ""))).ratio()
+        sim = SequenceMatcher(None, ak, match_key(c.get("collectionName", ""))).ratio()
         if sim < NAME_CLOSE:
             continue
         exact = _key(album) == _key(c.get("collectionName", ""))
@@ -398,7 +424,7 @@ def _album_result(
 ) -> _AlbumMatch:
     """The matched album as lookup_album returns it. Apple sells a clean edition too when another album of the same
     name is, or a song of this one is, "cleaned"."""
-    same = [x for _, x in scored if album_key(x.get("collectionName", "")) == album_key(c.get("collectionName", ""))]
+    same = [x for _, x in scored if match_key(x.get("collectionName", "")) == match_key(c.get("collectionName", ""))]
     kinds = {x.get("collectionExplicitness") for x in same} | {
         "cleaned" for a in songs if a.get("trackExplicitness") == "cleaned"
     }
@@ -548,7 +574,7 @@ def _sure_songs(
 def _sure_track(sure: list[AppleItem], album: str) -> CatalogTrack | None:
     """The track's entry from the songs that are surely it: the ones on an album of this name if any, and only when
     Apple names them all one way (else None: a wrong title is worse than an unchanged one). Explicit when any is."""
-    on_album = [s for s in sure if album_key(s.get("collectionName")) == album_key(album)]
+    on_album = [s for s in sure if match_key(s.get("collectionName")) == match_key(album)]
     pool = on_album or sure
     if len({MARKER.sub("", house_title(s.get("trackName", ""))) for s in pool}) != 1:
         return None

@@ -135,6 +135,13 @@ class Archive(Plugin):
             look.start(host)
         return []
 
+    def keeps_off(self, host: Host, folders: list[Path]) -> dict[str, str]:
+        """The chart packs among the incoming folder's albums (their names fit a line of the chart folders setting):
+        kept there for remixes and archived as they are, not for the iPod, so Ready to import leaves them out (the
+        owner, 14 Dec 2026)."""
+        charts = place.chart_map(host.settings.get("charts"))
+        return {str(f): "a chart pack" for f in folders if charts and place.chart_for(f.name, charts)}
+
     def folder_moved(self, old: Path, new: Path, settings: Mapping[str, object]) -> None:
         """Filing moved an album folder on this PC: its record follows; nothing changes in the archive."""
         Pairs(config.DATA / "plugins" / self.id).moved(old, new)

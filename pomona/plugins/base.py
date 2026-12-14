@@ -243,6 +243,21 @@ class Status:
 
 
 @dataclass(frozen=True)
+class ActivityNote:
+    """(Pomona's own plugins only) What a plugin says about one import, for that import's row in Activity (the
+    activity hook, 14 Dec 2026): uid is the import's (its send job's uid); line, one plain line saying where it stands
+    for the plugin ("2 flagged songs wait for a listen"); need, the owner has something to do for it (the row joins
+    Needs you and counts in Activity's badge); busy, the plugin is working on it; panel, the plugin's window script
+    draws its own panel when the row is opened (activityPanel in app.js)."""
+
+    uid: str
+    line: str = ""
+    need: bool = False
+    busy: bool = False
+    panel: bool = False
+
+
+@dataclass(frozen=True)
 class JobEnded:
     """(API 3) A job that has ended, as the job_ended hook hears of it: any kind (Pomona's own, such as "send", or a
     plugin's "<plugin id>.<name>", such as "explicit.clean"), how it ended (state: "done", "failed" or "cancelled"),
@@ -385,9 +400,10 @@ class Plugin:
     # API 2: tools it adds to the Cleanup view while it is on, after Pomona's own (cleanup/registry.py); a tool may take
     # the place of some of Pomona's own (CleanupTool.replaces)
     cleanup_tools: ClassVar[tuple[CleanupTool, ...]] = ()
-    # API 2: where the window shows it. "sidebar": a page of its own in the sidebar, with its plans. "cleanup": no page
-    # of its own; its first Cleanup tool is its place, and the Cleanup view shows its plans there, with Go and Skip,
-    # above the tool's own screen (3 Dec 2026: Explicit content belongs in Cleanup, not beside it)
+    # API 2: where the window shows it. Every plugin's plans are in Activity (14 Dec 2026). "sidebar": nothing more (it
+    # meant a page of its own in the sidebar until then; the name stays). "cleanup": its first Cleanup tool is its place
+    # too, and the Cleanup view shows its plans there, with Go and Skip, above the tool's own screen (3 Dec 2026:
+    # Explicit content belongs in Cleanup, not beside it)
     place: ClassVar[Literal["sidebar", "cleanup"]] = "sidebar"
     # API 2: files in its package the window loads while it is on, at /static/plugins/<id>/<file> (for a plugin from a
     # folder, files of its package, so counted in the SHA-256 the owner trusted). Scripts use app.js's extension
@@ -451,6 +467,20 @@ class Plugin:
         """(API 2) The folder its settings name for a program Pomona runs ("ffmpeg": a folder holding ffmpeg and
         ffprobe), or "" (programs.py then looks on PATH and where winget put it)."""
         return ""
+
+    def activity(self, host: Host) -> list[ActivityNote]:
+        """(Pomona's own plugins only, 14 Dec 2026) What it says about the imports it follows, for their rows in
+        Activity: ActivityNote, at most one per import; [] for none. Asked by the runtime every few seconds (and when
+        Activity asks for its rows), never by the window's status poll, so it may read a few files, but nothing slow.
+        One that raises adds nothing to the rows, and the failure shows as the plugin's problem."""
+        return []
+
+    def keeps_off(self, host: Host, folders: list[Path]) -> dict[str, str]:
+        """(Pomona's own plugins only, 14 Dec 2026) Of the album folders waiting in the incoming folder, the ones that
+        aren't for the iPod, each with why in a few words ({folder: "a chart pack"}); {} for none. Activity's Ready to
+        send leaves them out (the owner keeps weekly chart packs there for remixes: 311 albums were waiting, most of
+        them charts). Asked each time Activity's rows are made, so it goes by the folders' names only: nothing slow."""
+        return {}
 
     def starts_on(self) -> str:
         """(API 2, Pomona's own plugins only) Asked once, at the first start that finds no switch stored for it (a

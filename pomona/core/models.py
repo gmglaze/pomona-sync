@@ -64,7 +64,7 @@ class FolderTrack(Mp3Info):
 
 
 class SendTrack(FolderTrack):
-    """A cleaned copy made ready to send (jobs.album.check): a folder track, and whether it carries a cover.
+    """A cleaned copy made ready to import (jobs.album.check): a folder track, and whether it carries a cover.
     syncplan.plan_album plans these against the iPod's rows."""
 
     has_cover: bool
@@ -97,6 +97,7 @@ class TagPlan(TypedDict):
     keep_sort_aa: str | None
     width: int  # digits in a track number
     filled: list[str]  # what no song had and the album was given: album, album artist, track numbers (as said)
+    conformed: list[str]  # what the songs disagreed on and the album was given: the lead album artist (as said)
     numbers: dict[str, int]  # file name -> track number, when no song had one (by file name); else empty
     named_from_folder: bool  # the album's name is its folder's: no song had one
 

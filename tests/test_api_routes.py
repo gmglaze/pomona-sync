@@ -58,6 +58,7 @@ def test_the_tables_hold_the_routes_the_window_uses():
         "/api/rules",  # what each iPod keeps (1.6.0)
         "/api/plugins",  # the plugins, their settings and their plans
         "/api/plugin_art",  # a plan's picture, from its plugin (1.8.0)
+        "/api/activity",  # everything Pomona is doing, one row each (14 Dec 2026)
         "/api/health",  # the shown iPod's songs that can't play (1.8.0)
     }
     assert "health" in server.POST_ROUTES  # put right, remove, keep, or check again

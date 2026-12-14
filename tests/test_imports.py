@@ -437,14 +437,15 @@ def test_the_history_routes_and_dismiss(api, tmp_path):
     assert stopped_view["result"]["concerns"]
     code, got = _get(req, app, "/api/imports")
     assert code == 200 and [(e["uid"], e["outcome"], e["attention"]) for e in got] == [(stopped.uid, "review", True)]
-    assert _get(req, app, "/api/status")[1]["attention"] == 1
+    status = _get(req, app, "/api/status")[1]
+    assert "attention" not in status and status["activity"] == {"need": 1, "running": 0}  # Activity's badge
     code, d = _get(req, app, f"/api/imports/{stopped.uid}")
     assert code == 200 and d["reasons"] == ["split on the iPod"] and d["songs"] == [] and "log" in d
     assert _get(req, app, "/api/imports/20261129_101500_a1b2c3")[0] == 404
     assert _get(req, app, "/api/imports/nothing")[0] == 404
     code, _, body = _post(req, app, "/api/dismiss", {"uid": stopped.uid})
     assert code == 200 and json.loads(body) == {"ok": True}
-    assert _get(req, app, "/api/status")[1]["attention"] == 0
+    assert _get(req, app, "/api/status")[1]["activity"] == {"need": 0, "running": 0}
     assert _post(req, app, "/api/dismiss", {"uid": "../reports"})[0] == 400
     assert json.loads(_post(req, app, "/api/dismiss", {"uid": "20261129_101500_a1b2c3"})[2]) == {"ok": False}
 
@@ -475,37 +476,41 @@ def test_import_without_review_is_on_until_switched_off_and_takes_only_true_or_f
     assert config.import_without_review() is True  # only a saved false switches it off
 
 
-def test_the_window_has_the_switch_the_imports_view_and_imports_by_drop():
+def test_the_window_has_the_switch_activity_and_imports_by_drop():
+    """14 Dec 2026: History went into Activity (the owner's decision, 13 Dec: one place). Every import is a row there,
+    the finished ones under Done; the line under the sidebar says only what is importing now."""
     ui = Path(server.UI)
     html, js = (ui / "index.html").read_text(encoding="utf-8"), (ui / "app.js").read_text(encoding="utf-8")
-    assert 'data-view="imports"' in html and 'id="c-imp"' in html and 'id="impline"' in html
-    # the user sees the view as History (its id, imports, is internal, as are /api/imports and the c-imp badge)
-    assert '<a data-view="imports"><i data-i="inbox"></i>History<span class="cnt" id="c-imp"></span></a>' in html
-    assert 'imports: "History"' in js and '$("#title").textContent = "History";' in js and "See History." in js
-    assert not re.search(r"""["'`>][^"'`<]*\bImports\b""", js + html)  # no text that sends the user to "Imports"
+    act = (ui / "activity.js").read_text(encoding="utf-8")
+    assert 'data-view="imports"' not in html and 'id="c-imp"' not in html and 'id="impline"' in html
+    assert '<a data-view="activity"><i data-i="pulse"></i>Activity<span class="cnt" id="c-act"></span></a>' in html
+    assert 'imports: "History"' not in js and not re.search(r"""["'`>][^"'`<\n]*\bHistory\b""", js + act + html)
+    assert not re.search(r"""["'`>][^"'`<]*\bImports\b""", js + act + html)  # no text that sends the user to "Imports"
     settings = (ui / "settings.js").read_text(encoding="utf-8")  # Settings, Import and filing
     assert 'id="s-imp"' in settings and "import_without_review: e.target.checked" in settings
     assert 'api("import", {folder, ...opts})' in js  # Update from folder: the server decides how it goes
     assert 'api("drop", {paths, row: !!target' in js  # a drop or Import: the server says what each path is
-    assert 'api("imports")' in js and 'api("imports/" + uid)' in js and 'api("dismiss", {uid})' in js
+    assert 'api("activity")' in act and 'api("imports/" + d.changes)' in act and 'api("dismiss", {uid: a.uid})' in act
 
 
-def test_history_never_spins_its_badge_counts_only_imports_that_need_you():
-    """History is a record: a running import shows on Activity's badge and in the line under the nav, not on History."""
-    js = (Path(server.UI) / "app.js").read_text(encoding="utf-8")
-    body = js[js.index("function impStatus(st)") : js.index('const line = $("#impline");')]
-    assert 'c.innerHTML = need ? String(need) : "";' in body and 'c.className = "cnt" + (need ? " warn" : "");' in body
-    assert "spin" not in body and '" run"' not in body  # no spinner and no "run" style on the badge
+def test_activitys_badge_counts_what_needs_you_and_spins_only_when_nothing_does():
+    """One badge (decided 13 Dec 2026): the count of rows needing the owner, from every source; a small spinner while
+    work runs and nothing needs the owner."""
+    act = (Path(server.UI) / "activity.js").read_text(encoding="utf-8")
+    body = act[act.index("function actStatus(st)") : act.index("function actLine(st)")]
+    assert 'el.className = "cnt" + (need ? " warn" : running ? " run" : "");' in body
+    assert 'el.innerHTML = need ? String(need) : running ? \'<span class="spin sm"></span>\' : "";' in body
 
 
 def test_the_import_messages_say_it_compares_and_what_it_did():
     """A drop of an album already on the iPod is compared song by song; "is already on the iPod" read like a skip."""
     js = (Path(server.UI) / "app.js").read_text(encoding="utf-8")
+    act = (Path(server.UI) / "activity.js").read_text(encoding="utf-8")
     assert "`Importing ${what}: comparing it with the iPod…`" in js
-    assert "is already on the iPod" not in js
-    body = js[js.index("function importOutcome(what, r)") : js.index("function impCover(e)")]
+    assert "is already on the iPod" not in js + act
+    body = act[act.index("function importOutcome(what, r)") : act.index("/* While Activity shows")]
     assert "checked against the iPod and already match the folder. Nothing to change." in body
-    assert 'IMP_COUNTS.filter(([k]) => k !== "same" && c[k])' in body  # "1 added, 1 replaced", in History's words
+    assert 'IMP_COUNTS.filter(([k]) => k !== "same" && c[k])' in body  # "1 added, 1 replaced"
     assert "is updated on the iPod" in body and "unchanged" in body
 
 

@@ -842,7 +842,7 @@ def test_it_describes_itself_and_says_what_it_needs(places, new, monkeypatch):
     from pomona.plugins import BUILTIN, base
 
     base.check_plugin(ConvertMp3)
-    assert ConvertMp3 in BUILTIN and ConvertMp3.claims_drops and not ConvertMp3.drop_go_default
+    assert ConvertMp3 in BUILTIN and ConvertMp3.claims_drops and ConvertMp3.drop_go_default  # drops go straight on
     assert [k.name for k in ConvertMp3.jobs] == ["convert"] and ConvertMp3.jobs[0].lane == "convert"
     assert ConvertMp3.jobs[0].songs({"songs": 12}) == 12 and ConvertMp3.jobs[0].songs({"songs": True}) == 0
     p = ConvertMp3()

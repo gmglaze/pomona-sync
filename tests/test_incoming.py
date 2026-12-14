@@ -34,7 +34,9 @@ def new(tmp_path):
     album_folder(n / ".hidden", ["Song"], album="Hidden")
     (n / "Empty").mkdir()
     (n / "01. Some Artist - Loose.mp3").write_bytes((n / "Old Folder" / "01 Song.mp3").read_bytes())
-    config.RULES.write_text(json.dumps({"library_roots": [str(root)]}), encoding="utf-8")
+    # Apple's catalogue off: every album is offered, so these tests are about the listing (test_ready_check.py checks
+    # the albums against the catalogue)
+    config.RULES.write_text(json.dumps({"library_roots": [str(root)], "catalog": {"enabled": False}}), encoding="utf-8")
     config.save_settings({"file_from": str(n)})
     return n
 
@@ -49,8 +51,8 @@ def test_a_summary_comes_from_the_first_songs_tags_and_is_kept_until_the_folder_
     a = incoming.summary(new / "Old Folder")
     assert (a.album, a.album_artist, a.songs, a.name) == ("Old Album", "Some Artist", 1, "Old Folder") and a.size > 0
     reads = []
-    real = incoming._first_tags
-    monkeypatch.setattr(incoming, "_first_tags", lambda p: reads.append(p) or real(p))
+    real = incoming.first_tags
+    monkeypatch.setattr(incoming, "first_tags", lambda p: reads.append(p) or real(p))
     assert incoming.summary(new / "Old Folder") == a and reads == []  # unchanged: not read again
     album_folder(new / "Old Folder", ["Song", "Another"], album="Old Album", album_artist="Some Artist")
     assert incoming.summary(new / "Old Folder").songs == 2 and len(reads) == 1
@@ -127,12 +129,65 @@ def test_the_new_view_lists_the_incoming_folder_for_the_main_ipod(api, new, ipod
 def test_without_an_incoming_folder_the_view_says_so(api):
     app, _port, req = api
     out = json.loads(req("/api/incoming", headers={"X-Token": app.token})[2])
-    assert out == {"folder": "", "albums": [], "loose": 0, "ipod": "", "ipod_name": "", "set": False}
+    # no main iPod chosen: the one shown (the fake iPod here), where Send puts an album then
+    nothing = {"checking": 0, "not_offered": 0, "offline": False}  # nothing to check against Apple's catalogue
+    assert out == {
+        "folder": "",
+        "albums": [],
+        "loose": 0,
+        "ipod": app.jobs.shown,
+        "ipod_name": "iPod",
+        "set": False,
+        "apple": nothing,
+    }
 
 
-def test_the_window_has_the_new_view(api):
+def test_with_no_main_ipod_the_new_albums_are_checked_against_the_one_shown(api, new):
+    """14 Dec 2026: with no main iPod chosen, an album just sent stayed in Activity's Ready to import with its Send
+    button, checked against no iPod at all. Send then puts it on the iPod shown, so that is the one it is checked
+    against."""
+    app, _port, req = api
+    from pomona import library
+    from pomona.devices import store
+
+    assert main.main()[0] == ""
+    library.save_snapshot(
+        {"albums": [{"album": "Old Album", "album_artist": "Some Artist"}], "songs": []}, store.dirs(app.jobs.shown)
+    )
+    app.jobs.libraries.clear()
+    out = json.loads(req("/api/incoming", headers={"X-Token": app.token})[2])
+    assert [(a["name"], a["on_ipod"]) for a in out["albums"]][-1] == ("Old Folder", True)
+    rows = json.loads(req("/api/activity", headers={"X-Token": app.token})[2])
+    assert "Old Album" not in [r["title"] for r in rows if r["group"] == "ready"]
+
+
+def test_chart_packs_arent_ready_to_send_while_the_archive_plugin_is_on(api, new):
+    """14 Dec 2026, the owner: leave the chart packs out of Ready to import (kept in the incoming folder for remixes,
+    and archived as they are). Which folders are charts is the Archive plugin's Chart folders setting."""
+    app, _port, req = api
+    album_folder(new / "Billboard Hot 100 Singles Chart (13-December-2026)", ["Song"], album="Hot 100")
+
+    def ready():
+        rows = json.loads(req("/api/activity", headers={"X-Token": app.token})[2])
+        return [r["title"] for r in rows if r["group"] == "ready"]
+
+    assert "Hot 100" in ready()  # the plugin is off: nothing says it is a chart
+    config.save_settings({"plugins": {"archive": {"enabled": True}}})
+    assert "Hot 100" not in ready() and "Newest Album" in ready()
+    out = json.loads(req("/api/incoming", headers={"X-Token": app.token})[2])
+    assert [a["kept_off"] for a in out["albums"] if a["name"].startswith("Billboard")] == ["a chart pack"]
+
+
+def test_the_window_shows_the_new_albums_in_activity(api):
+    """14 Dec 2026: the New view went into Activity (the owner's decision, 13 Dec: one place). The albums waiting in
+    the incoming folder that the main iPod doesn't have are its Ready to import rows, each with Import to the main
+    iPod."""
     req = api[2]
     page = req("/")[2]
-    assert 'data-view="incoming"' in page and '<script src="/static/incoming.js"></script>' in page
-    js = req("/static/incoming.js")[2]
-    assert "function renderIncoming" in js and 'api("import", {folder: row.dataset.path, device: d.ipod' in js
+    assert 'data-view="incoming"' not in page and "incoming.js" not in page
+    js = req("/static/activity.js")[2]
+    assert '["ready", "Ready to import"]' in js
+    # Import first; the plugins' buttons for a new album under one Actions menu (14 Dec 2026)
+    assert 'own.push(`<span class="act-actions"><button class="act-acts"' in js and "own.unshift" not in js
+    # Import is a drop of the folder, the way a dragged album goes (14 Dec 2026)
+    assert 'a.id === "import") await handlePaths([(r.detail.album || {}).path]' in js

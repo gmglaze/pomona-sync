@@ -1,8 +1,8 @@
 """Where things go, and moving them, the way Pomona does elsewhere (pomona/core/fsutil.py):
 
-  - the MP3s are made in a temporary folder in the MP3 folder (its name starts with a dot, so the New view passes over
-    it), a sibling of the album folder they become, renamed into place in one step only once every song is made and
-    checked. It never goes over a folder that
+  - the MP3s are made in a temporary folder in the MP3 folder (its name starts with a dot, so Activity's new albums
+    leave it out), a sibling of the album folder they become, renamed into place in one step only once every song is
+    made and checked. It never goes over a folder that
     is there: the next free "name (2)" is taken, as an extracted zip does (fsutil.rename_new);
   - the album folder the songs came from then moves whole (its songs and its other files: cue sheets, logs, scans)
     into _to_delete beside it (fsutil.to_delete_dir: <its parent>/_to_delete/<its name>), never deleted, again under

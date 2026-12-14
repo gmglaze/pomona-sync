@@ -240,24 +240,34 @@ def test_the_tab_gets_each_flagged_album_with_its_songs_where_they_stand_and_wha
 
 def test_review_goes_to_the_album_tile_first_then_a_fresh_check_and_the_sheet():
     """3 Dec 2026: History's Review opened the send sheet, with its own copy of the flagged songs, while the work on
-    them is in the album's tile in Cleanup. Now Review (and the toast of an import that stopped for review) goes to
-    the tile while a flagged song waits; once they are settled the tile and Review check the folder again (it has
-    clean versions now, and the check takes Apple's titles) and open the sheet on that check. The sheet's part is one
-    line with Open in Explicit. History's cover comes from the folder when the album isn't on the iPod yet."""
+    them is in the album's tile. Now Review (and the toast of an import that stopped for review) goes to the tile
+    while a flagged song waits; once they are settled the tile and Review check the folder again (it has clean
+    versions now, and the check takes Apple's titles) and open the sheet on that check. The sheet's part is one line
+    with Open in Activity. 14 Dec 2026: the tile is the panel of the album's row in Activity, whose cover comes from
+    the folder when the album isn't on the iPod yet."""
     root = Path(__file__).resolve().parent.parent / "pomona"
     app_js = (root / "ui" / "app.js").read_text(encoding="utf-8")
     own = root / "plugins" / "explicit_content" / "ui"
     fx, xp = (own / "flagged.js").read_text(encoding="utf-8"), (own / "explicit.js").read_text(encoding="utf-8")
     assert "async function openReview(review, uid) {" in app_js and "if (await b.route(review, uid)) return;" in app_js
-    assert "if (d.review) openReview(d.review, uid);" in app_js and "r.review && openReview(r.review)" in app_js
-    assert "openSheet(d.review)" not in app_js and "r.review && openSheet(" not in app_js  # both go through openReview
-    assert "/api/imports/${encodeURIComponent(e.uid)}/art?s=64" in app_js  # History's cover from the folder
+    act = (root / "ui" / "activity.js").read_text(encoding="utf-8")
+    assert "if (d.review) openReview(d.review, a.uid);" in act  # the row's Review
+    # the toast of an import that stopped for review opens its row in Activity (decided 13 Dec 2026)
+    assert (
+        "const row = () => openActivity({import: j.uid});" in act
+        and '|| "have a look"}. Click to see it.`, "warn", row);' in act
+    )
+    assert (
+        "openSheet(d.review)" not in app_js + act and "r.review && openSheet(" not in app_js + act
+    )  # through openReview
+    assert '"cover": f"/api/imports/{e[\'uid\']}/art"' in (root / "activity.py").read_text(encoding="utf-8")
     route = fx[fx.index("async function fxRoute(") :]
     assert "!FX_DONE.has(x.status))) { XP.data = null; xfOpen(uid, r.folder); return true; }" in route
     assert "await xfCheck(r.folder, r.files);" in route
     assert 'api("preview", {folder, ...(files && files.length ? {files} : {})})' in xp  # a check, never a send
     assert 'data-xf="send" data-uid="${esc(a.uid)}"' in xp and "Review and send</button>" in xp
-    assert 'else if (what === "send") { await xfCheck(' in xp and "xfFocus(el, d);" in xp
+    assert 'else if (what === "send") { await xfCheck(' in xp
+    assert "function xfOpen(uid, folder) { openActivity({import: uid || null, folder: folder || null}); }" in xp
     assert "Stopped for review: sent when you say so" in xp and "Sent: its folder is filed once these are settled" in xp
 
 

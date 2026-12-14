@@ -777,13 +777,15 @@ def test_the_window_has_the_review_workflow(api):
     assert own["scripts"] == [f"/static/plugins/explicit/ui/{f}.js" for f in ("explicit", "flagged", "songs")]
     assert own["styles"] == ["/static/plugins/explicit/ui/explicit.css"]
     fx = req("/static/plugins/explicit/ui/flagged.js")[2]
-    assert 'api("plugin/explicit/songs"' in fx and 'data-fx-act="open">Open in Explicit</button>' in fx
+    assert 'api("plugin/explicit/songs"' in fx and 'data-fx-act="open">Open in Activity</button>' in fx
     assert 'data-fx-act="settings"' in fx and "The audio scan is off in Settings." in fx
-    assert "explicit.scan" not in fx  # scanning is the album tile's, in Cleanup (3 Dec 2026)
+    assert "explicit.scan" not in fx  # scanning is the album tile's, in the album's Activity row (14 Dec 2026)
     app_js = req("/static/app.js")[2]
-    assert app_js.count("reviewBlocks(") == 3 and app_js.count("mountReviewBlocks(") == 3  # the sheet and History
+    assert app_js.count("reviewBlocks(") == 2 and app_js.count("mountReviewBlocks(") == 2  # the sheet
     assert 'reviewBlock("explicit", {html: fxBlock, mount: fxMount, route: fxRoute});' in fx
-    assert "The folder stayed where it is: ${esc(d.filed.why)}" in app_js  # History says why, in its words
+    act = req("/static/activity.js")[2]
+    assert "The folder stayed where it is: ${esc(d.filed.why)}" in act  # a finished import says why, in its words
+    assert 'activityPanel("explicit", {' in req("/static/plugins/explicit/ui/explicit.js")[2]  # its panel there
     xp = req("/static/plugins/explicit/ui/explicit.js")[2]
     assert '"keep_explicit"' in xp and '"undo_keep"' in xp and "Keep explicit" in xp and 'kept: ["Kept explicit"' in xp
     # Mark explicit (8 Dec 2026): on a song the scan heard nothing in, only where something already says it may be
@@ -792,6 +794,14 @@ def test_the_window_has_the_review_workflow(api):
     assert 'data-xf="mark"' in xp and '["nothing", "not_explicit"].includes(s.status)' in xp
     assert '!a.archive && a.songs.some(s => XF_FOUND.has(s.status) || s.lyrics === "strong")' in xp
     assert "Marked explicit by you (the scan heard nothing)" in xp
+    # your music, your devices (9 Dec 2026): Settings, Explicit content says what clean versions are for, first
+    assert xp.index('<div class="note xp-yours">Clean versions are for your own listening') < xp.index(
+        "Audio scan</h3>"
+    )
+    assert "Pomona has no way to share them, and it doesn't open copy-protected files." in xp
+    from pomona.plugins.explicit_content import ExplicitContent
+
+    assert ExplicitContent.description.endswith("Clean copies are for your own listening, on your own devices.")
     ui = Path(__file__).resolve().parent.parent / "pomona" / "ui"
     for path in (ui / "app.js", ui / "app.css", *(ui.parent / "plugins" / "explicit_content" / "ui").iterdir()):
         text, name = path.read_text(encoding="utf-8"), path.name

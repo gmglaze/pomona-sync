@@ -19,7 +19,7 @@ function cleanupBody(id) {
   if (S.view !== "cleanup") return null;
   return CL.tool === id ? $("#cl-tool") : $(`.cl-with[data-tool="${CSS.escape(id)}"]`);
 }
-/* Cleanup, on one tool's tab (a plugin placed in Cleanup is opened this way: plugins.js openPlugin) */
+/* Cleanup, on one tool's tab */
 function cleanupOpen(id) { CL.tool = id; if (S.view === "cleanup") renderCleanup($("#view")); else setView("cleanup"); }
 /* A tool's module calls this when the user settled something (and app.js when the library is read again), so the
    badges follow at once */
@@ -64,7 +64,7 @@ function renderCleanup(el) {
   if (!CL.tools.some(t => t.id === CL.tool)) CL.tool = CL.tools.length ? CL.tools[0].id : null;
   const t = CL.tools.find(x => x.id === CL.tool);
   if (!t) { el.innerHTML = `<div class="empty"><b>No cleanup tools</b></div>`; return; }
-  // a plugin placed in Cleanup: its plans first (plugins.js); then the tool's own screen; then those of the tools of
+  // a plugin placed in Cleanup: a line pointing to its plans in Activity first (plugins.js); then the tool's own screen; then those of the tools of
   // Pomona's own it took the place of (3 Dec 2026: Explicit content, with the iPod's explicit flags under it)
   const withs = t.with || [];
   el.innerHTML = `<div class="cl-tabs" role="tablist">${CL.tools.map(clTab).join("")}</div>

@@ -16,6 +16,7 @@ and for each iPod track whose number is not in the folder:
 
 import json
 import shutil
+import unicodedata
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import TypedDict, cast
@@ -200,9 +201,16 @@ def _shown(v: object) -> str | None:
     return v if isinstance(v, str) and v != v.strip() else str(v).strip()
 
 
-# The iPod files artists by a case-blind key: "Nova McKay" lands on an existing "Nova Mckay" row,
-# so a case-only artist change can never take. Compare artists without case.
+# The iPod files artists by a key blind to case and accents: "Nova McKay" lands on an existing "Nova Mckay" row, and
+# "Beyoncé" on an existing "Beyonce" (seen 14 Dec 2026: a song sent as "Beyoncé" still read "Beyonce" afterwards), so
+# such a change can never take. Compare artists without case or accents.
 CASE_BLIND = {"artist"}
+
+
+def artist_key(s: str) -> str:
+    """An artist's name as the iPod tells artists apart: no case, no accents ("BLENDWISE" and "Blendwise", "Beyoncé"
+    and "Beyonce" are one)."""
+    return "".join(c for c in unicodedata.normalize("NFKD", s) if not unicodedata.combining(c)).casefold()
 
 
 # Titles are compared exactly, spaces included: the cleaned copy's title is trimmed, so an iPod title that still
@@ -216,7 +224,7 @@ def same_value(k: str, a: object, b: object) -> bool:
         return (str(a) if _norm(a) else None) == (str(b) if _norm(b) else None)
     a, b = _norm(a), _norm(b)
     if k in CASE_BLIND and a and b:
-        return a.casefold() == b.casefold()
+        return artist_key(a) == artist_key(b)
     return a == b
 
 

@@ -59,6 +59,9 @@ class ConvertMp3(Plugin):
     )
     part_of_pomona = True
     claims_drops = True
+    # A drop converts straight away (13 Dec 2026): the originals are kept in _to_delete and every MP3 is checked, so
+    # there is nothing to approve. Settings, Plugins, Convert to MP3: Act on drops without asking, off to see each plan.
+    drop_go_default = True
     settings = (
         Setting(
             "folder",
