@@ -264,10 +264,16 @@ class App:
         }
         albums: list[dict[str, object]] = out["albums"]  # type: ignore[assignment]  # incoming.waiting's list
         # what the plugins say isn't for the iPod (chart packs kept there for remixes): Ready to import leaves it out
-        off = self.plugins.kept_off([Path(str(a["path"])) for a in albums if not a.get("on_ipod")])
+        # A folder of several albums is asked about too, and what is said of it is said of each album in it: a chart
+        # pack of weekly albums is named in the chart folders by the pack's folder, not by each week's (14 Dec 2026)
+        asked = [Path(str(a["path"])) for a in albums if not a.get("on_ipod")]
+        outer = {Path(str(a["path"])).parent for a in albums if a.get("within") and not a.get("on_ipod")}
+        off = self.plugins.kept_off(asked + sorted(outer))
         for a in albums:
-            a["sending"] = busy.get(os.path.normcase(str(a["path"])))
-            a["kept_off"] = off.get(os.path.normcase(str(a["path"])))
+            key = os.path.normcase(str(a["path"]))
+            a["sending"] = busy.get(key)
+            up = os.path.normcase(str(Path(str(a["path"])).parent)) if a.get("within") else ""
+            a["kept_off"] = off.get(key) or (off.get(up) if up else None)
         # only albums Apple's catalogue knows are offered (the owner, 14 Dec 2026): what it says, and how many wait
         out["apple"] = self.ready.mark(albums)
         if root and Path(root).is_dir():

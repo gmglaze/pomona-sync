@@ -25,11 +25,11 @@ cleaner in its options. decide() asks for the policy (policy, by the album artis
 import logging
 import re
 import urllib.request
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
-from . import catalog, tagclean
+from . import albumfolder, catalog, tagclean
 from .albumpolicy import GENERAL, AlbumPolicy
 from .models import (
     AlbumChecks,
@@ -54,18 +54,26 @@ logger = logging.getLogger(__name__)  # not "log": the functions here take log, 
 PolicyLookup = Callable[[str | None], AlbumPolicy]  # the album artist -> the album's policy
 
 
-def local_tracks(folder: Path, store: TrackFiles | None = None) -> list[LocalTrack]:
-    """The folder's MP3s as the checks read them. store: the job's files (read once; a store of its own if not
-    given)."""
+def local_tracks(
+    folder: Path, store: TrackFiles | None = None, discs: Mapping[str, int] | None = None
+) -> list[LocalTrack]:
+    """The album's MP3s as the checks read them, disc by disc (core/albumfolder.py: songs directly in the folder, in
+    its disc folders in disc order, or in the one folder it wraps; 14 Dec 2026), each with its disc number (0: not in
+    disc folders) and its own track number as its tag says. A song below the folder is named by its path from it
+    ("CD2/01 Song.mp3"). discs: {file name: disc} for a staging copy, whose songs are all directly in it
+    (jobs/album.selection). store: the job's files (read once; a store of its own if not given)."""
     store = store or TrackFiles()
+    folder = Path(folder)
     out: list[LocalTrack] = []
-    for f in sorted(Path(folder).glob("*.mp3")):
+    for f, disc in albumfolder.songs(folder):
         t = tagclean.read_tags(f, store.load(f))
         trk = tagclean._txt(t, "TRCK") or ""
         m = re.match(r"\d+", trk)
+        name = f.name if f.parent == folder else f.relative_to(folder).as_posix()
         out.append(
             {
-                "file": f.name,
+                "file": name,
+                "disc": (discs or {}).get(name, disc),
                 "n": int(m.group()) if m else None,
                 "title": tagclean.fix_contractions(tagclean._txt(t, "TIT2")) or "",  # as the cleaner will write it
                 "artist": tagclean._txt(t, "TPE1") or "",
@@ -91,6 +99,7 @@ def decide(
     policy: PolicyLookup | None = None,
     contributors: Sequence[Contributor] = (),
     source: Path | None = None,
+    discs: Mapping[str, int] | None = None,
 ) -> tuple[CleanOptions, AlbumChecks]:
     """The album's cleaner options and findings: 1. Apple's catalogue (titles, explicit flags, a missing cover),
     2. the contributors, 3. the genre. Returns (options for tagclean.clean_album, summary for the report).
@@ -98,16 +107,19 @@ def decide(
     policy: the album's policy, asked by its album artist (None: Pomona's general rules).
     contributors: the album check contributors, in order (jobs/album.contributors: the plugins switched on).
     source: the album's own folder, when src holds a selection's staged copies (what an untagged album is named
-    after, and where its songs' places by name come from)."""
+    after, and where its songs' places by name come from). discs: {file name in src: disc} when src is the staging
+    copy of an album in disc folders (14 Dec 2026): the cleaner numbers its songs straight through by disc."""
     src = Path(src)
     cache_dir = Path(cache_dir or src / "_cache")
     store = store or TrackFiles()
     given: CleanOptions = {"source_folder": str(source)} if source is not None else {}
+    if discs:
+        given["discs"] = dict(discs)
     p0 = tagclean.plan_album(src, given, store=store)
     pol = policy(p0["album_artist"]) if policy else GENERAL
     if not pol.general:
         log(pol.describe())
-    local = local_tracks(src, store)
+    local = local_tracks(src, store, discs)
     for t in local:  # the album's numbers as the cleaner will write them (untagged songs, numbers starting again)
         if t["file"] in p0["numbers"]:
             t["n"] = p0["numbers"][t["file"]]
@@ -177,6 +189,8 @@ def decide(
     opts = _cleaner_options(rules, p0, f, genre, per_track, pol)
     if source is not None:
         opts["source_folder"] = str(source)
+    if discs:
+        opts["discs"] = dict(discs)
     return opts, summary
 
 

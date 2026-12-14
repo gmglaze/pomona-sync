@@ -337,7 +337,14 @@ class Send(DeviceJob):
         prep = self._prepared()
         if self.job.verdict == "PASS" and prep.rules.get("write_back_to_source", True):
             self.wb = await asyncio.to_thread(  # the whole album's files: off the event loop
-                album.write_back, self.job, self.work, self.folder, prep.names, "the files and send", self.files
+                album.write_back,
+                self.job,
+                self.work,
+                self.folder,
+                prep.places or prep.names,  # an album in disc folders: each song where it is (14 Dec 2026)
+                "the files and send",
+                self.files,
+                prep.targets,
             )
 
     def after(self) -> dict[str, object]:
@@ -365,8 +372,8 @@ class Send(DeviceJob):
         out = []
         for r in prep.rows:
             if r["track"] in flagged:
-                name = Path(r["path"]).name  # the cleaned copy's name, which the write-back gives the source
-                out.append(name if (self.folder / name).exists() else prep.names.get(name, name))
+                # the cleaned copy's name, which the write-back gives the source (in its disc folder for one there)
+                out.append(prep.in_folder(Path(r["path"]).name, self.folder))
         return out
 
     def result(self) -> dict[str, object]:

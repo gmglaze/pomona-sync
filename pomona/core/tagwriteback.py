@@ -173,10 +173,12 @@ def _reads_back(path: Path, data: bytes, chunk: int = 1 << 20) -> bool:
     return pos == len(data)
 
 
-def _check(c: Path, source_dir: Path, names: Mapping[str, str], files: TrackFiles) -> _Planned:
+def _check(
+    c: Path, source_dir: Path, names: Mapping[str, str], files: TrackFiles, targets: Mapping[str, str] | None = None
+) -> _Planned:
     """One cleaned copy against its source as it is on disk now (read here, whatever the job read before)."""
     s = source_dir / names.get(c.name, c.name)
-    target = source_dir / c.name
+    target = source_dir / (targets or {}).get(c.name, c.name)
     if not s.exists():
         raise FileNotFoundError(f"no source file for {c.name}")
     if target != s and target.exists():
@@ -214,25 +216,36 @@ def write_back(
     names: Mapping[str, str] | None = None,
     log: Log = print,
     files: TrackFiles | None = None,
+    targets: Mapping[str, str] | None = None,
 ) -> list[WriteBackResult]:
     """Copy each cleaned file over its source; names maps a cleaned file name to its source name when the cleaner
-    renamed it (EXPLICIT added), and the source is renamed to match. Every file is checked first; nothing is
-    written if any check fails. If a write fails part-way, WriteBackError says which files were already done.
+    renamed it (EXPLICIT added), and the source is renamed to match. For an album in disc folders (14 Dec 2026) a source
+    name is its path from source_dir ("CD2/01 Song.mp3"), and targets maps a cleaned file name to the path it is renamed
+    to there (in its own disc folder; without targets, the cleaned name directly in source_dir). Every file is checked
+    first; nothing is written if any check fails. If a write fails part-way, WriteBackError says which files were
+    already done.
     files: the job's files, holding the cleaned copies it made (each source is read from disk all the same, so a file
     changed under the job is caught). Only the cleaned copies are held through the checks, and only one source at a
     time: each source is let go once its backup is made."""
     cleaned_dir, source_dir, backup_dir = Path(cleaned_dir), Path(source_dir), Path(backup_dir)
     files = files or TrackFiles()
-    plan = [_check(c, source_dir, names or {}, files) for c in sorted(cleaned_dir.glob("*.mp3"))]
+    plan = [_check(c, source_dir, names or {}, files, targets) for c in sorted(cleaned_dir.glob("*.mp3"))]
     todo = [p for p in plan if p["backup"] is not None]
-    done: list[WriteBackResult] = [{"file": p["source"].name, "changed": False} for p in plan if p["backup"] is None]
+
+    def rel(f: Path) -> str:  # a song's name, or its path from source_dir when it is in a disc folder
+        return f.name if f.parent == source_dir else f.relative_to(source_dir).as_posix()
+
+    done: list[WriteBackResult] = [{"file": rel(p["source"]), "changed": False} for p in plan if p["backup"] is None]
     album = _album_dir(backup_dir, source_dir) if todo else None
     for p in todo:
         s, target = p["source"], p["target"]
-        renamed = target.name if target != s else None
+        renamed = rel(target) if target != s else None
         try:
             cb = _cleaned(p)
-            bak = cast(Path, album) / (s.name + ".tagbak")  # made above: there is something to write
+            # made above: there is something to write; a song in a disc folder by its disc's name too, as two discs
+            # can hold songs of one name
+            kept = s.name if s.parent == source_dir else "_".join(_safe(x) for x in Path(rel(s)).parts)
+            bak = cast(Path, album) / (kept + ".tagbak")
             fsutil.write_new(bak, cast(bytes, p["backup"]))  # in todo: it has one
             fsutil.atomic_write_bytes(s, cb)
             if target != s:
@@ -250,9 +263,9 @@ def write_back(
             )
             if not _reads_back(target, cb):
                 raise OSError(f"{target.name}: written file does not read back as the cleaned copy")
-            done.append({"file": s.name, "renamed_to": renamed, "changed": True, "verified": True})
+            done.append({"file": rel(s), "renamed_to": renamed, "changed": True, "verified": True})
         except Exception as e:
-            done.append({"file": s.name, "changed": False, "error": f"{type(e).__name__}: {e}"})
+            done.append({"file": rel(s), "changed": False, "error": f"{type(e).__name__}: {e}"})
             log(
                 f"write-back stopped at {s.name}: {e}; "
                 f"{sum(d['changed'] for d in done)} file(s) before it were written "

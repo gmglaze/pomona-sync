@@ -254,12 +254,15 @@ def _write_member(z: zipfile.ZipFile, info: zipfile.ZipInfo, target: Path) -> No
             dst.write(chunk)
 
 
-def album_dirs(root: Path, depth: int = 4, exts: tuple[str, ...] = (".mp3",)) -> list[Path]:
-    """The album folders in a folder (an extracted zip, or a folder dropped on the window): itself when it has mp3s
-    directly in it, else the album folders under it, to depth levels. exts: the endings of the files that make a
-    song (a plugin that takes songs in other formats names its own; the folders are found the same way)."""
+def album_dirs(root: Path, depth: int = 4, exts: tuple[str, ...] = (".mp3",), shapes: bool = True) -> list[Path]:
+    """The album folders in a folder (an extracted zip, or a folder dropped on the window): itself when it is an album
+    (mp3s directly in it, or since 14 Dec 2026 in its disc folders or the one album folder it wraps:
+    core/albumfolder.py), else the album folders under it, to depth levels. exts: the endings of the files that make a
+    song (a plugin that takes songs in other formats names its own; the folders are found the same way). shapes False:
+    only songs directly in a folder make it an album (incoming.album_folders)."""
     from . import incoming
+    from .core import albumfolder
 
-    if incoming.songs_in(root, exts):
+    if albumfolder.is_album(root, exts) if shapes else albumfolder.songs_in(root, exts):
         return [root]
-    return incoming.album_folders(root, depth, exts)
+    return incoming.album_folders(root, depth, exts, shapes)

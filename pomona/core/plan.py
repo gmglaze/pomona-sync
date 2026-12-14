@@ -9,6 +9,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
+from . import albumfolder
 from .atcsync import permanent_path, random_pid
 from .models import Asset, Carry, FolderTrack, IpodDb, IpodRow, JSONObject, Operation
 from .trackfiles import TrackFiles
@@ -190,11 +191,12 @@ def content_rating(title: str | None, stem: str = "") -> int:
 
 
 def read_album_folder(folder: Path, store: TrackFiles | None = None) -> list[FolderTrack]:
-    """The folder's MP3s as tracks to send. store: the job's files (the cleaner's copies are in memory there; a store
-    of its own if not given)."""
+    """The folder's MP3s as tracks to send, disc by disc for an album in disc folders or in a folder another wraps
+    (core/albumfolder.py, 14 Dec 2026), each keeping its own path. store: the job's files (the cleaner's copies are in
+    memory there; a store of its own if not given)."""
     store = store or TrackFiles()
     out: list[FolderTrack] = []
-    for f in sorted(Path(folder).glob("*.mp3")):
+    for f, _disc in albumfolder.songs(Path(folder)):
         t = store.id3(f)
         info = store.info(f)
         year = _txt(t, "TDRC", "TYER")
