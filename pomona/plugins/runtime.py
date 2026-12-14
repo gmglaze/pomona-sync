@@ -1000,7 +1000,7 @@ class Runtime:
             self._notes = (now, got)
             return list(got)
 
-    # ---- Ready to send: the incoming folder's albums that aren't for the iPod (Plugin.keeps_off) ----
+    # ---- Ready to import: the incoming folder's albums that aren't for the iPod (Plugin.keeps_off) ----
     def kept_off(self, folders: list[Path]) -> dict[str, str]:
         """{the folder's normcase'd path: why} for each album folder a plugin switched on says isn't for the iPod (the
         first plugin to say so wins). An answer that isn't a dict of text, or names a folder it wasn't asked about,

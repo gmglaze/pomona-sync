@@ -1,21 +1,29 @@
-"""Ready to send offers only real albums (the owner, 14 Dec 2026: "to be offered it needs to be a real matched album"):
-each album folder waiting in the incoming folder is looked up in Apple's catalogue the way an import looks its album up
-(catalog.lookup_album: the album by its artist and name, then its songs matched by title, length and number), in the
-background, one album at a time, the newest first. An album Apple doesn't know (a remix pack, a bootleg, a compilation
-of one's own) isn't offered; it is imported by dropping it on Pomona.
+"""Ready to import offers only real albums (the owner, 14 Dec 2026: "to be offered it needs to be a real matched
+album"): each album folder waiting in the incoming folder is looked up in Apple's catalogue the way an import looks its
+album up (catalog.lookup_album: the album by its artist and name, then its songs matched by title, length and number),
+in the background, one album at a time, the newest first. An album Apple doesn't know (a remix pack, a bootleg, a
+compilation of one's own) isn't offered; it is imported by dropping it on Pomona.
 
 With the catalogue switched off (rules.json catalog.enabled) nothing can be checked, and every album is offered, as
 before. While Apple can't be asked (no network), the albums it hasn't answered for wait and are asked about again
 after RETRY seconds; an import running meanwhile goes first (the check waits while busy() says so), since both share
 Apple's request spacing.
 
+Whether an album is explicit (the "E" on its row, so the owner knows whether Explicit cleanup is worth opening): a
+CLEAN or EXPLICIT marker in the folder's name, the album's name or a song's title decides it, as the owner marks his
+files (EXPLICIT at the end of a title; "(Clean)" on an album); else Apple's match: the songs Apple marks explicit, or
+Apple's clean edition (owner, 14 Dec 2026). The import still checks each song as before (the Explicit content
+plugin); this only says what to expect.
+
 The answers are kept in <data>/ready_check.json by folder, with the folder's signature (its newest song's time, its
-song count and its album tags): a folder that changes (retagged, a song added) is looked up again."""
+song count and its album tags): a folder that changes (retagged, a song added) is looked up again, and so is one
+looked up by an older Pomona (VERSION), from the catalogue's own cache."""
 
 from __future__ import annotations
 
 import logging
 import os
+import re
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -29,6 +37,12 @@ log = logging.getLogger(__name__)
 
 FOUND, NOT_FOUND, NO_TAGS, CHECKING, UNAVAILABLE = "found", "not_found", "no_tags", "checking", "unavailable"
 RETRY = 600.0  # seconds before an album Apple couldn't be asked about is asked about again
+VERSION = 2  # what an answer holds: 2 added whether the album is explicit (an older answer is asked again)
+EXPLICIT, CLEAN = "explicit", "clean"
+# a marker: "(Clean)", "[Explicit Version]" in any case, or the owner's CLEAN / EXPLICIT in capitals ("Clean Bandit"
+# isn't one)
+_BRACKETED = re.compile(r"[\(\[]\s*(clean|explicit)(?:\s+(?:version|edition))?\s*[\)\]]", re.I)
+_CAPITALS = re.compile(r"\b(CLEAN|EXPLICIT)\b")
 BUSY_WAIT = 5.0  # seconds between looks at whether an import still runs
 
 
@@ -39,6 +53,9 @@ class Answer(TypedDict, total=False):
     state: str
     name: str
     why: str
+    explicit: str  # EXPLICIT, CLEAN or "" (not explicit, or not known)
+    explicit_songs: int  # how many songs Apple marks explicit
+    explicit_by: str  # what said so: "name", "titles" or "apple"
 
 
 def catalog_on() -> bool:
@@ -69,10 +86,40 @@ def look_up(folder: Path) -> Answer:
     country = str(cr.get("country") or "us") if isinstance(cr, Mapping) else "us"
     cat = catalog.lookup_album(artist, album, queries, config.CACHE, country)
     if cat["ok"] and "collection" in cat:
-        return {"state": FOUND, "name": str(cat["collection"].get("name") or "")}
+        said = [str(t.get("explicit") or "") for t in (cat.get("tracks") or {}).values()]
+        return {
+            "state": FOUND,
+            "name": str(cat["collection"].get("name") or ""),
+            **explicitness(
+                folder.name, album, [t["title"] for t in local], said, cat["collection"].get("explicitness")
+            ),
+        }
     if catalog.unavailable(cat):
         return {"state": UNAVAILABLE, "why": cat["reason"] or ""}
     return {"state": NOT_FOUND, "why": cat["reason"] or ""}
+
+
+def marker(text: str) -> str:
+    """EXPLICIT or CLEAN when text carries the marker ("(Clean)", "[Explicit Version]", the owner's EXPLICIT at the end
+    of a title), else ""."""
+    m = _BRACKETED.search(text) or _CAPITALS.search(text)
+    return m.group(1).lower() if m else ""
+
+
+def explicitness(folder: str, album: str, titles: list[str], apple: list[str], edition: object) -> Answer:
+    """Whether an album is explicit: a marker in its folder's or album's name first, then in its songs' titles (one
+    EXPLICIT song makes it explicit; CLEAN songs and none EXPLICIT, clean), then Apple's match (a song Apple marks
+    explicit; Apple's clean edition)."""
+    for text in (album, folder):
+        if got := marker(text):
+            return {"explicit": got, "explicit_songs": 0, "explicit_by": "name"}
+    marks = {marker(t) for t in titles}
+    if EXPLICIT in marks or CLEAN in marks:
+        return {"explicit": EXPLICIT if EXPLICIT in marks else CLEAN, "explicit_songs": 0, "explicit_by": "titles"}
+    n = sum(1 for x in apple if x == "explicit")
+    if n:
+        return {"explicit": EXPLICIT, "explicit_songs": n, "explicit_by": "apple"}
+    return {"explicit": CLEAN if edition == "cleaned" else "", "explicit_songs": 0, "explicit_by": "apple"}
 
 
 def _key(path: object) -> str:
@@ -117,7 +164,7 @@ class ReadyCheck:
     def mark(self, albums: list[dict[str, Any]]) -> dict[str, Any]:
         """Sets each album's apple (FOUND, NOT_FOUND, NO_TAGS or CHECKING; None when the catalogue is off, so every
         album is offered) and apple_name, for those the main iPod doesn't have and nothing keeps off or is sending;
-        queues what isn't known. Returns {checking, not_offered, offline}: what Ready to send says about the rest."""
+        queues what isn't known. Returns {checking, not_offered, offline}: what Ready to import says about the rest."""
         out: dict[str, Any] = {"checking": 0, "not_offered": 0, "offline": False}
         if not catalog_on():
             for a in albums:
@@ -126,14 +173,15 @@ class ReadyCheck:
         now, start = time.time(), False
         with self._lock:
             for a in albums:
-                a["apple"], a["apple_name"] = None, None
+                a["apple"], a["apple_name"], a["explicit"], a["explicit_songs"] = None, None, "", 0
                 if a.get("on_ipod") or a.get("kept_off") or a.get("sending"):
                     continue
                 key, sig = _key(a["path"]), _sig(a)
                 k = self._known.get(key)
-                fresh = k is not None and k.get("sig") == sig
+                fresh = k is not None and k.get("sig") == sig and k.get("v") == VERSION
                 if fresh and k is not None and k.get("state") != UNAVAILABLE:
                     a["apple"], a["apple_name"] = k.get("state"), k.get("name")
+                    a["explicit"], a["explicit_songs"] = k.get("explicit") or "", int(k.get("explicit_songs") or 0)
                     out["not_offered"] += k.get("state") != FOUND
                     continue
                 if fresh and k is not None:
@@ -176,7 +224,7 @@ class ReadyCheck:
                 "ready check: %s: %s%s", folder.name, ans.get("state"), f" ({ans['why']})" if ans.get("why") else ""
             )
             with self._lock:
-                self._known[key] = {**ans, "sig": sig, "at": time.time()}
+                self._known[key] = {**ans, "sig": sig, "at": time.time(), "v": VERSION}
                 self._save()
 
     def settle(self, timeout: float = 10.0) -> bool:

@@ -1,8 +1,9 @@
-"""Ready to send offers only albums Apple's catalogue knows (the owner, 14 Dec 2026: "to be offered it needs to be a
+"""Ready to import offers only albums Apple's catalogue knows (the owner, 14 Dec 2026: "to be offered it needs to be a
 real matched album"; anything else is imported by dropping it). pomona/readycheck.py looks each album waiting in the
 incoming folder up in the background, as an import would, and keeps the answers by folder."""
 
 import json
+import time
 
 import pytest
 
@@ -140,7 +141,8 @@ def test_the_lookup_asks_apple_for_the_album_as_an_import_would(music, monkeypat
         return {"ok": True, "reason": None, "collection": {"name": "Fever"}}
 
     monkeypatch.setattr(catalog, "lookup_album", lookup_album)
-    assert readycheck.look_up(music / "Kylie Minogue - Fever") == {"state": "found", "name": "Fever"}
+    no_e = {"explicit": "", "explicit_songs": 0, "explicit_by": "apple"}
+    assert readycheck.look_up(music / "Kylie Minogue - Fever") == {"state": "found", "name": "Fever", **no_e}
     assert seen == {"artist": "Kylie Minogue", "album": "Fever", "n": [1, 2]}
     monkeypatch.setattr(
         catalog, "lookup_album", lambda *a: {"ok": False, "reason": "catalogue lookup unavailable (URLError)"}
@@ -171,3 +173,77 @@ def test_the_app_checks_the_incoming_folder_and_activity_offers_only_what_apple_
     ready = [(r["state"], r["title"]) for r in rows if r["group"] == "ready"]
     assert ("new", "Fever") in ready and all(t != "My Remix Pack" for _, t in ready)
     assert any(s == "note" for s, _ in ready)
+
+
+# ---- E: whether a ready album is explicit (14 Dec 2026) ------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("text", "said"),
+    [
+        ("Fever (Clean)", "clean"),
+        ("Album [Explicit Version]", "explicit"),
+        ("Song Title EXPLICIT", "explicit"),
+        ("Song Title CLEAN", "clean"),
+        ("Clean Bandit - What Is Love", ""),  # a name, not a marker
+        ("Explicitly Yours", ""),
+        ("Fever", ""),
+    ],
+)
+def test_a_clean_or_explicit_marker_is_found_in_a_name(text, said):
+    assert readycheck.marker(text) == said
+
+
+def test_a_marker_in_the_names_overrides_apple_and_the_titles_come_next():
+    apple = ["explicit", "notExplicit"]
+    assert readycheck.explicitness("Album (Clean)", "Album", ["A", "B"], apple, "explicit")["explicit"] == "clean"
+    assert readycheck.explicitness("Album", "Album (Explicit)", ["A"], [], "notExplicit")["explicit"] == "explicit"
+    by_titles = readycheck.explicitness("Album", "Album", ["A CLEAN", "B EXPLICIT"], [], "cleaned")
+    assert by_titles == {"explicit": "explicit", "explicit_songs": 0, "explicit_by": "titles"}
+    assert readycheck.explicitness("Album", "Album", ["A CLEAN", "B"], apple, None)["explicit"] == "clean"
+    by_apple = readycheck.explicitness("Album", "Album", ["A", "B"], apple, "explicit")
+    assert by_apple == {"explicit": "explicit", "explicit_songs": 1, "explicit_by": "apple"}
+    assert readycheck.explicitness("Album", "Album", ["A"], ["cleaned"], "cleaned")["explicit"] == "clean"
+    assert readycheck.explicitness("Album", "Album", ["A"], ["notExplicit"], "notExplicit")["explicit"] == ""
+
+
+def test_the_lookup_says_whether_apple_marks_the_album_explicit(music, monkeypatch):
+    def lookup_album(artist, album, local, cache_dir, country):
+        tracks = {1: {"explicit": "explicit"}, 2: {"explicit": "notExplicit"}}
+        return {
+            "ok": True,
+            "reason": None,
+            "collection": {"name": "Fever", "explicitness": "explicit"},
+            "tracks": tracks,
+        }
+
+    monkeypatch.setattr(catalog, "lookup_album", lookup_album)
+    got = readycheck.look_up(music / "Kylie Minogue - Fever")
+    assert got == {
+        "state": "found",
+        "name": "Fever",
+        "explicit": "explicit",
+        "explicit_songs": 1,
+        "explicit_by": "apple",
+    }
+
+
+def test_a_ready_album_carries_its_e_and_answers_from_before_it_are_asked_again(music, tmp_path):
+    def answer(folder):
+        return {
+            "state": "found",
+            "name": folder.name,
+            "explicit": "explicit",
+            "explicit_songs": 3,
+            "explicit_by": "apple",
+        }
+
+    path = tmp_path / "rc.json"
+    albums = _albums(music)
+    old = {readycheck._key(a["path"]): {"state": "found", "sig": readycheck._sig(a), "at": time.time()} for a in albums}
+    path.write_text(json.dumps(old), encoding="utf-8")  # kept by rc.7: no v, no explicit
+    rc = readycheck.ReadyCheck(path, lookup=answer)
+    assert rc.mark(_albums(music))["checking"] == 2 and rc.settle()
+    albums = _albums(music)
+    rc.mark(albums)
+    rows = activity._new_rows({"albums": albums})
+    got = [(r["detail"]["album"]["explicit"], r["detail"]["album"]["explicit_songs"]) for r in rows]
+    assert got == [("explicit", 3)] * 2

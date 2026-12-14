@@ -64,7 +64,7 @@ class FolderTrack(Mp3Info):
 
 
 class SendTrack(FolderTrack):
-    """A cleaned copy made ready to send (jobs.album.check): a folder track, and whether it carries a cover.
+    """A cleaned copy made ready to import (jobs.album.check): a folder track, and whether it carries a cover.
     syncplan.plan_album plans these against the iPod's rows."""
 
     has_cover: bool
