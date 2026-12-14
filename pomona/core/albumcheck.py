@@ -213,7 +213,7 @@ def _ask_catalogue(
 
 def _unavailable(cat: CatalogResult) -> bool:
     """Whether the catalogue could not be asked at all (no network, an error): not an answer about the album."""
-    return (cat["reason"] or "").startswith("catalogue lookup unavailable")
+    return catalog.unavailable(cat)
 
 
 def _ask_album(p0: TagPlan, local: list[LocalTrack], cr: JSONObject, cache_dir: Path, log: Log) -> CatalogResult:

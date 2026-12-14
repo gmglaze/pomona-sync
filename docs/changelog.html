@@ -198,8 +198,9 @@ ul.entries>li{margin:7px 0}
 <ul class="entries" id="unreleased-list">
 </ul>
 <h2 id="v1.14.0">1.14.0 (14 Dec 2026)</h2>
-<p>On staging as release candidates 1.13.1-rc.1 (9 Dec 2026) and 1.14.0-rc.1 (13 Dec 2026) to 1.14.0-rc.6 (14 Dec 2026); this release is rc.6's code.</p>
+<p>On staging as release candidates 1.13.1-rc.1 (9 Dec 2026) and 1.14.0-rc.1 (13 Dec 2026) to 1.14.0-rc.7 (14 Dec 2026); this release is rc.7's code.</p>
 <ul class="entries">
+<li><b>Ready to send offers only real albums (rc.7).</b> Each album waiting in the incoming folder is looked up in Apple's catalogue, in the background, as an import would look it up; only those Apple knows as an album are offered, with Apple's name for it when it differs. A note under Ready to send says how many are still being checked and how many Apple doesn't know: drop one of those on Pomona to import it. The first check of a full incoming folder takes a while (Apple allows about 20 requests a minute); after that only new arrivals are looked up. With Apple's catalogue switched off in the rules, every album is offered as before</li>
 <li><b>Chart packs aren't ready to send (rc.6).</b> With the Archive plugin on, an album in the incoming folder whose folder name fits a line of its Chart folders setting (the weekly Billboard, UK, Melon and Beatport packs, kept there for remixes) isn't listed in Activity's Ready to send. Switch the plugin off, or change the setting, to list them again</li>
 <li><b>A ready album's buttons (rc.6).</b> Send comes first; the plugins' buttons for the album are under Actions. Explicit content's is now called Explicit cleanup: it opens the album in Cleanup, Explicit content, to see each song's lyrics and scan, and marks nothing by itself</li>
 <li><b>One chip on an import's row (rc.6).</b> An import or a new album shows its state alone ("Importing", "Added"), not "Import" beside it; a plugin's row still names the plugin</li>

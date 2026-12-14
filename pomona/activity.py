@@ -381,15 +381,55 @@ def _new_sub(a: Mapping[str, Any]) -> str:
     return " · ".join(x for x in (artist, shown) if x)
 
 
+def _ready_note(apple: Mapping[str, Any]) -> Row | None:
+    """Ready to send's note (state "note": the window shows its line under the group's heading, not as a row): the
+    albums still being checked against Apple's catalogue, and those it doesn't know, which a drop imports."""
+    checking, left = int(apple.get("checking") or 0), int(apple.get("not_offered") or 0)
+    parts = []
+    if checking:
+        wait = " (Apple Music can't be reached now: asked again in a few minutes)" if apple.get("offline") else ""
+        parts.append(f"Checking {_plural(checking, 'album')} against Apple Music{wait}")
+    if left:
+        parts.append(f"{_plural(left, 'album')} Apple Music doesn't know as an album: drop one on Pomona to import it")
+    if not parts:
+        return None
+    return {
+        "id": "ready:note",
+        "source": dict(NEW),
+        "plugin": "",
+        "group": READY,
+        "state": "note",
+        "label": "",
+        "tone": "",
+        "title": "",
+        "sub": "",
+        "line": ". ".join(parts) + ".",
+        "progress": None,
+        "cover": None,
+        "actions": [],
+        "detail": {},
+        "links": {},
+        "when": 0.0,
+    }
+
+
 def _new_rows(incoming: Mapping[str, Any]) -> list[Row]:
     """The album folders waiting in the incoming folder that the main iPod doesn't have and nothing is sending yet, and
     the zips there not extracted yet: Ready to send. An album a plugin says isn't for the iPod (kept_off: the Archive
-    plugin's chart packs, kept there for remixes) is left out (14 Dec 2026)."""
+    plugin's chart packs, kept there for remixes) is left out, and so is one Apple's catalogue doesn't know as an
+    album, or hasn't been asked about yet (readycheck.py; apple None: the catalogue is off and every album is
+    offered). A note says how many wait to be checked or aren't offered (14 Dec 2026)."""
     out: list[Row] = []
     dev = str(incoming.get("ipod") or "")
     for a in incoming.get("albums") or []:
-        if a.get("on_ipod") or a.get("sending") or a.get("kept_off"):
+        if a.get("on_ipod") or a.get("sending") or a.get("kept_off") or a.get("apple") not in (None, "found"):
             continue
+        apple, mine = str(a.get("apple_name") or ""), str(a.get("album") or "")
+        known = (
+            (f"; on Apple Music as {apple}" if apple.casefold() != mine.casefold() else "; on Apple Music")
+            if apple
+            else ""
+        )
         out.append(
             {
                 "id": f"new:{new_key(a['path'])}",
@@ -401,7 +441,7 @@ def _new_rows(incoming: Mapping[str, Any]) -> list[Row]:
                 "tone": "",
                 "title": a.get("album") or a["name"],
                 "sub": _new_sub(a),
-                "line": f"{_plural(int(a.get('songs') or 0), 'song')} in the incoming folder",
+                "line": f"{_plural(int(a.get('songs') or 0), 'song')} in the incoming folder{known}",
                 "progress": None,
                 "cover": f"/api/incoming/{new_key(a['path'])}/art",
                 "actions": [{"id": "send", "label": "Send", "primary": True, "device": dev}],
@@ -410,6 +450,8 @@ def _new_rows(incoming: Mapping[str, Any]) -> list[Row]:
                 "when": float(a.get("added") or a.get("changed") or 0.0),
             }
         )
+    if note := _ready_note(incoming.get("apple") or {}):
+        out.append(note)
     for z in incoming.get("zips") or []:
         if z.get("unzipping"):
             continue

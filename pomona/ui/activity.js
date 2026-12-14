@@ -201,10 +201,13 @@ function actMatches(r) {
   if (!S.q) return true;
   return `${r.title} ${r.sub} ${r.line} ${r.source.name}`.toLowerCase().includes(S.q.toLowerCase());
 }
+/* A group; a note in it (state "note": Ready to send's albums still being checked against Apple Music, or not known
+   there) is a line under its heading, not a row */
 function actSection([g, title], rows) {
-  const xs = rows.filter(r => r.group === g);
-  if (!xs.length) return "";
-  if (g !== "done") return `<section class="act-sec ${g}"><h3>${g === "need" ? '<i data-i="alert"></i>' : ""}${esc(title)}<span class="chip${g === "need" ? " amber" : ""}">${xs.length}</span></h3><div class="acts">${xs.map(actRow).join("")}</div></section>`;
+  const all = rows.filter(r => r.group === g), notes = all.filter(r => r.state === "note"), xs = all.filter(r => r.state !== "note");
+  if (!all.length) return "";
+  const said = notes.map(n => `<p class="dim small act-note">${esc(n.line)}</p>`).join("");
+  if (g !== "done") return `<section class="act-sec ${g}"><h3>${g === "need" ? '<i data-i="alert"></i>' : ""}${esc(title)}<span class="chip${g === "need" ? " amber" : ""}">${xs.length}</span></h3>${said}<div class="acts">${xs.map(actRow).join("")}</div></section>`;
   const open = ACT.doneOpen ?? !!S.q, shown = xs.slice(0, ACT.more);
   return `<details class="act-sec done"${open ? " open" : ""}><summary><b>Done</b><span class="dim">${xs.length}${rows.some(r => r.group === "need") ? "" : ", nothing needs you"}</span></summary>
     <div class="acts">${shown.map(actRow).join("")}</div>${xs.length > shown.length ? `<button class="act-more">Show more (${xs.length - shown.length} older)</button>` : ""}</details>`;

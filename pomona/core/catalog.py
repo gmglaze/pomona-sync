@@ -226,6 +226,11 @@ def _pair_score(lt: CatalogQuery, lguests: set[str], a: AppleItem, multi_disc: b
     return None
 
 
+def unavailable(cat: CatalogResult) -> bool:
+    """Whether the catalogue could not be asked at all (no network, an error): not an answer about the album."""
+    return (cat["reason"] or "").startswith("catalogue lookup unavailable")
+
+
 def lookup_album(
     album_artist: str, album: str, local: Sequence[CatalogQuery], cache_dir: Path, country: str = "us"
 ) -> CatalogResult:
