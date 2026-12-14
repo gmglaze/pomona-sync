@@ -263,7 +263,7 @@ def review(
         "genre": rep["genre"],
         "genre_given": job.params.get("genre") or None,  # the genre the owner gave (History's Choose a genre)
         "year": rep["year"],
-        "cover": _cover(prep),
+        "cover": _cover(prep, folder),
         "tracks": _tracks(prep),
         "plan": pl,
         "checks": {k: checks.get(k) for k in ("flags", "notes", "titles", "explicit", "extra")},
@@ -273,13 +273,23 @@ def review(
     }
 
 
-def _cover(prep: Prepared) -> str | None:
-    """The album's cover as the window shows it: the first cleaned copy's front cover, as a small data URL."""
-    for r in prep.rows:
-        data = prep.files.cover(r["path"])
-        if data:
-            return "data:image/jpeg;base64," + base64.b64encode(library._thumb(data, 300)).decode()
-    return None
+def _cover(prep: Prepared, folder: Path) -> str | None:
+    """The album's cover as the review sheet shows it, as a small data URL: the first song's cover as the checks read
+    it (a song's own, or one they found for songs that had none), else the image file beside the songs
+    (core.cover.folder_image), the fallback the import's row in Activity uses too (core.cover.album_cover).
+    14 Dec 2026: the sheet stopped at the songs, so an album with a .jpg beside songs that carry no cover showed none
+    here while its row showed the .jpg. The songs are not read again for this: each is read once
+    (tests/test_read_once)."""
+    from ..core import cover as covers
+
+    data = next((d for r in prep.rows if (d := prep.files.cover(r["path"]))), None)
+    if data is None:
+        try:
+            pick = covers.folder_image(folder)
+            data = pick.read_bytes() if pick is not None else None
+        except OSError as e:  # the folder can't be read now: no cover rather than no sheet
+            logger.debug("folder image of %s not read: %s", folder, e)
+    return "data:image/jpeg;base64," + base64.b64encode(library._thumb(data, 300)).decode() if data else None
 
 
 def _tracks(prep: Prepared) -> list[dict[str, object]]:

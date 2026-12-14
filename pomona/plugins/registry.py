@@ -81,11 +81,14 @@ class Registry:
         aliases = [a for k in plugin.jobs for a in k.aliases]
         stored = [s.stored_as for s in plugin.settings if s.stored_as]
         starts = type(plugin).starts_on is not Plugin.starts_on
+        notes = type(plugin).activity is not Plugin.activity  # Activity's rows: not part of a published API yet
         if source and (aliases or stored or plugin.data_folders or plugin.part_of_pomona or plugin.shipped or starts):
             raise ValueError(
                 f"plugin {plugin.id}: only Pomona's own plugins may use aliases, stored_as, data_folders, shipped, "
                 "starts_on or part_of_pomona"
             )
+        if source and notes:
+            raise ValueError(f"plugin {plugin.id}: only Pomona's own plugins may use the activity hook")
         theirs = {d for p in self._plugins.values() for d in p.data_folders}
         if set(plugin.data_folders) & (theirs | POMONAS_FOLDERS):
             raise ValueError(f"plugin {plugin.id}: a data folder of its own is another's")

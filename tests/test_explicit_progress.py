@@ -129,8 +129,8 @@ def test_a_job_view_names_the_folder_it_works_on():
 
 
 def test_activity_draws_the_bar_and_an_album_tile_its_scans_percent():
-    app = (ROOT / "pomona" / "ui" / "app.js").read_text(encoding="utf-8")
-    assert "${jobProgress(j)}" in app and "% done" in app and 'left` : ""}</small>' in app
+    act = (ROOT / "pomona" / "ui" / "activity.js").read_text(encoding="utf-8")
+    assert "${actProgress(r)}" in act and "% done" in act and 'left` : ""}</small>' in act
     css = (ROOT / "pomona" / "ui" / "app.css").read_text(encoding="utf-8")
     assert ".jprog{" in css
     xp = (ROOT / "pomona" / "plugins" / "explicit_content" / "ui" / "explicit.js").read_text(encoding="utf-8")

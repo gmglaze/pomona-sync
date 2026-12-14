@@ -332,14 +332,32 @@ def test_the_status_poll_says_where_a_plugin_placed_in_cleanup_lives(tmp_path):
         REGISTRY.unregister("hooked")
 
 
-def test_the_window_gives_a_plugin_placed_in_cleanup_no_sidebar_entry_and_shows_its_plans_in_its_tab():
+def test_the_window_gives_no_plugin_a_sidebar_entry_and_shows_its_plans_in_activity():
+    """14 Dec 2026: the plugins' pages and sidebar entries went (the owner's decision, 13 Dec: one place). Their plans
+    are Activity's rows; openPlugin shows Activity for one plugin, and a plugin placed in Cleanup keeps a line in its
+    tab that points there."""
     ui = Path(__file__).resolve().parent.parent / "pomona" / "ui"
-    pl, cl, st = ((ui / n).read_text(encoding="utf-8") for n in ("plugins.js", "cleanup.js", "settings.js"))
-    assert 'const list = (all || []).filter(p => p.place !== "cleanup");' in pl  # renderPluginNav
-    assert "async function pluginPlans(el, id, force)" in pl and "function openPlugin(pid)" in pl
-    assert 'act("plugin_go", {}' in pl and 'act("plugin_skip", {}' in pl  # Go and Skip from the tab
-    assert '<button class="lnk plc-set">Start them on their own</button>' in pl  # reads as a link
-    assert "function cleanupOpen(id)" in cl and "CL.tools.find(t => t.plugin === pid)" in pl
-    assert "openPlugin(p.id)" in st and "Off: each plan waits in its Cleanup tab for Go." in st
+    pl, cl, st, act = (
+        (ui / n).read_text(encoding="utf-8") for n in ("plugins.js", "cleanup.js", "settings.js", "activity.js")
+    )
+    assert "renderPluginNav" not in pl and "function renderPlugin(" not in pl and '"plugin:" + p.id' not in pl
+    assert (
+        "async function pluginPlans(el, id, force)" in pl
+        and "function openPlugin(pid) { openActivity({plugin: pid}); }" in pl
+    )
+    assert "openActivity({plugin: id})" in pl and '<button class="lnk plc-show">Show them in Activity</button>' in pl
+    assert (
+        'api("plugin_go", {plugin: a.plugin, id: a.plan})' in act
+        and 'api("plugin_skip", {plugin: a.plugin, id: a.plan})' in act
+    )
+    assert "function cleanupOpen(id)" in cl and "CL.tools.find(t => t.plugin === id)" in pl
+    assert (
+        "openPlugin(p.id)" in st
+        and "Off: each plan waits in Activity for your Go." in st
+        and "Show it in Activity" in st
+    )
     app_js = (ui / "app.js").read_text(encoding="utf-8")
-    assert "() => openPlugin(pid)" in app_js and 'setView("plugin:" + pid)' not in app_js
+    assert (
+        "openActivity(one ? {id: `plan:${pid}:${one.id}`} : {plugin: pid})" in app_js
+        and 'setView("plugin:' not in app_js
+    )

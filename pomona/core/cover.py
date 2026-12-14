@@ -45,6 +45,20 @@ MAX_SIDE = 600  # covers at most 600x600
 MAX_KB = 250  # a 600x600 JPEG at quality 90 is about 100-150 KB; anything far bigger is bloat (metadata, q100)
 
 
+def album_cover(folder: Path) -> tuple[bytes, float] | None:
+    """(the cover of an album folder, when it last changed): the first song's front cover in its tag, else an image
+    file in the folder (folder_image), or None. An import's row in Activity shows this (GET /api/imports/<uid>/art);
+    the review sheet (jobs/album._cover) takes the songs' cover as its checks read it, then the same folder_image, so an
+    album whose songs carry no cover but whose folder holds a .jpg shows it in both (14 Dec 2026: the sheet showed
+    none for such an album while History's row showed the .jpg)."""
+    for f in sorted(folder.glob("*.mp3"))[:3]:
+        got = front_cover(f)
+        if got:
+            return got, f.stat().st_mtime
+    pick = folder_image(folder)
+    return (pick.read_bytes(), pick.stat().st_mtime) if pick is not None else None
+
+
 def normalise(img_bytes: bytes, max_side: int = MAX_SIDE, max_kb: int = MAX_KB) -> tuple[bytes, CoverInfo]:
     """Pass a cover through untouched only if it is already a baseline RGB JPEG within max_side AND max_kb;
     otherwise re-encode it as one (shrunk to fit max_side, aspect kept, never enlarged, metadata dropped)."""

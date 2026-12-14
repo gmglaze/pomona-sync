@@ -13,7 +13,7 @@ import pytest
 
 from conftest import ROOT
 from helpers_workersetup import ffmpeg_folder
-from pomona import cli, config, inbox, server
+from pomona import activity, cli, config, inbox, server
 from pomona.plugins.explicit_content import workersetup
 from pomona.plugins.explicit_content.explicit import service
 from pomona.plugins.explicit_content.workersetup import Seams, layout, request, status
@@ -274,8 +274,9 @@ def test_the_window_follows_a_setup_job_and_says_how_it_ended():
     assert "jobFinished([XS_SETUP, XS_REMOVE], xsFinished);" in xp
     assert "The audio scan is set up and ready." in xp and "${what} stopped: ${xsPlain(j.error)}" in xp
     assert 'const what = j.kind === XS_REMOVE ? "Removing" : "Setup";' in xp
-    # Activity's Cancel works on it as on the scans, and it never says "keep the iPod plugged in"
-    assert '(j.state === "running" && String(j.kind).includes("."))' in app_js  # every plugin job
+    # Activity's Cancel works on it as on the scans (pomona/activity.py offers it on every running plugin job), and it
+    # never says "keep the iPod plugged in"
+    assert 'j.state == "running" and "." in j.kind' in (Path(activity.__file__)).read_text(encoding="utf-8")
     assert 'const local = k => ["preview", "audit", "keep", "unzip"].includes(k) || String(k).includes(".")' in app_js
     assert "!local(j.kind)" in app_js
 

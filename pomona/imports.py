@@ -50,6 +50,7 @@ class Entry(TypedDict):
     album: str | None
     album_artist: str | None
     auto: bool  # an import nobody reviewed first
+    plugin: NotRequired[str]  # the plugin that sent it (JobContext.send's params "plugin"), "" for none
     state: str
     verdict: str | None
     outcome: str  # waiting, running, added, updated, renamed, same, review, failed, check, cancelled
@@ -113,6 +114,7 @@ def summary(uid: str, view: Mapping[str, Any], job_id: int | None = None) -> Ent
         "album": rep.get("album") or result.get("album"),
         "album_artist": rep.get("album_artist") or result.get("album_artist"),
         "auto": params.get("auto") is True,
+        "plugin": str(params.get("plugin") or ""),
         "state": str(view.get("state")),
         "verdict": view.get("verdict"),
         "outcome": out,
@@ -286,16 +288,12 @@ def folder_of(manager: jobs.Manager, uid: str) -> str | None:
 
 
 def cover(folder: Path) -> tuple[bytes, float] | None:
-    """(the cover of an album folder, when it last changed) for an album that isn't on the iPod: the first song's front
-    cover in its tag, else an image file in the folder (cover, folder or front first, else the biggest), or None."""
+    """(the cover of an album folder, when it last changed) for an album that isn't on the iPod: core.cover's
+    album_cover: a song's cover, else the image beside the songs, which the review sheet falls back to too
+    (14 Dec 2026)."""
     from .core import cover as covers
 
-    for f in sorted(folder.glob("*.mp3"))[:3]:
-        got = covers.front_cover(f)
-        if got:
-            return got, f.stat().st_mtime
-    pick = covers.folder_image(folder)
-    return (pick.read_bytes(), pick.stat().st_mtime) if pick is not None else None
+    return covers.album_cover(folder)
 
 
 class Flagged(TypedDict):
