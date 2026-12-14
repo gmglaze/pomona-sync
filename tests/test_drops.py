@@ -267,5 +267,7 @@ def test_the_window_sends_drops_to_the_server_and_follows_unzips():
     assert (
         "p => handlePaths([p])" not in js and "handlePaths([p]);" in js
     )  # Import, Album folder: a folder of albums too
-    new = (Path(server.UI) / "incoming.js").read_text(encoding="utf-8")
-    assert "Extract and send" in new and 'handlePaths([e.currentTarget.closest(".li").dataset.zip], null, d.ipod' in new
+    # a zip waiting in the incoming folder: Ready to send in Activity, extracted and sent as a drop of it would be
+    act = (Path(server.UI) / "activity.js").read_text(encoding="utf-8")
+    assert 'else if (a.id === "unzip") await handlePaths([r.links.zip], null, a.device || undefined);' in act
+    assert '"Extract and send"' in (Path(server.__file__).parent / "activity.py").read_text(encoding="utf-8")

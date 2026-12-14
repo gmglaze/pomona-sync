@@ -1,7 +1,8 @@
 /* Explicit content plugin, window script: its Cleanup tool (the listening queue) and its Settings group. Loaded from
    /static/plugins/explicit/ while the plugin is on, after Pomona's own scripts, and built on their helpers (api, esc, $,
    $$, icons, toast, modal, pick, setView, S, T; cleanupUI, cleanupBody, cleanupRefresh; settingsGroup, setTog,
-   setRules, setSave; jobFinished). Its routes are /api/plugin/explicit/<name>. Words are shown only masked ("f***"); the
+   setRules, setSave; jobFinished; activityPanel, openActivity, loadActivity). Its tool lives in Cleanup; what holds up
+   an import (an album's tile and its listening cards) is the panel of that album's row in Activity. Its routes are /api/plugin/explicit/<name>. Words are shown only masked ("f***"); the
    lyrics and the transcript are never in anything the API sends. No inline handlers: the Content-Security-Policy
    allows none. */
 "use strict";
@@ -143,6 +144,7 @@ async function xpKeep(sha, action) {
     const i = XP.data ? XP.data.tracks.findIndex(t => t.sha === sha) : -1;
     if (i >= 0) XP.data.tracks[i] = view;
     const at = cleanupBody("explicit"); if (at) renderExplicit(at);
+    xfaRedraw();
     cleanupRefresh();
   } catch (e) { toast(e.message, "bad"); }
 }
@@ -178,12 +180,13 @@ async function xpDecide(sha, id, action, row) {
     const i = XP.data.tracks.findIndex(t => t.sha === sha);
     if (i >= 0) XP.data.tracks[i] = view;
     const at = cleanupBody("explicit"); if (at) renderExplicit(at);
+    xfaRedraw();
     cleanupRefresh();
   } catch (e) { toast(e.message, "bad"); }
 }
-document.addEventListener("click", async e => {
-  const root = cleanupBody("explicit"); if (!root) return;
-  const b = e.target.closest("button, #xp-setup"); if (!b || !root.contains(b)) return;
+document.addEventListener("click", async e => {   // in the Cleanup tab, and in an album's Activity row (.xp-zone)
+  const b = e.target.closest("button, #xp-setup"); if (!b) return;
+  const root = b.closest(".xp-zone") || cleanupBody("explicit"); if (!root || !root.contains(b)) return;
   if (b.id === "xp-setup") { e.preventDefault(); return openSettings("explicit"); }
   if (b.id === "xp-scan") {
     const folder = await pick("folder"); if (!folder) return;
@@ -211,7 +214,7 @@ function xpConfirmClean() {
     <div class="btns"><button id="mc">Cancel</button><button class="primary" id="mo">Make clean versions</button></div>`, m => {
     $("#mc", m).onclick = closeModal;
     $("#mo", m).onclick = async () => { closeModal();
-      try { const j = await api("plugin_job", {kind: "explicit.clean"}); S.watching.add(j.id); toast(`${j.title}…`); setView("activity"); poll(); } catch (e) { toast(e.message, "bad"); } };
+      try { const j = await api("plugin_job", {kind: "explicit.clean"}); S.watching.add(j.id); toast(`${j.title}…`); openActivity({plugin: "explicit"}); poll(); } catch (e) { toast(e.message, "bad"); } };
   });
 }
 /* While the tool is open it follows the scan: re-drawn only when something changed and nothing is being picked.
@@ -227,13 +230,15 @@ setInterval(async () => {
   } catch (e) { console.warn(e); } finally { XP.busy = false; }
 }, 4000);
 if (T) xpLoad().catch(() => {});
-/* ---------- The albums imports flagged: a tile each, above the words (3 Dec 2026) ----------
-   Drawn where the Cleanup view puts a plugin's plans (plugins.js pluginPlans hands them to this module's plans): one
-   tile per album whose songs an import flagged and that still waits in its folder, with its cover (from the folder:
-   /api/imports/<uid>/art), artist, album and year, and each flagged song's number, title, why, where it stands and
-   what the scan found (the words heard, masked, and how sure it was). Scan (the plan's Go, or a scan of the songs not
-   scanned yet), Skip, and Listen (to the song in the queue below). Plans that no album here is for show plainly. */
-const XF = {sig: "", busy: false, focus: null};   // focus: {uid, folder} of the tile to bring into view once drawn
+/* ---------- The albums to check: a tile each (3 Dec 2026) ----------
+   One tile per album whose songs an import flagged and that still waits in its folder, or whose songs you asked
+   about, with its cover (from the folder: /api/imports/<uid>/art), artist, album and year, and each flagged song's
+   number, title, why, where it stands and what the scan found (the words heard, masked, and how sure it was). Scan
+   (the plan's Go, or a scan of the songs not scanned yet), Skip, and Listen.
+   Since 14 Dec 2026 (the owner's decision of 13 Dec: what holds up an import shows in Activity) an import's tile is
+   the panel of that album's row in Activity, with its songs' listening cards under it (xfaMount); the Cleanup tab
+   keeps the albums you asked about from the iPod's views, and a line pointing to the rest in Activity (xfPlans). */
+const XF = {sig: "", busy: false};
 const XF_DONE = new Set(["nothing", "not_explicit", "cleaned", "kept", "gone"]);   // nothing left to do for the song
 const XF_ST = {not_scanned: ["Not scanned", ""], scanning: ["Scanning", "teal"], failed: ["Scan stopped", "red"],
   listen: ["Words to listen to", "amber"], approved: ["Approved, clean copy next", "teal"], nothing: ["Nothing heard", "green"],
@@ -256,33 +261,19 @@ async function xfPlans(el, force) {
   const sig = JSON.stringify(d) + pcts.join(",");   // a running scan's % redraws its tile too
   if (!force && sig === XF.sig && el.firstChild) return;
   XF.sig = sig;
-  if (!d.albums.length && !d.other.length) { el.innerHTML = ""; return; }
+  const asked = d.albums.filter(a => a.asked), held = d.albums.length - asked.length + d.other.length;
+  if (!asked.length && !held) { el.innerHTML = ""; return; }
   const hint = !d.ready ? 'The audio scan is off or not set up, so these wait. <button class="lnk" data-xf="settings">Settings</button>'
     : d.hands_off ? "They are scanned on their own as imports flag them."
     : 'Each waits for Scan. <button class="lnk" data-xf="settings">Scan them on their own</button>';
-  el.innerHTML = `<section class="xf"><h3 class="xp-group">Albums to check <span class="dim small">${d.albums.length}</span></h3>
-    <p class="dim small xf-hint">${hint}</p>${d.albums.map(a => xfAlbum(a, d.ready)).join("")}${d.other.map(xfOther).join("")}</section>`;
+  const there = held ? `<p class="note${d.albums.some(a => !a.asked && a.songs.some(x => !XF_DONE.has(x.status))) ? " amber" : ""}">${held === 1 ? "One album an import flagged waits" : `${held} albums imports flagged wait`} in Activity, each in its row. <button class="lnk" data-xf="activity">Show them in Activity</button></p>` : "";
+  el.innerHTML = `<section class="xf">${there}${asked.length ? `<h3 class="xp-group">Albums you asked about <span class="dim small">${asked.length}</span></h3>
+    <p class="dim small xf-hint">${hint}</p>${asked.map(a => xfAlbum(a, d.ready)).join("")}` : ""}</section>`;
   icons(el);
   $$("[data-xf]", el).forEach(b => b.onclick = () => xfAct(el, b, d));
-  xfFocus(el, d);
 }
-/* Bring the tile History's Review or the send sheet asked for into view (by its import, else its folder) */
-function xfFocus(el, d) {
-  const f = XF.focus;
-  if (!f) return;
-  XF.focus = null;
-  const key = x => String(x || "").replace(/[\\/]+$/, "").toLowerCase();
-  const a = d.albums.find(x => (f.uid && x.uid === f.uid) || (f.folder && key(x.folder) === key(f.folder)));
-  const tile = a && $(`.xf-alb[data-uid="${CSS.escape(a.uid)}"]`, el);
-  if (!tile) return;
-  tile.scrollIntoView({behavior: "smooth", block: "start"});
-  tile.classList.add("xf-flash"); setTimeout(() => tile.classList.remove("xf-flash"), 1800);
-}
-/* Open this album's tile in Cleanup, Explicit content (from History's Review or the send sheet) */
-function xfOpen(uid, folder) {
-  XF.focus = {uid: uid || null, folder: folder || null}; XF.sig = "";
-  if (typeof cleanupOpen === "function") cleanupOpen("explicit"); else setView("cleanup");
-}
+/* Open this album's row in Activity, its tile and listening cards showing (from the review sheet or the send sheet) */
+function xfOpen(uid, folder) { openActivity({import: uid || null, folder: folder || null}); }
 /* Review and send: the folder checked afresh (its clean versions changed it, and the check takes Apple's titles as
    this version has them), then the sheet opens on that check as for any import (app.js finished) */
 async function xfCheck(folder, files) {
@@ -358,18 +349,14 @@ function xfSong(s, why, uid, marks, pct) {
     <span class="chip ${col}">${s.status === "scanning" ? '<span class="spin sm"></span>' : ""}${esc(label)}${s.status === "scanning" ? pct || "" : ""}${s.status === "listen" && s.pending ? ` (${s.pending})` : ""}</span></span></div>`;
 }
 const xfCap = t => t ? t.charAt(0).toUpperCase() + t.slice(1) : "";
-function xfOther(p) {
-  const [label, col] = (typeof PL_STATE !== "undefined" && PL_STATE[p.state]) || [p.state, ""];
-  return `<div class="xf-alb xf-plain"><div class="xf-main"><div class="xf-hd"><div class="xf-name"><b>${esc(p.title)}</b><small>${esc(p.summary)}</small></div>
-    <div class="btns">${p.state === "waiting" ? `<button class="primary" data-xf="go" data-id="${esc(p.id)}">Scan</button>` : `<span class="chip ${col}">${esc(label)}</span>`}
-    ${["waiting", "failed", "stopped"].includes(p.state) ? `<button data-xf="skip" data-id="${esc(p.id)}">Skip</button>` : ""}</div></div></div></div>`;
-}
-async function xfAct(el, b, d) {
+/* again: draws the tile again (its Cleanup tab, or its Activity row's panel) */
+async function xfAct(el, b, d, again = () => xfPlans(el, true)) {
   const what = b.dataset.xf;
   if (what === "settings") return openSettings("explicit");
-  if (what === "mark") return xpConfirmKeep({sha: b.dataset.sha, name: b.dataset.name, state: "clean"}, () => xfPlans(el, true));
+  if (what === "activity") return openActivity({plugin: "explicit"});
+  if (what === "mark") return xpConfirmKeep({sha: b.dataset.sha, name: b.dataset.name, state: "clean"}, again);
   if (what === "listen") {   // the song in the listening queue below
-    const row = $(`.xp-track[data-sha="${CSS.escape(b.dataset.sha)}"]`);
+    const row = $(`.xp-track[data-sha="${CSS.escape(b.dataset.sha)}"]`, el.closest(".xp-zone") || document);
     if (row) { row.scrollIntoView({behavior: "smooth", block: "start"}); row.classList.add("xf-flash"); setTimeout(() => row.classList.remove("xf-flash"), 1600); }
     return;
   }
@@ -399,11 +386,59 @@ async function xfAct(el, b, d) {
     poll();
   } catch (e) { b.disabled = false; toast(e.message, "bad"); return; }
   if (typeof PL !== "undefined") PL.at = 0;
-  setTimeout(() => xfPlans(el, true), 500);
+  setTimeout(again, 500);
   if (typeof cleanupRefresh === "function") cleanupRefresh();
+  if (typeof loadActivity === "function") loadActivity(true);
 }
 
 cleanupUI("explicit", {icon: "ear", render: renderExplicit, plans: xfPlans});
+
+/* ---------- In Activity: the panel of an album's row (14 Dec 2026) ----------
+   The row is this plugin's note on an import (Plugin.activity: flagged.activity). Opened, it shows the album's tile
+   (Scan, Skip, Review and send) and under it the listening cards of its flagged songs (Listen, Keep explicit, approve
+   an edit), so the review of an import this plugin stopped happens in that import's row. Drawn again only when what
+   it shows changed, and never while an edit's choice is being made. */
+const XFA = {d: null, at: 0, busy: null, sig: new WeakMap()};
+async function xfaData(force) {
+  if (XFA.busy) return XFA.busy;
+  if (!force && XFA.d && Date.now() - XFA.at < 3000) return XFA.d;
+  XFA.busy = (async () => {
+    try { const [d] = await Promise.all([api("plugin/explicit/flagged"), xpLoad()]); XFA.d = d; XFA.at = Date.now(); return d; }
+    finally { XFA.busy = null; }
+  })();
+  return XFA.busy;
+}
+async function xfaMount(el, force) {
+  const zone = $(".xfa", el); if (!zone) return;
+  let d;
+  try { d = await xfaData(force); } catch (e) { zone.innerHTML = `<div class="note red">${esc(e.message)}</div>`; return; }
+  if (!zone.isConnected) return;
+  const uid = zone.dataset.uid, folder = xpKey(zone.dataset.folder);
+  const a = d.albums.find(x => (uid && x.uid === uid) || (folder && xpKey(x.folder) === folder));
+  const shas = new Set(a ? a.songs.map(x => x.sha).filter(Boolean) : []);
+  const tracks = ((XP.data || {}).tracks || []).filter(t => shas.has(t.sha));
+  const sig = JSON.stringify([a, tracks, d.ready, xpPcts(), a ? xfPct(a) : ""]);
+  if (!force && XFA.sig.get(zone) === sig) return;
+  if (zone.contains(document.activeElement) && document.activeElement.tagName === "SELECT") return;   // a choice being made
+  XFA.sig.set(zone, sig);
+  const listen = tracks.filter(t => t.state === "review").length;
+  zone.innerHTML = a ? `${xfAlbum(a, d.ready)}${tracks.length ? `<h3 class="xp-group">${listen ? "To listen to" : "Its songs"} <span class="dim small">${listen || tracks.length}</span></h3>${tracks.map(xpTrack).join("")}` : ""}`
+    : '<div class="dim small">Nothing of this album waits in Explicit content now.</div>';
+  icons(zone);
+  xpMarkPlaying(zone);
+  $$("[data-xf]", zone).forEach(b => b.onclick = () => xfAct(zone, b, d, () => xfaMount(el, true)));
+}
+/* Every panel on screen, drawn again (a decision in one of its cards changed what it shows) */
+function xfaRedraw() { $$('.act-panel[data-panel="explicit"]').forEach(el => xfaMount(el, true)); }
+setInterval(() => {
+  const els = $$('.act-panel[data-panel="explicit"]');
+  if (!els.length || !T || document.visibilityState !== "visible") return;
+  xfaData(true).then(() => els.forEach(el => xfaMount(el))).catch(e => console.warn(e));
+}, 4000);
+activityPanel("explicit", {
+  html: r => `<div class="xp-zone xfa" data-uid="${esc(r.links.import || "")}" data-folder="${esc(r.links.folder || "")}"><span class="spin sm"></span></div>`,
+  mount: el => xfaMount(el),
+});
 
 /* ---------- Settings: Set up audio scan and Remove (the explicit.setup and explicit.remove_worker jobs) ---------- */
 /* GET /api/plugin/explicit/setup says where setup puts the worker, whose worker Settings name ("empty", "ours" or "theirs"),

@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import cleanup, config, drops, imports, incoming, jobs, library
+from . import activity, cleanup, config, drops, imports, incoming, jobs, library
 from .core.models import JobView, JSONObject
 from .devices import health, knowngood, rules, store
 from .devices import main as main_device
@@ -176,7 +176,7 @@ class App:
             "pending_paths": pend,
             "fake": self.fake,
             "update": self.updater.view() if self.updater else None,
-            "attention": imports.attention(self.jobs),
+            "activity": activity.summary(self.jobs, self.plugins),  # Activity's badge: {need, running}
             "plugins": self.plugins.status(),
             "health": health.summary(self.jobs.shown, s.get("songs") or []) if self.jobs.shown and s else None,
             "versions": knowngood.view(self.jobs.shown, s.get("device") or {}) if self.jobs.shown and s else None,
@@ -303,13 +303,25 @@ class App:
         stopped for review: imports.cover, found by the import's uid in History, so no path comes from the request;
         made a small square (size 40..360, 120 by default) and kept in the cache, under a name made from the folder,
         until the folder's cover changes."""
-        folder = imports.folder_of(self.jobs, uid)
+        return self._folder_art(imports.folder_of(self.jobs, uid), size)
+
+    def incoming_art(self, key: str, size: int = 0) -> Path | None:
+        """The cover of an album folder waiting in the incoming folder (GET /api/incoming/<key>/art), for its row in
+        Activity's Ready to send: found by its key (activity.new_key) in the incoming listing, so, as for an import's,
+        no path comes from the request (14 Dec 2026)."""
+        out = self.incoming()
+        albums: list[dict[str, object]] = out.get("albums") or []  # type: ignore[assignment]  # incoming's list
+        folder = next((str(a["path"]) for a in albums if activity.new_key(a["path"]) == key), None)
+        return self._folder_art(folder, size)
+
+    def _folder_art(self, folder: str | None, size: int) -> Path | None:
+        """An album folder's cover (imports.cover) as a small square in the cache (import_art, incoming_art)."""
         found = imports.cover(Path(folder)) if folder and Path(folder).is_dir() else None
         if found is None:
             return None
         data, changed = found
         side = max(40, min(360, int(size or 120)))
-        # named by the folder History has for it, never by anything in the request
+        # named by the folder the server found, never by anything in the request
         key = hashlib.sha256(os.path.normcase(str(folder)).encode("utf-8")).hexdigest()[:24]
         out = config.CACHE / "import_art" / f"{key}_{side}.jpg"
         try:
@@ -320,6 +332,10 @@ class App:
             log.debug("import cover not cached: %s", e)
             return None
         return out
+
+    def activity(self) -> list[activity.Row]:
+        """GET /api/activity: every row of the Activity view (pomona/activity.py), the new albums included."""
+        return activity.rows(self.jobs, self.plugins, self.incoming())
 
     def submit(self, kind: str, body: JSONObject, source: str | None = None) -> JobView:
         """Queue a job the API offers; source (e.g. "automation") is shown after its title in Activity. An import is
@@ -597,6 +613,7 @@ GET_ROUTES = {
     "/api/incoming": lambda app, q: Reply(200, app.incoming(), gz=True),  # the New view
     "/api/rules": lambda app, q: Reply(200, app.rules()),  # what each iPod keeps
     "/api/settings": lambda app, q: Reply(200, _settings_view()),
+    "/api/activity": lambda app, q: Reply(200, app.activity(), gz=True),  # the Activity view (pomona/activity.py)
     "/api/jobs": lambda app, q: Reply(200, [j.view() for j in reversed(app.jobs.list_jobs())][:50]),
     "/api/imports": lambda app, q: Reply(200, imports.entries(app.jobs), gz=True),  # the History view
     # the Cleanup view's tools, their state and badges, read with the library as the window has it
@@ -624,6 +641,10 @@ def _api_get(app: App, path: str, q: dict) -> Reply | None:
     m = re.fullmatch(r"/api/imports/(\d{8}_\d{6}_[0-9a-f]{6})/art", path)  # its folder's cover; ?s= its size
     if m:
         f = app.import_art(m.group(1), int((q.get("s") or ["0"])[0] or 0))
+        return Reply(200, f.read_bytes(), "image/jpeg", cache=True) if f else Reply(404, {"error": "no cover"})
+    m = re.fullmatch(r"/api/incoming/([0-9a-f]{16})/art", path)  # a new album's cover, by its key; ?s= its size
+    if m:
+        f = app.incoming_art(m.group(1), int((q.get("s") or ["0"])[0] or 0))
         return Reply(200, f.read_bytes(), "image/jpeg", cache=True) if f else Reply(404, {"error": "no cover"})
     m = re.fullmatch(r"/api/imports/(\d{8}_\d{6}_[0-9a-f]{6})", path)  # one import, by its job's uid (contract C2)
     if m:

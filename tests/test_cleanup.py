@@ -367,10 +367,8 @@ def test_the_sidebar_always_shows_cleanup_with_one_badge_for_every_tool():
         "albums",
         "songs",
         "recent",
-        "incoming",  # New (1.6.0): the albums waiting in the incoming folder
+        "activity",  # one place for everything Pomona is doing: New and History went into it (14 Dec 2026)
         "cleanup",
-        "activity",
-        "imports",
     ]  # no Explicit, no Needs Attention
     badge = '<span class="cnt warn" id="c-cleanup"></span>'
     assert nav["cleanup"] == f'<a data-view="cleanup"><i data-i="broom"></i>Cleanup{badge}</a>'

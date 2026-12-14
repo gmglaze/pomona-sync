@@ -130,9 +130,12 @@ def test_without_an_incoming_folder_the_view_says_so(api):
     assert out == {"folder": "", "albums": [], "loose": 0, "ipod": "", "ipod_name": "", "set": False}
 
 
-def test_the_window_has_the_new_view(api):
+def test_the_window_shows_the_new_albums_in_activity(api):
+    """14 Dec 2026: the New view went into Activity (the owner's decision, 13 Dec: one place). The albums waiting in
+    the incoming folder that the main iPod doesn't have are its Ready to send rows, each with Send to the main iPod."""
     req = api[2]
     page = req("/")[2]
-    assert 'data-view="incoming"' in page and '<script src="/static/incoming.js"></script>' in page
-    js = req("/static/incoming.js")[2]
-    assert "function renderIncoming" in js and 'api("import", {folder: row.dataset.path, device: d.ipod' in js
+    assert 'data-view="incoming"' not in page and "incoming.js" not in page
+    js = req("/static/activity.js")[2]
+    assert '["ready", "Ready to send"]' in js
+    assert 'api("import", {folder: d.path, device: a.device || undefined})' in js

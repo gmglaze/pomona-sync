@@ -6,7 +6,7 @@ route has (host, origin, token, size, JSON, and every path a request names check
                       what the worker folder takes, for the Remove confirm)
   GET  probe/<sha>/<file>.mp3   a probe excerpt, from <data>/explicit/probes/<sha>/ (the token may be in ?t=)
   POST decide         a listener's decision; Keep explicit also queues the mark job, once the song's file is checked
-  POST songs          where the songs an import's checks flagged stand (the review sheet and History)
+  POST songs          where the songs an import's checks flagged stand (the review sheet and Activity)
   POST evidence       for songs as the window lists them (Albums, Songs): what their lyrics say and where their scan
                       stands, their MP3 found on this PC (evidence.py; an album opened has its lyrics looked up)
   POST ask            the owner asks about songs: an album's tile in Cleanup with them, and a scan (asked.py)

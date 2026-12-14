@@ -51,6 +51,7 @@ from .base import (
     MAX_PENDING,
     MAX_STEPS,
     MAX_TEXT,
+    ActivityNote,
     Drop,
     DropItem,
     JobEnded,
@@ -72,6 +73,8 @@ PROPOSAL_ID = re.compile(r"p_[0-9]{8}_[0-9]{6}_[0-9a-f]{6}")
 WAITING, APPROVED, SKIPPED, DONE, FAILED, STOPPED = "waiting", "approved", "skipped", "done", "failed", "stopped"
 CAN_GO = (WAITING, FAILED, STOPPED)
 VERIFY_EVERY = 60.0  # seconds between checks that a folder plugin's files are still the ones trusted
+NOTES_EVERY = 5.0  # seconds between asks of the plugins' activity hooks (the watcher's look, or Activity's rows)
+UID = re.compile(r"\d{8}_\d{6}_[0-9a-f]{6}")  # a job's uid (contract C2)
 
 
 Later = Callable[[], "Proposal | list[Proposal] | None"]  # slow work for Host.submit: the plan (or plans) it found
@@ -509,6 +512,8 @@ class Runtime:
         self._ended: queue.Queue[tuple[jobs.Job, JobEnded, tuple[str, ...]]] = queue.Queue()  # for job_ended
         self._ended_waiting = 0  # ended jobs queued or being handed to the plugins (settle waits for them)
         self._ended_thread: threading.Thread | None = None
+        self._notes: tuple[float, list[tuple[str, ActivityNote]]] | None = None  # (when, (plugin id, note) each)
+        self._notes_lock = threading.Lock()
         manager.plugins = self
         manager.watchers.append(self.tick)
 
@@ -588,6 +593,7 @@ class Runtime:
                     n += self.look(p.id)
                 if _c.hands_off:
                     self._start_waiting(p)
+            self.notes(NOTES_EVERY)
             return n
         finally:
             self._tick_lock.release()
@@ -965,6 +971,34 @@ class Runtime:
         if job.verdict is None:
             job.verdict = "PASS"
         return out
+
+    # ---- Activity's rows: what the plugins say about the imports they follow (Plugin.activity) ----
+    def notes(self, max_age: float = NOTES_EVERY, now: float | None = None) -> list[tuple[str, ActivityNote]]:
+        """(plugin id, its note) for each import a plugin switched on says something about, asked again when the
+        last answers are older than max_age seconds (the watcher's look asks every NOTES_EVERY, so the window's
+        status poll, which passes a long max_age, reads what was asked last and runs no plugin code of its own).
+        A note that isn't an ActivityNote, names no import, or repeats one the plugin gave already is left out."""
+        now = time.time() if now is None else now
+        with self._notes_lock:
+            if self._notes is not None and now - self._notes[0] < max_age:
+                return list(self._notes[1])
+            got: list[tuple[str, ActivityNote]] = []
+            for p, _c in registry.enabled():
+                if type(p).activity is Plugin.activity:
+                    continue
+                seen: set[str] = set()
+                for n in self._hook(p, "activity", functools.partial(p.activity, self.host(p)), []) or []:
+                    if not isinstance(n, ActivityNote) or not isinstance(n.uid, str) or not UID.fullmatch(n.uid):
+                        continue
+                    if n.uid in seen:
+                        continue
+                    seen.add(n.uid)
+                    line = n.line if isinstance(n.line, str) else ""
+                    got.append(
+                        (p.id, ActivityNote(n.uid, line[:MAX_TEXT], n.need is True, n.busy is True, n.panel is True))
+                    )
+            self._notes = (now, got)
+            return list(got)
 
     # ---- (f) what the window shows ----
     def art(self, plugin_id: object, proposal_id: object) -> tuple[bytes, str] | None:

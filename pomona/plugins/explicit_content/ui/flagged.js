@@ -1,10 +1,10 @@
 /* Explicit content plugin, window script: the songs an import's checks flagged as maybe explicit (Apple's catalogue
-   or the lyrics screen), in the review sheet and on History's import that needs you, as one line: how many there are
-   and where they stand (POST /api/plugin/explicit/songs reads it from the records), with Open in Explicit, the
-   album's tile in Cleanup, where they are scanned, listened to and cleaned. History's Review (and the toast of an
-   import that stopped for review) goes to that tile while any of them waits, and once they are all settled checks
-   the folder again and opens the sheet on that check: the tile first, then send (3 Dec 2026). When the audio scan is
-   off or not set up it says so and points to Settings.
+   or the lyrics screen), in the review sheet, as one line: how many there are and where they stand (POST
+   /api/plugin/explicit/songs reads it from the records), with Open in Activity, the album's row in Activity, where
+   they are scanned, listened to and cleaned (14 Dec 2026; their tile was in Cleanup from 3 Dec). An import's Review
+   (and the toast of an import that stopped for review) goes to that row while any of them waits, and once they are
+   all settled checks the folder again and opens the sheet on that check: the row first, then send. When the audio
+   scan is off or not set up it says so and points to Settings.
    Loaded after Pomona's own scripts and the plugin's explicit.js, and built on their helpers (api, esc, $, $$, icons, toast, poll, setView, openSettings, S, CL, XP,
    xpSentence). Words are never shown here. No inline handlers: the Content-Security-Policy allows none. */
 "use strict";
@@ -41,9 +41,9 @@ function fxInner(key) {
   const parts = FX_SUM.filter(([k]) => count.get(k)).map(([k, w]) => `${count.get(k)} ${w}`);
   const open = list.filter(x => !FX_DONE.has(x.status)).length;
   const line = `<div class="fx-hd"><b>Maybe explicit</b><span class="small ${open ? "dim" : "green"}">${many}: ${esc(parts.join(", ") || "none found")}</span></div>`;
-  const note = open ? `<div class="dim small">${open === list.length ? "They are" : `${open} ${open > 1 ? "are" : "is"}`} scanned, listened to and cleaned in Explicit content, in Cleanup.</div>` : "";
+  const note = open ? `<div class="dim small">${open === list.length ? "They are" : `${open} ${open > 1 ? "are" : "is"}`} scanned, listened to and cleaned in the album's row in Activity.</div>` : "";
   const off = open && !setup.ready ? `<div class="note amber fx-setup">${setup.on ? esc(xpSentence(setup.note || "the audio scan isn't set up")) : "The audio scan is off in Settings."} <a href="#" data-fx-act="settings">Open Settings</a></div>` : "";
-  return line + note + off + `<div class="fx-acts"><button ${open ? 'class="primary" ' : ""}data-fx-act="open">Open in Explicit</button></div>`;
+  return line + note + off + `<div class="fx-acts"><button ${open ? 'class="primary" ' : ""}data-fx-act="open">Open in Activity</button></div>`;
 }
 function fxDraw(key) {
   $$(".fx[data-fx]").forEach(el => { if (el.dataset.fx === key) el.innerHTML = fxInner(key); });
@@ -71,7 +71,7 @@ document.addEventListener("click", async e => {
   const close = $("#sh-x"); if (close && box.closest("#sheet")) close.click();   // the sheet's own Close stops its timer
   XP.data = null; xfOpen(null, w.folder);
 });
-/* History's Review: the album's tile while any flagged song waits; once all are settled, a fresh check, then the sheet */
+/* An import's Review: the album's row in Activity while any flagged song waits; once all are settled, a fresh check, then the sheet */
 async function fxRoute(r, uid) {
   const songs = fxFlagged(r);
   if (!songs.length || !r.folder) return false;
@@ -82,4 +82,4 @@ async function fxRoute(r, uid) {
 }
 /* While a block is on screen it follows the scan and the listening queue's decisions */
 setInterval(() => { if (T) $$(".fx[data-fx]").forEach(el => fxAsk(el.dataset.fx)); }, 4000);
-reviewBlock("explicit", {html: fxBlock, mount: fxMount, route: fxRoute});   // app.js: the review sheet, History, Review
+reviewBlock("explicit", {html: fxBlock, mount: fxMount, route: fxRoute});   // app.js: the review sheet, and an import's Review in Activity

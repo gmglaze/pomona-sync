@@ -181,12 +181,12 @@ def test_a_strict_csp_on_every_response(api, tmp_path):
 
 def test_the_page_has_no_inline_script_or_event_handlers():
     """What the CSP forbids, the UI doesn't use: every script is a file of the UI folder (app.js first, then
-    cleanup.js, then the cleanup tools' modules), and no markup carries on...= handlers."""
+    activity.js, then cleanup.js, then the cleanup tools' modules), and no markup carries on...= handlers."""
     ui = Path(config.PKG_DIR) / "ui"
     html = (ui / "index.html").read_text(encoding="utf-8")
     tags = re.findall(r"<script\b[^>]*>", html, re.IGNORECASE)  # a <SCRIPT> would be caught too
     names = [m.group(1) for t in tags if (m := re.fullmatch(r'<script src="/static/([a-z_]+\.js)">', t))]
-    assert len(names) == len(tags) and names[:2] == ["app.js", "cleanup.js"], tags
+    assert len(names) == len(tags) and names[:3] == ["app.js", "activity.js", "cleanup.js"], tags
     assert sorted(names) == sorted(p.name for p in ui.glob("*.js")), "every script in the folder, each once"
     for name in ("index.html", *names):
         text = (ui / name).read_text(encoding="utf-8")
