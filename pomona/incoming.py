@@ -33,6 +33,10 @@ from .core import albumfolder, catalog
 log = logging.getLogger(__name__)
 
 SKIP = albumfolder.SKIP  # folder names that start so are never albums (Pomona's own and hidden ones)
+# a folder in the incoming folder whose name starts so is the owner's own working folder (a cleaning batch, a
+# hand-off): the albums in it aren't listed in Ready to import, though one with songs of its own still is, as ever
+# (14 Dec 2026, checking the shapes against the owner's incoming folder)
+WORKING = "_"
 MAX_DEPTH = 4  # how deep keep rules look under a folder
 
 
@@ -142,12 +146,13 @@ def album_folders(root: Path, depth: int = 1, exts: tuple[str, ...] = (".mp3",),
 
 def ready_folders(root: Path) -> list[tuple[Path, str]]:
     """The albums Ready to import lists, each with the name of the folder of several albums it is in ("" for none):
-    the album folders directly in root, and the albums in each folder of several there (14 Dec 2026)."""
+    the album folders directly in root, and the albums in each folder of several there (14 Dec 2026), but not in the
+    owner's working folders (WORKING)."""
     out: list[tuple[Path, str]] = []
     for sub in albumfolder.subfolders(root):
         if albumfolder.is_album(sub):
             out.append((sub, ""))
-        else:
+        elif not sub.name.startswith(WORKING):
             out += [(inner, sub.name) for inner in albumfolder.albums_in(sub)]
     return out
 

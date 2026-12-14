@@ -159,6 +159,14 @@ def test_ready_to_import_lists_each_shape_as_the_owner_sees_it(library):
     assert "in " not in activity._new_sub(rows["Two Discs"])
 
 
+def test_the_albums_in_a_working_folder_arent_listed(library):
+    new = library / "new"
+    album_folder(new / "_cleaning batch" / "First", ["One"], album="First")
+    album_folder(new / "_cleaning batch" / "Second", ["Two"], album="Second")
+    album_folder(new / "_download batch", ["Loose"], album="Loose")  # songs of its own: listed, as ever
+    assert [a["name"] for a in incoming.waiting(new, None)["albums"]] == ["_download batch"]
+
+
 def test_a_song_added_to_a_disc_is_counted(library):
     album = _discs(library / "new" / "Two Discs", ["CD1", "CD2"])
     assert incoming.summary(album).songs == 4
