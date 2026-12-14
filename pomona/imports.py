@@ -366,7 +366,9 @@ def _flagged_files(view: Mapping[str, Any], folder: Path) -> tuple[list[str], li
         n = str(tags.get("TRCK") or "").split("/")[0].strip()
         if n.isdigit() and int(n) in ns:
             name = str(t.get("out_file") or t.get("file") or "")
-            files.append(name if (folder / name).exists() else str(t.get("file") or name))
+            # a song in a disc folder is renamed in it (its report's file is its path from the album folder)
+            beside = (Path(str(t.get("file") or name)).parent / name).as_posix()
+            files.append(next((n for n in (name, beside) if (folder / n).exists()), str(t.get("file") or name)))
     flags = [str(f) for f in (result.get("checks") or {}).get("flags") or []]
     reasons = [f for f in flags if concerns.flag_concern(f).get("code") in concerns.EXPLICIT_CODES]
     return files, reasons
@@ -387,10 +389,17 @@ def _view(manager: jobs.Manager, uid: str) -> tuple[dict[str, Any] | None, int |
 
 
 def _manifest(uid: str) -> dict[str, str]:
-    """Where each file's old tags went (contract C3): the source's name -> its .tagbak, from the job's manifest."""
+    """Where each file's old tags went (contract C3): the source's name -> its .tagbak, from the job's manifest. A song
+    in a disc folder is also found by its path from the album folder ("CD2/01 Song.mp3", as the tag report names it)."""
     d = backups_dir(uid)
     m = _read(d / "manifest.json") or {}
-    return {Path(e["source"]).name: str(d / e["tagbak"]) for e in m.get("files") or [] if e.get("source")}
+    out: dict[str, str] = {}
+    for e in m.get("files") or []:
+        if e.get("source"):
+            parts = Path(e["source"]).parts
+            for k in range(1, min(len(parts), 4)):
+                out.setdefault("/".join(parts[-k:]), str(d / e["tagbak"]))
+    return out
 
 
 def _songs(result: Mapping[str, Any], old_tags: Mapping[str, str]) -> list[dict[str, Any]]:

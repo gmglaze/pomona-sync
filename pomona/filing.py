@@ -18,7 +18,12 @@ directly in file_from, and runs once its session has closed (Send.after). The fo
 Otherwise it stays, and Activity (and History, on the import's line) says why. Once moved, the gates are told
 (Plugin.folder_moved: Explicit content repoints the records of its songs). Nothing is copied over anything: the move
 is a rename on the same drive (a copy, then the old folder removed, across drives), and a folder of the same name in
-file_to stops it."""
+file_to stops it.
+
+An album in disc folders, or in the one album folder another wraps, is its outer folder (core/albumfolder.py): it
+sits directly in file_from and moves whole, no empty shell left behind. An album in a folder of several albums
+(a two-part album, a discography, a weekly pack directly in file_from) is filed on its own, into file_to; the folder
+of several follows once it holds no music any more, only empty folders and files that aren't music (14 Dec 2026)."""
 
 from __future__ import annotations
 
@@ -31,6 +36,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from . import config
+from .core import albumfolder
 
 if TYPE_CHECKING:
     from .jobs.manager import Manager
@@ -62,9 +68,22 @@ def folders(settings: Mapping[str, Any] | None = None) -> tuple[Path, Path] | No
 
 
 def applies(folder: Path, settings: Mapping[str, Any] | None = None) -> bool:
-    """Whether filing is on and this folder sits directly in the incoming folder."""
+    """Whether filing is on and this folder sits directly in the incoming folder, or in a folder of several albums
+    there (within)."""
     pair = folders(settings)
-    return pair is not None and _key(folder.parent) == _key(pair[0])
+    return pair is not None and (_key(folder.parent) == _key(pair[0]) or within(folder, pair[0]) is not None)
+
+
+def within(folder: Path, incoming: Path) -> Path | None:
+    """The folder directly in the incoming folder that holds this album folder as one of its albums (a folder of
+    several; 14 Dec 2026), else None. A disc's folder is never one: its album is the folder above it. Once all but one
+    of its albums are filed, the folder left wraps the last, which is still filed on its own when it was imported so."""
+    up = folder.parent
+    if _key(up.parent) != _key(incoming) or _key(up) == _key(incoming) or not folder.is_dir():
+        return None
+    if albumfolder.parts(up, wrapped=False) or not albumfolder.is_album(folder, wrapped=False):
+        return None  # up is an album itself (songs of its own, or folder is one of its discs), or folder is none
+    return up
 
 
 def blocker(
@@ -125,7 +144,7 @@ def file_album(
     pair = folders()
     if pair is None or not applies(folder):
         return Outcome(None, "")
-    done = pair[1]
+    done, outer = pair[1], within(folder, pair[0])
     active = [j for j in manager.list_jobs() if j.state in ("queued", "waiting", "running")]
     why = blocker(job, folder, write_back, active, done, lambda f: gates(f, flagged))
     if why:
@@ -140,4 +159,25 @@ def file_album(
     moved(folder, dest)
     job.say(f"filed: moved {folder.name} to {done.name}")
     log.info("filed %s into %s", folder, done)
+    if outer is not None:
+        _emptied(job, outer, done)
     return Outcome(str(dest), "")
+
+
+def _emptied(job: Job, outer: Path, done: Path) -> None:
+    """A folder of several albums whose last album was filed: it follows into the done folder once nothing in it is
+    music (what is left is its notes, its covers and empty folders). One that still holds music stays, quietly: its
+    other albums wait in Ready to import."""
+    if albumfolder.holds_music(outer):
+        return
+    dest = done / outer.name
+    if dest.exists():
+        job.say(f"{outer.name} stays in {outer.parent.name}: {outer.name} is in the done folder already")
+        return
+    try:
+        shutil.move(os.fspath(outer), os.fspath(dest))
+    except OSError as e:  # a file open in another program: it stays, and nothing of an album is in it
+        job.say(f"{outer.name} stays in {outer.parent.name}: it couldn't be moved ({type(e).__name__}: {e})")
+        return
+    job.say(f"filed: moved {outer.name} to {done.name}, as no album is left in it")
+    log.info("filed %s into %s (its albums filed)", outer, done)

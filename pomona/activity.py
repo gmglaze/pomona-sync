@@ -383,10 +383,14 @@ def _new_sub(a: Mapping[str, Any]) -> str:
     """A new album's second line: its album artist, and its folder's name unless that only says "<artist> - <album>"
     again, with or without a year or a download's notes after it ("Mira Vale · Mira Vale - Night Train" read twice,
     and "Komiku · Komiku - Poupi's Incredible Adventures (2018)"; 14 Dec 2026). A folder named for something else
-    (another artist, or one of the owner's own folders) still shows."""
+    (another artist, or one of the owner's own folders) still shows. An album in a folder of several albums ends with
+    "in" and that folder's name."""
     artist, album, name = str(a.get("album_artist") or ""), str(a.get("album") or ""), str(a.get("name") or "")
     shown = name if album and not _said(name).startswith(_said(f"{artist} - {album}")) else ""
-    return " · ".join(x for x in (artist, shown) if x)
+    # an album in a folder of several albums names that folder, so two parts or a week of a pack read apart from
+    # another folder's album of the same name (14 Dec 2026)
+    within = f"in {a['within']}" if a.get("within") else ""
+    return " · ".join(x for x in (artist, shown, within) if x)
 
 
 def _ready_note(apple: Mapping[str, Any]) -> Row | None:

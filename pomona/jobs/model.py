@@ -10,7 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from .. import config, jobs
-from ..core import fsutil
+from ..core import albumfolder, fsutil
 from ..core.models import JobProgress, JobView, JSONObject
 
 _ids = itertools.count(1)
@@ -83,7 +83,8 @@ def _songs_in(kind: str, params: JSONObject | None) -> int:
         if found and found[1].songs is not None:
             return _plugin_songs(found[1].songs, p)
         if kind in ("preview", "send"):
-            return len(p["files"]) if p.get("files") else len(list(Path(p["folder"]).glob("*.mp3")))
+            # an album in disc folders counts the songs of all its discs (14 Dec 2026)
+            return len(p["files"]) if p.get("files") else len(albumfolder.songs(Path(p["folder"])))
         if kind == "remove":
             return len(p.get("ids") or [])
         if kind == "replace":

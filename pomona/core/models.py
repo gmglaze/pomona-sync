@@ -137,6 +137,7 @@ class CleanOptions(TypedDict, total=False):
     detect_bpm: BpmDetect  # a missing BPM is detected (jobs/album.py fills bpm before the cleaner runs)
     bpm: dict[str, int]  # source file name -> the BPM detected for it, set only where the file has none
     source_folder: str  # the album's own folder, when the songs read are a selection's staged copies
+    discs: dict[str, int]  # staged file name -> its disc, for an album in disc folders (jobs/album.selection)
 
 
 class CleanedFile(TypedDict):
@@ -328,7 +329,8 @@ class CatalogQuery(TypedDict):
 class LocalTrack(TypedDict):
     """One MP3 of a folder, as albumcheck.local_tracks reads it for the checks."""
 
-    file: str
+    file: str  # its name, or its path from the album folder for a song in a disc folder ("CD2/01 Song.mp3")
+    disc: NotRequired[int]  # the disc it is on (0: the album isn't in disc folders; 14 Dec 2026)
     n: int | None  # its track number; None when it has none (the cleaner then refuses the folder)
     title: str
     artist: str
