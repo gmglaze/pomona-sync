@@ -168,7 +168,6 @@ def test_the_checks_note_the_lead_artist(tmp_path):
     lines: list[str] = []
     _opts, summary = albumcheck.decide(src, RULES, cache_dir=tmp_path / "cache", log=lines.append, source=src)
     assert any(
-        x.startswith('The songs differed only by a guest, so the album gets: album artist "Nova"')
-        for x in summary["notes"]
+        x.startswith('The songs disagreed, and the album settles it: album artist "Nova"') for x in summary["notes"]
     )
-    assert any(x.startswith('songs differed only by a guest: album artist "Nova"') for x in lines)
+    assert any(x.startswith('settled: album artist "Nova"') for x in lines)
