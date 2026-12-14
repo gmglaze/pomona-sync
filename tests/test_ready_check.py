@@ -101,7 +101,7 @@ def test_albums_apple_couldnt_be_asked_about_wait_and_are_asked_again_later(musi
     albums = _albums(music)
     got = rc.mark(albums)
     assert got["checking"] == 2 and got["offline"] is True and rc.settle()  # not asked again yet
-    assert "can't be reached now" in activity._ready_note(got)["line"]
+    assert "isn't answering now" in activity._ready_note(got)["line"]
     monkeypatch.setattr(readycheck, "RETRY", 0.0)
     rc.mark(_albums(music))
     assert rc.settle()

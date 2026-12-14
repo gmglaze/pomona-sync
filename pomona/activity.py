@@ -387,7 +387,7 @@ def _ready_note(apple: Mapping[str, Any]) -> Row | None:
     checking, left = int(apple.get("checking") or 0), int(apple.get("not_offered") or 0)
     parts = []
     if checking:
-        wait = " (Apple Music can't be reached now: asked again in a few minutes)" if apple.get("offline") else ""
+        wait = " (Apple Music isn't answering now: asked again in a few minutes)" if apple.get("offline") else ""
         parts.append(f"Checking {_plural(checking, 'album')} against Apple Music{wait}")
     if left:
         parts.append(f"{_plural(left, 'album')} Apple Music doesn't know as an album: drop one on Pomona to import it")
