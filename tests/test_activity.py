@@ -348,3 +348,28 @@ def test_a_new_albums_cover_is_found_by_its_key_never_a_path(monkeypatch, tmp_pa
     monkeypatch.setattr(app, "incoming", lambda: {"albums": [{"path": str(folder), "name": folder.name}]})
     assert isinstance(app.incoming_art(activity.new_key(folder), 60), Path)
     assert app.incoming_art("0" * 16) is None
+
+
+@pytest.mark.parametrize(
+    ("name", "artist", "album", "said"),
+    [
+        ("Mira Vale - Night Train", "Mira Vale", "Night Train", "Mira Vale"),
+        ("Komiku - Poupi's Incredible Adventures (2018)", "Komiku", "Poupi\u2019s Incredible Adventures!", "Komiku"),
+        (
+            "JADE \u2013 THAT\u2019S SHOWBIZ BABY! THE ENCORE  (2025) 320kbps",
+            "JADE",
+            "THAT'S SHOWBIZ BABY! THE ENCORE",
+            "JADE",
+        ),
+        (
+            "Lana Del Rey - Norman Rockwell (2026)",
+            "dArtagnan",
+            "Helden X Hymnen",
+            "dArtagnan · Lana Del Rey - Norman Rockwell (2026)",
+        ),
+        ("_003", "Destiny's Child", "Destiny Fulfilled", "Destiny's Child · _003"),
+    ],
+)
+def test_a_ready_albums_second_line_shows_its_folder_only_when_it_says_more(name, artist, album, said):
+    """14 Dec 2026: the folder's name repeated the artist whenever it carried a year or a download's notes."""
+    assert activity._new_sub({"name": name, "album_artist": artist, "album": album}) == said
