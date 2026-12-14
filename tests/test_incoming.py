@@ -34,7 +34,9 @@ def new(tmp_path):
     album_folder(n / ".hidden", ["Song"], album="Hidden")
     (n / "Empty").mkdir()
     (n / "01. Some Artist - Loose.mp3").write_bytes((n / "Old Folder" / "01 Song.mp3").read_bytes())
-    config.RULES.write_text(json.dumps({"library_roots": [str(root)]}), encoding="utf-8")
+    # Apple's catalogue off: every album is offered, so these tests are about the listing (test_ready_check.py checks
+    # the albums against the catalogue)
+    config.RULES.write_text(json.dumps({"library_roots": [str(root)], "catalog": {"enabled": False}}), encoding="utf-8")
     config.save_settings({"file_from": str(n)})
     return n
 
@@ -49,8 +51,8 @@ def test_a_summary_comes_from_the_first_songs_tags_and_is_kept_until_the_folder_
     a = incoming.summary(new / "Old Folder")
     assert (a.album, a.album_artist, a.songs, a.name) == ("Old Album", "Some Artist", 1, "Old Folder") and a.size > 0
     reads = []
-    real = incoming._first_tags
-    monkeypatch.setattr(incoming, "_first_tags", lambda p: reads.append(p) or real(p))
+    real = incoming.first_tags
+    monkeypatch.setattr(incoming, "first_tags", lambda p: reads.append(p) or real(p))
     assert incoming.summary(new / "Old Folder") == a and reads == []  # unchanged: not read again
     album_folder(new / "Old Folder", ["Song", "Another"], album="Old Album", album_artist="Some Artist")
     assert incoming.summary(new / "Old Folder").songs == 2 and len(reads) == 1
@@ -128,7 +130,16 @@ def test_without_an_incoming_folder_the_view_says_so(api):
     app, _port, req = api
     out = json.loads(req("/api/incoming", headers={"X-Token": app.token})[2])
     # no main iPod chosen: the one shown (the fake iPod here), where Send puts an album then
-    assert out == {"folder": "", "albums": [], "loose": 0, "ipod": app.jobs.shown, "ipod_name": "iPod", "set": False}
+    nothing = {"checking": 0, "not_offered": 0, "offline": False}  # nothing to check against Apple's catalogue
+    assert out == {
+        "folder": "",
+        "albums": [],
+        "loose": 0,
+        "ipod": app.jobs.shown,
+        "ipod_name": "iPod",
+        "set": False,
+        "apple": nothing,
+    }
 
 
 def test_with_no_main_ipod_the_new_albums_are_checked_against_the_one_shown(api, new):

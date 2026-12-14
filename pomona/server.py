@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import activity, cleanup, config, drops, imports, incoming, jobs, library
+from . import activity, cleanup, config, drops, imports, incoming, jobs, library, readycheck
 from .core.models import JobView, JSONObject
 from .devices import health, knowngood, rules, store
 from .devices import main as main_device
@@ -150,8 +150,14 @@ class App:
         plugin_folders.load_all()  # the plugin folders the owner trusted, while their files are the ones trusted
         plugin_registry.first_start()  # Pomona's own plugins' first switches, once (Plugin.starts_on)
         self.plugins = Runtime(self.jobs)  # the plugins at work (pomona/plugins): their drops, looks, plans and jobs
+        # Ready to send offers only albums Apple's catalogue knows (readycheck.py); an import running goes first
+        self.ready = readycheck.ReadyCheck(busy=self._importing)
         if watch:
             self.jobs.watch()
+
+    def _importing(self) -> bool:
+        """Whether a send or a preview runs now (the ready check waits for it: both ask Apple's catalogue)."""
+        return any(j.kind in ("send", "preview") and j.state == "running" for j in self.jobs.list_jobs())
 
     # ---- actions ---------------------------------------------------------------------------------------
     def status(self, take_pending: bool = True) -> dict[str, object]:
@@ -262,6 +268,10 @@ class App:
         for a in albums:
             a["sending"] = busy.get(os.path.normcase(str(a["path"])))
             a["kept_off"] = off.get(os.path.normcase(str(a["path"])))
+        # only albums Apple's catalogue knows are offered (the owner, 14 Dec 2026): what it says, and how many wait
+        out["apple"] = self.ready.mark(albums)
+        if root and Path(root).is_dir():
+            self.ready.forget_gone(albums)
         unzipping = {os.path.normcase(str(j.params.get("zip"))) for j in self.jobs.list_jobs() if j.kind == "unzip"}
         zs: list[dict[str, object]] = out.get("zips") or []  # type: ignore[assignment]  # incoming.waiting's list
         for z in zs:
