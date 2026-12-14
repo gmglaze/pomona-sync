@@ -98,11 +98,19 @@ function actProgress(r) {
   if (!p) return "";
   return `<div class="jprog"><div class="bar"><span style="width:${+p.pct || 0}%"></span></div><small>${+p.pct || 0}% done${p.left_s !== null && p.left_s !== undefined ? ` &middot; ${jobLeft(p.left_s)} left` : ""}</small></div>`;
 }
+/* A row's buttons: its own (Send first on a new album), then the plugins' buttons for a new album (newAlbumAction)
+   under one Actions menu, so Send leads and a plugin's button (Explicit cleanup) isn't the album's other button
+   (14 Dec 2026) */
 function actButtons(r) {
   const own = r.actions.map((a, i) => `<button class="${a.primary ? "primary " : ""}act-b" data-i="${i}">${esc(a.label)}</button>`);
-  if (r.state === "new") own.unshift(...shownOf(PLUGIN_UI.newActs).map(([id, x]) => `<button class="act-new" data-new-act="${esc(id)}" title="${esc(x.title || "")}">${esc(x.label)}</button>`));
+  const more = r.state === "new" ? shownOf(PLUGIN_UI.newActs) : [];
+  if (more.length) own.push(`<span class="act-actions"><button class="act-acts" aria-haspopup="menu" aria-expanded="false">Actions &#9662;</button>`
+    + `<div class="imp-menu act-menu hidden" role="menu">${more.map(([id, x]) => `<button role="menuitem" data-new-act="${esc(id)}" title="${esc(x.title || "")}">${esc(x.label)}</button>`).join("")}</div></span>`);
   return own.length ? `<div class="btns">${own.join("")}</div>` : "";
 }
+const actMenus = (except = null) => $$(".act-menu").forEach(m => { if (m !== except) { m.classList.add("hidden"); m.previousElementSibling.setAttribute("aria-expanded", "false"); } });
+document.addEventListener("click", () => actMenus());
+document.addEventListener("keydown", e => { if (e.key === "Escape") actMenus(); });
 function actCounts(r) {
   const c = (r.detail || {}).counts;
   if (!c || r.group !== "done" || r.state === "failed") return "";
@@ -116,13 +124,16 @@ function actFiled(r) {
   return f.moved_to ? `<span class="chip green">Moved to ${esc(parent(f.moved_to))}</span>`
     : `<span class="chip" title="${esc(f.why || "")}">Stayed in ${esc(parent(r.links.folder))}</span>`;
 }
+/* Whether a row names who is doing the work: a plugin's rows do ("Convert to MP3", then its state); Pomona's own,
+   an import or a new album, show their state alone ("Importing", not "Import" beside it; 14 Dec 2026) */
+const actSrc = r => r.source.id !== "import" && r.source.id !== "new";
 function actRow(r) {
   const open = ACT.open.has(r.id), many = ((S.status || {}).devices || []).length > 1;
   const sub = r.sub && (many || !/ · to /.test(r.sub)) ? r.sub : (r.sub || "").replace(/ · to .*$/, "");
   return `<div class="act-row${r.group === "need" ? " att" : ""}${open ? " open" : ""}" data-id="${esc(r.id)}">
     <div class="hd" role="button" tabindex="0" aria-expanded="${open}">${actCover(r)}
       <div class="what"><b>${esc(r.title)}</b><small>${esc(sub)}</small><span class="line${r.group === "need" ? " need" : ""}">${esc(r.line)}</span></div>
-      <span class="chips"><span class="src">${esc(r.source.name)}</span>${r.group === "running" && r.state === "running" ? '<span class="spin sm"></span>' : ""}${r.label === r.source.name ? "" : `<span class="chip ${esc(r.tone)}">${esc(r.label)}</span>`}${actCounts(r)}${actFiled(r)}</span>
+      <span class="chips">${actSrc(r) ? `<span class="src">${esc(r.source.name)}</span>` : ""}${r.group === "running" && r.state === "running" ? '<span class="spin sm"></span>' : ""}${actSrc(r) && r.label === r.source.name ? "" : `<span class="chip ${esc(r.tone)}">${esc(r.label)}</span>`}${actCounts(r)}${actFiled(r)}</span>
       <span class="dim small when">${esc(actWhen(r.when))}</span></div>
     ${actProgress(r)}${actButtons(r)}
     ${open ? `<div class="detail">${actDetail(r)}</div>` : ""}</div>`;
@@ -269,7 +280,14 @@ function actBind(el, rows, kept = new Set()) {
     hd.onclick = e => { if (!e.target.closest("button")) toggle(); };
     hd.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } };
     $$(".act-b", row).forEach(b => b.onclick = () => actDo(r, r.actions[+b.dataset.i], b));
-    $$("[data-new-act]", row).forEach(b => b.onclick = async () => {   // a plugin's button on a new album (newAlbumAction)
+    const acts = $(".act-acts", row);
+    if (acts) acts.onclick = e => {   // the Actions menu: opens under its button, one at a time
+      e.stopPropagation();
+      const m = acts.nextElementSibling, show = m.classList.contains("hidden");
+      actMenus(m); m.classList.toggle("hidden", !show); acts.setAttribute("aria-expanded", String(show));
+    };
+    $$("[data-new-act]", row).forEach(b => b.onclick = async e => {   // a plugin's item for a new album (newAlbumAction)
+      e.stopPropagation(); actMenus();
       const x = PLUGIN_UI.newActs.get(b.dataset.newAct), a = r.detail.album; if (!x || !a) return;
       b.disabled = true;
       try { await x.run({path: a.path, name: a.name, album: a.album, album_artist: a.album_artist}); } catch (err) { toast(err.message, "bad"); } finally { b.disabled = false; }

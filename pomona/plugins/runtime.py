@@ -1000,6 +1000,25 @@ class Runtime:
             self._notes = (now, got)
             return list(got)
 
+    # ---- Ready to send: the incoming folder's albums that aren't for the iPod (Plugin.keeps_off) ----
+    def kept_off(self, folders: list[Path]) -> dict[str, str]:
+        """{the folder's normcase'd path: why} for each album folder a plugin switched on says isn't for the iPod (the
+        first plugin to say so wins). An answer that isn't a dict of text, or names a folder it wasn't asked about,
+        is left out."""
+        asked = {os.path.normcase(str(f)) for f in folders}
+        out: dict[str, str] = {}
+        for p, _c in registry.enabled():
+            if type(p).keeps_off is Plugin.keeps_off or not folders:
+                continue
+            got = self._hook(p, "keeps_off", functools.partial(p.keeps_off, self.host(p), list(folders)), {})
+            if not isinstance(got, dict):
+                continue
+            for k, why in got.items():
+                key = os.path.normcase(str(k))
+                if isinstance(why, str) and key in asked:
+                    out.setdefault(key, why[:MAX_TEXT])
+        return out
+
     # ---- (f) what the window shows ----
     def art(self, plugin_id: object, proposal_id: object) -> tuple[bytes, str] | None:
         """A plan's picture (Plugin.art) as (bytes, its type), or None: the plugin has none for it, its hook failed,

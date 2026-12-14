@@ -383,11 +383,12 @@ def _new_sub(a: Mapping[str, Any]) -> str:
 
 def _new_rows(incoming: Mapping[str, Any]) -> list[Row]:
     """The album folders waiting in the incoming folder that the main iPod doesn't have and nothing is sending yet, and
-    the zips there not extracted yet: Ready to send."""
+    the zips there not extracted yet: Ready to send. An album a plugin says isn't for the iPod (kept_off: the Archive
+    plugin's chart packs, kept there for remixes) is left out (14 Dec 2026)."""
     out: list[Row] = []
     dev = str(incoming.get("ipod") or "")
     for a in incoming.get("albums") or []:
-        if a.get("on_ipod") or a.get("sending"):
+        if a.get("on_ipod") or a.get("sending") or a.get("kept_off"):
             continue
         out.append(
             {

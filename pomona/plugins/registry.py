@@ -89,6 +89,8 @@ class Registry:
             )
         if source and notes:
             raise ValueError(f"plugin {plugin.id}: only Pomona's own plugins may use the activity hook")
+        if source and type(plugin).keeps_off is not Plugin.keeps_off:  # Ready to send: not a published API yet either
+            raise ValueError(f"plugin {plugin.id}: only Pomona's own plugins may use the keeps_off hook")
         theirs = {d for p in self._plugins.values() for d in p.data_folders}
         if set(plugin.data_folders) & (theirs | POMONAS_FOLDERS):
             raise ValueError(f"plugin {plugin.id}: a data folder of its own is another's")

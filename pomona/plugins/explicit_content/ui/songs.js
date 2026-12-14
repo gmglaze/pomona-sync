@@ -8,8 +8,8 @@
    - Scan for explicit words over an album's songs (the selected ones, or all) and over the Songs list's selection
      (app.js songAction): the songs join their album's tile in Cleanup (POST /api/plugin/explicit/ask) and a scan of
      them starts, again for songs scanned before.
-   - Explicit on each album in New (app.js newAlbumAction): the album's tile with all its songs, to see where each
-     stands and scan them.
+   - Explicit cleanup on each album ready to send (Activity's Actions menu, app.js newAlbumAction): the album's tile
+     with all its songs, to see where each stands and scan them.
    Loaded after the plugin's explicit.js (xfOpen) and Pomona's own scripts (api, esc, toast, poll, S, songInfo,
    songAction, newAlbumAction, redrawSongs). Words are never shown here, only their labels ("f-word"). */
 "use strict";
@@ -79,5 +79,5 @@ songInfo("explicit", {head: "Explicit", width: "1.3fr", cell: xeCell, want: xeWa
 songAction("explicit-scan", {label: "Scan for explicit words", icon: "ear",
   title: "Scans the selected songs (none selected: all of the album's) for explicit words, from their MP3s on this PC; they join the album's tile in Cleanup, Explicit content",
   run: (songs) => xeAsk({songs: songs.map(xeSong), scan: true}, songs.length === 1 ? `"${songs[0].title}"` : `${songs.length} songs`)});
-newAlbumAction("explicit", {label: "Explicit", title: "Shows each song of this album in Cleanup, Explicit content: what its lyrics say and where its scan stands, to scan them",
+newAlbumAction("explicit", {label: "Explicit cleanup", title: "Opens this album in Cleanup, Explicit content: what each song's lyrics say and where its scan stands, to scan them. Marks nothing by itself",
   run: (a) => xeAsk({folder: a.path, album: a.album || "", album_artist: a.album_artist || "", scan: false}, a.album || a.name)});

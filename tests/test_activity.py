@@ -286,6 +286,47 @@ def test_only_pomonas_own_plugins_may_say_things_about_imports():
     assert "outside" not in {p.id for p in REGISTRY.plugins()}
 
 
+def test_an_album_a_plugin_keeps_off_the_ipod_isnt_ready_to_send(world):
+    """14 Dec 2026: 311 albums were ready to send, most of them weekly chart packs kept in the incoming folder for
+    remixes (the owner: leave chart packs out)."""
+    m, rt = world
+    albums = [
+        {"path": "C:/new/Fever", "name": "Fever", "songs": 23},
+        {"path": "C:/new/Chart", "name": "Chart", "songs": 100, "kept_off": "a chart pack"},
+    ]
+    assert [r["title"] for r in activity.rows(m, rt, {"albums": albums}) if r["group"] == "ready"] == ["Fever"]
+
+
+def test_runtime_asks_own_plugins_what_isnt_for_the_ipod_and_keeps_only_good_answers(world, monkeypatch, tmp_path):
+    _m, rt = world
+    a, b = tmp_path / "Billboard Hot 100 (13-December-2026)", tmp_path / "Fever"
+
+    def keeps_off(self, host, folders):
+        return {str(a): "a chart pack", str(tmp_path / "Not asked"): "x", str(b): 3}
+
+    monkeypatch.setattr(Example, "keeps_off", keeps_off)
+    import os
+
+    assert rt.kept_off([a, b]) == {os.path.normcase(str(a)): "a chart pack"}
+
+    def broken(self, host, folders):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(Example, "keeps_off", broken)
+    assert rt.kept_off([a, b]) == {}  # the plugin's problem, never Ready to send's
+
+
+def test_only_pomonas_own_plugins_may_keep_albums_off_the_ipod():
+    class Outside(Plugin):
+        id, name, description = "outside", "Outside", "Hides albums"
+
+        def keeps_off(self, host, folders):
+            return {}
+
+    with pytest.raises(ValueError, match="keeps_off hook"):
+        REGISTRY.register(Outside(), source="C:/plugins/outside")
+
+
 def test_the_api_serves_activity_and_the_status_poll_carries_its_badge(api, tmp_path):
     app, _port, req = api
     report(UID_A, tmp_path / "Stopped", verdict="REVIEW", reasons=["needs a look"])
