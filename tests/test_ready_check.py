@@ -63,7 +63,7 @@ def test_only_albums_apple_knows_are_offered_and_a_note_says_what_waits(music, t
     assert [r["title"] for r in rows if r["state"] == "new"] == ["Fever"]
     assert rows[0]["line"] == "2 songs in the incoming folder; on Apple Music"
     note = next(r for r in rows if r["state"] == "note")
-    assert note["line"] == "1 album Apple Music doesn't know as an album: drop one on Pomona to import it."
+    assert note["line"] == "1 album not matched on Apple Music isn't listed: drop one on Pomona to import it."
     assert sorted(asked) == ["Kylie Minogue - Fever", "Remix Pack"]  # once each: the answers are kept
     rc.mark(_albums(music))
     assert rc.settle() and len(asked) == 2
