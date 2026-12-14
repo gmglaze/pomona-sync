@@ -742,11 +742,11 @@
   {
    "id": "disney-instrumentals",
    "folder": "Disney - Disney Instrumentals Beauty and the Beast (2024)",
-   "rule": "investigate",
+   "rule": "regression",
    "expect": {
-    "match": "Disney Instrumentals: Beauty and the Beast"
+    "match": null
    },
-   "note": "Apple's closest album is right by name, yet 0 of 13 songs matched: find why; expect the match if the songs are the same",
+   "note": "Apple lists the album by name, but its lookup returns no songs (not sold in the US store), hence 0 of 13: expect no match, with a reason that says Apple lists no songs for it",
    "songs": [
     {
      "file": "01. Beauty and the Beast.mp3",
