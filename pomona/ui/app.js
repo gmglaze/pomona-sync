@@ -109,7 +109,7 @@ function coverHtml(tok, label, extra = "") {
                                                  a button over an album's songs and the Songs list: run gets the songs
                                                  selected (an album's: all of them when none is)
      newAlbumAction(id, {label, title, run(album)})
-                                                 a button on each new album in Activity's Ready to send (album: its
+                                                 a button on each new album in Activity's Ready to import (album: its
                                                  path, name, album, artist)
      activityPanel(id, {html(row), mount(el, row)})
                                                  (Pomona's own plugins, 14 Dec 2026) its panel in an import's row in

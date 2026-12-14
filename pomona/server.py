@@ -150,7 +150,7 @@ class App:
         plugin_folders.load_all()  # the plugin folders the owner trusted, while their files are the ones trusted
         plugin_registry.first_start()  # Pomona's own plugins' first switches, once (Plugin.starts_on)
         self.plugins = Runtime(self.jobs)  # the plugins at work (pomona/plugins): their drops, looks, plans and jobs
-        # Ready to send offers only albums Apple's catalogue knows (readycheck.py); an import running goes first
+        # Ready to import offers only albums Apple's catalogue knows (readycheck.py); an import running goes first
         self.ready = readycheck.ReadyCheck(busy=self._importing)
         if watch:
             self.jobs.watch()
@@ -252,7 +252,7 @@ class App:
         or running)."""
         root = str(config.settings().get("file_from") or "")
         # the main iPod; before one is chosen, the one shown, where Send puts an album then (14 Dec 2026: with no main
-        # iPod an album just sent stayed in Activity's Ready to send, checked against no iPod at all)
+        # iPod an album just sent stayed in Activity's Ready to import, checked against no iPod at all)
         udid = main_device.main()[0] or self.jobs.shown or ""
         out: dict[str, object] = {"folder": root, "albums": [], "loose": 0}
         if root and Path(root).is_dir():
@@ -263,7 +263,7 @@ class App:
             if j.kind in ("send", "preview") and j.state in jobs.ACTIVE
         }
         albums: list[dict[str, object]] = out["albums"]  # type: ignore[assignment]  # incoming.waiting's list
-        # what the plugins say isn't for the iPod (the chart packs kept there for remixes): Ready to send leaves it out
+        # what the plugins say isn't for the iPod (chart packs kept there for remixes): Ready to import leaves it out
         off = self.plugins.kept_off([Path(str(a["path"])) for a in albums if not a.get("on_ipod")])
         for a in albums:
             a["sending"] = busy.get(os.path.normcase(str(a["path"])))
@@ -322,7 +322,7 @@ class App:
 
     def incoming_art(self, key: str, size: int = 0) -> Path | None:
         """The cover of an album folder waiting in the incoming folder (GET /api/incoming/<key>/art), for its row in
-        Activity's Ready to send: found by its key (activity.new_key) in the incoming listing, so, as for an import's,
+        Activity's Ready to import: found by its key (activity.new_key) in the incoming listing, so, as for an import's,
         no path comes from the request (14 Dec 2026)."""
         out = self.incoming()
         albums: list[dict[str, object]] = out.get("albums") or []  # type: ignore[assignment]  # incoming's list

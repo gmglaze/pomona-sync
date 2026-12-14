@@ -200,7 +200,7 @@ label.opt{display:flex;gap:9px;align-items:flex-start;padding:9px 0;color:var(--
 .impline .row{display:flex;align-items:center;gap:7px;min-width:0} .impline .grow{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;min-width:0}
 .impline .row{cursor:pointer} .impline .row:hover .grow{text-decoration:underline}
 .impline svg{width:14px;height:14px}
-/* Activity (activity.js): Needs you, Under way, Ready to send and Done (folded); one row per thing */
+/* Activity (activity.js): Needs you, Under way, Ready to import and Done (folded); one row per thing */
 .act-page{overflow-anchor:none}
 .act-sec{margin:0 0 20px} .act-sec h3{display:flex;align-items:center;gap:8px;margin:2px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
 .act-sec h3 i{width:15px;height:15px} .act-sec.need h3{color:var(--accent)} .act-sec h3 .chip{text-transform:none;letter-spacing:0}
@@ -224,7 +224,7 @@ label.opt{display:flex;gap:9px;align-items:flex-start;padding:9px 0;color:var(--
 .act-row .when{flex:none;min-width:130px;text-align:right}
 .act-row .jprog{margin:8px 0 0 52px}
 .act-row .btns{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 2px 52px}
-.act-note{margin:-4px 0 10px} .act-actions{position:relative;display:inline-flex} .act-menu{left:0;right:auto;min-width:200px} .act-menu button{display:block;white-space:nowrap}
+.act-note{margin:-4px 0 10px} .chip.e-badge{font-weight:700;background:var(--text);color:var(--bg);border-color:var(--text);padding:0 5px;border-radius:3px} .act-actions{position:relative;display:inline-flex} .act-menu{left:0;right:auto;min-width:200px} .act-menu button{display:block;white-space:nowrap}
 .act-row .detail{margin:10px 0 2px 52px;display:flex;flex-direction:column;gap:8px} .act-row .detail .foot{margin-top:2px}
 .act-row .reasons{color:var(--accentl);font-size:12.5px;display:flex;flex-direction:column;gap:2px}
 .act-row .path{word-break:break-all} .act-row code{font:12px Consolas,"Cascadia Mono",monospace;color:var(--codetext)}

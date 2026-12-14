@@ -1,7 +1,7 @@
 """Activity (pomona/activity.py): one row for each thing Pomona is doing, from every source (the owner's decision, 13
 Dec 2026). A plan that converts a download and sends it, and the import its send made, are one row through every
 stage; a plugin's plan about the folder an import worked on, and what a plugin says about an import, join that
-import's row; the new albums wait in Ready to send; what needs the owner is counted for Activity's badge from every
+import's row; the new albums wait in Ready to import; what needs the owner is counted for Activity's badge from every
 source, and is still there after a restart (it comes from the reports and the plans' store)."""
 
 import json
@@ -225,7 +225,8 @@ def test_new_albums_wait_in_ready_to_send_and_the_badge_never_counts_them(world)
     ]
     assert rows[0]["cover"] == f"/api/incoming/{activity.new_key('C:/in/New One')}/art"
     assert "C:/in" not in rows[0]["id"]
-    assert [a["id"] for a in rows[0]["actions"]] == ["send"] and rows[1]["actions"][0]["id"] == "unzip"
+    assert [a["id"] for a in rows[0]["actions"]] == ["import"] and rows[1]["actions"][0]["id"] == "unzip"
+    assert rows[0]["actions"][0]["label"] == "Import" and rows[1]["actions"][0]["label"] == "Extract and import"
     assert activity.counts(rows) == {"need": 0, "running": 0}
 
 
@@ -287,7 +288,7 @@ def test_only_pomonas_own_plugins_may_say_things_about_imports():
 
 
 def test_an_album_a_plugin_keeps_off_the_ipod_isnt_ready_to_send(world):
-    """14 Dec 2026: 311 albums were ready to send, most of them weekly chart packs kept in the incoming folder for
+    """14 Dec 2026: 311 albums were ready to import, most of them weekly chart packs kept in the incoming folder for
     remixes (the owner: leave chart packs out)."""
     m, rt = world
     albums = [
@@ -313,7 +314,7 @@ def test_runtime_asks_own_plugins_what_isnt_for_the_ipod_and_keeps_only_good_ans
         raise RuntimeError("boom")
 
     monkeypatch.setattr(Example, "keeps_off", broken)
-    assert rt.kept_off([a, b]) == {}  # the plugin's problem, never Ready to send's
+    assert rt.kept_off([a, b]) == {}  # the plugin's problem, never Ready to import's
 
 
 def test_only_pomonas_own_plugins_may_keep_albums_off_the_ipod():

@@ -8,7 +8,7 @@
    - Scan for explicit words over an album's songs (the selected ones, or all) and over the Songs list's selection
      (app.js songAction): the songs join their album's tile in Cleanup (POST /api/plugin/explicit/ask) and a scan of
      them starts, again for songs scanned before.
-   - Explicit cleanup on each album ready to send (Activity's Actions menu, app.js newAlbumAction): the album's tile
+   - Explicit cleanup on each album ready to import (Activity's Actions menu, app.js newAlbumAction): the album's tile
      with all its songs, to see where each stands and scan them.
    Loaded after the plugin's explicit.js (xfOpen) and Pomona's own scripts (api, esc, toast, poll, S, songInfo,
    songAction, newAlbumAction, redrawSongs). Words are never shown here, only their labels ("f-word"). */

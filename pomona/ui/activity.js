@@ -1,5 +1,5 @@
 /* Pomona UI: Activity, one place for everything Pomona is doing (the owner's decision, 13 Dec 2026). It took in
-   History (every import, now under Done), New (the album folders waiting in the incoming folder, now Ready to send) and
+   History (every import, now under Done), New (the album folders waiting in the incoming folder, now Ready to import) and
    the plugins' pages (their plans, now rows like any other). GET /api/activity (pomona/activity.py) gives one row per
    thing: an import, a plugin's plan, a job nobody else shows, a new album; an album that a plan converts and sends
    is one row through all its stages. Each row has a cover (or an icon), a title, a small source label, its state, one
@@ -7,7 +7,7 @@
    its log, what an import changed song by song, and a plugin's own panel (activityPanel in app.js: Explicit
    content's songs to listen to, keep or clean).
 
-   The groups: Needs you (always open), Under way, Ready to send, and Done (folded, searchable, "Show more"). The
+   The groups: Needs you (always open), Under way, Ready to import, and Done (folded, searchable, "Show more"). The
    sidebar's badge counts what needs you from every source; a small spinner shows while work runs and nothing does.
    A toast that says something needs you opens its row here (openActivity), scrolled to and open.
 
@@ -25,7 +25,7 @@ ICONS.zip = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-w
    of Done are shown; focus: the row to open and bring into view once drawn ({id} or {import} or {folder}) */
 const ACT = {rows: null, at: 0, busy: false, sig: "", open: new Set(), detail: new Map(), plugin: "", doneOpen: null,
              more: 40, focus: null, need: null, noCover: new Set()};
-const ACT_GROUPS = [["need", "Needs you"], ["running", "Under way"], ["ready", "Ready to send"], ["done", "Done"]];
+const ACT_GROUPS = [["need", "Needs you"], ["running", "Under way"], ["ready", "Ready to import"], ["done", "Done"]];
 const ACT_ICON = {import: "inbox", new: "sparkle", pomona: "pulse"};
 const IMP_COUNTS = [["add", "added", "green"], ["update", "updated", "teal"], ["replace", "replaced", "amber"], ["remove", "removed", "red"], ["same", "same", ""]];
 const IMP_ACT = {add: "Add", replace: "Replace", update: "Fix tags", remove: "Remove", keep: "Not in folder", same: "Unchanged"};
@@ -124,6 +124,16 @@ function actFiled(r) {
   return f.moved_to ? `<span class="chip green">Moved to ${esc(parent(f.moved_to))}</span>`
     : `<span class="chip" title="${esc(f.why || "")}">Stayed in ${esc(parent(r.links.folder))}</span>`;
 }
+/* A new album's E (explicit) or Clean, so the owner knows whether Explicit cleanup is worth opening (14 Dec 2026):
+   from a CLEAN or EXPLICIT marker in its names or titles, else Apple's match (readycheck.py) */
+function actExplicit(r) {
+  const d = r.state === "new" ? (r.detail.album || {}) : {};
+  if (d.explicit === "explicit") {
+    const n = d.explicit_songs, why = n ? `Apple Music marks ${plural(n, "song")} of this album explicit` : "Marked explicit in its name or song titles";
+    return `<span class="chip e-badge" title="${esc(why)}" aria-label="Explicit">E</span>`;
+  }
+  return d.explicit === "clean" ? `<span class="chip green" title="A clean version: marked so in its name or song titles, or Apple's clean edition">Clean</span>` : "";
+}
 /* Whether a row names who is doing the work: a plugin's rows do ("Convert to MP3", then its state); Pomona's own,
    an import or a new album, show their state alone ("Importing", not "Import" beside it; 14 Dec 2026) */
 const actSrc = r => r.source.id !== "import" && r.source.id !== "new";
@@ -133,7 +143,7 @@ function actRow(r) {
   return `<div class="act-row${r.group === "need" ? " att" : ""}${open ? " open" : ""}" data-id="${esc(r.id)}">
     <div class="hd" role="button" tabindex="0" aria-expanded="${open}">${actCover(r)}
       <div class="what"><b>${esc(r.title)}</b><small>${esc(sub)}</small><span class="line${r.group === "need" ? " need" : ""}">${esc(r.line)}</span></div>
-      <span class="chips">${actSrc(r) ? `<span class="src">${esc(r.source.name)}</span>` : ""}${r.group === "running" && r.state === "running" ? '<span class="spin sm"></span>' : ""}${actSrc(r) && r.label === r.source.name ? "" : `<span class="chip ${esc(r.tone)}">${esc(r.label)}</span>`}${actCounts(r)}${actFiled(r)}</span>
+      <span class="chips">${actSrc(r) ? `<span class="src">${esc(r.source.name)}</span>` : ""}${r.group === "running" && r.state === "running" ? '<span class="spin sm"></span>' : ""}${actSrc(r) && r.label === r.source.name ? "" : `<span class="chip ${esc(r.tone)}">${esc(r.label)}</span>`}${actExplicit(r)}${actCounts(r)}${actFiled(r)}</span>
       <span class="dim small when">${esc(actWhen(r.when))}</span></div>
     ${actProgress(r)}${actButtons(r)}
     ${open ? `<div class="detail">${actDetail(r)}</div>` : ""}</div>`;
@@ -201,7 +211,7 @@ function actMatches(r) {
   if (!S.q) return true;
   return `${r.title} ${r.sub} ${r.line} ${r.source.name}`.toLowerCase().includes(S.q.toLowerCase());
 }
-/* A group; a note in it (state "note": Ready to send's albums still being checked against Apple Music, or not known
+/* A group; a note in it (state "note": Ready to import's albums still being checked against Apple Music, or not known
    there) is a line under its heading, not a row */
 function actSection([g, title], rows) {
   const all = rows.filter(r => r.group === g), notes = all.filter(r => r.state === "note"), xs = all.filter(r => r.state !== "note");
@@ -326,11 +336,9 @@ async function actDo(r, a, b) {
       await api("dismiss", {uid: a.uid}).catch(() => {});
       await startPreview(r.links.folder, {files: d.files || undefined, device: d.ipod || undefined});
     }
-    else if (a.id === "send") {   // to the main iPod (Settings, Filing), filed into done afterwards when Filing is on
-      const d = r.detail.album || {};
-      const j = await api("import", {folder: d.path, device: a.device || undefined});
-      S.watching.add(j.id); toast(`Sending ${d.name || r.title}…`);
-    }
+    // Import: a drop of the album's folder (14 Dec 2026, the owner: the same as dragging it in), so the plugins see it
+    // first and the import checks it the same way; to the main iPod, filed into done afterwards when Filing is on
+    else if (a.id === "import") await handlePaths([(r.detail.album || {}).path], null, a.device || undefined);
     else if (a.id === "unzip") await handlePaths([r.links.zip], null, a.device || undefined);   // as a drop of it, to the main iPod
   } catch (e) { b.disabled = false; return toast(e.message, "bad"); }
   b.disabled = false;   // a row that reads the same afterwards is kept as it is (renderActivity), button and all

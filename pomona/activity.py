@@ -67,7 +67,7 @@ COUNTED = (("add", "added"), ("update", "fixed"), ("replace", "replaced"), ("rem
 
 
 class Action(TypedDict):
-    id: str  # go, skip, back, review, genre, retry, dismiss, cancel, send, unzip
+    id: str  # go, skip, back, review, genre, retry, dismiss, cancel, import, unzip
     label: str
     primary: NotRequired[bool]
     plugin: NotRequired[str]  # go, skip, back: the plan's plugin and id
@@ -382,7 +382,7 @@ def _new_sub(a: Mapping[str, Any]) -> str:
 
 
 def _ready_note(apple: Mapping[str, Any]) -> Row | None:
-    """Ready to send's note (state "note": the window shows its line under the group's heading, not as a row): the
+    """Ready to import's note (state "note": the window shows its line under the group's heading, not as a row): the
     albums still being checked against Apple's catalogue, and those it doesn't know, which a drop imports."""
     checking, left = int(apple.get("checking") or 0), int(apple.get("not_offered") or 0)
     parts = []
@@ -418,7 +418,7 @@ def _ready_note(apple: Mapping[str, Any]) -> Row | None:
 
 def _new_rows(incoming: Mapping[str, Any]) -> list[Row]:
     """The album folders waiting in the incoming folder that the main iPod doesn't have and nothing is sending yet, and
-    the zips there not extracted yet: Ready to send. An album a plugin says isn't for the iPod (kept_off: the Archive
+    the zips there not extracted yet: Ready to import. An album a plugin says isn't for the iPod (kept_off: the Archive
     plugin's chart packs, kept there for remixes) is left out, and so is one Apple's catalogue doesn't know as an
     album, or hasn't been asked about yet (readycheck.py; apple None: the catalogue is off and every album is
     offered). A note says how many wait to be checked or aren't offered (14 Dec 2026)."""
@@ -447,8 +447,13 @@ def _new_rows(incoming: Mapping[str, Any]) -> list[Row]:
                 "line": f"{_plural(int(a.get('songs') or 0), 'song')} in the incoming folder{known}",
                 "progress": None,
                 "cover": f"/api/incoming/{new_key(a['path'])}/art",
-                "actions": [{"id": "send", "label": "Send", "primary": True, "device": dev}],
-                "detail": {"album": {k: a.get(k) for k in ("path", "name", "album", "album_artist")}},
+                # Import: a drop of the folder, so it goes the way a dragged album does (14 Dec 2026)
+                "actions": [{"id": "import", "label": "Import", "primary": True, "device": dev}],
+                "detail": {
+                    "album": {
+                        k: a.get(k) for k in ("path", "name", "album", "album_artist", "explicit", "explicit_songs")
+                    }
+                },
                 "links": {"folder": a["path"]},
                 "when": float(a.get("added") or a.get("changed") or 0.0),
             }
@@ -473,7 +478,7 @@ def _new_rows(incoming: Mapping[str, Any]) -> list[Row]:
                 "line": f"{_plural(int(z.get('songs') or 0), 'song')}{many}, not extracted yet",
                 "progress": None,
                 "cover": None,
-                "actions": [{"id": "unzip", "label": "Extract and send", "primary": True, "device": dev}],
+                "actions": [{"id": "unzip", "label": "Extract and import", "primary": True, "device": dev}],
                 "detail": {},
                 "links": {"zip": z["path"]},
                 "when": float(z.get("added") or 0.0),
