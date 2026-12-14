@@ -42,9 +42,15 @@ from ..base import check_lines
 DEFAULT_CHARTS = "\n".join(
     [
         "Billboard Hot 100* = Charts\\Billboard Hot 100",
+        "VA - Billboard Hot 100* = Charts\\Billboard Hot 100",  # monthly packs (not *Billboard Hot 100*: Japan's)
         "Billboard Global 200* = Charts\\Billboard Global 200",
         "Billboard Year End* = Charts\\Billboard Year End",
         "*Official UK Top 100* = Charts\\UK Top 100",
+        "*Official UK Top 40* = Charts\\UK Top 40",
+        "NOW UK Top 40* = Charts\\UK Top 40",
+        "TikTok Billboard Top 50* = Charts\\TikTok Billboard Top 50",
+        "Top Songs of * = Charts\\Top Songs of the Year",
+        "*Top 100 Italia* = Italiano\\Top 100 Italia",
         "Billboard Japan* = Japanese\\Billboard Japan",
         "Melon Top 100* = Korean\\Melon",
         "멜론* = Korean\\Melon",
@@ -52,7 +58,10 @@ DEFAULT_CHARTS = "\n".join(
         "Top 100 EDM Chart* = Club\\Charts\\Top 100 EDM",
         "*Tomorrowland*Top 100* = Club\\Charts\\Tomorrowland",
         "*Beatport*Top 100* = Club\\Charts\\Beatport",
+        "*Beatport Weekend Picks* = Club\\Charts\\Beatport Weekend Picks",
         "*New Music Releases Week* = Charts\\New Music Releases",
+        "MP3 NEW RELEASES*WEEK* = Charts\\New Music Releases",
+        "VA - Week Single* = Charts\\New Music Releases",
     ]
 )
 MAX_CHART_DEPTH = 3  # folders in a chart's place (Club\\Charts\\Beatport)
