@@ -412,6 +412,19 @@ def _straight_through(
     picked = {f.name for f in files}
     discs = {name: int(m.group()) if (m := re.match(r"\d+", _txt(t, "TPOS") or "")) else 0 for name, t in songs.items()}
     discs |= {name: d for name, d in (folders or {}).items() if name in discs and d}
+    numbers, why = straight_numbers(own, discs, {x: x for x in own})
+    return {x: n for x, n in numbers.items() if x in picked}, why
+
+
+def straight_numbers(
+    own: Mapping[str, int], discs: Mapping[str, int], names: Mapping[str, str]
+) -> tuple[dict[str, int], str]:
+    """({song: track number}, why) for songs whose own numbers repeat (see _straight_through, which says how they are
+    numbered): own: each song's own number, discs: its disc (0: none known), names: the file name its number may be
+    read from. The songs are named by any key; the same rules number them for the import and for the catalogue
+    lookup (14 Dec 2026, so a second disc's 1 to 17 no longer collapse onto the first's)."""
+    if len(set(own.values())) == len(own):
+        return {}, ""
     if 0 not in discs.values() and len(set(discs.values())) > 1 and len({(discs[x], own[x]) for x in own}) == len(own):
         offset: dict[int, int] = {}
         total = 0
@@ -421,10 +434,10 @@ def _straight_through(
         out = {x: offset[discs[x]] + own[x] for x in own}
         later = ", ".join(f"disc {d} from {offset[d] + 1}" for d in sorted(offset) if offset[d])
         why = f"track numbers 1 to {max(out.values())} straight through, by disc ({later}); the disc numbers go"
-        return {x: n for x, n in out.items() if x in picked}, why
+        return out, why
     by_name: dict[str, int] = {}
     for x in own:
-        m = NAME_NUMBER.match(x)
+        m = NAME_NUMBER.match(names[x])
         if not m:
             return {}, ""
         by_name[x] = int(m.group(1))
@@ -440,7 +453,7 @@ def _straight_through(
         f"numbers start again at {own[starts[0]]:02d} from the song named {first:02d}"
         + (f" (and {len(starts) - 1} more time{'s' if len(starts) > 2 else ''})" if len(starts) > 1 else "")
     )
-    return {x: n for x, n in by_name.items() if x in picked}, why
+    return by_name, why
 
 
 def _album_songs(files: Sequence[Path], tags: Mapping[Path, ID3], source: Path) -> dict[str, ID3]:

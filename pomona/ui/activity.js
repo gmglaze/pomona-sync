@@ -134,6 +134,8 @@ function actExplicit(r) {
   }
   return d.explicit === "clean" ? `<span class="chip green" title="A clean version: marked so in its name or song titles, or Apple's clean edition">Clean</span>` : "";
 }
+/* A new album's folder named for one act that holds another's songs (readycheck.py; 14 Dec 2026): one amber line */
+const actWarn = r => r.state === "new" && (r.detail || {}).warn ? `<span class="line warn">${esc(r.detail.warn)}</span>` : "";
 /* Whether a row names who is doing the work: a plugin's rows do ("Convert to MP3", then its state); Pomona's own,
    an import or a new album, show their state alone ("Importing", not "Import" beside it; 14 Dec 2026) */
 const actSrc = r => r.source.id !== "import" && r.source.id !== "new";
@@ -142,7 +144,7 @@ function actRow(r) {
   const sub = r.sub && (many || !/ · to /.test(r.sub)) ? r.sub : (r.sub || "").replace(/ · to .*$/, "");
   return `<div class="act-row${r.group === "need" ? " att" : ""}${open ? " open" : ""}" data-id="${esc(r.id)}">
     <div class="hd" role="button" tabindex="0" aria-expanded="${open}">${actCover(r)}
-      <div class="what"><b>${esc(r.title)}</b><small>${esc(sub)}</small><span class="line${r.group === "need" ? " need" : ""}">${esc(r.line)}</span></div>
+      <div class="what"><b>${esc(r.title)}</b><small>${esc(sub)}</small><span class="line${r.group === "need" ? " need" : ""}">${esc(r.line)}</span>${actWarn(r)}</div>
       <span class="chips">${actSrc(r) ? `<span class="src">${esc(r.source.name)}</span>` : ""}${r.group === "running" && r.state === "running" ? '<span class="spin sm"></span>' : ""}${actSrc(r) && r.label === r.source.name ? "" : `<span class="chip ${esc(r.tone)}">${esc(r.label)}</span>`}${actExplicit(r)}${actCounts(r)}${actFiled(r)}</span>
       <span class="dim small when">${esc(actWhen(r.when))}</span></div>
     ${actProgress(r)}${actButtons(r)}

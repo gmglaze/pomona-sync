@@ -218,7 +218,7 @@ label.opt{display:flex;gap:9px;align-items:flex-start;padding:9px 0;color:var(--
 .act-row .mini img{position:relative;width:100%;height:100%;object-fit:cover;display:block}
 .act-row .what{min-width:0;flex:1} .act-row .what b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .act-row .what small{display:block;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.act-row .line{display:block;font-size:12.5px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .act-row .line.need{color:var(--accentl)}
+.act-row .line{display:block;font-size:12.5px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .act-row .line.need,.act-row .line.warn{color:var(--accentl)}
 .act-row .chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:flex-end}
 .act-row .src{font-size:11px;color:var(--muted);border:1px solid var(--line2);border-radius:99px;padding:1px 8px;white-space:nowrap}
 .act-row .when{flex:none;min-width:130px;text-align:right}

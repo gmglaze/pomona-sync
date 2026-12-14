@@ -37,7 +37,9 @@ log = logging.getLogger(__name__)
 
 FOUND, NOT_FOUND, NO_TAGS, CHECKING, UNAVAILABLE = "found", "not_found", "no_tags", "checking", "unavailable"
 RETRY = 600.0  # seconds before an album Apple couldn't be asked about is asked about again
-VERSION = 3  # what an answer holds: 2 added whether the album is explicit, 3 read Apple's clean editions right
+# what an answer holds: 2 added whether the album is explicit, 3 read Apple's clean editions right, 4 (14 Dec 2026)
+# read untagged, many-artist and classical albums and folders that name another act (which the answer now says)
+VERSION = 4
 EXPLICIT, CLEAN = "explicit", "clean"
 # a marker: "(Clean)", "[Explicit Version]" in any case, or the owner's CLEAN / EXPLICIT in capitals ("Clean Bandit"
 # isn't one)
@@ -56,6 +58,9 @@ class Answer(TypedDict, total=False):
     explicit: str  # EXPLICIT, CLEAN or "" (not explicit, or not known)
     explicit_songs: int  # how many songs Apple marks explicit
     explicit_by: str  # what said so: "name", "titles" or "apple"
+    found_by: str  # how Apple's album was found (catalog.lookup_album's found_by)
+    folder_artist: str  # the artist the folder's name starts with, when it is neither the album artist nor most songs'
+    songs_artist: str  # ... and the artist the songs have (set with folder_artist)
 
 
 def catalog_on() -> bool:
@@ -65,10 +70,12 @@ def catalog_on() -> bool:
 
 
 def look_up(folder: Path) -> Answer:
-    """Apple's answer for one album folder, as an import would get it. An album without an album and an artist in its
-    tags can't be looked up, and isn't a real album yet (NO_TAGS)."""
+    """Apple's answer for one album folder, as an import would get it (albumask.build: the songs numbered straight
+    through where the numbers start again, an untagged album read from its folder's name, the performers a classical
+    folder names). An album that has no album and no artist in its tags nor in its folder's name can't be looked up,
+    and isn't a real album yet (NO_TAGS). A folder named for one artist that holds another's songs says so."""
     from . import incoming
-    from .core import albumcheck, catalog
+    from .core import albumask, albumcheck, catalog
 
     try:
         local = albumcheck.local_tracks(folder)
@@ -76,23 +83,26 @@ def look_up(folder: Path) -> Answer:
         return {"state": UNAVAILABLE, "why": f"its songs couldn't be read ({e})"}
     songs = incoming.songs_in(folder)
     album, artist = incoming.first_tags(songs[0].path) if songs else ("", "")
-    if not local or not album or not artist:
-        return {"state": NO_TAGS, "why": "no album name or artist in its tags"}
-    queries: list[Any] = [
-        {"n": t["n"] or i, "title": t["title"], "artist": t["artist"], "duration": t["duration"]}
-        for i, t in enumerate(local, 1)
-    ]
+    ask = albumask.build(folder.name, album, artist, local)
+    if ask is None:
+        return {"state": NO_TAGS, "why": "no album name or artist in its tags or its folder's name"}
     cr = config.rules().get("catalog")
     country = str(cr.get("country") or "us") if isinstance(cr, Mapping) else "us"
-    cat = catalog.lookup_album(artist, album, queries, config.CACHE, country)
+    more = {"hints": ask["hints"]} if ask["hints"] else {}  # said only when there are some
+    cat = catalog.lookup_album(ask["artist"], ask["album"], ask["queries"], config.CACHE, country, **more)
     if cat["ok"] and "collection" in cat:
         said = [bool(t.get("explicit_original")) for t in (cat.get("tracks") or {}).values()]
         explicit_edition = "editions" in cat and cat["editions"]["explicit"]
-        return {
+        found: Answer = {
             "state": FOUND,
             "name": str(cat["collection"].get("name") or ""),
-            **explicitness(folder.name, album, [t["title"] for t in local], said, explicit_edition),
+            **explicitness(folder.name, ask["album"], [t["title"] for t in local], said, explicit_edition),
         }
+        if cat.get("found_by") and cat["found_by"] != "album search":
+            found["found_by"] = cat["found_by"]
+        if disagree := albumask.folder_disagrees(folder.name, artist, local):
+            found["folder_artist"], found["songs_artist"] = disagree
+        return found
     if catalog.unavailable(cat):
         return {"state": UNAVAILABLE, "why": cat["reason"] or ""}
     return {"state": NOT_FOUND, "why": cat["reason"] or ""}
@@ -174,6 +184,7 @@ class ReadyCheck:
         with self._lock:
             for a in albums:
                 a["apple"], a["apple_name"], a["explicit"], a["explicit_songs"] = None, None, "", 0
+                a["folder_artist"], a["songs_artist"] = "", ""
                 if a.get("on_ipod") or a.get("kept_off") or a.get("sending"):
                     continue
                 key, sig = _key(a["path"]), _sig(a)
@@ -182,6 +193,7 @@ class ReadyCheck:
                 if fresh and k is not None and k.get("state") != UNAVAILABLE:
                     a["apple"], a["apple_name"] = k.get("state"), k.get("name")
                     a["explicit"], a["explicit_songs"] = k.get("explicit") or "", int(k.get("explicit_songs") or 0)
+                    a["folder_artist"], a["songs_artist"] = k.get("folder_artist") or "", k.get("songs_artist") or ""
                     out["not_offered"] += k.get("state") != FOUND
                     continue
                 if fresh and k is not None:

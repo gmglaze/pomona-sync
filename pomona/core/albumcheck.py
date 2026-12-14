@@ -29,7 +29,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
-from . import albumfolder, catalog, tagclean
+from . import albumask, albumfolder, catalog, tagclean
 from .albumpolicy import GENERAL, AlbumPolicy
 from .models import (
     AlbumChecks,
@@ -59,9 +59,10 @@ def local_tracks(
 ) -> list[LocalTrack]:
     """The album's MP3s as the checks read them, disc by disc (core/albumfolder.py: songs directly in the folder, in
     its disc folders in disc order, or in the one folder it wraps; 14 Dec 2026), each with its disc number (0: not in
-    disc folders) and its own track number as its tag says. A song below the folder is named by its path from it
-    ("CD2/01 Song.mp3"). discs: {file name: disc} for a staging copy, whose songs are all directly in it
-    (jobs/album.selection). store: the job's files (read once; a store of its own if not given)."""
+    disc folders), the disc its tag says, its own track number as its tag says, and the album artist, composer and
+    conductor its tags give (what the catalogue lookup is asked with: albumask.py). A song below the folder is named
+    by its path from it ("CD2/01 Song.mp3"). discs: {file name: disc} for a staging copy, whose songs are all directly
+    in it (jobs/album.selection). store: the job's files (read once; a store of its own if not given)."""
     store = store or TrackFiles()
     folder = Path(folder)
     out: list[LocalTrack] = []
@@ -69,11 +70,16 @@ def local_tracks(
         t = tagclean.read_tags(f, store.load(f))
         trk = tagclean._txt(t, "TRCK") or ""
         m = re.match(r"\d+", trk)
+        tpos = re.match(r"\d+", tagclean._txt(t, "TPOS") or "")
         name = f.name if f.parent == folder else f.relative_to(folder).as_posix()
         out.append(
             {
                 "file": name,
                 "disc": (discs or {}).get(name, disc),
+                "tag_disc": int(tpos.group()) if tpos else 0,
+                "album_artist": tagclean._txt(t, "TPE2") or "",
+                "composer": tagclean._txt(t, "TCOM") or "",
+                "conductor": tagclean._txt(t, "TPE3") or "",
                 "n": int(m.group()) if m else None,
                 "title": tagclean.fix_contractions(tagclean._txt(t, "TIT2")) or "",  # as the cleaner will write it
                 "artist": tagclean._txt(t, "TPE1") or "",
@@ -137,13 +143,21 @@ def decide(
     # 1. Apple catalogue: track by track for a download batch, and for a folder without one album name (which is
     # looked up that way, so its answer must be read that way too): one named after its folder (no song had a name)
     # or one whose songs disagree (which the cleaner then refuses)
+    # 14 Dec 2026: an album named from its folder, with an artist the folder's name gives ("Artist - Album"), is looked
+    # up as an album (then track by track if Apple has no such album), not only track by track
+    artist_from_folder = any(x.startswith("album artist") and "from the folder's name" in x for x in p0["filled"]) and (
+        (p0["album_artist"] or "").lower() != "various artists"
+    )
     per_track = (
         not p0["album"]
-        or p0["named_from_folder"]
+        or (p0["named_from_folder"] and not artist_from_folder)
         or (p0["album_artist"] or "").lower()
         in {x.lower() for x in cr.get("per_track_album_artists", ["Various Artists"])}
     )
-    cat, lookups = _ask_catalogue(p0, local, cr, per_track, cache_dir, log) if pol.catalog else (None, None)
+    folder_name = (source if source is not None else src).name
+    cat, lookups = (
+        _ask_catalogue(p0, local, cr, per_track, cache_dir, log, folder_name) if pol.catalog else (None, None)
+    )
     f["catalog"] = cat
     if cat and cat["ok"]:
         korean = _log_catalogue_match(cat, p0, local, lookups or [], per_track, f, log) or korean
@@ -203,11 +217,23 @@ def _queries(tracks: list[LocalTrack]) -> list[CatalogQuery]:
 
 
 def _ask_catalogue(
-    p0: TagPlan, local: list[LocalTrack], cr: JSONObject, per_track: bool, cache_dir: Path, log: Log
+    p0: TagPlan,
+    local: list[LocalTrack],
+    cr: JSONObject,
+    per_track: bool,
+    cache_dir: Path,
+    log: Log,
+    folder_name: str = "",
 ) -> tuple[CatalogResult | None, list[LocalTrack] | None]:
     """(Apple's answer, the tracks asked about); (None, None) when the catalogue is off or the folder lacks an album
     artist or a track number. A download batch (per_track) is looked up track by track, without its DJ remixes."""
-    if not (cr.get("enabled", True) and p0["album_artist"] and all(t["n"] for t in local)):
+    # numbers that still repeat (the cleaner refuses such an album, naming them) can't key Apple's answer to the songs
+    if not (
+        cr.get("enabled", True)
+        and p0["album_artist"]
+        and all(t["n"] for t in local)
+        and len({t["n"] for t in local}) == len(local)
+    ):
         return None, None
     lookups = [t for t in local if not (cr.get("skip_remixes_in_batches", True) and REMIX.search(t["title"]))]
     if per_track and len(lookups) < len(local):
@@ -218,7 +244,7 @@ def _ask_catalogue(
     cat = (
         catalog.lookup_tracks(_queries(lookups), cache_dir, cr.get("country", "us"))
         if per_track or not p0["album"]
-        else _ask_album(p0, local, cr, cache_dir, log)
+        else _ask_album(p0, local, cr, cache_dir, log, folder_name)
     )
     if not cat["ok"]:
         log(f"Apple catalogue: {cat['reason']}; carrying on with the local rules")
@@ -230,15 +256,25 @@ def _unavailable(cat: CatalogResult) -> bool:
     return catalog.unavailable(cat)
 
 
-def _ask_album(p0: TagPlan, local: list[LocalTrack], cr: JSONObject, cache_dir: Path, log: Log) -> CatalogResult:
+def _ask_album(
+    p0: TagPlan, local: list[LocalTrack], cr: JSONObject, cache_dir: Path, log: Log, folder_name: str = ""
+) -> CatalogResult:
     """The album by name; when Apple answers but has no such album (or none whose tracks match enough), its tracks
-    one by one, unless rules catalog.track_fallback is off. That answer has mode "album_tracks" and album_reason."""
+    one by one, unless rules catalog.track_fallback is off. That answer has mode "album_tracks" and album_reason.
+    The songs are asked about as albumask.build numbers them, with the performers the folder names (14 Dec 2026),
+    as Ready to import asks."""
     aa, album, country = p0["album_artist"] or "", p0["album"] or "", cr.get("country", "us")
-    cat = catalog.lookup_album(aa, album, _queries(local), cache_dir, country)
+    ask = albumask.build(folder_name, album, aa, local)
+    queries, hints = (ask["queries"], ask["hints"]) if ask else (_queries(local), {})
+    cat = (
+        catalog.lookup_album(aa, album, queries, cache_dir, country, hints)
+        if hints
+        else catalog.lookup_album(aa, album, queries, cache_dir, country)
+    )
     if cat["ok"] or _unavailable(cat) or not cr.get("track_fallback", True):
         return cat
     log(f"Apple catalogue: {cat['reason']}; looking up its tracks one by one")
-    one_by_one = catalog.lookup_album_tracks(aa, album, _queries(local), cache_dir, country)
+    one_by_one = catalog.lookup_album_tracks(aa, album, queries, cache_dir, country)
     one_by_one["album_reason"] = cat["reason"]
     return one_by_one
 
@@ -249,6 +285,7 @@ def matched_album(cat: CatalogResult | None) -> CatalogCollection | None:
 
 
 FOUND_BY = {
+    "name search": "found by its name and its songs (Apple sells it under other artists than the files name)",
     "song search": "found through a song search (Apple's album search missed it)",
     "artist search": "found in the artist's album list (Apple's album and song searches missed it)",
 }

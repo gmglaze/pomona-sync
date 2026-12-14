@@ -393,6 +393,13 @@ def _new_sub(a: Mapping[str, Any]) -> str:
     return " · ".join(x for x in (artist, shown, within) if x)
 
 
+def _folder_says(a: Mapping[str, Any]) -> str:
+    """The line for an album whose folder is named for another artist than its songs' (readycheck.py): "The folder says
+    Lana Del Rey; its songs are dArtagnan's", or "" when the folder and the songs agree."""
+    folder, songs = str(a.get("folder_artist") or ""), str(a.get("songs_artist") or "")
+    return f"The folder says {folder}; its songs are {songs}'s" if folder and songs else ""
+
+
 def _ready_note(apple: Mapping[str, Any]) -> Row | None:
     """Ready to import's note (state "note": the window shows its line under the group's heading, not as a row): the
     albums still being checked against Apple's catalogue, and those it doesn't know, which a drop imports."""
@@ -445,6 +452,9 @@ def _new_rows(incoming: Mapping[str, Any]) -> list[Row]:
             if apple
             else ""
         )
+        # a folder named for one act that holds another's songs is still offered, with a line that says so, in amber
+        # (14 Dec 2026)
+        said = _folder_says(a)
         out.append(
             {
                 "id": f"new:{new_key(a['path'])}",
@@ -453,7 +463,7 @@ def _new_rows(incoming: Mapping[str, Any]) -> list[Row]:
                 "group": READY,
                 "state": "new",
                 "label": "New",
-                "tone": "",
+                "tone": "amber" if said else "",
                 "title": a.get("album") or a["name"],
                 "sub": _new_sub(a),
                 "line": f"{_plural(int(a.get('songs') or 0), 'song')} in the incoming folder{known}",
@@ -464,7 +474,8 @@ def _new_rows(incoming: Mapping[str, Any]) -> list[Row]:
                 "detail": {
                     "album": {
                         k: a.get(k) for k in ("path", "name", "album", "album_artist", "explicit", "explicit_songs")
-                    }
+                    },
+                    **({"warn": said} if said else {}),
                 },
                 "links": {"folder": a["path"]},
                 "when": float(a.get("added") or a.get("changed") or 0.0),
