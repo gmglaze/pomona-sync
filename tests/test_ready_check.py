@@ -193,25 +193,63 @@ def test_a_clean_or_explicit_marker_is_found_in_a_name(text, said):
 
 
 def test_a_marker_in_the_names_overrides_apple_and_the_titles_come_next():
-    apple = ["explicit", "notExplicit"]
-    assert readycheck.explicitness("Album (Clean)", "Album", ["A", "B"], apple, "explicit")["explicit"] == "clean"
-    assert readycheck.explicitness("Album", "Album (Explicit)", ["A"], [], "notExplicit")["explicit"] == "explicit"
-    by_titles = readycheck.explicitness("Album", "Album", ["A CLEAN", "B EXPLICIT"], [], "cleaned")
+    apple = [True, False]  # each matched song: explicit in the original
+    assert readycheck.explicitness("Album (Clean)", "Album", ["A", "B"], apple, True)["explicit"] == "clean"
+    assert readycheck.explicitness("Album", "Album (Explicit)", ["A"], [], False)["explicit"] == "explicit"
+    by_titles = readycheck.explicitness("Album", "Album", ["A CLEAN", "B EXPLICIT"], [], False)
     assert by_titles == {"explicit": "explicit", "explicit_songs": 0, "explicit_by": "titles"}
-    assert readycheck.explicitness("Album", "Album", ["A CLEAN", "B"], apple, None)["explicit"] == "clean"
-    by_apple = readycheck.explicitness("Album", "Album", ["A", "B"], apple, "explicit")
+    assert readycheck.explicitness("Album", "Album", ["A CLEAN", "B"], apple, True)["explicit"] == "clean"
+    by_apple = readycheck.explicitness("Album", "Album", ["A", "B"], apple, True)
     assert by_apple == {"explicit": "explicit", "explicit_songs": 1, "explicit_by": "apple"}
-    assert readycheck.explicitness("Album", "Album", ["A"], ["cleaned"], "cleaned")["explicit"] == "clean"
-    assert readycheck.explicitness("Album", "Album", ["A"], ["notExplicit"], "notExplicit")["explicit"] == ""
+    assert readycheck.explicitness("Album", "Album", ["A"], [False], False)["explicit"] == ""
+
+
+def test_apples_clean_edition_is_no_sign_of_a_clean_copy():
+    """14 Dec 2026: Afrojack's Forget the World and Don Toliver's NITROUS showed Clean. Apple sells an explicit and a
+    clean edition with the same titles and lengths, and the match landed on the clean one: its cleaned songs are
+    explicit in the original, and an explicit edition makes the album explicit even when no matched song says so."""
+    cleaned_edition = [True, False, True]  # explicit_original of the clean edition's songs
+    got = readycheck.explicitness("Forget the World", "Forget the World", ["A", "B", "C"], cleaned_edition, True)
+    assert got == {"explicit": "explicit", "explicit_songs": 2, "explicit_by": "apple"}
+    assert readycheck.explicitness("Album", "Album", ["A"], [False], True)["explicit"] == "explicit"
+
+
+def test_the_lookup_reads_the_clean_edition_as_explicit(music, monkeypatch):
+    def lookup_album(artist, album, local, cache_dir, country):
+        tracks = {
+            1: {"explicit": "cleaned", "explicit_original": True},
+            2: {"explicit": "notExplicit", "explicit_original": False},
+        }
+        return {
+            "ok": True,
+            "reason": None,
+            "collection": {"name": "Fever", "explicitness": "cleaned"},
+            "editions": {"explicit": True, "clean": True},
+            "tracks": tracks,
+        }
+
+    monkeypatch.setattr(catalog, "lookup_album", lookup_album)
+    got = readycheck.look_up(music / "Kylie Minogue - Fever")
+    assert got == {
+        "state": "found",
+        "name": "Fever",
+        "explicit": "explicit",
+        "explicit_songs": 1,
+        "explicit_by": "apple",
+    }
 
 
 def test_the_lookup_says_whether_apple_marks_the_album_explicit(music, monkeypatch):
     def lookup_album(artist, album, local, cache_dir, country):
-        tracks = {1: {"explicit": "explicit"}, 2: {"explicit": "notExplicit"}}
+        tracks = {
+            1: {"explicit": "explicit", "explicit_original": True},
+            2: {"explicit": "notExplicit", "explicit_original": False},
+        }
         return {
             "ok": True,
             "reason": None,
             "collection": {"name": "Fever", "explicitness": "explicit"},
+            "editions": {"explicit": True, "clean": False},
             "tracks": tracks,
         }
 
