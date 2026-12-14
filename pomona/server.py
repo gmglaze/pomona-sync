@@ -257,8 +257,11 @@ class App:
             if j.kind in ("send", "preview") and j.state in jobs.ACTIVE
         }
         albums: list[dict[str, object]] = out["albums"]  # type: ignore[assignment]  # incoming.waiting's list
+        # what the plugins say isn't for the iPod (the chart packs kept there for remixes): Ready to send leaves it out
+        off = self.plugins.kept_off([Path(str(a["path"])) for a in albums if not a.get("on_ipod")])
         for a in albums:
             a["sending"] = busy.get(os.path.normcase(str(a["path"])))
+            a["kept_off"] = off.get(os.path.normcase(str(a["path"])))
         unzipping = {os.path.normcase(str(j.params.get("zip"))) for j in self.jobs.list_jobs() if j.kind == "unzip"}
         zs: list[dict[str, object]] = out.get("zips") or []  # type: ignore[assignment]  # incoming.waiting's list
         for z in zs:

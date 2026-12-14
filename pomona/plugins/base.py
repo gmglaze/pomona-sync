@@ -475,6 +475,13 @@ class Plugin:
         One that raises adds nothing to the rows, and the failure shows as the plugin's problem."""
         return []
 
+    def keeps_off(self, host: Host, folders: list[Path]) -> dict[str, str]:
+        """(Pomona's own plugins only, 14 Dec 2026) Of the album folders waiting in the incoming folder, the ones that
+        aren't for the iPod, each with why in a few words ({folder: "a chart pack"}); {} for none. Activity's Ready to
+        send leaves them out (the owner keeps weekly chart packs there for remixes: 311 albums were waiting, most of
+        them charts). Asked each time Activity's rows are made, so it goes by the folders' names only: nothing slow."""
+        return {}
+
     def starts_on(self) -> str:
         """(API 2, Pomona's own plugins only) Asked once, at the first start that finds no switch stored for it (a
         feature of the app made a plugin, on an install that used it before): why it starts switched on here, or ""

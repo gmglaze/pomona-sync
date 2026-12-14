@@ -283,8 +283,16 @@ def reported(key: str) -> list[tuple[Entry, Any]]:
 
 
 def folder_of(manager: jobs.Manager, uid: str) -> str | None:
-    """The folder an import worked on, by its job's uid (History's summaries), or None for one History doesn't know."""
-    return next((e["folder"] or None for e in _all(manager) if e["uid"] == uid), None)
+    """The folder an import worked on, by its job's uid, or None for an import there is no record of. A folder filing
+    has moved since (into done) is followed there: Activity's Done rows of albums filed after their import showed no
+    cover, as their cover was looked for where the album had been (14 Dec 2026)."""
+    e = next((e for e in _all(manager) if e["uid"] == uid), None)
+    if e is None or not e["folder"]:
+        return None
+    moved = (e["filed"] or {}).get("moved_to")
+    if moved and not Path(e["folder"]).is_dir() and Path(str(moved)).is_dir():
+        return str(moved)
+    return e["folder"]
 
 
 def cover(folder: Path) -> tuple[bytes, float] | None:

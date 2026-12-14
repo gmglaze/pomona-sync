@@ -175,6 +175,7 @@ ul.entries>li{margin:7px 0}
 <h2>On this page</h2>
 <ol>
 <li><a href="#unreleased">Unreleased</a></li>
+<li><a href="#v1.14.0">1.14.0 (14 Dec 2026)</a></li>
 <li><a href="#v1.13.0">1.13.0 (9 Dec 2026)</a></li>
 <li><a href="#v1.12.0">1.12.0 (7 Dec 2026)</a></li>
 <li><a href="#v1.11.0">1.11.0 (5 Dec 2026)</a></li>
@@ -195,6 +196,14 @@ ul.entries>li{margin:7px 0}
 </nav>
 <h2 id="unreleased">Unreleased</h2>
 <ul class="entries" id="unreleased-list">
+</ul>
+<h2 id="v1.14.0">1.14.0 (14 Dec 2026)</h2>
+<p>On staging as release candidates 1.13.1-rc.1 (9 Dec 2026) and 1.14.0-rc.1 (13 Dec 2026) to 1.14.0-rc.6 (14 Dec 2026); this release is rc.6's code.</p>
+<ul class="entries">
+<li><b>Chart packs aren't ready to send (rc.6).</b> With the Archive plugin on, an album in the incoming folder whose folder name fits a line of its Chart folders setting (the weekly Billboard, UK, Melon and Beatport packs, kept there for remixes) isn't listed in Activity's Ready to send. Switch the plugin off, or change the setting, to list them again</li>
+<li><b>A ready album's buttons (rc.6).</b> Send comes first; the plugins' buttons for the album are under Actions. Explicit content's is now called Explicit cleanup: it opens the album in Cleanup, Explicit content, to see each song's lyrics and scan, and marks nothing by itself</li>
+<li><b>One chip on an import's row (rc.6).</b> An import or a new album shows its state alone ("Importing", "Added"), not "Import" beside it; a plugin's row still names the plugin</li>
+<li><b>Covers on filed albums' rows (rc.6).</b> Done rows of albums that filing moved into the done folder after their import showed no cover; the cover is now found where the album went</li>
 <li><b>Activity: one place for everything Pomona is doing.</b> Imports, new albums waiting to be sent, the plugins' plans and their jobs are now rows in one Activity view, grouped as Needs you (always open), Under way, Ready to send and Done (folded, searchable, with Show more). One album keeps one row through all its stages, from a plugin converting it to its import and what the import found, and opening a row shows its steps, its log or each song's changes, and a plugin's own panel: Explicit content's song list with Listen, Keep and Clean for the songs an import flagged. The badge on Activity counts everything that needs you, and shows a spinner while work runs and nothing does; a message that something needs you opens its row. The sidebar is now Albums, Songs, Recently Added, Activity and Cleanup: History became Activity's Done group, New became Ready to send, and the plugins' pages left the sidebar (each plugin's Settings group links to Activity showing just that plugin). Cleanup keeps the tools for the whole library. The review sheet now shows the cover of an album whose songs carry none but have an image beside them (Kylie Minogue, Fever XXV), as the album's row already did.</li>
 <li><b>Artists that differ only by an accent.</b> The iPod files a song under an artist it has already when the names differ only by case or accents ("Beyoncé" under its "Beyonce"), so sending can never change that. Pomona already ignored case when it compared a song's artist with the iPod's; it now ignores accents too, so such a song isn't updated again on every send</li>
 <li><b>Albums whose track numbers start again, and editions in the album name.</b> An album whose numbers start again partway, as a second disc's do (Fever XXV Anniversary Edition: 23 songs, the last 11 numbered 01 to 11 again), stopped with "2 songs are numbered 01" for each; it is now numbered straight through, by disc where the songs' disc numbers differ, else by the numbers in the file names. Its album wasn't found on Apple either: an edition in the folder's album name without brackets ("Fever XXV Anniversary Edition") kept it from matching Apple's "Fever (XXV Edition)"; such an edition is now left out when matching, so the album, its 23 songs and its cover are found</li>

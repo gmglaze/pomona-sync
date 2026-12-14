@@ -150,6 +150,23 @@ def test_with_no_main_ipod_the_new_albums_are_checked_against_the_one_shown(api,
     assert "Old Album" not in [r["title"] for r in rows if r["group"] == "ready"]
 
 
+def test_chart_packs_arent_ready_to_send_while_the_archive_plugin_is_on(api, new):
+    """14 Dec 2026, the owner: leave the chart packs out of Ready to send (kept in the incoming folder for remixes, and
+    archived as they are). Which folders are charts is the Archive plugin's Chart folders setting."""
+    app, _port, req = api
+    album_folder(new / "Billboard Hot 100 Singles Chart (13-December-2026)", ["Song"], album="Hot 100")
+
+    def ready():
+        rows = json.loads(req("/api/activity", headers={"X-Token": app.token})[2])
+        return [r["title"] for r in rows if r["group"] == "ready"]
+
+    assert "Hot 100" in ready()  # the plugin is off: nothing says it is a chart
+    config.save_settings({"plugins": {"archive": {"enabled": True}}})
+    assert "Hot 100" not in ready() and "Newest Album" in ready()
+    out = json.loads(req("/api/incoming", headers={"X-Token": app.token})[2])
+    assert [a["kept_off"] for a in out["albums"] if a["name"].startswith("Billboard")] == ["a chart pack"]
+
+
 def test_the_window_shows_the_new_albums_in_activity(api):
     """14 Dec 2026: the New view went into Activity (the owner's decision, 13 Dec: one place). The albums waiting in
     the incoming folder that the main iPod doesn't have are its Ready to send rows, each with Send to the main iPod."""
@@ -158,4 +175,6 @@ def test_the_window_shows_the_new_albums_in_activity(api):
     assert 'data-view="incoming"' not in page and "incoming.js" not in page
     js = req("/static/activity.js")[2]
     assert '["ready", "Ready to send"]' in js
+    # Send first; the plugins' buttons for a new album under one Actions menu (14 Dec 2026)
+    assert 'own.push(`<span class="act-actions"><button class="act-acts"' in js and "own.unshift" not in js
     assert 'api("import", {folder: d.path, device: a.device || undefined})' in js
