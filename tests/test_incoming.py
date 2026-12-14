@@ -127,7 +127,27 @@ def test_the_new_view_lists_the_incoming_folder_for_the_main_ipod(api, new, ipod
 def test_without_an_incoming_folder_the_view_says_so(api):
     app, _port, req = api
     out = json.loads(req("/api/incoming", headers={"X-Token": app.token})[2])
-    assert out == {"folder": "", "albums": [], "loose": 0, "ipod": "", "ipod_name": "", "set": False}
+    # no main iPod chosen: the one shown (the fake iPod here), where Send puts an album then
+    assert out == {"folder": "", "albums": [], "loose": 0, "ipod": app.jobs.shown, "ipod_name": "iPod", "set": False}
+
+
+def test_with_no_main_ipod_the_new_albums_are_checked_against_the_one_shown(api, new):
+    """14 Dec 2026: with no main iPod chosen, an album just sent stayed in Activity's Ready to send with its Send
+    button, checked against no iPod at all. Send then puts it on the iPod shown, so that is the one it is checked
+    against."""
+    app, _port, req = api
+    from pomona import library
+    from pomona.devices import store
+
+    assert main.main()[0] == ""
+    library.save_snapshot(
+        {"albums": [{"album": "Old Album", "album_artist": "Some Artist"}], "songs": []}, store.dirs(app.jobs.shown)
+    )
+    app.jobs.libraries.clear()
+    out = json.loads(req("/api/incoming", headers={"X-Token": app.token})[2])
+    assert [(a["name"], a["on_ipod"]) for a in out["albums"]][-1] == ("Old Folder", True)
+    rows = json.loads(req("/api/activity", headers={"X-Token": app.token})[2])
+    assert "Old Album" not in [r["title"] for r in rows if r["group"] == "ready"]
 
 
 def test_the_window_shows_the_new_albums_in_activity(api):

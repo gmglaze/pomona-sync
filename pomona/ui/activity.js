@@ -122,7 +122,7 @@ function actRow(r) {
   return `<div class="act-row${r.group === "need" ? " att" : ""}${open ? " open" : ""}" data-id="${esc(r.id)}">
     <div class="hd" role="button" tabindex="0" aria-expanded="${open}">${actCover(r)}
       <div class="what"><b>${esc(r.title)}</b><small>${esc(sub)}</small><span class="line${r.group === "need" ? " need" : ""}">${esc(r.line)}</span></div>
-      <span class="chips"><span class="src">${esc(r.source.name)}</span>${r.group === "running" && r.state === "running" ? '<span class="spin sm"></span>' : ""}<span class="chip ${esc(r.tone)}">${esc(r.label)}</span>${actCounts(r)}${actFiled(r)}</span>
+      <span class="chips"><span class="src">${esc(r.source.name)}</span>${r.group === "running" && r.state === "running" ? '<span class="spin sm"></span>' : ""}${r.label === r.source.name ? "" : `<span class="chip ${esc(r.tone)}">${esc(r.label)}</span>`}${actCounts(r)}${actFiled(r)}</span>
       <span class="dim small when">${esc(actWhen(r.when))}</span></div>
     ${actProgress(r)}${actButtons(r)}
     ${open ? `<div class="detail">${actDetail(r)}</div>` : ""}</div>`;
@@ -223,13 +223,21 @@ function renderActivity() {
   if (sig === ACT.sig && $(".act-page", el) && !focus) return;   // nothing changed: leave it as it is (a panel, a scroll)
   if (el.contains(document.activeElement) && document.activeElement.tagName === "SELECT") return;   // a choice being made
   ACT.sig = sig;
-  const top = el.scrollTop;
+  const top = el.scrollTop, was = new Map($$(".act-row", el).map(n => [n.dataset.id, n]));
   el.innerHTML = `<div class="act-page">${actPluginHead()}${rows.length ? ACT_GROUPS.map(g => actSection(g, rows)).join("")
     : S.q ? `<div class="empty"><b>Nothing matches</b><span>Nothing here has "${esc(S.q)}" in it.</span></div>`
     : `<div class="empty"><i data-i="pulse" style="width:44px;height:44px"></i><b>Nothing going on</b><span>Drag album folders or songs onto the window, or use Import. Each one shows here, with what it changed.</span></div>`}</div>`;
+  /* A row drawn just as it was keeps its node (14 Dec 2026): while a job runs, its progress changes every few seconds,
+     and drawing every row again with it lost a click made just then and started an open panel over (a song playing in
+     Explicit content's list stopped). Only the rows whose drawing changed are new. */
+  const kept = new Set();
+  for (const n of $$(".act-row", el)) {
+    const html = n.outerHTML, o = was.get(n.dataset.id);
+    if (o && o._drawn === html) { n.replaceWith(o); kept.add(o); } else n._drawn = html;
+  }
   icons(el);
   el.scrollTop = top;
-  actBind(el, rows);
+  actBind(el, rows, kept);
   for (const r of rows) if (ACT.open.has(r.id) && (r.detail.changes || (r.links.job && r.detail.log))) actFetch(r);
   if (focus) {
     ACT.focus = null;
@@ -239,8 +247,8 @@ function renderActivity() {
     else if (focus.group === "done") { ACT.sig = ""; renderActivity(); }
   } else if (ACT.focus && ACT.rows.length) ACT.focus = null;   // not there (dismissed since, or gone)
 }
-function actBind(el, rows) {
-  $$("img[data-cover]", el).forEach(img => {
+function actBind(el, rows, kept = new Set()) {
+  $$("img[data-cover]", el).filter(img => !kept.has(img.closest(".act-row"))).forEach(img => {
     const gone = () => { ACT.noCover.add(img.dataset.cover); img.remove(); };
     if (img.complete && !img.naturalWidth) gone(); else img.addEventListener("error", gone);
   });
@@ -267,7 +275,7 @@ function actBind(el, rows) {
       try { await x.run({path: a.path, name: a.name, album: a.album, album_artist: a.album_artist}); } catch (err) { toast(err.message, "bad"); } finally { b.disabled = false; }
     });
     const pan = $(".act-panel", row), p = pan && PLUGIN_UI.panels.get(pan.dataset.panel);
-    if (p && p.mount) try { p.mount(pan, r); } catch (e) { console.warn(e); }
+    if (p && p.mount && !kept.has(row)) try { p.mount(pan, r); } catch (e) { console.warn(e); }   // a kept row's panel goes on
   });
 }
 
@@ -304,6 +312,7 @@ async function actDo(r, a, b) {
     }
     else if (a.id === "unzip") await handlePaths([r.links.zip], null, a.device || undefined);   // as a drop of it, to the main iPod
   } catch (e) { b.disabled = false; return toast(e.message, "bad"); }
+  b.disabled = false;   // a row that reads the same afterwards is kept as it is (renderActivity), button and all
   PL.at = 0;
   poll(); loadActivity(true);
 }

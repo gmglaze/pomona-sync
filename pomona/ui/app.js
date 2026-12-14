@@ -504,7 +504,9 @@ async function finished(j) {
   const fin = PLUGIN_UI.finished.find(f => f.kinds.has(full.kind));
   if (fin) return fin.fn(full);
   if (full.kind === "unzip") return unzipFinished(full);
-  toast(`${full.title}: ${full.state === "failed" ? full.error : full.verdict}`, full.state === "failed" || full.verdict === "CHECK" ? "bad" : "ok");
+  // in words, not the job's verdict code (14 Dec 2026: "...: PASS")
+  const said = {CHECK: "done, but have a look at it in Activity", REVIEW: "it needs you: see Activity"}[full.verdict] || "done";
+  toast(`${full.title}: ${full.state === "failed" ? full.error : said}`, full.state === "failed" || full.verdict === "CHECK" ? "bad" : full.verdict === "REVIEW" ? "warn" : "ok");
   await loadLibrary();
 }
 /* An unzip ended: its imports are followed like a drop's (the review sheet opens for a check, a toast says how each went) */

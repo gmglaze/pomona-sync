@@ -253,7 +253,7 @@ def _plan_row(runtime: Runtime, name: str, p: Proposal, art: bool) -> Row:
         "label": label,
         "tone": tone,
         "title": p.title,
-        "sub": "dropped" if p.origin == "drop" else "",
+        "sub": "From a drop" if p.origin == "drop" else "",
         "line": line,
         "progress": dict(pv) if running is not None and (pv := running.progress_view()) else None,
         "cover": f"/api/plugin_art?plugin={p.plugin}&id={p.id}" if art else None,
@@ -372,6 +372,15 @@ def _job_row(j: jobs.Job, names: Mapping[str, str]) -> Row:
 
 
 # ---- the new albums ----------------------------------------------------------------------------------------------
+def _new_sub(a: Mapping[str, Any]) -> str:
+    """A new album's second line: its album artist, and its folder's name unless that only says "<artist> - <album>"
+    again ("Mira Vale · Mira Vale - Night Train" read twice; 14 Dec 2026)."""
+    artist, album, name = str(a.get("album_artist") or ""), str(a.get("album") or ""), str(a.get("name") or "")
+    plain = " ".join(f"{artist} - {album}".split()).casefold()
+    shown = name if album and " ".join(name.split()).casefold() != plain else ""
+    return " · ".join(x for x in (artist, shown) if x)
+
+
 def _new_rows(incoming: Mapping[str, Any]) -> list[Row]:
     """The album folders waiting in the incoming folder that the main iPod doesn't have and nothing is sending yet, and
     the zips there not extracted yet: Ready to send."""
@@ -390,7 +399,7 @@ def _new_rows(incoming: Mapping[str, Any]) -> list[Row]:
                 "label": "New",
                 "tone": "",
                 "title": a.get("album") or a["name"],
-                "sub": " · ".join(x for x in (a.get("album_artist"), a["name"] if a.get("album") else "") if x),
+                "sub": _new_sub(a),
                 "line": f"{_plural(int(a.get('songs') or 0), 'song')} in the incoming folder",
                 "progress": None,
                 "cover": f"/api/incoming/{new_key(a['path'])}/art",

@@ -245,7 +245,9 @@ class App:
         newest first, each with on_ipod (the main iPod has it already) and sending (a job for it is queued, waiting
         or running)."""
         root = str(config.settings().get("file_from") or "")
-        udid = main_device.main()[0]
+        # the main iPod; before one is chosen, the one shown, where Send puts an album then (14 Dec 2026: with no main
+        # iPod an album just sent stayed in Activity's Ready to send, checked against no iPod at all)
+        udid = main_device.main()[0] or self.jobs.shown or ""
         out: dict[str, object] = {"folder": root, "albums": [], "loose": 0}
         if root and Path(root).is_dir():
             out = incoming.waiting(Path(root), self.jobs.library_of(udid) if udid else None)
