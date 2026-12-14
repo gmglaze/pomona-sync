@@ -11,9 +11,9 @@ Apple's request spacing.
 
 Whether an album is explicit (the "E" on its row, so the owner knows whether Explicit cleanup is worth opening): a
 CLEAN or EXPLICIT marker in the folder's name, the album's name or a song's title decides it, as the owner marks his
-files (EXPLICIT at the end of a title; "(Clean)" on an album); else Apple's match: the songs Apple marks explicit, or
-Apple's clean edition (owner, 14 Dec 2026). The import still checks each song as before (the Explicit content
-plugin); this only says what to expect.
+files (EXPLICIT at the end of a title; "(Clean)" on an album); else Apple's match: the songs explicit in the
+original, or an explicit edition (owner, 14 Dec 2026; Apple's clean edition says nothing about the copy). The import
+still checks each song as before (the Explicit content plugin); this only says what to expect.
 
 The answers are kept in <data>/ready_check.json by folder, with the folder's signature (its newest song's time, its
 song count and its album tags): a folder that changes (retagged, a song added) is looked up again, and so is one
@@ -37,7 +37,7 @@ log = logging.getLogger(__name__)
 
 FOUND, NOT_FOUND, NO_TAGS, CHECKING, UNAVAILABLE = "found", "not_found", "no_tags", "checking", "unavailable"
 RETRY = 600.0  # seconds before an album Apple couldn't be asked about is asked about again
-VERSION = 2  # what an answer holds: 2 added whether the album is explicit (an older answer is asked again)
+VERSION = 3  # what an answer holds: 2 added whether the album is explicit, 3 read Apple's clean editions right
 EXPLICIT, CLEAN = "explicit", "clean"
 # a marker: "(Clean)", "[Explicit Version]" in any case, or the owner's CLEAN / EXPLICIT in capitals ("Clean Bandit"
 # isn't one)
@@ -86,13 +86,12 @@ def look_up(folder: Path) -> Answer:
     country = str(cr.get("country") or "us") if isinstance(cr, Mapping) else "us"
     cat = catalog.lookup_album(artist, album, queries, config.CACHE, country)
     if cat["ok"] and "collection" in cat:
-        said = [str(t.get("explicit") or "") for t in (cat.get("tracks") or {}).values()]
+        said = [bool(t.get("explicit_original")) for t in (cat.get("tracks") or {}).values()]
+        explicit_edition = "editions" in cat and cat["editions"]["explicit"]
         return {
             "state": FOUND,
             "name": str(cat["collection"].get("name") or ""),
-            **explicitness(
-                folder.name, album, [t["title"] for t in local], said, cat["collection"].get("explicitness")
-            ),
+            **explicitness(folder.name, album, [t["title"] for t in local], said, explicit_edition),
         }
     if catalog.unavailable(cat):
         return {"state": UNAVAILABLE, "why": cat["reason"] or ""}
@@ -106,20 +105,21 @@ def marker(text: str) -> str:
     return m.group(1).lower() if m else ""
 
 
-def explicitness(folder: str, album: str, titles: list[str], apple: list[str], edition: object) -> Answer:
+def explicitness(folder: str, album: str, titles: list[str], apple: list[bool], explicit_edition: bool) -> Answer:
     """Whether an album is explicit: a marker in its folder's or album's name first, then in its songs' titles (one
-    EXPLICIT song makes it explicit; CLEAN songs and none EXPLICIT, clean), then Apple's match (a song Apple marks
-    explicit; Apple's clean edition)."""
+    EXPLICIT song makes it explicit; CLEAN songs and none EXPLICIT, clean), then Apple: the songs explicit in the
+    original (apple: each matched song's explicit_original, true for a song Apple marks explicit and for one cleaned
+    in a clean edition), or an explicit edition of the album. Apple's clean edition never says a copy is clean: both
+    editions have the same titles and lengths, so the match can land on either (Afrojack's Forget the World and Don
+    Toliver's NITROUS showed Clean, 14 Dec 2026); only the owner's CLEAN markers do."""
     for text in (album, folder):
         if got := marker(text):
             return {"explicit": got, "explicit_songs": 0, "explicit_by": "name"}
     marks = {marker(t) for t in titles}
     if EXPLICIT in marks or CLEAN in marks:
         return {"explicit": EXPLICIT if EXPLICIT in marks else CLEAN, "explicit_songs": 0, "explicit_by": "titles"}
-    n = sum(1 for x in apple if x == "explicit")
-    if n:
-        return {"explicit": EXPLICIT, "explicit_songs": n, "explicit_by": "apple"}
-    return {"explicit": CLEAN if edition == "cleaned" else "", "explicit_songs": 0, "explicit_by": "apple"}
+    n = sum(apple)
+    return {"explicit": EXPLICIT if n or explicit_edition else "", "explicit_songs": n, "explicit_by": "apple"}
 
 
 def _key(path: object) -> str:
