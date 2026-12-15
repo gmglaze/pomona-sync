@@ -921,3 +921,18 @@ def test_a_plans_file_that_cant_be_opened_is_never_saved_over(example, monkeypat
     assert [p.id for p in st.all()] == [pid]  # read once it opens
     st.save()
     assert [d["id"] for d in json.loads(f.read_text(encoding="utf-8"))] == [pid]
+
+
+def test_every_own_plugins_window_folder_ships_with_a_source_install():
+    """Each of Pomona's own plugins with a ui folder has it in pyproject's package-data, so a source install (pip)
+    carries its window files as the Windows build does (plugins.shipped). AI album matching's was missing
+    (15 Dec 2026)."""
+    import tomllib
+
+    from conftest import ROOT
+
+    data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["setuptools"]["package-data"]
+    folders = sorted(p.parent.name for p in (ROOT / "pomona" / "plugins").glob("*/ui") if p.is_dir())
+    assert folders
+    for name in folders:
+        assert f"plugins/{name}/ui/*" in data["pomona"], name
