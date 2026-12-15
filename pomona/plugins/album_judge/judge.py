@@ -107,6 +107,9 @@ class Judge:
             cands = candidates.gather(ask)
         except catalog.FETCH_ERRORS as e:
             return Judgement(False, why=f"Apple Music couldn't be asked ({type(e).__name__})")
+        if ask.rules_id is not None and not any(c.get("id") == ask.rules_id for c in cands):
+            # the judge may take back a match of the rules only having seen it (14 Dec 2026)
+            return Judgement(False, why="Apple's record of the album the rules matched couldn't be read")
         got = self._ask_models(self.factory(key), ask, cands)
         if got.decided:
             self.store.put(ask.folder, ask.signature, got)

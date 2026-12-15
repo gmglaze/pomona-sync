@@ -558,6 +558,33 @@ def test_the_candidates_for_an_untagged_album_include_the_artists_whole_album_li
     assert all(c["songs"] for c in got) and any("limit=200" in u for u in apple.lookups_by_id())
 
 
+def test_the_album_the_rules_matched_is_always_a_candidate_however_they_found_it(apple, new):
+    # the rules found it by a later route (the name search) that the album search here doesn't repeat
+    apple.add(3001, "Dance Floor Hits", "Various Artists", TITLES, artist_id=99)
+    folder = neon(new)
+    ask = JudgeAsk(
+        folder,
+        "Neon Harbor",
+        "Mira Vale",
+        ({"n": 1, "title": "Glass Tide", "artist": "Mira Vale", "duration": 1.5},),
+        {"state": readycheck.FOUND},
+        3001,
+        (1,),
+        "us",
+        config.CACHE,
+    )
+    got = candidates.gather(ask)
+    assert got[0]["id"] == 3001 and got[0]["name"] == "Dance Floor Hits" and got[0]["songs"]
+    assert len(got) <= candidates.TOP
+
+
+def test_a_match_of_the_rules_is_never_taken_back_unseen(on, apple, new, monkeypatch):
+    monkeypatch.setattr(candidates, "gather", lambda ask: [])  # Apple's record of it couldn't be read
+    found = asked(neon(new))
+    assert found["state"] == readycheck.FOUND and "couldn't be read" in unable(found)
+    assert on.requests == []
+
+
 def test_an_untagged_album_is_judged_from_its_folder(on, apple, new):
     apple.add(2001, "Soft Static", "Orchid Lane", ["Hush", "Fuzz"], artist_id=88)
     folder = new / "Orchid Lane - Soft Static [320kbps]"

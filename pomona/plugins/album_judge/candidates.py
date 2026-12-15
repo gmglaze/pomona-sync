@@ -150,8 +150,11 @@ def gather(ask: JudgeAsk) -> list[dict[str, Any]]:
             cands.setdefault(cid, c)
         ranked = sorted(cands.values(), key=rank, reverse=True)
     top4 = pick(ranked)
-    if ask.rules_id is not None and ask.rules_id not in {c.get("collectionId") for c in top4} and ask.rules_id in cands:
-        top4 = [cands[ask.rules_id], *top4[: TOP - 1]]  # the album the rules matched is always among them
+    if ask.rules_id is not None and ask.rules_id not in {c.get("collectionId") for c in top4}:
+        # the album the rules matched is always among them, also when a later route of the rules found it (the name
+        # search, for compilations and classical) and the album search here didn't: its own record comes with its
+        # songs (14 Dec 2026, the live test: a compilation the rules matched was judged against no albums at all)
+        top4 = [cands.get(ask.rules_id) or {"collectionId": ask.rules_id}, *top4[: TOP - 1]]
     out = []
     for c in top4:
         own, songs = tracklist(c["collectionId"], ask)
