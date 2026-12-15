@@ -28,7 +28,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from .core import albumfolder, catalog
+from .core import albumfolder, albummatch, catalog
 
 log = logging.getLogger(__name__)
 
@@ -68,19 +68,9 @@ def songs_in(folder: Path, exts: tuple[str, ...] = (".mp3",)) -> list[os.DirEntr
 
 
 def first_tags(path: str) -> tuple[str, str]:
-    """(album, album artist) from a song's ID3 tag (artist when there is no album artist)."""
-    from mutagen.id3 import ID3, ID3NoHeaderError
-
-    try:
-        t = ID3(path)
-    except ID3NoHeaderError, OSError, ValueError:
-        return "", ""
-
-    def txt(k: str) -> str:
-        f = t.get(k)
-        return str(f.text[0]).strip() if f is not None and f.text else ""
-
-    return txt("TALB"), txt("TPE2") or txt("TPE1")
+    """(album, album artist) from a song's ID3 tag (artist when there is no album artist): core/albummatch.py reads
+    them, since the folder's signature (which an import needs too) holds them."""
+    return albummatch.first_tags(path)
 
 
 def added_time(st: os.stat_result) -> float:

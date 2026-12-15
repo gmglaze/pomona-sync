@@ -327,6 +327,59 @@ def lookup_album(
         _kept_answers.reset(token)
 
 
+def lookup_album_by_id(
+    album_id: int, local: Sequence[CatalogQuery], cache_dir: Path, country: str = "us"
+) -> CatalogResult:
+    """The same answer as lookup_album gives, for an album already chosen (a matching plugin's, 14 Dec 2026): that album
+    looked up by its id (its songs with limit 200) and the folder's songs matched to it, with no search. Its other
+    editions are read from its artist's album list, as the search would have found them. Not ok when Apple has no such
+    album, lists no songs for it, or fewer than 60% of the folder's songs match it: the caller keeps the rules' answer.
+    found_by is "album id"."""
+    res: CatalogResult = {"ok": False, "reason": None}
+    try:
+        q = urllib.parse.urlencode({"id": album_id, "entity": "song", "country": country, "limit": SONG_LIMIT})
+        results = _get(f"{API}/lookup?{q}", cache_dir).get("results", [])
+        songs = [x for x in results if x.get("wrapperType") == "track" and x.get("kind") == "song"]
+        own = [x for x in results if x.get("wrapperType") == "collection" and x.get("collectionId") == album_id]
+        if not own:
+            res["reason"] = f"Apple has no album {album_id}"
+            return res
+        c = own[0]
+        if not songs:
+            res["reason"] = f"Apple lists no songs for it ({c.get('collectionName')})"
+            return res
+        m = match_tracks(local, songs)
+        if len(m) < max(1, round(0.6 * len(local))):
+            res["reason"] = f"only {len(m)} of {len(local)} tracks matched the chosen album ({c.get('collectionName')})"
+            return res
+        editions: dict[int, AppleItem] = {}
+        _add_artist_albums(editions, str(c.get("artistName") or ""), cache_dir, country, ids=[c.get("artistId")])
+        same = [
+            x
+            for x in editions.values()
+            if match_key(x.get("collectionName", "")) == match_key(c.get("collectionName", ""))
+        ]
+        found = _album_result(
+            c, songs, m, [(1.0, c), *((0.9, x) for x in same if x["collectionId"] != album_id)], local
+        )
+        res.update(
+            {
+                "ok": True,
+                "collection": found["collection"],
+                "editions": found["editions"],
+                "tracks": found["tracks"],
+                "unmatched": found["unmatched"],
+                "missing": found["missing"],
+                "found_by": "album id",
+            }
+        )
+        return res
+    except Exception as e:  # noqa: BLE001 - as lookup_album: any failure is its reason; the caller keeps the rules' answer
+        res["reason"] = f"catalogue lookup unavailable ({type(e).__name__}: {e})"
+        log.debug("catalogue lookup of album %s: %s", album_id, res["reason"])
+        return res
+
+
 def _fresh_due(cache_dir: Path, album_artist: str, album: str) -> bool:
     """Whether this album may be asked for again with fresh answers now (not within FRESH_AFTER_DAYS of the last
     time); says so for the time being, as the retry is made right after."""

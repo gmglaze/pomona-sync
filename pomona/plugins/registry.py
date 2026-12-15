@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ..core.albummatch import MatchAnswer, MatchAsk
 from ..core.albumpolicy import GENERAL, AlbumPolicy
 from ..core.models import AlbumData, AlbumFindings, Contributor
 from .base import API, MAX_TEXT, JobKind, Plugin, Setting, check_plugin
@@ -91,6 +92,12 @@ class Registry:
             raise ValueError(f"plugin {plugin.id}: only Pomona's own plugins may use the activity hook")
         if source and type(plugin).keeps_off is not Plugin.keeps_off:  # Ready to import: not a published API yet either
             raise ValueError(f"plugin {plugin.id}: only Pomona's own plugins may use the keeps_off hook")
+        if source and (
+            type(plugin).match_album is not Plugin.match_album or type(plugin).housekeeping is not Plugin.housekeeping
+        ):
+            raise ValueError(
+                f"plugin {plugin.id}: only Pomona's own plugins may use the match_album and housekeeping hooks"
+            )
         theirs = {d for p in self._plugins.values() for d in p.data_folders}
         if set(plugin.data_folders) & (theirs | POMONAS_FOLDERS):
             raise ValueError(f"plugin {plugin.id}: a data folder of its own is another's")
@@ -448,6 +455,41 @@ def program_folders(program: str) -> list[str]:
         if f:
             out.append(f)
     return out
+
+
+def matching() -> bool:
+    """Whether a plugin switched on matches albums (match_album): imports and Ready to import then ask it."""
+    return any(type(p).match_album is not Plugin.match_album for p, _c in enabled())
+
+
+def match_album(ask: MatchAsk) -> MatchAnswer | None:
+    """The first answer a plugin switched on gives for an album (core/albummatch.resolve asks it through here), with the
+    plugin's id and name on it. One that raises, or answers in another shape, gives an undecided answer saying so: the
+    rules' answer then stands."""
+    for p, c in enabled():
+        if type(p).match_album is Plugin.match_album:
+            continue
+        try:
+            got = p.match_album(ask, c.settings)
+            if got is not None and not isinstance(got, MatchAnswer):
+                raise TypeError(f"match_album returned {type(got).__name__}, not a MatchAnswer")
+        except Exception as e:  # noqa: BLE001 - a plugin's mistake leaves the rules' answer, never stops the import
+            why = f"{p.name} failed ({_failed_here(p, f'match_album for {ask.folder.name}', e)})"
+            return MatchAnswer(False, why=why, plugin=p.id, by=p.name)
+        if got is not None:
+            return dataclasses.replace(got, plugin=p.id, by=p.name)
+    return None
+
+
+def housekeeping(now: float) -> None:
+    """Asks each plugin switched on to tidy its own state folder (Plugin.housekeeping). One that raises is logged."""
+    for p, c in enabled():
+        if type(p).housekeeping is Plugin.housekeeping:
+            continue
+        try:
+            p.housekeeping(now, c.settings)
+        except Exception as e:  # noqa: BLE001 - tidying is never worth stopping the app for
+            _failed_here(p, "housekeeping", e)
 
 
 def cleanup_tools() -> list[CleanupTool]:

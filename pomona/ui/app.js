@@ -545,6 +545,7 @@ function openSheet(r) {
       ${!isNew && p.split_on_ipod ? `<div class="note amber">This album is split into several albums on the iPod (an old iTunes first pass). Sending rebuilds it as one album in one go, keeping dates and plays.</div>` : ""}
       ${(checks.flags || []).map(f => `<div class="note amber">${esc(f)}</div>`).join("")}
       ${(checks.notes || []).map(f => `<div class="note">${esc(f)}</div>`).join("")}
+      ${r.match && r.match.by ? `<div class="note">${esc(r.match.line)}</div>` : ""}
       ${r.catalog ? `<div class="note">Apple's catalogue: ${esc(r.catalog.name)} (${esc(r.catalog.genre || "")}, ${esc(r.catalog.year || "")})</div>` : ""}
       <div class="plan">${(isNew ? acts : visible).map(a => `<div class="pl"><b class="tag-${a.action}">${label[a.action]}</b><span class="dim">${String(a.n).padStart(2, "0")}</span>
           <div>${esc(a.title)}${a.plays ? ` <span class="dim small">· ${a.plays} plays kept</span>` : ""}</div>

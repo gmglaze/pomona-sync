@@ -33,6 +33,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
+from ..core.albummatch import MatchAnswer, MatchAsk
 from ..core.albumpolicy import AlbumPolicy
 
 if TYPE_CHECKING:
@@ -481,6 +482,22 @@ class Plugin:
         send leaves them out (the owner keeps weekly chart packs there for remixes: 311 albums were waiting, most of
         them charts). Asked each time Activity's rows are made, so it goes by the folders' names only: nothing slow."""
         return {}
+
+    def match_album(self, ask: MatchAsk, settings: Mapping[str, object]) -> MatchAnswer | None:
+        """(Pomona's own plugins only, 14 Dec 2026) Which Apple Music album an album folder is, or that Apple sells none
+        like it, edition included, for every import that looks an album up as an album (core/albumcheck's catalogue
+        step: a drop, Import, the review sheet's preview, the command line, the automation inbox) and for Ready to
+        import, all through one step (core/albummatch.py). Asked with the rules' own answer in hand; a MatchAnswer that
+        isn't decided leaves the rules' answer, with its why. Asked once for an album that hasn't changed: a plugin
+        keeps its answer by the folder's signature, so the second ask costs nothing. None for no opinion. It may be slow
+        (a network request) but must not touch the window's thread, and it must send nothing anywhere the owner
+        hasn't agreed to."""
+        return None
+
+    def housekeeping(self, now: float, settings: Mapping[str, object]) -> None:
+        """(Pomona's own plugins only, 14 Dec 2026) Tidy what the plugin keeps in its own state folder: asked once at
+        start-up and then once a day while the app runs, with Pomona's own housekeeping (housekeeping.py), for each
+        plugin switched on. One that raises is logged."""
 
     def starts_on(self) -> str:
         """(API 2, Pomona's own plugins only) Asked once, at the first start that finds no switch stored for it (a

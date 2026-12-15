@@ -15,6 +15,7 @@ from typing import cast
 
 from .. import config, jobs, library, programs, syncplan
 from ..core import albumcheck, albumfolder, albumpolicy, plan, tagclean, tagwriteback, tempo
+from ..core.albummatch import MatchAnswer, MatchAsk, Matcher
 from ..core.atcsync import SyncError
 from ..core.models import (
     AlbumChecks,
@@ -162,6 +163,7 @@ def check(
         contributors=contributors(),
         source=Path(job.params.get("folder") or src),
         discs={name: song.disc for name, song in spread.items() if song.disc} or None,
+        matcher=matcher(job),
     )
     if detect := opts.get("detect_bpm"):
         opts["bpm"] = missing_bpms(src, detect, files, log)
@@ -265,6 +267,28 @@ def ffmpeg_path() -> str | None:
     return programs.ffmpeg(plugins.program_folders("ffmpeg"))
 
 
+def matcher(job: Job) -> Matcher | None:
+    """What asks the album matching plugin switched on about the album folder this job imports (14 Dec 2026, owner: the
+    hook kicks in when an album is imported, from any way to import): None when no plugin matches albums, or the job
+    imports a selection of the folder's songs (an import of some songs isn't a decision about the album)."""
+    folder = job.params.get("folder")
+    if job.params.get("files") or not folder:
+        return None
+    from .. import plugins
+
+    if not plugins.matching():
+        return None
+
+    def once(ask: MatchAsk) -> MatchAnswer | None:
+        """The plugin's answer, asked once per album for this job (a job that checks again isn't a second question)."""
+        key = (str(ask.folder), tuple(ask.signature))
+        if key not in job.matched:
+            job.matched[key] = plugins.match_album(ask)
+        return job.matched[key]
+
+    return once
+
+
 def contributors() -> list[Contributor]:
     """The album check contributors for a send, a preview, a replace and an audit: those of the plugins switched on
     (such as Explicit content's: Apple's flags it doesn't mark and the lyrics screen)."""
@@ -343,6 +367,7 @@ def review(
         "plan": pl,
         "checks": {k: checks.get(k) for k in ("flags", "notes", "titles", "explicit", "extra")},
         "catalog": cat.get("collection") if (cat := checks.get("catalog")) else None,
+        "match": checks.get("match"),  # who matched the album, when a plugin was asked (core/albummatch.note)
         "snapshot_from": snapshot_from,
         "concerns": found,
     }

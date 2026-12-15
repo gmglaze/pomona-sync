@@ -29,6 +29,7 @@ from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 
 from . import imports, jobs
+from .core import albummatch
 
 if TYPE_CHECKING:
     from .plugins.base import ActivityNote, Proposal
@@ -38,6 +39,7 @@ NEED, RUNNING, READY, DONE = "need", "running", "ready", "done"
 GROUPS = (NEED, RUNNING, READY, DONE)
 PLANS_SHOWN = 60  # a plugin's newest plans shown (every one waiting for Go, however old)
 JOBS_SHOWN = 50  # the jobs of this run nobody else shows, newest first (as /api/jobs)
+HELD_SHOWN = 100  # the albums a matching plugin held back that Ready to import lists with Offer anyway
 IMPORT = {"id": "import", "name": "Import"}
 JOBS_SOURCE = {"id": "pomona", "name": "Pomona"}
 NEW = {"id": "new", "name": "New"}
@@ -200,7 +202,13 @@ def _import_row(e: imports.Entry, job: jobs.Job | None) -> Row:
         "progress": dict(p) if job is not None and (p := job.progress_view()) else None,
         "cover": f"/api/imports/{e['uid']}/art" if e["folder"] else None,
         "actions": acts,
-        "detail": {"changes": e["uid"], "reasons": e["reasons"], "filed": e["filed"], "counts": e["counts"]},
+        "detail": {
+            "changes": e["uid"],
+            "reasons": e["reasons"],
+            "filed": e["filed"],
+            "counts": e["counts"],
+            **({"match": {**m, "model": albummatch.model_label(m.get("model"))}} if (m := e.get("match")) else {}),
+        },
         "links": {"import": e["uid"], "job": e["job"], "folder": e["folder"], "album": e["album"]},
         "when": float(e["finished"] or e["created"] or 0.0),
     }
@@ -429,10 +437,37 @@ def _ready_note(apple: Mapping[str, Any]) -> Row | None:
         "progress": None,
         "cover": None,
         "actions": [],
-        "detail": {},
+        "detail": {"held": _held(apple)} if apple.get("held") else {},
         "links": {},
         "when": 0.0,
     }
+
+
+def _match(m: Mapping[str, Any] | None, why: object = "", by: object = "") -> dict[str, Any]:
+    """What the matching plugin says of a ready album, for its chip and its detail: the plugin (id and name), model (as
+    said), confidence and the one-line reason; or, for an album it couldn't decide for, why (14 Dec 2026)."""
+    if m:
+        return {
+            "plugin": str(m.get("plugin") or ""),
+            "by": str(m.get("by") or ""),
+            "model": albummatch.model_label(m.get("model")),
+            "confidence": m.get("confidence"),
+            "reason": str(m.get("reason") or ""),
+        }
+    return {"unable": str(why), "by": str(by)} if why else {}
+
+
+def _held(apple: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The albums the plugin held back (readycheck.mark's held), each with what it said, for Offer anyway."""
+    return [
+        {
+            "path": h["path"],
+            "title": h.get("album") or h.get("name") or "",
+            "artist": h.get("album_artist") or "",
+            "match": _match(h),
+        }
+        for h in apple.get("held") or []
+    ][:HELD_SHOWN]
 
 
 def _new_rows(incoming: Mapping[str, Any]) -> list[Row]:
@@ -470,12 +505,22 @@ def _new_rows(incoming: Mapping[str, Any]) -> list[Row]:
                 "progress": None,
                 "cover": f"/api/incoming/{new_key(a['path'])}/art",
                 # Import: a drop of the folder, so it goes the way a dragged album does (14 Dec 2026)
-                "actions": [{"id": "import", "label": "Import", "primary": True, "device": dev}],
+                "actions": [
+                    {"id": "import", "label": "Import", "primary": True, "device": dev},
+                    # the owner's correction of the plugin's answer: the album leaves Ready to import (14 Dec 2026)
+                    *([Action(id="not_this", label="Not this album")] if a.get("match") else []),
+                ],
                 "detail": {
                     "album": {
                         k: a.get(k) for k in ("path", "name", "album", "album_artist", "explicit", "explicit_songs")
                     },
                     **({"warn": said} if said else {}),
+                    **({"match": _match(a["match"])} if a.get("match") else {}),
+                    **(
+                        {"match": _match(None, a["match_why"], a.get("match_by"))}
+                        if a.get("match_why") and not a.get("match")
+                        else {}
+                    ),
                 },
                 "links": {"folder": a["path"]},
                 "when": float(a.get("added") or a.get("changed") or 0.0),
