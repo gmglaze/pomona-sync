@@ -328,7 +328,7 @@ def test_the_agreement_is_kept_with_its_time_and_the_statements_version_and_a_ch
     kept = json.loads((state_dir() / consent.NAME).read_text(encoding="utf-8"))
     assert kept["version"] == consent.version() and len(kept["version"]) == 12 and kept["at"] >= before - 1
     assert consent.agreed(state_dir()) and consent.when(state_dir()) == kept["at"]
-    assert "api.anthropic.com" in consent.STATEMENT and "stay on this computer" in consent.STATEMENT
+    assert re.search(r"\(api\.anthropic\.com,", consent.STATEMENT) and "stay on this computer" in consent.STATEMENT
     monkeypatch.setattr(consent, "STATEMENT", consent.STATEMENT + " It also sends one more thing.")
     assert not consent.agreed(state_dir()) and consent.when(state_dir()) is None  # asked again
     consent.withdraw(state_dir())
@@ -1005,7 +1005,12 @@ def test_an_untagged_album_is_judged_from_its_folder(on, apple, new):
 def test_the_key_is_kept_only_in_the_plugins_own_folder_and_never_shown_in_full(tmp_path):
     keystore.save(state_dir(), f" {KEY}\n")
     assert keystore.load(state_dir()) == KEY
-    files = [p for p in config.DATA.rglob("*") if p.is_file() and KEY.encode() in p.read_bytes()]
+    # the key file (key.dpapi on Windows, key.txt elsewhere) and anything holding the key in plain text: only there
+    files = [
+        p
+        for p in config.DATA.rglob("*")
+        if p.is_file() and (p.name.startswith("key.") or KEY.encode() in p.read_bytes())
+    ]
     assert [p.parent for p in files] == [state_dir()]  # nowhere else in the data folder
     assert keystore.hint(KEY) == "...WXYZ" and KEY not in json.dumps(routes.state(host(), {}))
     assert routes.state(host(), {})["key_hint"] == "...WXYZ"
@@ -1067,7 +1072,8 @@ def test_on_windows_the_key_is_encrypted_with_dpapi_and_never_written_in_plain_t
 
 
 def test_a_plain_key_file_is_replaced_by_the_encrypted_one_on_windows(monkeypatch):
-    keystore.save(state_dir(), KEY)  # kept as a plain file first (this system)
+    monkeypatch.setattr(keystore, "sys", SimpleNamespace(platform="linux"))
+    keystore.save(state_dir(), KEY)  # kept as a plain file first (another system, or before DPAPI)
     assert (state_dir() / keystore.NAME_PLAIN).exists()
     fake_dpapi(monkeypatch)
     keystore.save(state_dir(), KEY)
@@ -1092,9 +1098,8 @@ def test_the_key_never_appears_in_the_logs_the_answers_or_the_usage_files(on, ne
         asked(neon(new, "Mira Vale - Neon Harbor (2025)"))
         routes.test_key(host(), {})
     assert KEY not in caplog.text and KEY not in json.dumps(ans)
-    assert [p.name for p in config.DATA.rglob("*") if p.is_file() and KEY.encode() in p.read_bytes()] == [
-        keystore.NAME_PLAIN
-    ]
+    plain = [p.name for p in config.DATA.rglob("*") if p.is_file() and KEY.encode() in p.read_bytes()]
+    assert plain == ([] if keystore.windows() else [keystore.NAME_PLAIN])  # on Windows: encrypted, so nowhere
 
 
 def test_test_key_makes_one_tiny_request_and_counts_it(on):
