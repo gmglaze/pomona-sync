@@ -22,11 +22,12 @@ looked up by an older Pomona (VERSION), from the catalogue's own cache.
 Album matching (14 Dec 2026): with a plugin that matches albums switched on (AI album matching), every album is also
 asked of it, through the same step an import's catalogue lookup uses (core/albummatch.py: the one decision of what the
 album is, so Ready to import and the import can never disagree). A decided "same" with an Apple album is FOUND with that
-album, anything else it decided NOT_FOUND with its reason, and the albums it held back are listed for the owner to offer
-anyway. The kept answer holds the rules' own answer (rules), the plugin's (match) and the album's id; one the plugin
-couldn't decide for keeps the rules' answer, with why in match. The owner's two corrections ("Not this album", "Offer
-anyway") are made on the kept answer at once, when the plugin's route tells albummatch.corrected. This module is for
-Ready to import's list: it holds nothing of how the plugin decides."""
+album, and so is a "mismatch" that names the album the songs are (the folder is named for another album: offered as what
+its songs are, with a line saying so; 15 Dec 2026); anything else it decided NOT_FOUND with its reason, and the albums
+it held back are listed for the owner to offer anyway. The kept answer holds the rules' own answer (rules), the plugin's
+(match) and the album's id; one the plugin couldn't decide for keeps the rules' answer, with why in match. The owner's
+two corrections ("Not this album", "Offer anyway") are made on the kept answer at once, when the plugin's route tells
+albummatch.corrected. This module is for Ready to import's list: it holds nothing of how the plugin decides."""
 
 from __future__ import annotations
 
@@ -76,6 +77,9 @@ class Answer(TypedDict, total=False):
     found_by: str  # how Apple's album was found (catalog.lookup_album's found_by)
     folder_artist: str  # the artist the folder's name starts with, when it is neither the album artist nor most songs'
     songs_artist: str  # ... and the artist the songs have (set with folder_artist)
+    named_otherwise: (
+        bool  # the matching plugin found the folder named for another album than its songs (offered as theirs)
+    )
     matched: bool  # a matching plugin was on when it was asked: kept answers made without it are asked again
     rules: dict[str, Any]  # the rules' own answer, when the plugin's decides
     rules_id: int | None  # the Apple album the rules matched, if any
@@ -217,6 +221,8 @@ def _final(folder_name: str, rules: dict[str, Any], match: dict[str, Any], rules
         ),
         **_disagrees(match),  # type: ignore[typeddict-item]
     }
+    if match.get("verdict") == albummatch.MISMATCH:  # named for another album: offered as what its songs are
+        found["named_otherwise"] = True
     if got.album_id:
         found["album_id"] = int(got.album_id)
     return found
@@ -350,6 +356,7 @@ class ReadyCheck:
             for a in albums:
                 a["apple"], a["apple_name"], a["explicit"], a["explicit_songs"] = None, None, "", 0
                 a["folder_artist"], a["songs_artist"], a["match"] = "", "", None
+                a["named_otherwise"] = False
                 if a.get("on_ipod") or a.get("kept_off") or a.get("sending"):
                     continue
                 key, sig = _key(a["path"]), _sig(a)
@@ -361,6 +368,7 @@ class ReadyCheck:
                     a["apple"], a["apple_name"] = k.get("state"), k.get("name")
                     a["explicit"], a["explicit_songs"] = k.get("explicit") or "", int(k.get("explicit_songs") or 0)
                     a["folder_artist"], a["songs_artist"] = k.get("folder_artist") or "", k.get("songs_artist") or ""
+                    a["named_otherwise"] = bool(k.get("named_otherwise"))
                     self._match_of(a, k, out)
                     out["not_offered"] += k.get("state") != FOUND
                     if self._match_unable(k) and now >= float(k.get("at") or 0) + RETRY and key not in self._queue:

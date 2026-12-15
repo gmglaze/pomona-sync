@@ -35,7 +35,7 @@ from sim import album_folder
 pytestmark = pytest.mark.explicit_off
 
 TITLES = ["Glass Tide", "Low Light", "Paper Sun"]
-SYSTEM_SHA256 = "94d2583e202e1607768ef6555aafd0b9708fbc215d17cc62eb4f850feac77761"  # the prompt as tested, 14 Dec 2026
+SYSTEM_SHA256 = "1965eb8b25e79e89f8b857ca5d1ec1eff3cc4623bcce043a9195a966a24db9a3"  # the prompt as tested, 15 Dec 2026
 
 
 def switch(on=True, **settings):
@@ -549,6 +549,43 @@ def test_when_the_plugin_says_apple_has_no_such_album_the_songs_are_looked_up_on
     assert any("one by one" in x for x in lines)
 
 
+def test_a_folder_named_for_another_album_is_imported_as_the_album_its_songs_are(on, apple, new, tmp_path):
+    """A "mismatch" that names the album the songs are: the import takes that album, and its note says the folder is
+    named otherwise (owner, 15 Dec 2026: "albums should be corrected to what they really are")."""
+    folder = neon(new, "Mira Vale - Night Market (2024)")
+    on.answers["Night Market"] = {HAIKU: verdict("A", "mismatch", 93, "The songs are Neon Harbor's.")}
+    summary, lines = decide(folder, tmp_path)
+    assert albumcheck.matched_album(summary["catalog"])["id"] == 1001  # the album, not its songs one by one
+    m = summary["match"]
+    assert (m["outcome"], m["verdict"], m["album_id"], m["album"]) == ("album", "mismatch", 1001, "Neon Harbor")
+    assert (
+        "says the folder is named for another album; its songs are Neon Harbor, so it is imported as that" in m["line"]
+    )
+    assert any("named for another album" in x for x in lines)
+
+
+def test_a_mismatch_decides_the_album_only_when_it_names_one():
+    named = MatchAnswer(True, verdict="mismatch", album_id=1001, album_name="Neon Harbor", reason="r")
+    assert albummatch.decide(True, 1001, named) == albummatch.Matched(albummatch.ALBUM, 1001, named)
+    assert albummatch.decide(False, None, named).kind == albummatch.ALBUM
+    unnamed = MatchAnswer(True, verdict="mismatch", reason="r")
+    assert albummatch.decide(True, 1001, unnamed).kind == albummatch.NONE  # never the rules' album unasked
+
+
+def test_ready_to_import_offers_a_folder_named_for_another_album_as_its_songs_album(on, new, tmp_path):
+    folder = neon(new, "Mira Vale - Night Market (2024)")
+    on.answers["Night Market"] = {HAIKU: verdict("A", "mismatch", 93, "The songs are Neon Harbor's.")}
+    rc = readycheck.ReadyCheck(tmp_path / "rc.json")
+    ready_rows(rc, [folder])
+    assert rc.settle()
+    known = rc.known_of(folder)
+    assert known["state"] == readycheck.FOUND and known["name"] == "Neon Harbor" and known["named_otherwise"] is True
+    _a, got, rows = ready_rows(rc, [folder])
+    row = next(r for r in rows if r["state"] == "new")
+    assert row["detail"]["warn"] == "The folder is named for another album; its songs are Neon Harbor"
+    assert "held" not in got
+
+
 def test_with_the_track_by_track_fallback_off_a_plugin_that_finds_no_album_leaves_none(on, new, tmp_path):
     on.answers["Neon Harbor"] = {HAIKU: verdict(None, "not_on_apple", 92, "Another album.")}
     rules = {**RULES, "catalog": {**RULES["catalog"], "track_fallback": False}}
@@ -595,9 +632,12 @@ def test_the_decision_is_one_function_for_the_import_and_for_ready_to_import():
     assert d(True, 5, None).kind == "rules" and d(False, None, None).album_id is None
     assert (d(True, 5, same).kind, d(True, 5, same).album_id) == ("album", 7)
     assert d(True, 5, MatchAnswer(False, why="no key")).kind == "rules"
-    for kind in ("not_on_apple", "mismatch", "edition"):
+    for kind in ("not_on_apple", "edition"):
         got = d(True, 5, MatchAnswer(True, verdict=kind, album_id=7, reason="r"))
         assert (got.kind, got.why) == ("none", "r")
+    assert d(True, 5, MatchAnswer(True, verdict="mismatch", reason="r")).kind == "none"  # naming no album
+    named = d(True, 5, MatchAnswer(True, verdict="mismatch", album_id=7, reason="r"))
+    assert (named.kind, named.album_id) == ("album", 7)  # the album its songs are (15 Dec 2026)
     assert d(True, 5, MatchAnswer(True, verdict="same", album_id=7, owner="not_this")).kind == "none"
     held = MatchAnswer(True, verdict="mismatch", reason="r", owner="offer")
     assert (d(True, 5, held).kind, d(True, 5, held).album_id) == ("rules", 5)  # the rules' own match

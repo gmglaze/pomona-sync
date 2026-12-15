@@ -1,5 +1,7 @@
 """The matching prompt: the text its models are given and how their answer is read, exactly as tested on 208 of
-the owner's albums on 14 Dec 2026 (the system prompt is used word for word; a test holds it to that).
+the owner's albums (the system prompt is used word for word; a test holds it to that). Tested on 14 Dec 2026, and again
+on 15 Dec 2026 when a "mismatch" came to name the album the folder's songs are (Haiku with Sonnet under 80: 123 right
+offers, none wrong, no wrong editions, nothing lost the rules had, 17 albums of 208 to Sonnet).
 
 One album at a time: the folder (name, tags and songs) beside Apple's nearest albums with their songs. The judge answers
 in JSON with one of four verdicts, the candidate it means and its confidence (0 to 100)."""
@@ -28,7 +30,7 @@ Be strict. Offering the wrong album is much worse than offering none: if you are
 
 Answer with JSON only, no other text:
 {"verdict": "same" | "edition" | "not_on_apple" | "mismatch", "candidate": "A" | "B" | "C" | "D" | null, "confidence": 0 to 100, "reason": "one short sentence"}
-"candidate" names the album you mean for "same" and "edition", and is null otherwise.
+"candidate" names the album you mean for "same" and "edition"; for "mismatch", the album the folder's songs are, when one of these is; null otherwise.
 "confidence" is how sure you are that your verdict and candidate are right: 95 or more only when the songs leave no doubt, 50 to 80 when it is a judgment call, below 50 when you are guessing."""  # noqa: E501 - the tested prompt, word for word
 
 
