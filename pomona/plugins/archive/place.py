@@ -19,7 +19,7 @@ One; a few albums sit directly in a category). The owner's rule (5 Dec 2026), in
 
 An album of several discs (Album\\CD1, Album\\CD2: a folder whose name is a disc's) is the folder above its discs, and
 goes in whole (album_root); so does an album in the one folder another wraps. Which folders those are is core's
-(core/albumfolder.py, shared with the incoming folder's listing and imports since 14 Dec 2026).
+(core/albumfolder.py, shared with the album folder listing and imports since 14 Dec 2026).
 
 The album folder keeps the name it has on this PC; when the artist folder has a folder of that name already (not this
 album's own copy), the next free "name (2)" is taken as it goes in (fsutil.rename_new), never merged into. Reading the
@@ -35,8 +35,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from ... import incoming
-from ...core import albumfolder, catalog
+from ...core import albumfolder, albumfolders, catalog
 from ..base import check_lines
 
 # The chart folders a new install starts with (the owner's, 6 Dec 2026): album folder name pattern = place
@@ -296,10 +295,10 @@ def songs(folder: Path) -> list[str]:
     return [str(s.path) for s in albumfolder.songs(folder)]
 
 
-def summary(folder: Path) -> incoming.Album | None:
+def summary(folder: Path) -> albumfolders.Album | None:
     """The album (its album artist, its name) from its first disc; None when it has no songs."""
     found = discs(folder)
-    return incoming.summary(found[0]) if found else None
+    return albumfolders.summary(found[0]) if found else None
 
 
 def _tag(path: str, frame: str) -> str:

@@ -5,7 +5,7 @@ the iPod, and the main iPod's own sends stay as they are (filed into done, and s
 
 devices/<udid>/rules.json holds keep (the folders, inside the music folders) and auto; devices/<udid>/kept.json the
 album folders a keep send finished, with the songs' count and newest time then, so an album whose tags don't match the
-quick check (incoming.on_ipod) isn't sent again until it changes."""
+quick check (albumfolders.on_ipod) isn't sent again until it changes."""
 
 from __future__ import annotations
 
@@ -16,8 +16,8 @@ import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .. import config, incoming
-from ..core import fsutil
+from .. import config
+from ..core import albumfolders, fsutil
 from . import store
 
 log = logging.getLogger(__name__)
@@ -74,7 +74,7 @@ def _kept(udid: str) -> dict[str, list[float]]:
     return raw if isinstance(raw, dict) else {}
 
 
-def record(udid: str, a: incoming.Album) -> None:
+def record(udid: str, a: albumfolders.Album) -> None:
     """A keep send of this album folder finished: it isn't sent again until its songs change."""
     with _lock:
         kept = _kept(udid)
@@ -82,13 +82,13 @@ def record(udid: str, a: incoming.Album) -> None:
         fsutil.atomic_write_json(store.dirs(udid).root / "kept.json", {"version": 1, "kept": kept})
 
 
-def due(udid: str, snapshot: object) -> list[incoming.Album]:
+def due(udid: str, snapshot: object) -> list[albumfolders.Album]:
     """The album folders under the iPod's keep folders that it doesn't have yet (by the quick check) and that no keep
     send has finished since they last changed; oldest first."""
     rules, kept = load(udid), _kept(udid)
     roots = [Path(k) for k in rules.keep if Path(k).is_dir()]
     out = []
-    for a in incoming.missing(roots, snapshot if isinstance(snapshot, dict) else None):
+    for a in albumfolders.missing(roots, snapshot if isinstance(snapshot, dict) else None):
         done = kept.get(os.path.normcase(a.path))
         if done and done == [a.songs, a.changed]:
             continue

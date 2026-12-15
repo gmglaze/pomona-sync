@@ -2,9 +2,12 @@
 new album is fully updated with tags and deployed to the main iPod, and that is all verified, then we can move the
 folder to done").
 
-Settings: file_done (the switch, off by default), file_from (the incoming folder) and file_to (the done folder), both
-inside the music folders Pomona may use (config.library_roots). Filing applies to a send of a whole folder that sits
-directly in file_from, and runs once its session has closed (Send.after). The folder moves, keeping its name, when:
+Since 15 Dec 2026 it is part of the Auto-import plugin (the owner: "separate it out into an auto-import plugin"), which
+runs it from the after_send hook, so only while the plugin is on. Settings: file_done (the switch, off by default),
+file_from (the incoming folder) and file_to (the done folder), both inside the music folders Pomona may use
+(config.library_roots), kept at the top of settings.json where they always were. Filing applies to a send of a whole
+folder that sits directly in file_from, and runs once its session has closed (Send.after, which asks the plugins). The
+folder moves, keeping its name, when:
 
   - the send ended PASS: everything planned is on the iPod, read back and checked, and the anchor held;
   - the cleaned tags were written back to the folder without a failure (when write-back is on);
@@ -35,12 +38,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import config
-from .core import albumfolder
+from ... import config
+from ...core import albumfolder
 
 if TYPE_CHECKING:
-    from .jobs.manager import Manager
-    from .jobs.model import Job
+    from ...jobs.manager import Manager
+    from ...jobs.model import Job
 
 log = logging.getLogger(__name__)
 
@@ -120,16 +123,16 @@ def blocker(
 def gates(folder: Path, flagged: Sequence[str]) -> str:
     """Why a gate holds the folder: the first plugin switched on whose gate does ("" when none does). One that
     raises holds it."""
-    from . import plugins
+    from .. import registry
 
-    return plugins.holds_folder(folder, tuple(flagged))
+    return registry.holds_folder(folder, tuple(flagged))
 
 
 def moved(old: Path, new: Path) -> None:
     """Tell the gates the folder moved: each plugin switched on (Explicit content repoints its records)."""
-    from . import plugins
+    from .. import registry
 
-    plugins.folder_moved(old, new)
+    registry.folder_moved(old, new)
 
 
 def file_album(

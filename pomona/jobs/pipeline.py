@@ -11,7 +11,7 @@
               library snapshot the window shows
   verify      the job's own check, then the anchor: PASS or CHECK                         DeviceJob.verify
   finish      still in the session, after the verdict (write the cleaned tags back)       DeviceJob.finish
-  after       once the session has closed, sent or not (filing the album folder)          DeviceJob.after
+  after       once the session has closed, sent or not (what plugins do with the folder)   DeviceJob.after
   prune       the iPod's old backups go once a job has sent something                     store.prune_backups
 
 Each kind of device job is a DeviceJob in jobs/kinds/ that only plans and verifies."""

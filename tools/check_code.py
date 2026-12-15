@@ -3,8 +3,9 @@ Unused imports and similar tidiness warnings are reported but don't fail the bui
 
 Two fences fail it too (fence_problems):
   - pomona/core imports nothing from the app layers (only pomona.core itself, the standard library and libraries);
-  - the explicit-content code (FENCED) is imported only by itself and by the line that registers its plugin
-    (ALLOWED), so the base app reaches it only through the plugin API (docs/explicit-plugin-design.html).
+  - the code of Pomona's own plugins (FENCED: Explicit content, and since 15 Dec 2026 Auto-import) is imported only by
+    itself and by the line that registers it (ALLOWED), so the base app reaches a plugin only through the plugin API
+    (docs/explicit-plugin-design.html).
 
   python tools/check_code.py
 """
@@ -36,6 +37,7 @@ FENCED = (
     "pomona.plugins.phone_sync",
     "pomona.plugins.convert_mp3",
     "pomona.plugins.archive",
+    "pomona.plugins.auto_import",
 )
 ALLOWED = ("pomona.plugins",)
 
@@ -95,7 +97,7 @@ def fence_problems(base: Path, fenced=FENCED, allowed=ALLOWED) -> list[str]:
                 out.append(f"{mod} imports {n}: pomona/core imports nothing from the app layers")
             top = next((p for p in fenced if _within(n, (p,))), None)
             if top and not _within(mod, fenced) and mod not in allowed:
-                out.append(f"{mod} imports {top}: explicit content is reached only through its plugin")
+                out.append(f"{mod} imports {top}: a plugin is reached only through the plugin API")
     return list(dict.fromkeys(out))
 
 

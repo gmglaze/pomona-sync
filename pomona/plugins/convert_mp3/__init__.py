@@ -54,7 +54,8 @@ class ConvertMp3(Plugin):
     name = "Convert to MP3"
     description = (
         "Albums you drop in other formats (FLAC, WAV, AIFF, ALAC or AAC, WMA, Ogg, Opus) become 320 kbps MP3 albums in "
-        "your incoming folder, tags and cover included, and are sent like any album. The originals go to _to_delete. "
+        "your MP3 folder (the incoming folder, with Auto-import on), tags and cover included, and are sent like any "
+        "album. The originals go to _to_delete. "
         "Needs ffmpeg."
     )
     part_of_pomona = True
@@ -66,7 +67,8 @@ class ConvertMp3(Plugin):
         Setting(
             "folder",
             "MP3 folder",
-            "Where the converted albums go. Empty: the incoming folder (Settings, Import and filing).",
+            "Where the converted albums go. Empty: the incoming folder, while Auto-import is on (Settings, "
+            "Auto-import).",
             "music_folder",
             "",
         ),

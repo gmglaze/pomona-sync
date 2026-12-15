@@ -1,6 +1,7 @@
 """Where an album folder's songs are: directly in it, in its disc folders, or in the one album folder it wraps. Shared
-by the incoming folder's listing (pomona/incoming.py), imports (the checks, the cleaner and the write-back read an
-album's songs across its discs) and the Archive plugin (which copies such an album whole).
+by the album folder listing (core/albumfolders.py, and the incoming folder's list in the Auto-import plugin), imports
+(the checks, the cleaner and the write-back read an album's songs across its discs) and the Archive plugin (which
+copies such an album whole).
 
 A review of the owner's incoming folder (14 Dec 2026) found 37 albums never listed in Ready to import because their
 songs sit one level down. The shapes, decided with the owner that day:

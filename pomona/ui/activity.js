@@ -1,6 +1,6 @@
 /* Pomona UI: Activity, one place for everything Pomona is doing (the owner's decision, 13 Dec 2026). It took in
-   History (every import, now under Done), New (the album folders waiting in the incoming folder, now Ready to import) and
-   the plugins' pages (their plans, now rows like any other). GET /api/activity (pomona/activity.py) gives one row per
+   History (every import, now under Done), New (the album folders waiting in the incoming folder, now Ready to import,
+   which Auto-import offers since 15 Dec 2026: its ui/ready.js) and the plugins' pages (their plans, now rows like any other). GET /api/activity (pomona/activity.py) gives one row per
    thing: an import, a plugin's plan, a job nobody else shows, a new album; an album that a plan converts and sends
    is one row through all its stages. Each row has a cover (or an icon), a title, a small source label, its state, one
    line saying what is happening or what is needed, a bar while it runs, and its buttons. Opening it shows its steps,
@@ -11,14 +11,15 @@
    sidebar's badge counts what needs you from every source; a small spinner shows while work runs and nothing does.
    A toast that says something needs you opens its row here (openActivity), scrolled to and open.
 
+   A plugin draws on the rows through activityRow (app.js): chips, lines, buttons, a detail, what happens when its
+   button is pressed. Rows a plugin gives (Plugin.activity_rows) and an import's row are drawn the same way.
+
    Loaded after app.js; built on its helpers (api, esc, $, $$, icons, toast, poll, setView, openSettings, openSheet,
    openReview, startPreview, handlePaths, S, PLUGIN_UI) and, at run time, plugins.js's (loadPlugins, plStep, plJobs, PL).
    No inline handlers: the Content-Security-Policy allows none. */
 "use strict";
 
 ICONS.inbox = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 13h4l1.5 3h5L16 13h4"/><path d="M5 5h14l1 8v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-5l1-8z"/><path d="M12 6v6m-2.5-2.5L12 12l2.5-2.5"/></svg>';
-ICONS.sparkle = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/></svg>';
-ICONS.zip = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 3h9l4 4v14H6z"/><path d="M11 3v2m0 2v2m0 2v2m-1 2h2v3h-2z"/></svg>';
 
 /* rows: the last answer; open: the rows you opened; detail: an import's changes or a job's log, by row id; plugin: the
    plugin Activity is shown for ("" for everything); doneOpen: Done unfolded (null: as it starts, folded); more: how many
@@ -26,10 +27,12 @@ ICONS.zip = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-w
 const ACT = {rows: null, at: 0, busy: false, sig: "", open: new Set(), detail: new Map(), plugin: "", doneOpen: null,
              more: 40, focus: null, need: null, noCover: new Set()};
 const ACT_GROUPS = [["need", "Needs you"], ["running", "Under way"], ["ready", "Ready to import"], ["done", "Done"]];
-const ACT_ICON = {import: "inbox", new: "sparkle", pomona: "pulse"};
+const ACT_ICON = {import: "inbox", pomona: "pulse"};
 const IMP_COUNTS = [["add", "added", "green"], ["update", "updated", "teal"], ["replace", "replaced", "amber"], ["remove", "removed", "red"], ["same", "same", ""]];
 const IMP_ACT = {add: "Add", replace: "Replace", update: "Fix tags", remove: "Remove", keep: "Not in folder", same: "Unchanged"};
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+/* What the plugins drew on a row (activityRow in app.js): each shown plugin's handler of that name, asked for the row */
+const actHooks = (what, ...args) => shownOf(PLUGIN_UI.rows).map(([, h]) => { try { return h[what] ? h[what](...args) : ""; } catch (e) { console.warn(e); return ""; } }).filter(Boolean);
 const actWhen = t => t ? new Date(t * 1000).toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"}) : "";
 
 /* ---------- the sidebar: one badge for everything that needs you, a spinner while work runs, and a quiet line ---------- */
@@ -87,8 +90,8 @@ async function loadActivity(force) {
 
 /* ---------- a row ---------- */
 function actCover(r) {
-  const icon = ACT_ICON[r.source.id] || (r.state === "zip" ? "zip" : "plug");
-  const ph = `<div class="ph"><i data-i="${esc(r.state === "zip" ? "zip" : icon)}"></i></div>`;
+  const icon = actHooks("icon", r)[0] || ACT_ICON[r.source.id] || "plug";
+  const ph = `<div class="ph"><i data-i="${esc(icon)}"></i></div>`;
   if (!r.cover || ACT.noCover.has(r.cover)) return `<div class="mini">${ph}</div>`;
   const src = `${r.cover}${r.cover.includes("?") ? "&" : "?"}s=80&t=${encodeURIComponent(T)}`;
   return `<div class="mini">${ph}<img loading="lazy" alt="" data-cover="${esc(r.cover)}" src="${esc(src)}"></div>`;
@@ -98,62 +101,39 @@ function actProgress(r) {
   if (!p) return "";
   return `<div class="jprog"><div class="bar"><span style="width:${+p.pct || 0}%"></span></div><small>${+p.pct || 0}% done${p.left_s !== null && p.left_s !== undefined ? ` &middot; ${jobLeft(p.left_s)} left` : ""}</small></div>`;
 }
-/* A row's buttons: its own (Send first on a new album), then the plugins' buttons for a new album (newAlbumAction)
-   under one Actions menu, so Send leads and a plugin's button (Explicit cleanup) isn't the album's other button
-   (14 Dec 2026) */
+/* A row's buttons: its own, then what the plugins add (Auto-import's Actions menu on a new album, which holds the
+   plugins' buttons for it: newAlbumAction), so a button of its own leads (14 Dec 2026) */
 function actButtons(r) {
-  const own = r.actions.map((a, i) => `<button class="${a.primary ? "primary " : ""}act-b" data-i="${i}">${esc(a.label)}</button>`);
-  const more = r.state === "new" ? shownOf(PLUGIN_UI.newActs) : [];
-  if (more.length) own.push(`<span class="act-actions"><button class="act-acts" aria-haspopup="menu" aria-expanded="false">Actions &#9662;</button>`
-    + `<div class="imp-menu act-menu hidden" role="menu">${more.map(([id, x]) => `<button role="menuitem" data-new-act="${esc(id)}" title="${esc(x.title || "")}">${esc(x.label)}</button>`).join("")}</div></span>`);
+  const own = [...r.actions.map((a, i) => `<button class="${a.primary ? "primary " : ""}act-b" data-i="${i}">${esc(a.label)}</button>`), ...actHooks("buttons", r)];
   return own.length ? `<div class="btns">${own.join("")}</div>` : "";
 }
-const actMenus = (except = null) => $$(".act-menu").forEach(m => { if (m !== except) { m.classList.add("hidden"); m.previousElementSibling.setAttribute("aria-expanded", "false"); } });
-document.addEventListener("click", () => actMenus());
-document.addEventListener("keydown", e => { if (e.key === "Escape") actMenus(); });
 function actCounts(r) {
   const c = (r.detail || {}).counts;
   if (!c || r.group !== "done" || r.state === "failed") return "";
   return IMP_COUNTS.filter(([k]) => c[k] && k !== "same").map(([k, w, col]) => `<span class="chip ${col}">${c[k]} ${w}</span>`).join("");
 }
-/* Filing (pomona/filing.py) on a finished import: the folder moved to done, or why it stayed */
-function actFiled(r) {
-  const f = (r.detail || {}).filed;
-  if (!f || r.group !== "done") return "";
-  const parent = path => (path || "").split(/[\\/]/).filter(Boolean).slice(-2, -1)[0] || "";
-  return f.moved_to ? `<span class="chip green">Moved to ${esc(parent(f.moved_to))}</span>`
-    : `<span class="chip" title="${esc(f.why || "")}">Stayed in ${esc(parent(r.links.folder))}</span>`;
-}
-/* A new album's E (explicit) or Clean, so the owner knows whether Explicit cleanup is worth opening (14 Dec 2026):
-   from a CLEAN or EXPLICIT marker in its names or titles, else Apple's match (readycheck.py) */
-function actExplicit(r) {
-  const d = r.state === "new" ? (r.detail.album || {}) : {};
-  if (d.explicit === "explicit") {
-    const n = d.explicit_songs, why = n ? `Apple Music marks ${plural(n, "song")} of this album explicit` : "Marked explicit in its name or song titles";
-    return `<span class="chip e-badge" title="${esc(why)}" aria-label="Explicit">E</span>`;
-  }
-  return d.explicit === "clean" ? `<span class="chip green" title="A clean version: marked so in its name or song titles, or Apple's clean edition">Clean</span>` : "";
-}
-/* An album a matching plugin decided (14 Dec 2026, a ready album or an import): a small chip, "Matched by <plugin>", with
-   the model, its confidence and its one-line reason on hover and in the row's detail (activity.py _match, imports.py) */
-function actAi(r) {
-  const a = (r.detail || {}).match;
-  if (!a || !a.by || !(r.state === "new" ? a.model : a.decided)) return "";
+/* An album a matching plugin decided (14 Dec 2026, an import): a small chip, "Matched by <plugin>", with the model, its
+   confidence and its one-line reason on hover and in the row's detail (activity.py _match, imports.py). Ready to import's
+   albums get the same chip from Auto-import's script (aiChip). */
+function aiChip(a) {
   const sure = a.confidence === null || a.confidence === undefined ? "" : `, ${+a.confidence} sure`;
   return `<span class="chip ai-chip" title="${esc(`${a.model}${sure}: ${a.reason || ""}`)}">Matched by ${esc(a.by)}</span>`;
 }
-/* A new album's folder named for one act that holds another's songs (readycheck.py; 14 Dec 2026): one amber line */
-const actWarn = r => r.state === "new" && (r.detail || {}).warn ? `<span class="line warn">${esc(r.detail.warn)}</span>` : "";
-/* Whether a row names who is doing the work: a plugin's rows do ("Convert to MP3", then its state); Pomona's own,
-   an import or a new album, show their state alone ("Importing", not "Import" beside it; 14 Dec 2026) */
-const actSrc = r => r.source.id !== "import" && r.source.id !== "new";
+function actAi(r) {
+  const a = (r.detail || {}).match;
+  return a && a.by && a.decided ? aiChip(a) : "";
+}
+/* Whether a row names who is doing the work: a plugin's rows do ("Convert to MP3", then its state); Pomona's own, an import,
+   and what a plugin says it is quiet about (Ready to import's albums), show their state alone ("Importing", not "Import"
+   beside it; 14 Dec 2026) */
+const actSrc = r => r.source.id !== "import" && !actHooks("quiet", r).length;
 function actRow(r) {
   const open = ACT.open.has(r.id), many = ((S.status || {}).devices || []).length > 1;
   const sub = r.sub && (many || !/ · to /.test(r.sub)) ? r.sub : (r.sub || "").replace(/ · to .*$/, "");
   return `<div class="act-row${r.group === "need" ? " att" : ""}${open ? " open" : ""}" data-id="${esc(r.id)}">
     <div class="hd" role="button" tabindex="0" aria-expanded="${open}">${actCover(r)}
-      <div class="what"><b>${esc(r.title)}</b><small>${esc(sub)}</small><span class="line${r.group === "need" ? " need" : ""}">${esc(r.line)}</span>${actWarn(r)}</div>
-      <span class="chips">${actSrc(r) ? `<span class="src">${esc(r.source.name)}</span>` : ""}${r.group === "running" && r.state === "running" ? '<span class="spin sm"></span>' : ""}${actSrc(r) && r.label === r.source.name ? "" : `<span class="chip ${esc(r.tone)}">${esc(r.label)}</span>`}${actExplicit(r)}${actAi(r)}${actCounts(r)}${actFiled(r)}</span>
+      <div class="what"><b>${esc(r.title)}</b><small>${esc(sub)}</small><span class="line${r.group === "need" ? " need" : ""}">${esc(r.line)}</span>${actHooks("lines", r).join("")}</div>
+      <span class="chips">${actSrc(r) ? `<span class="src">${esc(r.source.name)}</span>` : ""}${r.group === "running" && r.state === "running" ? '<span class="spin sm"></span>' : ""}${actSrc(r) && r.label === r.source.name ? "" : `<span class="chip ${esc(r.tone)}">${esc(r.label)}</span>`}${actAi(r)}${actCounts(r)}${actHooks("chips", r).join("")}</span>
       <span class="dim small when">${esc(actWhen(r.when))}</span></div>
     ${actProgress(r)}${actButtons(r)}
     ${open ? `<div class="detail">${actDetail(r)}</div>` : ""}</div>`;
@@ -164,11 +144,7 @@ function actDetail(r) {
   const d = r.detail || {}, parts = [];
   if ((d.reasons || []).length > 1) parts.push(`<div class="reasons">${d.reasons.map(x => `<div>${esc(x)}</div>`).join("")}</div>`);
   if (d.summary && d.summary !== r.line) parts.push(`<div class="dim small">${esc(d.summary)}</div>`);
-  if (r.state === "new" && d.match) {
-    const m = d.match, who = m.by || "The matching plugin";
-    parts.push(m.model ? `<div class="dim small">${esc(who)}, ${esc(m.model)}, ${m.confidence ?? "?"} sure: ${esc(m.reason)}</div>`
-      : `<div class="dim small">${esc(who)} couldn't decide for this one (${esc(m.unable)}): the rules decided.</div>`);
-  }
+  parts.push(...actHooks("detail", r));
   if (d.note && r.group !== "need") parts.push(`<div class="note${r.tone === "red" ? " red" : ""}">${esc(d.note)}</div>`);
   if (d.owner_only && r.state === "waiting") parts.push('<div class="dim small">Bulk work: it starts only when you press Go, even when hands-off.</div>');
   if ((d.jobs || []).length > 1 || (d.jobs || []).some(j => j.state === "failed")) parts.push(plJobs({jobs: d.jobs}));
@@ -180,7 +156,7 @@ function actDetail(r) {
   if ((d.steps || []).length) parts.push(`<ol class="pl-steps">${d.steps.map(plStep).join("")}</ol>`);
   if (d.changes) parts.push(impDetail(ACT.detail.get(r.id)));
   else if (r.links.job && d.log) parts.push(actLog(ACT.detail.get(r.id)));
-  if (d.filed && d.filed.moved_to) parts.push(`<div class="dim small">The folder was moved to <span class="path">${esc(d.filed.moved_to)}</span>.</div>`);
+  parts.push(...actHooks("foot", r));
   if (r.links.folder && !d.changes) parts.push(`<div class="dim small path">${esc(r.links.folder)}</div>`);
   return parts.join("") || '<div class="dim small">Nothing more to show.</div>';
 }
@@ -210,7 +186,7 @@ function impDetail(d) {
   const sent = !["review", "failed", "waiting", "running", "cancelled"].includes(d.outcome);
   return `${impMatch(d)}${d.error && d.outcome === "failed" ? `<div class="note red">${esc(d.error)}</div>` : ""}
     ${d.problems.length ? `<div class="note amber">${esc(d.problems.join("; "))}</div>` : ""}
-    ${d.filed && d.filed.why ? `<div class="note">The folder stayed where it is: ${esc(d.filed.why)}.</div>` : ""}
+    ${actHooks("importNote", d).join("")}
     ${!sent && d.outcome !== "waiting" && d.outcome !== "running" ? '<div class="dim small">Nothing was sent to the iPod.</div>' : ""}
     ${songs ? `<div class="plan">${songs}</div>` : ""}
     ${d.tag_backup ? `<div class="dim small foot">Old tags saved in <span class="path">${esc(d.tag_backup)}</span>. To put them back: <code>${esc(d.restore)}</code></div>` : ""}
@@ -234,15 +210,6 @@ function actMatches(r) {
   if (!S.q) return true;
   return `${r.title} ${r.sub} ${r.line} ${r.source.name}`.toLowerCase().includes(S.q.toLowerCase());
 }
-/* The albums a matching plugin held back, in the ready note's details, each with Offer anyway (14 Dec 2026) */
-function actHeld(n) {
-  const held = (n.detail || {}).held || [];
-  if (!held.length) return "";
-  const by = held[0].match.by || "the matching plugin";
-  return `<details class="act-held"><summary class="dim small">${plural(held.length, "album")} ${esc(by)} held back</summary>${held.map(h => `<div class="pl">
-    <div><b>${esc(h.title)}</b>${h.artist ? ` <span class="dim small">${esc(h.artist)}</span>` : ""}<div class="why">${esc(h.match.reason || "")}</div></div>
-    <button class="act-offer" data-offer="${esc(h.path)}" data-plugin="${esc(h.match.plugin)}">Offer anyway</button></div>`).join("")}</details>`;
-}
 /* The owner's correction of a matching plugin's answer for an album folder (the plugin's own route); kept as a labelled
    example, sent nowhere. signature: the folder's as an import recorded it, for a folder that has moved since */
 async function actCorrect(plugin, folder, action, signature) {
@@ -250,11 +217,11 @@ async function actCorrect(plugin, folder, action, signature) {
   loadActivity(true);
 }
 /* A group; a note in it (state "note": Ready to import's albums still being checked against Apple Music, or not known
-   there) is a line under its heading, not a row */
+   there) is a line under its heading, not a row, with what a plugin adds to it (Auto-import's held back albums) */
 function actSection([g, title], rows) {
   const all = rows.filter(r => r.group === g), notes = all.filter(r => r.state === "note"), xs = all.filter(r => r.state !== "note");
   if (!all.length) return "";
-  const said = notes.map(n => `<p class="dim small act-note">${esc(n.line)}</p>${actHeld(n)}`).join("");
+  const said = notes.map(n => `<p class="dim small act-note">${esc(n.line)}</p>${actHooks("note", n).join("")}`).join("");
   if (g !== "done") return `<section class="act-sec ${g}"><h3>${g === "need" ? '<i data-i="alert"></i>' : ""}${esc(title)}<span class="chip${g === "need" ? " amber" : ""}">${xs.length}</span></h3>${said}<div class="acts">${xs.map(actRow).join("")}</div></section>`;
   const open = ACT.doneOpen ?? !!S.q, shown = xs.slice(0, ACT.more);
   return `<details class="act-sec done"${open ? " open" : ""}><summary><b>Done</b><span class="dim">${xs.length}${rows.some(r => r.group === "need") ? "" : ", nothing needs you"}</span></summary>
@@ -310,6 +277,7 @@ function renderActivity() {
   } else if (ACT.focus && ACT.rows.length) ACT.focus = null;   // not there (dismissed since, or gone)
 }
 function actBind(el, rows, kept = new Set()) {
+  for (const [, h] of shownOf(PLUGIN_UI.rows)) if (h.bind) try { h.bind(el, rows, kept); } catch (e) { console.warn(e); }   // what a plugin drew
   $$("img[data-cover]", el).filter(img => !kept.has(img.closest(".act-row"))).forEach(img => {
     const gone = () => { ACT.noCover.add(img.dataset.cover); img.remove(); };
     if (img.complete && !img.naturalWidth) gone(); else img.addEventListener("error", gone);
@@ -326,10 +294,6 @@ function actBind(el, rows, kept = new Set()) {
       b.textContent = "Noted";
     } catch (err) { b.disabled = false; toast(err.message, "bad"); }
   });
-  $$(".act-offer", el).forEach(b => b.onclick = async e => {
-    e.stopPropagation(); b.disabled = true;
-    try { await actCorrect(b.dataset.plugin, b.dataset.offer, "offer"); toast("Offered: it is in Ready to import now."); } catch (err) { b.disabled = false; toast(err.message, "bad"); }
-  });
   const all = $("#act-all", el); if (all) all.onclick = () => openActivity();
   const look = $("#act-look", el); if (look) look.onclick = async () => {
     look.disabled = true;
@@ -343,18 +307,6 @@ function actBind(el, rows, kept = new Set()) {
     hd.onclick = e => { if (!e.target.closest("button")) toggle(); };
     hd.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } };
     $$(".act-b", row).forEach(b => b.onclick = () => actDo(r, r.actions[+b.dataset.i], b));
-    const acts = $(".act-acts", row);
-    if (acts) acts.onclick = e => {   // the Actions menu: opens under its button, one at a time
-      e.stopPropagation();
-      const m = acts.nextElementSibling, show = m.classList.contains("hidden");
-      actMenus(m); m.classList.toggle("hidden", !show); acts.setAttribute("aria-expanded", String(show));
-    };
-    $$("[data-new-act]", row).forEach(b => b.onclick = async e => {   // a plugin's item for a new album (newAlbumAction)
-      e.stopPropagation(); actMenus();
-      const x = PLUGIN_UI.newActs.get(b.dataset.newAct), a = r.detail.album; if (!x || !a) return;
-      b.disabled = true;
-      try { await x.run({path: a.path, name: a.name, album: a.album, album_artist: a.album_artist}); } catch (err) { toast(err.message, "bad"); } finally { b.disabled = false; }
-    });
     const pan = $(".act-panel", row), p = pan && PLUGIN_UI.panels.get(pan.dataset.panel);
     if (p && p.mount && !kept.has(row)) try { p.mount(pan, r); } catch (e) { console.warn(e); }   // a kept row's panel goes on
   });
@@ -386,11 +338,9 @@ async function actDo(r, a, b) {
       await api("dismiss", {uid: a.uid}).catch(() => {});
       await startPreview(r.links.folder, {files: d.files || undefined, device: d.ipod || undefined});
     }
-    // Import: a drop of the album's folder (14 Dec 2026, the owner: the same as dragging it in), so the plugins see it
-    // first and the import checks it the same way; to the main iPod, filed into done afterwards when Filing is on
-    else if (a.id === "import") await handlePaths([(r.detail.album || {}).path], null, a.device || undefined);
-    else if (a.id === "not_this") { await actCorrect(r.detail.match.plugin, (r.detail.album || {}).path, "not_this"); said(`"${r.title}" is no longer offered.`); }
-    else if (a.id === "unzip") await handlePaths([r.links.zip], null, a.device || undefined);   // as a drop of it, to the main iPod
+    else {   // a button a plugin gave its row (Ready to import's Import, Extract and import, Not this album)
+      for (const [, h] of shownOf(PLUGIN_UI.rows)) if (h.act && await h.act(r, a, said)) break;
+    }
   } catch (e) { b.disabled = false; return toast(e.message, "bad"); }
   b.disabled = false;   // a row that reads the same afterwards is kept as it is (renderActivity), button and all
   PL.at = 0;
