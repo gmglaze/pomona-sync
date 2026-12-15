@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING
 from ..core.albummatch import MatchAnswer, MatchAsk
 from ..core.albumpolicy import GENERAL, AlbumPolicy
 from ..core.models import AlbumData, AlbumFindings, Contributor
-from .base import API, MAX_TEXT, JobKind, Plugin, Setting, check_plugin
+from .base import API, MAX_TEXT, JobKind, Plugin, SentAlbum, Setting, check_plugin
 
 if TYPE_CHECKING:
     from ..cleanup.registry import CleanupTool
@@ -97,6 +97,13 @@ class Registry:
         ):
             raise ValueError(
                 f"plugin {plugin.id}: only Pomona's own plugins may use the match_album and housekeeping hooks"
+            )
+        if source and any(
+            getattr(type(plugin), h) is not getattr(Plugin, h) for h in ("after_send", "zip_folder", "activity_rows")
+        ):
+            raise ValueError(
+                f"plugin {plugin.id}: only Pomona's own plugins may use the after_send, zip_folder and activity_rows "
+                "hooks"
             )
         theirs = {d for p in self._plugins.values() for d in p.data_folders}
         if set(plugin.data_folders) & (theirs | POMONAS_FOLDERS):
@@ -439,6 +446,55 @@ def folder_moved(old: Path, new: Path) -> None:
             p.folder_moved(old, new, c.settings)
         except Exception as e:  # noqa: BLE001 - the move stands; the plugin's records are its own to find again
             _failed_here(p, f"folder_moved for {new.name}", e)
+
+
+def after_send(sent: SentAlbum) -> dict[str, object]:
+    """What the plugins switched on add to a send's result once its session has closed (Plugin.after_send), asked in
+    registry order: the first to give a key keeps it. One that raises is logged and adds nothing (the send stands; a
+    folder it didn't move can be filed later)."""
+    out: dict[str, object] = {}
+    for p, c in enabled():
+        if type(p).after_send is Plugin.after_send:
+            continue
+        try:
+            got = p.after_send(sent, c.settings)
+            if got is not None and not isinstance(got, Mapping):
+                raise TypeError(f"after_send returned {type(got).__name__}, not a mapping")
+        except Exception as e:  # noqa: BLE001 - the send has ended well; a plugin's mistake is logged, never raised
+            _failed_here(p, f"after_send for {sent.folder.name}", e)
+            continue
+        for k, v in (got or {}).items():
+            out.setdefault(str(k), v)
+    return out
+
+
+def zip_folder() -> tuple[Path, str] | None:
+    """Where a plugin switched on has dropped zips extracted (Plugin.zip_folder: the first to name a folder that is
+    there, with why), or None for Pomona's own unzipped folder (zips.destination)."""
+    for p, c in enabled():
+        if type(p).zip_folder is Plugin.zip_folder:
+            continue
+        try:
+            got = p.zip_folder(c.settings)
+            if got is not None and not (isinstance(got, tuple) and len(got) == 2 and isinstance(got[1], str)):
+                raise TypeError("zip_folder returned something other than (folder, why)")
+        except Exception as e:  # noqa: BLE001 - a plugin's mistake: the zip goes to Pomona's own folder
+            _failed_here(p, "zip_folder", e)
+            continue
+        if got is not None and Path(got[0]).is_dir():
+            return Path(got[0]), got[1]
+    return None
+
+
+def own_setting(plugin_id: str, key: str) -> object | None:
+    """One checked setting of a plugin that is switched on (and not off for this run), or None when it is off, isn't
+    registered or has no such setting: for a plugin that reads another feature's folder only while it is on, without
+    importing it (Convert to MP3 and the incoming folder)."""
+    p = REGISTRY.get(plugin_id)
+    if p is None or REGISTRY.off(plugin_id):
+        return None
+    c = config_of(p)
+    return c.settings.get(key) if c.enabled else None
 
 
 def program_folders(program: str) -> list[str]:

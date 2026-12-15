@@ -17,8 +17,8 @@ from functools import partial
 from pathlib import Path
 from typing import cast
 
-from ... import config, filing, incoming, jobs, syncplan
-from ...core import cover, plan
+from ... import config, jobs, syncplan
+from ...core import albumfolders, cover, plan
 from ...core.atcsync import SyncError
 from ...core.models import (
     AlbumPlan,
@@ -350,23 +350,31 @@ class Send(DeviceJob):
             )
 
     def after(self) -> dict[str, object]:
-        """A finished album's folder is filed into the done folder, when Settings say so (pomona/filing.py); a keep
-        send records the album as kept on its iPod (devices/rules.py)."""
+        """A finished album's folder is handed to the plugins that act on a sent folder (Plugin.after_send: Auto-import
+        files it into the done folder, when Settings say so), and what they add is the send's result; a keep send
+        records the album as kept on its iPod (devices/rules.py)."""
         if self.job.verdict not in ("PASS", "CHECK"):  # stopped for review: the owner has it in hand
             return {}
         if self.job.params.get("keep") and self.job.verdict == "PASS":
-            a = incoming.summary(self.folder)
+            a = albumfolders.summary(self.folder)
             if a is not None:
                 rules.record(self.job.udid, a)
-        if self.job.udid != main.main()[0] and not self.manager.fake:  # filed once it is on the main iPod
-            return {}
-        out = filing.file_album(self.manager, self.job, self.folder, getattr(self, "wb", None), self._flagged())
-        return {"filed": out.view()} if out.moved_to or out.why else {}
+        from ... import plugins  # not at the top: the plugins import the jobs
+
+        sent = plugins.SentAlbum(
+            self.job,
+            self.manager,
+            self.folder,
+            getattr(self, "wb", None),
+            tuple(self._flagged()),
+            main=self.job.udid == main.main()[0] or self.manager.fake,
+        )
+        return plugins.after_send(sent)
 
     def _flagged(self) -> list[str]:
         """The songs this send's checks flagged as maybe explicit (Apple's catalogue or the lyrics screen), by the
         names they have in the folder now (the write-back may have renamed them): filing waits for each to be
-        settled while the explicit scan is on (pomona/filing.py)."""
+        settled while the explicit scan is on (Auto-import's filing, pomona/plugins/auto_import/filing.py)."""
         prep = getattr(self, "prep", None)
         if prep is None:
             return []

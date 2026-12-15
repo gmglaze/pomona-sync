@@ -2,8 +2,9 @@
 words can be asked for from any album or song in the window, and a scan reads the song's MP3 on the PC).
 
 The folder is the one Pomona last sent the whole album from (imports.folders), else an album folder in the music
-folders (the incoming and done folders of Filing, and the library roots) whose first song's tags name the same album
-and album artist (incoming.summary, cached until the folder changes), else one in the archive folder (Settings: the
+folders (the incoming and done folders Auto-import's settings name, whether or not the plugin is on: they hold the
+owner's albums either way, and the library roots) whose first song's tags name the same album
+and album artist (albumfolders.summary, cached until the folder changes), else one in the archive folder (Settings: the
 NAS, say), found in a saved list of its albums (archive_albums.json in the cache) made on a thread of its own and made
 again when it is ARCHIVE_FRESH old, so a lookup never walks the network share. A copy on this PC comes first; one in
 the archive is read for a scan only, never written (config.in_archive). Within the folder, a song is the file with its
@@ -23,8 +24,8 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any, TypedDict
 
-from . import config, imports, incoming, jobs
-from .core import catalog, fsutil
+from . import config, imports, jobs
+from .core import albumfolders, catalog, fsutil
 from .devices import health
 
 log = logging.getLogger(__name__)
@@ -51,8 +52,9 @@ _files: dict[str, tuple[tuple[int, float], list[tuple[str, int, int, str]]]] = {
 
 
 def music_roots() -> list[Path]:
-    """The folders albums are looked for in: Filing's incoming and done folders, then the library roots, those that
-    are there, each once."""
+    """The folders albums are looked for in: the incoming and done folders (Auto-import's settings, still looked in
+    while the plugin is off: they are the owner's album folders whatever its switch), then the library roots, those
+    that are there, each once."""
     s = config.settings()
     given = [str(s.get("file_from") or ""), str(s.get("file_to") or "")]
     out: list[Path] = []
@@ -87,8 +89,8 @@ def _search(manager: jobs.Manager, album: str, album_artist: str) -> Path | None
     if not any(want):
         return None
     for root in music_roots():
-        for f in incoming.album_folders(root, MAX_DEPTH):
-            a = incoming.summary(f)
+        for f in albumfolders.album_folders(root, MAX_DEPTH):
+            a = albumfolders.summary(f)
             if a is not None and (catalog.album_key(a.album), catalog.album_key(a.album_artist)) == want:
                 return f
     return ARCHIVE.find(want)
@@ -158,8 +160,8 @@ class ArchiveIndex:
             log.info("the archive folder %s isn't there now (offline?): its albums are listed once it is", root)
             return
         found: dict[tuple[str, str], str] = {}
-        for f in incoming.album_folders(base, ARCHIVE_DEPTH):
-            a = incoming.summary(f)
+        for f in albumfolders.album_folders(base, ARCHIVE_DEPTH):
+            a = albumfolders.summary(f)
             if a is not None and a.album:
                 found.setdefault((catalog.album_key(a.album), catalog.album_key(a.album_artist)), str(f))
         made = time.time()

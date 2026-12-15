@@ -113,8 +113,18 @@ function coverHtml(tok, label, extra = "") {
                                                  path, name, album, artist)
      activityPanel(id, {html(row), mount(el, row)})
                                                  (Pomona's own plugins, 14 Dec 2026) its panel in an import's row in
-                                                 Activity, for a row its activity hook asked a panel for */
-const PLUGIN_UI = {blocks: new Map(), finished: [], files: new Set(), cols: new Map(), acts: new Map(), newActs: new Map(), panels: new Map()};
+                                                 Activity, for a row its activity hook asked a panel for
+     activityRow(id, {icon, quiet, chips, lines, buttons, detail, foot, importNote, note, bind, act})
+                                                 (Pomona's own plugins, 15 Dec 2026) what it draws on Activity's rows,
+                                                 each handler optional and asked for every row (it answers for its own
+                                                 by the row's plugin or state): icon(row) the picture's name in ICONS;
+                                                 quiet(row) true to leave out the source label; chips(row), lines(row),
+                                                 buttons(row), detail(row) (after the summary) and foot(row) (before the
+                                                 folder's path), each HTML; importNote(d) HTML in an import's changes;
+                                                 note(row) HTML under a group's note row; bind(el, rows, kept) after
+                                                 Activity is drawn; act(row, action, say) when a button of the row's
+                                                 own actions is pressed, returning true when it handled it */
+const PLUGIN_UI = {blocks: new Map(), finished: [], files: new Set(), cols: new Map(), acts: new Map(), newActs: new Map(), panels: new Map(), rows: new Map()};
 const scriptPlugin = () => (document.currentScript && document.currentScript.dataset.plugin) || "";   // "" for Pomona's own
 const pluginOn = id => !id || !!(S.status && (S.status.plugins || []).some(p => p.id === id));
 function reviewBlock(id, b) { PLUGIN_UI.blocks.set(id, {...b, plugin: scriptPlugin()}); }
@@ -125,6 +135,7 @@ function newAlbumAction(id, a) { PLUGIN_UI.newActs.set(id, {...a, plugin: script
 /* A plugin's own panel in an Activity row it notes (ActivityNote.panel, pomona/plugins/base.py; 14 Dec 2026):
    html(row) draws it inside the opened row, mount(el, row) binds it. id is the plugin's id. */
 function activityPanel(id, p) { PLUGIN_UI.panels.set(id, {...p, plugin: scriptPlugin()}); }
+function activityRow(id, h) { PLUGIN_UI.rows.set(id, {...h, plugin: scriptPlugin()}); }
 const shownOf = m => [...m.entries()].filter(([, x]) => pluginOn(x.plugin));
 function songCells(s) { return shownOf(PLUGIN_UI.cols).map(([, c]) => { try { return c.cell(s) || ""; } catch (e) { console.warn(e); return ""; } }); }
 function songActs(cls) {   // the plugins' buttons over a list of songs

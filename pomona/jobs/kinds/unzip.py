@@ -1,5 +1,6 @@
 """unzip: a zip dropped on the window (or listed in the New view), extracted and imported. A local job: the zip is
-extracted into a new folder named after it (pomona/zips.py: in the incoming folder, else Pomona's unzipped folder),
+extracted into a new folder named after it (pomona/zips.py: in Auto-import's incoming folder when it is on, else
+Pomona's unzipped folder),
 then each album folder in it is imported as a drop's would be (drops.import_job), for the iPod the drop was for.
 params {"zip": path, "udid": the iPod's UDID ("" for the default)}. The zip itself is kept."""
 

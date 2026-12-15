@@ -23,7 +23,7 @@ from sim import album_folder
 from sim.media import jpeg
 
 # The plugin framework's own tests: Pomona's own Explicit content plugin is registered but stays off
-pytestmark = pytest.mark.explicit_off
+pytestmark = [pytest.mark.explicit_off, pytest.mark.auto_import_off]
 
 
 def _zip(path: Path, album: str = "EXAMPLE Release 1", artist: str = "EX TEST") -> Path:
@@ -824,6 +824,7 @@ def test_the_api_lists_the_plugins_and_takes_go_skip_and_look(example, places, a
         "convert": False,
         "archive": False,
         "ai_matching": False,
+        "auto_import": False,
         "example": True,
     }
 
@@ -872,7 +873,15 @@ def test_a_plans_picture_comes_from_the_plugins_own_folder_and_nowhere_else(exam
 def test_the_example_plugin_is_registered_only_when_asked(monkeypatch):
     from pomona import plugins
 
-    assert [c.id for c in plugins.BUILTIN] == ["explicit", "tags", "phones", "convert", "archive", "ai_matching"]
+    assert [c.id for c in plugins.BUILTIN] == [
+        "explicit",
+        "tags",
+        "phones",
+        "convert",
+        "archive",
+        "ai_matching",
+        "auto_import",
+    ]
     assert REGISTRY.get("example") is None
     monkeypatch.setenv("POMONA_EXAMPLE_PLUGIN", "1")
     plugins.register_builtin()
@@ -912,3 +921,18 @@ def test_a_plans_file_that_cant_be_opened_is_never_saved_over(example, monkeypat
     assert [p.id for p in st.all()] == [pid]  # read once it opens
     st.save()
     assert [d["id"] for d in json.loads(f.read_text(encoding="utf-8"))] == [pid]
+
+
+def test_every_own_plugins_window_folder_ships_with_a_source_install():
+    """Each of Pomona's own plugins with a ui folder has it in pyproject's package-data, so a source install (pip)
+    carries its window files as the Windows build does (plugins.shipped). AI album matching's was missing
+    (15 Dec 2026)."""
+    import tomllib
+
+    from conftest import ROOT
+
+    data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["setuptools"]["package-data"]
+    folders = sorted(p.parent.name for p in (ROOT / "pomona" / "plugins").glob("*/ui") if p.is_dir())
+    assert folders
+    for name in folders:
+        assert f"plugins/{name}/ui/*" in data["pomona"], name

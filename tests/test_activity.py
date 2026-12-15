@@ -12,6 +12,8 @@ import pytest
 
 from pomona import activity, config, jobs, server
 from pomona.plugins import REGISTRY
+from pomona.plugins.auto_import import routes as new_routes
+from pomona.plugins.auto_import import rows as new_rows
 from pomona.plugins.base import ActivityNote, Plugin, Proposal, Step
 from pomona.plugins.example import Example
 from pomona.plugins.runtime import Runtime
@@ -209,7 +211,6 @@ def test_jobs_nobody_else_shows_have_rows_and_a_preview_opens_its_review(world):
 
 
 def test_new_albums_wait_in_ready_to_send_and_the_badge_never_counts_them(world):
-    m, rt = world
     incoming = {
         "albums": [
             {"path": "C:/in/New One", "name": "New One", "songs": 9, "album": "New One", "album_artist": "X"},
@@ -218,12 +219,12 @@ def test_new_albums_wait_in_ready_to_send_and_the_badge_never_counts_them(world)
         ],
         "zips": [{"path": "C:/in/a.zip", "name": "a.zip", "songs": 20, "albums": 2}],
     }
-    rows = activity.rows(m, rt, incoming)
+    rows = new_rows._new_rows(incoming)
     assert [(r["group"], r["title"], r["line"]) for r in rows] == [
         ("ready", "New One", "9 songs in the incoming folder"),
         ("ready", "a.zip", "20 songs in 2 albums, not extracted yet"),
     ]
-    assert rows[0]["cover"] == f"/api/incoming/{activity.new_key('C:/in/New One')}/art"
+    assert rows[0]["cover"] == f"/api/plugin/auto_import/art/{new_rows.new_key('C:/in/New One')}"
     assert "C:/in" not in rows[0]["id"]
     assert [a["id"] for a in rows[0]["actions"]] == ["import"] and rows[1]["actions"][0]["id"] == "unzip"
     assert rows[0]["actions"][0]["label"] == "Import" and rows[1]["actions"][0]["label"] == "Extract and import"
@@ -246,7 +247,7 @@ def test_what_needs_the_owner_is_counted_from_every_source_and_survives_a_restar
     assert [a["id"] for a in broke["actions"]] == ["retry", "dismiss"]
 
 
-def test_need_first_then_running_ready_and_done_each_newest_first(world, tmp_path):
+def test_need_first_then_running_ready_and_done_each_newest_first(world, tmp_path, monkeypatch):
     m, rt = world
     now = time.time()
     report("20261213_090000_000001", tmp_path / "old", when=now - 100)
@@ -254,7 +255,10 @@ def test_need_first_then_running_ready_and_done_each_newest_first(world, tmp_pat
     report("20261213_090000_000003", tmp_path / "rv", verdict="REVIEW", reasons=["x"], when=now - 200)
     held(m, "refresh", "Read", {}, device=True, state="queued")
     held(m, "refresh", "Read now", {}, device=True, state="running")
-    rows = activity.rows(m, rt, {"albums": [{"path": "p", "name": "p", "songs": 1}]})
+    monkeypatch.setattr(
+        new_routes, "incoming", lambda host, body=None: {"albums": [{"path": "p", "name": "p", "songs": 1}]}
+    )
+    rows = activity.rows(m, rt, True)
     assert [r["group"] for r in rows] == ["need", "running", "running", "ready", "done", "done"]
     assert [r["state"] for r in rows[1:3]] == ["running", "queued"]
     assert rows[4]["links"]["folder"].endswith("new")
@@ -290,12 +294,11 @@ def test_only_pomonas_own_plugins_may_say_things_about_imports():
 def test_an_album_a_plugin_keeps_off_the_ipod_isnt_ready_to_send(world):
     """14 Dec 2026: 311 albums were ready to import, most of them weekly chart packs kept in the incoming folder for
     remixes (the owner: leave chart packs out)."""
-    m, rt = world
     albums = [
         {"path": "C:/new/Fever", "name": "Fever", "songs": 23},
         {"path": "C:/new/Chart", "name": "Chart", "songs": 100, "kept_off": "a chart pack"},
     ]
-    assert [r["title"] for r in activity.rows(m, rt, {"albums": albums}) if r["group"] == "ready"] == ["Fever"]
+    assert [r["title"] for r in new_rows._new_rows({"albums": albums}) if r["group"] == "ready"] == ["Fever"]
 
 
 def test_runtime_asks_own_plugins_what_isnt_for_the_ipod_and_keeps_only_good_answers(world, monkeypatch, tmp_path):
@@ -345,9 +348,13 @@ def test_a_new_albums_cover_is_found_by_its_key_never_a_path(monkeypatch, tmp_pa
     folder = tmp_path / "in" / "Fever XXV"
     folder.mkdir(parents=True)
     (folder / "cover.jpg").write_bytes(jpeg())
-    monkeypatch.setattr(app, "incoming", lambda: {"albums": [{"path": str(folder), "name": folder.name}]})
-    assert isinstance(app.incoming_art(activity.new_key(folder), 60), Path)
-    assert app.incoming_art("0" * 16) is None
+    monkeypatch.setattr(
+        new_routes, "incoming", lambda host, body=None: {"albums": [{"path": str(folder), "name": folder.name}]}
+    )
+    host = app.plugins.host(REGISTRY.get("auto_import"), owner=True)
+    got = new_routes.art(host, {"parts": [new_rows.new_key(folder)], "s": "60"})
+    assert isinstance(got, Path) and host.state_dir in got.parents  # served from the plugin's own folder
+    assert new_routes.art(host, {"parts": ["0" * 16]}) is None
 
 
 @pytest.mark.parametrize(
@@ -372,4 +379,4 @@ def test_a_new_albums_cover_is_found_by_its_key_never_a_path(monkeypatch, tmp_pa
 )
 def test_a_ready_albums_second_line_shows_its_folder_only_when_it_says_more(name, artist, album, said):
     """14 Dec 2026: the folder's name repeated the artist whenever it carried a year or a download's notes."""
-    assert activity._new_sub({"name": name, "album_artist": artist, "album": album}) == said
+    assert new_rows._new_sub({"name": name, "album_artist": artist, "album": album}) == said

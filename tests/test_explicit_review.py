@@ -15,9 +15,10 @@ from mutagen.id3 import APIC, COMM, ID3, TIT2, TPE1, TRCK, TXXX
 
 from conftest import jpeg, make_track
 from helpers_explicit import POL, install_fake_worker
-from pomona import config, filing, imports, jobs
+from pomona import config, imports, jobs
 from pomona.core import tagclean, tagwriteback
 from pomona.jobs import concerns
+from pomona.plugins.auto_import import filing
 from pomona.plugins.explicit_content import jobs as explicit_kind
 from pomona.plugins.explicit_content.explicit import gate, install, mark, pipeline, record, service, worker
 from sim import album_folder
@@ -647,7 +648,7 @@ def test_the_unsettled_songs_in_plain_words(tmp_path, monkeypatch):
 
 
 def test_the_blocker_asks_about_the_flagged_songs_last_but_the_done_folder(tmp_path, monkeypatch):
-    from test_filing import _Job
+    from test_auto_import_filing import _Job
 
     a, done = tmp_path / "A", tmp_path / "done"
     a.mkdir()
@@ -783,7 +784,7 @@ def test_the_window_has_the_review_workflow(api):
     app_js = req("/static/app.js")[2]
     assert app_js.count("reviewBlocks(") == 2 and app_js.count("mountReviewBlocks(") == 2  # the sheet
     assert 'reviewBlock("explicit", {html: fxBlock, mount: fxMount, route: fxRoute});' in fx
-    act = req("/static/activity.js")[2]
+    act = req("/static/plugins/auto_import/ui/ready.js")[2]
     assert "The folder stayed where it is: ${esc(d.filed.why)}" in act  # a finished import says why, in its words
     assert 'activityPanel("explicit", {' in req("/static/plugins/explicit/ui/explicit.js")[2]  # its panel there
     xp = req("/static/plugins/explicit/ui/explicit.js")[2]

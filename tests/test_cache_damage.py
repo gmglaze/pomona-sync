@@ -44,6 +44,7 @@ def cut_off(f):
 
 
 @pytest.mark.explicit_off  # no settings.json beside the cache it reads
+@pytest.mark.auto_import_off
 def test_a_cut_off_catalogue_entry_is_looked_up_again_and_rewritten(tmp_path, monkeypatch, caplog, writes):
     http = FakeHTTP(lambda url: {"resultCount": 1, "results": [{"n": len(http.calls)}]})
     monkeypatch.setattr(catalog.urllib.request, "urlopen", http)
@@ -86,6 +87,7 @@ def test_an_entry_of_the_wrong_shape_counts_as_damaged_too(tmp_path, monkeypatch
 
 
 @pytest.mark.explicit_off  # no settings.json beside the cache it reads
+@pytest.mark.auto_import_off
 def test_a_catalogue_entry_of_the_wrong_shape_is_asked_again(tmp_path, monkeypatch):
     http = FakeHTTP(lambda url: {"resultCount": 0, "results": []})
     monkeypatch.setattr(catalog.urllib.request, "urlopen", http)

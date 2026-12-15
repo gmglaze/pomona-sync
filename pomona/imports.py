@@ -60,7 +60,7 @@ class Entry(TypedDict):
     reasons: list[str]  # why it needs the owner (or needed them)
     asks: NotRequired[list[str]]  # what the owner can give to settle it: "genre" (concerns' ask)
     dismissed: float | None
-    filed: dict[str, str | None] | None  # filing (pomona/filing.py): moved_to, or why it stayed
+    filed: dict[str, str | None] | None  # Auto-import's filing: moved_to, or why it stayed
     match: NotRequired[dict[str, Any] | None]  # who matched its album, when a plugin was asked (albummatch.note)
     ipod: str  # the iPod it was for (its UDID; "" for one from before 1.5.0)
     ipod_name: str

@@ -8,7 +8,7 @@ Everything belongs to the user's data folder, %LOCALAPPDATA%\\Pomona (or POMONA_
   reports\\        one JSON report per job, and the old tags of every file written back
   work\\, cache\\, art\\, snapshot\\   working copies, catalogue cache, cover cache, the latest library snapshot
   worker\\        the Explicit content plugin's audio worker, when Set up audio scan made it
-  unzipped\\      zips dropped while no incoming folder is set, extracted (pomona/zips.py)
+  unzipped\\      zips dropped while Auto-import has no incoming folder, extracted (pomona/zips.py)
   plugins\\       each plugin's own files: its plans waiting for Go, its state (pomona/plugins)
 """
 
@@ -34,7 +34,7 @@ WORK, CACHE = DATA / "work", DATA / "cache"
 # and these are only moved into the main iPod's folder (store.migrate).
 BACKUPS, ART, SNAP = DATA / "backups", DATA / "art", DATA / "snapshot"
 REPORTS = DATA / "reports"
-UNZIPPED = DATA / "unzipped"  # a dropped zip's albums, when no incoming folder is set (pomona/zips.py)
+UNZIPPED = DATA / "unzipped"  # a dropped zip's albums, when Auto-import has no incoming folder (pomona/zips.py)
 RULES = DATA / "rules.json"
 STATE = DATA / "state.json"
 SETTINGS = DATA / "settings.json"
@@ -137,10 +137,7 @@ DEFAULTS: JSONObject = {  # settings.json without the user's changes
     "main_device_name": "",  # its name, for the window
     "shown_device": "",  # the iPod the window showed last: it opens on it again (devices/main.py last_shown)
     "wifi_sync": False,  # reach the main iPod over Wi-Fi when it isn't plugged in (devices/main.reachable)
-    "file_done": False,  # move a finished album's folder from file_from to file_to (pomona/filing.py)
     "remove_converted_store": False,  # remove store purchases with an MP3 copy on the iPod (devices/health.py)
-    "file_from": "",  # the incoming folder: albums in it are filed once finished
-    "file_to": "",  # the done folder
     "archive_folder": "",  # where every album ends up (the NAS, say): read for scans (localcopies); only the Archive
     # plugin, while it is switched on, writes there (pomona/plugins/archive)
     "plugins": {},  # each plugin's switches and settings, by its id (pomona/plugins/registry.py)
@@ -214,8 +211,8 @@ _TEXT = {  # the settings that are one string of a given shape
 
 
 def check_music_folder(v: object) -> str:
-    """A folder setting (filing, an iPod's keep rules): empty, or the full path of a folder inside the music folders
-    Pomona may use."""
+    """A folder setting (Auto-import's folders, an iPod's keep rules): empty, or the full path of a folder inside the
+    music folders Pomona may use."""
     if v == "":
         return ""
     if not isinstance(v, str) or "\x00" in v or len(v) > 1024 or not os.path.isabs(v) or not os.path.isdir(v):
@@ -271,7 +268,6 @@ def _check_setting(k: str, v: object) -> object:
         "automation_inbox",
         "import_without_review",
         "wifi_sync",
-        "file_done",
         "remove_converted_store",
     ):
         if not isinstance(v, bool):
@@ -296,8 +292,6 @@ def _check_setting(k: str, v: object) -> object:
         ):
             raise ValueError('must be {"k": key, "dir": 1 or -1}')
         return {"k": v["k"], "dir": v["dir"]}
-    if k in ("file_from", "file_to"):
-        return check_music_folder(v)
     if k == "archive_folder":
         return check_archive_folder(v)
     raise ValueError("unknown setting")

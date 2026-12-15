@@ -39,10 +39,13 @@ import time
 import weakref
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import TYPE_CHECKING, Any, TypedDict
 
-from . import config
-from .core import albummatch, fsutil
+from ... import config
+from ...core import albummatch, fsutil
+
+if TYPE_CHECKING:
+    from ..runtime import Runtime
 
 log = logging.getLogger(__name__)
 
@@ -104,7 +107,7 @@ def look_up(folder: Path) -> Answer:
 
     With a matching plugin on, it is asked too (14 Dec 2026) and its answer decides (_matched); Apple being unreachable
     for the rules leaves the album waiting as before."""
-    from .plugins import registry
+    from .. import registry
 
     matching = registry.matching()
     ans, seen = _by_rules(folder)
@@ -118,15 +121,14 @@ def look_up(folder: Path) -> Answer:
 def _by_rules(folder: Path) -> tuple[Answer, _Seen | None]:
     """The rules' answer (catalog.lookup_album over what albumask.build asks), and what was read to get it (None when
     the songs couldn't be read)."""
-    from . import incoming
-    from .core import albumask, albumcheck, catalog
+    from ...core import albumask, albumcheck, albumfolders, catalog
 
     try:
         local = albumcheck.local_tracks(folder)
     except OSError as e:
         return {"state": UNAVAILABLE, "why": f"its songs couldn't be read ({e})"}, None
-    songs = incoming.songs_in(folder)
-    album, artist = incoming.first_tags(songs[0].path) if songs else ("", "")
+    songs = albumfolders.songs_in(folder)
+    album, artist = albumfolders.first_tags(songs[0].path) if songs else ("", "")
     ask = albumask.build(folder.name, album, artist, local)
     seen: _Seen = {"local": local, "album": album, "artist": artist, "ask": ask, "rules_id": None}
     if ask is None:
@@ -158,8 +160,8 @@ def _matched(folder: Path, rules: Answer, seen: _Seen) -> Answer:
     """The matching plugin's answer for a folder, as the album's (_final). The plugin sees the folder's songs, what
     Apple was asked and what the rules said, through the step an import uses (albummatch.ask_for); one that has no
     answer leaves the rules' own, with why it couldn't."""
-    from .core import albumask, albummatch
-    from .plugins import registry
+    from ...core import albumask, albummatch
+    from .. import registry
 
     cr = config.rules().get("catalog")
     country = str(cr.get("country") or "us") if isinstance(cr, Mapping) else "us"
@@ -180,7 +182,7 @@ def _matched(folder: Path, rules: Answer, seen: _Seen) -> Answer:
 
 def _answer(match: Mapping[str, Any]) -> Any:
     """The kept match as the MatchAnswer it was made from."""
-    from .core.albummatch import MatchAnswer
+    from ...core.albummatch import MatchAnswer
 
     fields = {f.name for f in dataclasses.fields(MatchAnswer)}
     return MatchAnswer(**{k: v for k, v in match.items() if k in fields})
@@ -189,7 +191,7 @@ def _answer(match: Mapping[str, Any]) -> Any:
 def _final(folder_name: str, rules: dict[str, Any], match: dict[str, Any], rules_id: int | None) -> Answer:
     """The answer for an album given the rules' answer and the matching plugin's (see the module's docstring), settled
     by the one decision an import uses too (albummatch.decide)."""
-    from .core import albummatch
+    from ...core import albummatch
 
     got = albummatch.decide(rules.get("state") == FOUND, rules_id, _answer(match))
     if got.kind == albummatch.NONE:
@@ -252,6 +254,8 @@ def explicitness(folder: str, album: str, titles: list[str], apple: list[bool], 
 
 # every ReadyCheck there is (the app has one), for the owner's corrections of a matching plugin's answer
 INSTANCES: weakref.WeakSet[ReadyCheck] = weakref.WeakSet()
+_CHECKS: weakref.WeakKeyDictionary[Runtime, ReadyCheck] = weakref.WeakKeyDictionary()  # each runtime's own
+_CHECKS_LOCK = threading.Lock()
 
 
 def apply_correction(folder: Path, action: str) -> bool:
@@ -271,19 +275,45 @@ def _sig(a: Mapping[str, Any]) -> list[object]:
     return [a.get("changed"), a.get("songs"), a.get("album"), a.get("album_artist")]
 
 
+def checker(runtime: Runtime) -> ReadyCheck:
+    """The app's ready check, made when first asked for (so an app with Auto-import off never makes one) and kept for
+    the runtime's life: an import running goes first (it waits while a send or a preview runs), and it stops asking
+    Apple the moment the plugin is switched off."""
+    with _CHECKS_LOCK:
+        got = _CHECKS.get(runtime)
+        if got is None:
+            got = _CHECKS[runtime] = ReadyCheck(busy=lambda: _importing(runtime), enabled=_on)
+        return got
+
+
+def _importing(runtime: Runtime) -> bool:
+    """Whether a send or a preview runs now (the ready check waits for it: both ask Apple's catalogue)."""
+    return any(j.kind in ("send", "preview") and j.state == "running" for j in runtime.manager.list_jobs())
+
+
+def _on() -> bool:
+    from .. import registry
+
+    p = registry.REGISTRY.get("auto_import")
+    return p is not None and registry.config_of(p).enabled and not registry.REGISTRY.off(p.id)
+
+
 class ReadyCheck:
     """The incoming folder's albums checked against Apple's catalogue (see the module's docstring). mark() is asked
     with each listing and answers at once from what is known; what isn't known is looked up on a thread of its own.
-    lookup and busy are there for tests and the app: the lookup of one folder, and whether an import runs now."""
+    lookup and busy are there for tests and the app: the lookup of one folder, and whether an import runs now.
+    enabled: whether the plugin is on (15 Dec 2026): switched off, the check asks Apple about nothing more and its
+    thread ends, with what was queued forgotten (the kept answers stay, and are reused when it is switched on again)."""
 
     def __init__(
         self,
         path: Path | None = None,
         lookup: Callable[[Path], Answer] = look_up,
         busy: Callable[[], bool] = lambda: False,
+        enabled: Callable[[], bool] = lambda: True,
     ) -> None:
         self.path = path or config.DATA / "ready_check.json"
-        self._lookup, self._busy = lookup, busy
+        self._lookup, self._busy, self._enabled = lookup, busy, enabled
         self._lock = threading.Lock()
         self._known: dict[str, dict[str, Any]] = self._load()
         self._queue: dict[str, tuple[Path, list[object]]] = {}  # in the order asked: the newest album first
@@ -308,7 +338,7 @@ class ReadyCheck:
         album is offered) and apple_name, for those the main iPod doesn't have and nothing keeps off or is sending;
         queues what isn't known. Returns {checking, not_offered, offline}: what Ready to import says about the rest,
         and held when a matching plugin held albums back (the ones the owner may offer anyway)."""
-        from .plugins import registry
+        from .. import registry
 
         out: dict[str, Any] = {"checking": 0, "not_offered": 0, "offline": False}
         if not catalog_on():
@@ -413,10 +443,11 @@ class ReadyCheck:
 
     def _run(self) -> None:
         while True:
-            while self._busy():
+            while self._busy() and self._enabled():
                 time.sleep(BUSY_WAIT)
             with self._lock:
-                if not self._queue:
+                if not self._queue or not self._enabled():
+                    self._queue.clear()
                     self._thread = None
                     return
                 key = next(iter(self._queue))

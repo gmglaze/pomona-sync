@@ -1,5 +1,5 @@
-"""tools/check_code.py's fences: pomona/core imports nothing from the app layers, and the explicit-content code is
-imported only by its plugin (docs/explicit-plugin-design.html, step 1)."""
+"""tools/check_code.py's fences: pomona/core imports nothing from the app layers, and the explicit-content and
+Auto-import code is imported only by its plugin (docs/explicit-plugin-design.html, step 1)."""
 
 import importlib.util
 from pathlib import Path
@@ -43,7 +43,30 @@ def test_a_new_importer_of_explicit_content_is_refused(check, tmp_path):
     got = check.fence_problems(base, allowed=("pomona.server",))
     assert got == [
         "pomona.library imports pomona.plugins.explicit_content.explicit: "
-        "explicit content is reached only through its plugin"
+        "a plugin is reached only through the plugin API"
+    ]
+
+
+def test_nothing_of_the_app_imports_the_auto_import_plugin(check, tmp_path):
+    """15 Dec 2026: the incoming folder is Auto-import's, and the app (zips, the send, the server, Activity, the other
+    plugins) reaches it only through the plugin API (hooks), never by importing it."""
+    assert "pomona.plugins.auto_import" in check.FENCED
+    base = _tree(
+        tmp_path,
+        {
+            "pomona/__init__.py": "",
+            "pomona/zips.py": "def f():\n    from .plugins.auto_import import filing\n    return filing\n",
+            "pomona/jobs/__init__.py": "",
+            "pomona/jobs/kinds/__init__.py": "",
+            "pomona/jobs/kinds/send.py": "from ...plugins.auto_import.readycheck import checker\n",
+            "pomona/plugins/__init__.py": "from .auto_import import AutoImport\n",
+            "pomona/plugins/auto_import/__init__.py": "from . import filing\n",
+            "pomona/plugins/auto_import/filing.py": "from .. import registry\n",
+        },
+    )
+    assert check.fence_problems(base) == [
+        "pomona.jobs.kinds.send imports pomona.plugins.auto_import: a plugin is reached only through the plugin API",
+        "pomona.zips imports pomona.plugins.auto_import: a plugin is reached only through the plugin API",
     ]
 
 

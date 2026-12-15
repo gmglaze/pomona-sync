@@ -15,7 +15,7 @@ from pomona.plugins import REGISTRY, JobKind, Plugin, Proposal, Setting, Step, b
 from pomona.plugins.base import DropItem, check_path
 
 # The plugin framework's own tests: Pomona's own Explicit content plugin is registered but stays off
-pytestmark = pytest.mark.explicit_off
+pytestmark = [pytest.mark.explicit_off, pytest.mark.auto_import_off]
 
 RAN: list[str] = []
 

@@ -133,8 +133,8 @@ def decide(rules_found: bool, rules_id: int | None, answer: MatchAnswer | None) 
 
 
 def signature(folder: Path) -> list[object] | None:
-    """The folder's signature as the incoming listing makes it (incoming.Album: the newest song's time, the songs'
-    count, the first song's album and album artist), or None for a folder that is no album now."""
+    """The folder's signature as the album folder listing makes it (albumfolders.Album: the newest song's time, the
+    songs' count, the first song's album and album artist), or None for a folder that is no album now."""
     songs = albumfolder.songs(folder)
     if not songs:
         return None

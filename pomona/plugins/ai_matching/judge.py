@@ -19,8 +19,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from ... import incoming
-from ...core import catalog
+from ...core import albumfolders, catalog
 from ...core.albummatch import MatchAnswer, MatchAsk
 from . import candidates, consent, keystore, prompt
 from .client import Anthropic, Backend, JudgeError
@@ -36,9 +35,9 @@ def local_facts(ask: MatchAsk) -> dict[str, Any]:
     """What the prompt says of the folder: its tags (album, album artist, genre, year, read from its first song) and
     its songs."""
     album = artist = genre = year = ""
-    songs = incoming.songs_in(ask.folder)
+    songs = albumfolders.songs_in(ask.folder)
     if songs:
-        album, artist = incoming.first_tags(songs[0].path)
+        album, artist = albumfolders.first_tags(songs[0].path)
         genre, year = _genre_year(songs[0].path)
     return {
         "album": album,

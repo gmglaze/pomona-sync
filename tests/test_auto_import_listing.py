@@ -1,6 +1,6 @@
-"""The New view (pomona/incoming.py, GET /api/incoming): the album folders waiting in the incoming folder, the most
-recently added first, each marked when the main iPod has it already; Send puts one on the main iPod (decided 30 Nov
-2026: "list them, I click"). The same scanner gives an iPod's keep rules the albums it doesn't have yet."""
+"""The New list (the Auto-import plugin's listing.py, GET /api/plugin/auto_import/incoming): the album folders waiting
+in the incoming folder, the most recently added first, each marked when the main iPod has it already; Send puts one on
+the main iPod (decided 30 Nov 2026: "list them, I click"). The scanner is core's (tests/test_albumfolders.py)."""
 
 import json
 import os
@@ -8,8 +8,10 @@ import time
 
 import pytest
 
-from pomona import config, incoming, jobs
+from pomona import config, jobs
+from pomona.core import albumfolders
 from pomona.devices import main
+from pomona.plugins.auto_import import listing
 from sim import album_folder
 
 
@@ -41,67 +43,29 @@ def new(tmp_path):
     return n
 
 
-def test_album_folders_are_the_ones_with_songs(new):
-    names = [p.name for p in incoming.album_folders(new)]
-    assert names == ["Middle Folder", "Newest Folder", "Old Folder"]
-    assert incoming.loose_songs(new) == 1
-
-
-def test_a_summary_comes_from_the_first_songs_tags_and_is_kept_until_the_folder_changes(new, monkeypatch):
-    a = incoming.summary(new / "Old Folder")
-    assert (a.album, a.album_artist, a.songs, a.name) == ("Old Album", "Some Artist", 1, "Old Folder") and a.size > 0
-    reads = []
-    real = incoming.first_tags
-    monkeypatch.setattr(incoming, "first_tags", lambda p: reads.append(p) or real(p))
-    assert incoming.summary(new / "Old Folder") == a and reads == []  # unchanged: not read again
-    album_folder(new / "Old Folder", ["Song", "Another"], album="Old Album", album_artist="Some Artist")
-    assert incoming.summary(new / "Old Folder").songs == 2 and len(reads) == 1
-    assert incoming.summary(new / "Empty") is None and incoming.summary(new / "nowhere") is None
+def test_loose_songs_in_the_incoming_folder_are_counted(new):
+    assert listing.loose_songs(new) == 1
 
 
 def test_waiting_lists_newest_first_and_marks_what_the_ipod_has(new):
     snap = {"albums": [{"album": "middle album (Deluxe Edition)", "album_artist": "SOME ARTIST"}]}
-    w = incoming.waiting(new, snap)
+    w = listing.waiting(new, snap)
     assert [(a["name"], a["on_ipod"]) for a in w["albums"]] == [
         ("Newest Folder", False),
         ("Middle Folder", True),  # case and an edition note don't matter (catalog.album_key)
         ("Old Folder", False),
     ]
     assert w["loose"] == 1 and w["folder"] == str(new)
-    assert [a["on_ipod"] for a in incoming.waiting(new, None)["albums"]] == [False, False, False]
+    assert [a["on_ipod"] for a in listing.waiting(new, None)["albums"]] == [False, False, False]
 
 
 def test_new_goes_by_when_a_folder_was_added_not_when_its_songs_were_retagged(new):
     for song in (new / "Old Folder").iterdir():
         os.utime(song, (time.time(), time.time()))  # tagged again just now: the folder itself is as old as it was
-    names = [a["name"] for a in incoming.waiting(new, None)["albums"]]
+    names = [a["name"] for a in listing.waiting(new, None)["albums"]]
     assert names == ["Newest Folder", "Middle Folder", "Old Folder"]
-    old = incoming.summary(new / "Old Folder")
+    old = albumfolders.summary(new / "Old Folder")
     assert old.changed > old.added
-
-
-def test_added_is_the_folders_creation_time_where_the_system_keeps_one():
-    from types import SimpleNamespace
-
-    assert incoming.added_time(SimpleNamespace(st_birthtime=100.0, st_mtime=500.0)) == 100.0  # Windows, macOS
-    assert incoming.added_time(SimpleNamespace(st_mtime=500.0)) == 500.0  # Linux: the folder's own last change
-
-
-def test_an_album_without_tags_is_never_taken_for_one_on_the_ipod(new):
-    f = new / "Untagged"
-    f.mkdir()
-    (f / "x.mp3").write_bytes(b"\xff\xfb" + b"\x00" * 400)
-    a = incoming.summary(f)
-    assert a.album == "" and not incoming.on_ipod(a, {("", "")})
-
-
-def test_missing_looks_deep_and_skips_what_the_ipod_has(tmp_path):
-    gym = tmp_path / "Gym"
-    album_folder(gym / "Workout" / "Release 1", ["Track"], album="Release 1", album_artist="Club")
-    album_folder(gym / "Workout" / "Release 2", ["Track"], album="Release 2", album_artist="Club")
-    album_folder(gym / "a" / "b" / "c" / "d" / "Too Deep", ["Track"], album="Too Deep")
-    snap = {"albums": [{"album": "Release 1", "album_artist": "Club"}]}
-    assert [a.name for a in incoming.missing([gym, gym / "Workout"], snap)] == ["Release 2"]  # each once
 
 
 # ---- the API ------------------------------------------------------------------------------------------------------
@@ -112,7 +76,7 @@ def test_the_new_view_lists_the_incoming_folder_for_the_main_ipod(api, new, ipod
     library.save_snapshot({"albums": [{"album": "Old Album", "album_artist": "Some Artist"}], "songs": []}, ipod_dirs)
     app.jobs.libraries.clear()
     headers = {"X-Token": app.token}
-    out = json.loads(req("/api/incoming", headers=headers)[2])
+    out = json.loads(req("/api/plugin/auto_import/incoming", headers=headers)[2])
     assert out["set"] is True and out["ipod_name"] == "Test iPod" and out["loose"] == 1
     assert [(a["name"], a["on_ipod"], a["sending"]) for a in out["albums"]] == [
         ("Newest Folder", False, None),
@@ -122,13 +86,13 @@ def test_the_new_view_lists_the_incoming_folder_for_the_main_ipod(api, new, ipod
     held = jobs.Job("send", "Send", {"folder": str(new / "Newest Folder")}, udid=main.main()[0])
     app.jobs._register(held)
     held.state = "waiting"
-    out = json.loads(req("/api/incoming", headers=headers)[2])
+    out = json.loads(req("/api/plugin/auto_import/incoming", headers=headers)[2])
     assert out["albums"][0]["sending"] == "waiting"
 
 
 def test_without_an_incoming_folder_the_view_says_so(api):
     app, _port, req = api
-    out = json.loads(req("/api/incoming", headers={"X-Token": app.token})[2])
+    out = json.loads(req("/api/plugin/auto_import/incoming", headers={"X-Token": app.token})[2])
     # no main iPod chosen: the one shown (the fake iPod here), where Send puts an album then
     nothing = {"checking": 0, "not_offered": 0, "offline": False}  # nothing to check against Apple's catalogue
     assert out == {
@@ -155,7 +119,7 @@ def test_with_no_main_ipod_the_new_albums_are_checked_against_the_one_shown(api,
         {"albums": [{"album": "Old Album", "album_artist": "Some Artist"}], "songs": []}, store.dirs(app.jobs.shown)
     )
     app.jobs.libraries.clear()
-    out = json.loads(req("/api/incoming", headers={"X-Token": app.token})[2])
+    out = json.loads(req("/api/plugin/auto_import/incoming", headers={"X-Token": app.token})[2])
     assert [(a["name"], a["on_ipod"]) for a in out["albums"]][-1] == ("Old Folder", True)
     rows = json.loads(req("/api/activity", headers={"X-Token": app.token})[2])
     assert "Old Album" not in [r["title"] for r in rows if r["group"] == "ready"]
@@ -174,7 +138,7 @@ def test_chart_packs_arent_ready_to_send_while_the_archive_plugin_is_on(api, new
     assert "Hot 100" in ready()  # the plugin is off: nothing says it is a chart
     config.save_settings({"plugins": {"archive": {"enabled": True}}})
     assert "Hot 100" not in ready() and "Newest Album" in ready()
-    out = json.loads(req("/api/incoming", headers={"X-Token": app.token})[2])
+    out = json.loads(req("/api/plugin/auto_import/incoming", headers={"X-Token": app.token})[2])
     assert [a["kept_off"] for a in out["albums"] if a["name"].startswith("Billboard")] == ["a chart pack"]
 
 
@@ -188,6 +152,8 @@ def test_the_window_shows_the_new_albums_in_activity(api):
     js = req("/static/activity.js")[2]
     assert '["ready", "Ready to import"]' in js
     # Import first; the plugins' buttons for a new album under one Actions menu (14 Dec 2026)
-    assert 'own.push(`<span class="act-actions"><button class="act-acts"' in js and "own.unshift" not in js
+    assert 'actHooks("buttons", r)' in js and "own.unshift" not in js
+    ready = req("/static/plugins/auto_import/ui/ready.js")[2]
+    assert '`<span class="act-actions"><button class="act-acts"' in ready
     # Import is a drop of the folder, the way a dragged album goes (14 Dec 2026)
-    assert 'a.id === "import") await handlePaths([(r.detail.album || {}).path]' in js
+    assert 'a.id === "import") await handlePaths([(r.detail.album || {}).path]' in ready

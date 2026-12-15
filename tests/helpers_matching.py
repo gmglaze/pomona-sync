@@ -162,7 +162,7 @@ def case_tracks(case: Mapping[str, Any]) -> list[dict[str, Any]]:
 
 def ask_for(case: Mapping[str, Any]) -> Any:
     """What readycheck asks lookup_album for the case: the first song's album and album artist (artist when none), as
-    incoming.first_tags reads them, then albumask.build over the songs and the folder's name. None: not askable."""
+    albumfolders.first_tags reads them, then albumask.build over the songs and the folder's name. None: not askable."""
     from pomona.core import albumask
 
     first = case["songs"][0]
