@@ -1,4 +1,4 @@
-"""The album judge's prompt: the text its models are given and how their answer is read, exactly as tested on 208 of
+"""The matching prompt: the text its models are given and how their answer is read, exactly as tested on 208 of
 the owner's albums on 14 Dec 2026 (the system prompt is used word for word; a test holds it to that).
 
 One album at a time: the folder (name, tags and songs) beside Apple's nearest albums with their songs. The judge answers

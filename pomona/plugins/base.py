@@ -33,6 +33,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
+from ..core.albummatch import MatchAnswer, MatchAsk
 from ..core.albumpolicy import AlbumPolicy
 
 if TYPE_CHECKING:
@@ -255,48 +256,6 @@ class ActivityNote:
     need: bool = False
     busy: bool = False
     panel: bool = False
-
-
-@dataclass(frozen=True)
-class JudgeAsk:
-    """(Pomona's own plugins only) What the ready check asks an album judge about one album folder (judge_album, 14 Dec
-    2026): the folder and what it holds, what the rules said, and where Apple's catalogue is asked. album and artist
-    are what the rules asked Apple about (the tags, else the folder's name); both are "" for a folder that says neither.
-    tracks: each song as {"n", "disc", "title", "artist", "duration"}. rules: the rules' answer (readycheck.Answer:
-    state, name, why), and rules_id the album it matched (None for none). signature identifies the folder as it is now
-    (readycheck's: newest song's time, song count, album tags), so an answer kept for it is never asked for twice."""
-
-    folder: Path
-    album: str
-    artist: str
-    tracks: tuple[Mapping[str, object], ...]
-    rules: Mapping[str, object]
-    rules_id: int | None
-    signature: tuple[object, ...]
-    country: str
-    cache_dir: Path
-
-
-@dataclass(frozen=True)
-class Judgement:
-    """(Pomona's own plugins only) An album judge's answer (judge_album). decided False: it couldn't answer (no key, a
-    limit reached, no network, an unreadable answer) and why says so, so the rules' answer stands. Decided: verdict
-    ("same", "edition", "not_on_apple" or "mismatch"), the Apple album it names (album_id, album_name; for "edition"
-    the album Apple has only in that edition) with how many of its songs Apple marks explicit and whether it is an
-    explicit edition, the one-line reason, the model that decided and its confidence (0 to 100). owner: "" or the
-    owner's own correction of it ("not_this", "offer")."""
-
-    decided: bool
-    why: str = ""
-    verdict: str = ""
-    album_id: int | None = None
-    album_name: str = ""
-    explicit_songs: int = 0
-    explicit_edition: bool = False
-    reason: str = ""
-    model: str = ""
-    confidence: int | None = None
-    owner: str = ""
 
 
 @dataclass(frozen=True)
@@ -524,19 +483,21 @@ class Plugin:
         them charts). Asked each time Activity's rows are made, so it goes by the folders' names only: nothing slow."""
         return {}
 
-    def judge_album(self, ask: JudgeAsk, settings: Mapping[str, object]) -> Judgement | None:
-        """(Pomona's own plugins only, 14 Dec 2026) Whether an album folder in the incoming folder is an album Apple
-        sells, and which (edition included), for Ready to import (readycheck.py): asked about every album it checks,
-        the rules' matches and the rest. Its answer decides the album's state; a Judgement that isn't decided leaves the
-        rules' answer, with its why. None for no opinion. Runs on the ready check's own thread, one album at a time,
-        so it may be slow (a network request), but it must not touch the window's thread."""
+    def match_album(self, ask: MatchAsk, settings: Mapping[str, object]) -> MatchAnswer | None:
+        """(Pomona's own plugins only, 14 Dec 2026) Which Apple Music album an album folder is, or that Apple sells none
+        like it, edition included, for every import that looks an album up as an album (core/albumcheck's catalogue
+        step: a drop, Import, the review sheet's preview, the command line, the automation inbox) and for Ready to
+        import, all through one step (core/albummatch.py). Asked with the rules' own answer in hand; a MatchAnswer that
+        isn't decided leaves the rules' answer, with its why. Asked once for an album that hasn't changed: a plugin
+        keeps its answer by the folder's signature, so the second ask costs nothing. None for no opinion. It may be slow
+        (a network request) but must not touch the window's thread, and it must send nothing anywhere the owner
+        hasn't agreed to."""
         return None
 
-    def chosen_album(self, folder: Path, settings: Mapping[str, object]) -> int | None:
-        """(Pomona's own plugins only, 14 Dec 2026) The Apple album id its judge chose for this album folder as it is
-        now, for the import's catalogue step to look up by that id instead of searching again; None when it chose none
-        or the folder has changed since. Asked for each album an import prepares: it must be quick (a kept answer)."""
-        return None
+    def housekeeping(self, now: float, settings: Mapping[str, object]) -> None:
+        """(Pomona's own plugins only, 14 Dec 2026) Tidy what the plugin keeps in its own state folder: asked once at
+        start-up and then once a day while the app runs, with Pomona's own housekeeping (housekeeping.py), for each
+        plugin switched on. One that raises is logged."""
 
     def starts_on(self) -> str:
         """(API 2, Pomona's own plugins only) Asked once, at the first start that finds no switch stored for it (a

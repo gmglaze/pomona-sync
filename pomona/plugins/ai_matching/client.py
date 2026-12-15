@@ -1,4 +1,4 @@
-"""The album judge's way to Claude: one request to the Anthropic Messages API (https://api.anthropic.com/v1/messages).
+"""AI album matching's way to Claude: one request to the Anthropic Messages API (https://api.anthropic.com/v1/messages).
 
 Backend is the seam (14 Dec 2026): judge.py asks a backend for a reply and never knows which model service answers, so a
 local model can be added beside this one later. Everything that reaches the network goes through post(), the one place

@@ -7,7 +7,8 @@ sent from the review sheet, the command line or a script. The history is read fr
   entries(manager)        one line per import: when, which folder and album, the outcome, the plan's counts, and
                           whether it needs the owner (attention) and why
   detail(manager, uid)    one import in full: per song the plan's action and reasons, the tag changes written back,
-                          the file renamed, where its old tags were saved; the log, the problems, the review
+                          the file renamed, where its old tags were saved; the log, the problems, the review, and
+                          who matched its album when a plugin did (match)
   dismiss(manager, uid)   the owner has seen one that needed them: it no longer does
   attention(manager)      how many imports need the owner, for the window's status
 
@@ -60,6 +61,7 @@ class Entry(TypedDict):
     asks: NotRequired[list[str]]  # what the owner can give to settle it: "genre" (concerns' ask)
     dismissed: float | None
     filed: dict[str, str | None] | None  # filing (pomona/filing.py): moved_to, or why it stayed
+    match: NotRequired[dict[str, Any] | None]  # who matched its album, when a plugin was asked (albummatch.note)
     ipod: str  # the iPod it was for (its UDID; "" for one from before 1.5.0)
     ipod_name: str
     attention: NotRequired[bool]  # set by entries(): it needs the owner now
@@ -97,6 +99,13 @@ def outcome(view: Mapping[str, Any]) -> str:
     return "added" if pl.get("mode") == "new" else "updated"
 
 
+def _match(result: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Who matched the import's album (core/albummatch.note), from its report or its review; None when no plugin was
+    asked (14 Dec 2026, owner: the import's report and history say when a plugin decided the album and how)."""
+    got = result.get("match") or (result.get("review") or {}).get("match")
+    return dict(got) if isinstance(got, dict) else None
+
+
 def summary(uid: str, view: Mapping[str, Any], job_id: int | None = None) -> Entry:
     """One import's line in the history, from its job's view (full) or its report."""
     params, result = view.get("params") or {}, view.get("result") or {}
@@ -124,6 +133,7 @@ def summary(uid: str, view: Mapping[str, Any], job_id: int | None = None) -> Ent
         "asks": sorted({c["ask"] for c in found if "ask" in c}),
         "dismissed": view.get("dismissed"),
         "filed": result.get("filed") if isinstance(result.get("filed"), dict) else None,
+        "match": _match(result),
         "ipod": str(view.get("ipod") or ""),
         "ipod_name": str(view.get("ipod_name") or ""),
     }

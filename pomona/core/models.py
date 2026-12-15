@@ -399,7 +399,7 @@ class CatalogResult(TypedDict):
     mode: NotRequired[Literal["tracks", "album_tracks"]]
     found_by: NotRequired[
         str
-    ]  # how the album was found: "album search", "song search", "artist search" or "name search"
+    ]  # how the album was found: "album search", "song search", "artist search", "name search" or "album id"
     album_reason: NotRequired[str | None]
     collection: NotRequired[CatalogCollection]
     editions: NotRequired[CatalogEditions]
@@ -485,6 +485,7 @@ class AlbumChecks(TypedDict):
     extra: dict[str, dict[str, object]]  # a contributor's name -> what it keeps in the report (explicit: lyrics)
     policy: NotRequired[str]  # the album policy's owner (a plugin's id), when it isn't Pomona's general rules
     former_names: NotRequired[list[str]]  # the policy's older names of the album (albumpolicy.former_names)
+    match: NotRequired[dict[str, Any]]  # who matched the album when a plugin was asked (albummatch.note)
     cover_jpeg: NotRequired[bytes]  # Apple's cover for a folder without one (not in the returned summary)
 
 

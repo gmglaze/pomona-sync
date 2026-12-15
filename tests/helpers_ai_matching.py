@@ -1,6 +1,6 @@
-"""Fakes for the Album judge's tests: a small made-up Apple catalogue (MiniApple, in place of catalog.get_json) and a
-fake Anthropic API (FakeAnthropic, in place of client.post) that answers per album from a table, records every request,
-and can fail or answer with garbage. No network is ever used, and every album and artist here is made up."""
+"""Fakes for the AI album matching tests: a small made-up Apple catalogue (MiniApple, in place of catalog.get_json)
+and a fake Anthropic API (FakeAnthropic, in place of client.post) that answers per album from a table, records every
+request, and can fail or answer with garbage. No network is ever used, and every album and artist here is made up."""
 
 import json
 import re
@@ -120,7 +120,7 @@ class FakeAnthropic:
         return [r["body"]["model"] for r in self.requests]
 
     def __call__(self, url: str, headers: dict[str, str], body: bytes, timeout: float = 0) -> tuple[int, bytes]:
-        from pomona.plugins.album_judge import client
+        from pomona.plugins.ai_matching import client
 
         sent = json.loads(body.decode("utf-8"))
         self.requests.append({"url": url, "headers": dict(headers), "body": sent})

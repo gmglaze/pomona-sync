@@ -19,14 +19,18 @@ The answers are kept in <data>/ready_check.json by folder, with the folder's sig
 song count and its album tags): a folder that changes (retagged, a song added) is looked up again, and so is one
 looked up by an older Pomona (VERSION), from the catalogue's own cache.
 
-The Album judge plugin (14 Dec 2026): with it on, every album is also asked of the judge (registry.judge_album), whose
-answer decides the album's state: "same" with an Apple album is FOUND with that album, anything else NOT_FOUND with the
-judge's reason. The answer then keeps the rules' own answer alongside (rules), the judge's (judge) and the album's id;
-an album the judge couldn't answer for keeps the rules' answer, with why in judge. The owner's two corrections ("Not
-this album", "Offer anyway") are made on the kept answer at once (apply_correction)."""
+Album matching (14 Dec 2026): with a plugin that matches albums switched on (AI album matching), every album is also
+asked of it, through the same step an import's catalogue lookup uses (core/albummatch.py: the one decision of what the
+album is, so Ready to import and the import can never disagree). A decided "same" with an Apple album is FOUND with that
+album, anything else it decided NOT_FOUND with its reason, and the albums it held back are listed for the owner to offer
+anyway. The kept answer holds the rules' own answer (rules), the plugin's (match) and the album's id; one the plugin
+couldn't decide for keeps the rules' answer, with why in match. The owner's two corrections ("Not this album", "Offer
+anyway") are made on the kept answer at once, when the plugin's route tells albummatch.corrected. This module is for
+Ready to import's list: it holds nothing of how the plugin decides."""
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import os
 import re
@@ -38,16 +42,16 @@ from pathlib import Path
 from typing import Any, TypedDict
 
 from . import config
-from .core import fsutil
+from .core import albummatch, fsutil
 
 log = logging.getLogger(__name__)
 
 FOUND, NOT_FOUND, NO_TAGS, CHECKING, UNAVAILABLE = "found", "not_found", "no_tags", "checking", "unavailable"
 RETRY = 600.0  # seconds before an album Apple couldn't be asked about is asked about again
 # what an answer holds: 2 added whether the album is explicit, 3 read Apple's clean editions right, 4 (14 Dec 2026)
-# read untagged, many-artist and classical albums and folders that name another act (which the answer now says), 5 (14
-# Dec 2026) the Album judge's answer beside the rules' (judged, rules, judge, album_id)
-VERSION = 5
+# read untagged, many-artist and classical albums and folders that name another act (which the answer now says), 6 (14
+# Dec 2026) a matching plugin's answer beside the rules' (matched, rules, match, rules_id, album_id)
+VERSION = 6
 EXPLICIT, CLEAN = "explicit", "clean"
 # a marker: "(Clean)", "[Explicit Version]" in any case, or the owner's CLEAN / EXPLICIT in capitals ("Clean Bandit"
 # isn't one)
@@ -69,12 +73,11 @@ class Answer(TypedDict, total=False):
     found_by: str  # how Apple's album was found (catalog.lookup_album's found_by)
     folder_artist: str  # the artist the folder's name starts with, when it is neither the album artist nor most songs'
     songs_artist: str  # ... and the artist the songs have (set with folder_artist)
-    judged: bool  # the Album judge was on when it was asked: kept answers made without it are asked again
-    rules: dict[str, Any]  # the rules' own answer, when the judge's decides
-    judge: dict[
-        str, Any
-    ]  # the judge's answer (decided, verdict, id, name, reason, model, confidence, owner), or why not
-    album_id: int  # the Apple album offered, when the judge chose it
+    matched: bool  # a matching plugin was on when it was asked: kept answers made without it are asked again
+    rules: dict[str, Any]  # the rules' own answer, when the plugin's decides
+    rules_id: int | None  # the Apple album the rules matched, if any
+    match: dict[str, Any]  # the plugin's answer (a MatchAnswer as a dict, with album, marks and disagree), or why not
+    album_id: int  # the Apple album offered, when the plugin chose it
 
 
 def catalog_on() -> bool:
@@ -84,7 +87,7 @@ def catalog_on() -> bool:
 
 
 class _Seen(TypedDict):
-    """What the rules read of a folder, for the judge: the songs, the tags, and what Apple was asked about."""
+    """What the rules read of a folder, for the matching plugin: the songs, the tags, and what Apple was asked about."""
 
     local: list[Any]
     album: str  # the album tag
@@ -99,16 +102,16 @@ def look_up(folder: Path) -> Answer:
     folder names). An album that has no album and no artist in its tags nor in its folder's name can't be looked up,
     and isn't a real album yet (NO_TAGS). A folder named for one artist that holds another's songs says so.
 
-    With the Album judge on, the judge is asked too (14 Dec 2026) and its answer decides (_judged); Apple being
-    unreachable for the rules leaves the album waiting as before."""
+    With a matching plugin on, it is asked too (14 Dec 2026) and its answer decides (_matched); Apple being unreachable
+    for the rules leaves the album waiting as before."""
     from .plugins import registry
 
-    judging = registry.judging()
+    matching = registry.matching()
     ans, seen = _by_rules(folder)
-    if judging and seen is not None and ans["state"] != UNAVAILABLE:
-        ans = _judged(folder, ans, seen)
-    if judging:
-        ans["judged"] = True
+    if matching and seen is not None and seen["ask"] is not None and ans["state"] in (FOUND, NOT_FOUND):
+        ans = _matched(folder, ans, seen)
+    if matching:
+        ans["matched"] = True
     return ans
 
 
@@ -151,113 +154,75 @@ def _by_rules(folder: Path) -> tuple[Answer, _Seen | None]:
     return {"state": NOT_FOUND, "why": cat["reason"] or ""}, seen
 
 
-def signature(folder: Path) -> list[object] | None:
-    """The folder's signature as the listing makes it (_sig), or None for a folder that is no album now."""
-    from . import incoming
-
-    a = incoming.summary(folder)
-    return _sig(a.view()) if a is not None else None
-
-
-def _judged(folder: Path, rules: Answer, seen: _Seen) -> Answer:
-    """The Album judge's answer for a folder, as the album's (_final). The judge sees the folder's songs, what Apple
-    was asked and what the rules said; one that has no answer leaves the rules' own, with why it couldn't."""
-    from .core import albumask
+def _matched(folder: Path, rules: Answer, seen: _Seen) -> Answer:
+    """The matching plugin's answer for a folder, as the album's (_final). The plugin sees the folder's songs, what
+    Apple was asked and what the rules said, through the step an import uses (albummatch.ask_for); one that has no
+    answer leaves the rules' own, with why it couldn't."""
+    from .core import albumask, albummatch
     from .plugins import registry
-    from .plugins.base import JudgeAsk
 
-    ask = seen["ask"]
     cr = config.rules().get("catalog")
-    tracks = tuple(
-        {
-            "n": t["n"],
-            "disc": t.get("disc") or t.get("tag_disc") or 0,
-            "title": t["title"],
-            "artist": t["artist"],
-            "duration": t["duration"],
-        }
-        for t in seen["local"]
-    )
-    asked = JudgeAsk(
-        folder,
-        ask["album"] if ask else "",
-        ask["artist"] if ask else "",
-        tracks,
-        dict(rules),
-        seen["rules_id"],
-        tuple(signature(folder) or ()),
-        str(cr.get("country") or "us") if isinstance(cr, Mapping) else "us",
-        config.CACHE,
-    )
-    got = registry.judge_album(asked)
-    if got is None:
+    country = str(cr.get("country") or "us") if isinstance(cr, Mapping) else "us"
+    given = {"state": rules["state"], "name": rules.get("name", ""), "why": rules.get("why", "")}
+    asked = albummatch.ask_for(folder, seen["local"], seen["ask"], given, seen["rules_id"], country, config.CACHE)
+    got = albummatch.resolve(registry.match_album, asked)
+    if got.answer is None:
         return rules
     disagree = albumask.folder_disagrees(folder.name, seen["artist"], seen["local"])
-    judge: dict[str, Any] = {
-        **_judge_view(got),
+    match: dict[str, Any] = {
+        **dataclasses.asdict(got.answer),
         "album": asked.album,
         "marks": sorted({m for t in seen["local"] if (m := marker(t["title"]))}),
         "disagree": list(disagree) if disagree else [],
     }
-    return _final(folder.name, dict(rules), judge)
+    return _final(folder.name, dict(rules), match, seen["rules_id"])
 
 
-def _judge_view(j: Any) -> dict[str, Any]:
-    """The Judgement as the kept answer holds it."""
-    if not j.decided:
-        return {"decided": False, "why": j.why}
-    return {
-        "decided": True,
-        "verdict": j.verdict,
-        "id": j.album_id,
-        "name": j.album_name,
-        "explicit_songs": j.explicit_songs,
-        "explicit_edition": j.explicit_edition,
-        "reason": j.reason,
-        "model": j.model,
-        "confidence": j.confidence,
-        "owner": j.owner,
-    }
+def _answer(match: Mapping[str, Any]) -> Any:
+    """The kept match as the MatchAnswer it was made from."""
+    from .core.albummatch import MatchAnswer
+
+    fields = {f.name for f in dataclasses.fields(MatchAnswer)}
+    return MatchAnswer(**{k: v for k, v in match.items() if k in fields})
 
 
-def _final(folder_name: str, rules: dict[str, Any], judge: dict[str, Any]) -> Answer:
-    """The answer for an album given the rules' answer and the judge's (see the module's docstring): a judge that
-    couldn't answer leaves the rules' answer, saying why; one that did decides, unless the owner corrected it."""
-    if not judge.get("decided"):
-        ans: Answer = {**rules, "judge": judge}  # type: ignore[typeddict-item]
+def _final(folder_name: str, rules: dict[str, Any], match: dict[str, Any], rules_id: int | None) -> Answer:
+    """The answer for an album given the rules' answer and the matching plugin's (see the module's docstring), settled
+    by the one decision an import uses too (albummatch.decide)."""
+    from .core import albummatch
+
+    got = albummatch.decide(rules.get("state") == FOUND, rules_id, _answer(match))
+    if got.kind == albummatch.NONE:
+        return {"rules": rules, "match": match, "rules_id": rules_id, "state": NOT_FOUND, "why": got.why}
+    if got.kind == albummatch.RULES and not match.get("decided"):
+        ans: Answer = {**rules, "match": match}  # type: ignore[typeddict-item]
         if rules.get("state") == NOT_FOUND:
-            ans["why"] = f"{rules.get('why') or 'not found'} (the album judge couldn't answer: {judge.get('why')})"
+            by = match.get("by") or "the matching plugin"
+            ans["why"] = f"{rules.get('why') or 'not found'} ({by} couldn't decide: {match.get('why')})"
         return ans
-    owner = judge.get("owner")
-    verdict = judge.get("verdict")
-    out: Answer = {"rules": rules, "judge": judge}
-    if owner == "not_this":
-        return {**out, "state": NOT_FOUND, "why": "you said it isn't this album"}
-    if owner != "offer" and not (verdict == "same" and judge.get("id")):
-        return {**out, "state": NOT_FOUND, "why": str(judge.get("reason") or "the album judge says it isn't one")}
-    if owner == "offer" and verdict != "same" and rules.get("state") == FOUND:  # held back: the rules' own match
+    out: Answer = {"rules": rules, "match": match, "rules_id": rules_id}
+    if got.kind == albummatch.RULES and rules.get("state") == FOUND:  # held back, offered anyway: the rules' own match
         keep = ("name", "explicit", "explicit_songs", "explicit_by", "found_by")
-        return {**out, "state": FOUND, **{k: v for k, v in rules.items() if k in keep}, **_disagrees(judge)}  # type: ignore[typeddict-item]
-    named = str(judge.get("name") or "") or str(judge.get("album") or "") or folder_name
-    titles = [m.upper() for m in judge.get("marks") or []]
-    n = int(judge.get("explicit_songs") or 0)
+        return {**out, "state": FOUND, **{k: v for k, v in rules.items() if k in keep}, **_disagrees(match)}  # type: ignore[typeddict-item]
+    titles = [m.upper() for m in match.get("marks") or []]
+    n = int(match.get("explicit_songs") or 0)
     found: Answer = {
         **out,
         "state": FOUND,
-        "name": named,
+        "name": str(match.get("album_name") or "") or str(match.get("album") or "") or folder_name,
         **explicitness(
-            folder_name, str(judge.get("album") or ""), titles, [True] * n, bool(judge.get("explicit_edition"))
+            folder_name, str(match.get("album") or ""), titles, [True] * n, bool(match.get("explicit_edition"))
         ),
-        **_disagrees(judge),  # type: ignore[typeddict-item]
+        **_disagrees(match),  # type: ignore[typeddict-item]
     }
-    if judge.get("id"):
-        found["album_id"] = int(judge["id"])
+    if got.album_id:
+        found["album_id"] = int(got.album_id)
     return found
 
 
-def _disagrees(judge: Mapping[str, Any]) -> dict[str, str]:
-    """folder_artist and songs_artist, when the folder named another act than its songs (kept with the judge's)."""
-    d = judge.get("disagree") or []
+def _disagrees(match: Mapping[str, Any]) -> dict[str, str]:
+    """folder_artist and songs_artist, when the folder named another act than its songs (kept with the match)."""
+    d = match.get("disagree") or []
     return {"folder_artist": str(d[0]), "songs_artist": str(d[1])} if len(d) == 2 else {}
 
 
@@ -285,21 +250,17 @@ def explicitness(folder: str, album: str, titles: list[str], apple: list[bool], 
     return {"explicit": EXPLICIT if n or explicit_edition else "", "explicit_songs": n, "explicit_by": "apple"}
 
 
-# every ReadyCheck there is (the app has one), for the corrections the Album judge's routes make
+# every ReadyCheck there is (the app has one), for the owner's corrections of a matching plugin's answer
 INSTANCES: weakref.WeakSet[ReadyCheck] = weakref.WeakSet()
 
 
 def apply_correction(folder: Path, action: str) -> bool:
-    """The owner's correction of the judge's answer for a folder, made on every ReadyCheck that holds one."""
+    """The owner's correction of the matching plugin's answer for a folder, made on every ReadyCheck that holds one
+    (told by albummatch.corrected, which the plugin's route calls)."""
     return any([r.correct(folder, action) for r in list(INSTANCES)])
 
 
-def rules_answer_of(folder: Path) -> dict[str, Any] | None:
-    """The rules' own answer kept for a folder (beside the judge's), for the examples the owner's corrections make."""
-    for r in list(INSTANCES):
-        if (k := r.known_of(folder)) and isinstance(k.get("rules"), dict):
-            return dict(k["rules"])
-    return None
+albummatch.listen(apply_correction)
 
 
 def _key(path: object) -> str:
@@ -346,7 +307,7 @@ class ReadyCheck:
         """Sets each album's apple (FOUND, NOT_FOUND, NO_TAGS or CHECKING; None when the catalogue is off, so every
         album is offered) and apple_name, for those the main iPod doesn't have and nothing keeps off or is sending;
         queues what isn't known. Returns {checking, not_offered, offline}: what Ready to import says about the rest,
-        and held when the Album judge held albums back (the ones the owner may offer anyway)."""
+        and held when a matching plugin held albums back (the ones the owner may offer anyway)."""
         from .plugins import registry
 
         out: dict[str, Any] = {"checking": 0, "not_offered": 0, "offline": False}
@@ -354,29 +315,29 @@ class ReadyCheck:
             for a in albums:
                 a["apple"], a["apple_name"] = None, None
             return out
-        now, start, judging = time.time(), False, registry.judging()
+        now, start, matching = time.time(), False, registry.matching()
         with self._lock:
             for a in albums:
                 a["apple"], a["apple_name"], a["explicit"], a["explicit_songs"] = None, None, "", 0
-                a["folder_artist"], a["songs_artist"], a["judge"] = "", "", None
+                a["folder_artist"], a["songs_artist"], a["match"] = "", "", None
                 if a.get("on_ipod") or a.get("kept_off") or a.get("sending"):
                     continue
                 key, sig = _key(a["path"]), _sig(a)
                 k = self._known.get(key)
                 fresh = k is not None and k.get("sig") == sig and k.get("v") == VERSION
-                if fresh and k is not None and bool(k.get("judged")) != judging:
-                    fresh = False  # made before the judge was switched on (or off): decided again
+                if fresh and k is not None and bool(k.get("matched")) != matching:
+                    fresh = False  # made before the matching plugin was switched on (or off): decided again
                 if fresh and k is not None and k.get("state") != UNAVAILABLE:
                     a["apple"], a["apple_name"] = k.get("state"), k.get("name")
                     a["explicit"], a["explicit_songs"] = k.get("explicit") or "", int(k.get("explicit_songs") or 0)
                     a["folder_artist"], a["songs_artist"] = k.get("folder_artist") or "", k.get("songs_artist") or ""
-                    self._judge_of(a, k, out)
+                    self._match_of(a, k, out)
                     out["not_offered"] += k.get("state") != FOUND
-                    if self._judge_unable(k) and now >= float(k.get("at") or 0) + RETRY and key not in self._queue:
+                    if self._match_unable(k) and now >= float(k.get("at") or 0) + RETRY and key not in self._queue:
                         self._queue[key] = (
                             Path(str(a["path"])),
                             sig,
-                        )  # the judge couldn't answer: asked again, quietly
+                        )  # the plugin couldn't decide: asked again, quietly
                         start = True
                     continue
                 if fresh and k is not None:
@@ -392,24 +353,25 @@ class ReadyCheck:
         return out
 
     @staticmethod
-    def _judge_unable(k: Mapping[str, Any]) -> bool:
-        j = k.get("judge")
-        return isinstance(j, dict) and j.get("decided") is False
+    def _match_unable(k: Mapping[str, Any]) -> bool:
+        m = k.get("match")
+        return isinstance(m, dict) and m.get("decided") is False
 
     @staticmethod
-    def _judge_of(a: dict[str, Any], k: Mapping[str, Any], out: dict[str, Any]) -> None:
-        """What an album's row says of the judge (a["judge"], a["judge_why"]), and, for an album the judge held back,
+    def _match_of(a: dict[str, Any], k: Mapping[str, Any], out: dict[str, Any]) -> None:
+        """What an album's row says of the matching plugin (a["match"], a["match_why"]), and, for an album it held back,
         its place in out["held"] for the owner to offer anyway."""
-        j = k.get("judge")
-        if not isinstance(j, dict):
+        m = k.get("match")
+        if not isinstance(m, dict):
             return
-        if not j.get("decided"):
-            a["judge_why"] = str(j.get("why") or "")
+        if not m.get("decided"):
+            a["match_why"] = str(m.get("why") or "")
+            a["match_by"] = str(m.get("by") or "")
             return
-        view = {x: j.get(x) for x in ("model", "confidence", "reason", "verdict", "owner")}
+        view = {x: m.get(x) for x in ("by", "plugin", "model", "confidence", "reason", "verdict", "owner")}
         if k.get("state") == FOUND:
-            a["judge"] = view
-        elif j.get("owner") != "not_this":
+            a["match"] = view
+        elif m.get("owner") != "not_this":
             out.setdefault("held", []).append(
                 {
                     "path": a["path"],
@@ -427,15 +389,15 @@ class ReadyCheck:
             return dict(k) if k else None
 
     def correct(self, folder: Path, action: str) -> bool:
-        """The owner's correction of the judge's answer for a folder ("not_this" or "offer"), made on the kept answer
-        at once, so Ready to import changes on its next look. False when no judge's answer is kept for it."""
+        """The owner's correction of the matching plugin's answer for a folder ("not_this" or "offer"), made on the kept
+        answer at once, so Ready to import changes on its next look. False when no decided answer is kept for it."""
         with self._lock:
             k = self._known.get(_key(folder))
-            judge = k.get("judge") if k else None
-            if not k or not isinstance(judge, dict) or not judge.get("decided"):
+            match = k.get("match") if k else None
+            if not k or not isinstance(match, dict) or not match.get("decided"):
                 return False
-            ans = _final(folder.name, dict(k.get("rules") or {}), {**judge, "owner": action})
-            self._known[_key(folder)] = {**ans, "judged": True, "sig": k.get("sig"), "at": k.get("at"), "v": VERSION}
+            ans = _final(folder.name, dict(k.get("rules") or {}), {**match, "owner": action}, k.get("rules_id"))
+            self._known[_key(folder)] = {**ans, "matched": True, "sig": k.get("sig"), "at": k.get("at"), "v": VERSION}
             self._save()
         return True
 

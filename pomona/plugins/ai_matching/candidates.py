@@ -18,7 +18,7 @@ from difflib import SequenceMatcher
 from typing import Any
 
 from ...core import catalog
-from ..base import JudgeAsk
+from ...core.albummatch import MatchAsk
 
 TOP = 4  # candidates shown to the judge
 
@@ -40,12 +40,12 @@ def _sim(a: str, b: str) -> float:
     return SequenceMatcher(None, catalog.match_key(a), catalog.match_key(b)).ratio() if a and b else 0.0
 
 
-def _search(term: str, entity: str, ask: JudgeAsk) -> list[Any]:
+def _search(term: str, entity: str, ask: MatchAsk) -> list[Any]:
     q = urllib.parse.urlencode({"term": term, "entity": entity, "country": ask.country, "limit": 25})
     return list(catalog.get_json(f"{catalog.API}/search?{q}", ask.cache_dir).get("results", []))
 
 
-def _add_searched(cands: dict[int, Any], ask: JudgeAsk, term: str, who: str) -> None:
+def _add_searched(cands: dict[int, Any], ask: MatchAsk, term: str, who: str) -> None:
     """The albums a search by the folder's name finds, and the albums of the songs a search by the first song finds."""
     for c in _search(term, "album", ask):
         if c.get("wrapperType") == "collection" and c.get("collectionId"):
@@ -57,7 +57,7 @@ def _add_searched(cands: dict[int, Any], ask: JudgeAsk, term: str, who: str) -> 
                 cands.setdefault(s["collectionId"], catalog._collection_of(s))
 
 
-def _ranker(ask: JudgeAsk, term: str, who: str) -> Any:
+def _ranker(ask: MatchAsk, term: str, who: str) -> Any:
     want = ask.album or term
 
     def rank(c: Mapping[str, Any]) -> float:
@@ -94,7 +94,7 @@ def pick(ranked: list[Any], top: int = TOP) -> list[Any]:
     return chosen
 
 
-def tracklist(album_id: int, ask: JudgeAsk) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+def tracklist(album_id: int, ask: MatchAsk) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """(the album's own record, its songs as the prompt lists them) from Apple's lookup by album id."""
     q = urllib.parse.urlencode({"id": album_id, "entity": "song", "country": ask.country, "limit": catalog.SONG_LIMIT})
     res = catalog.get_json(f"{catalog.API}/lookup?{q}", ask.cache_dir).get("results", [])
@@ -127,7 +127,7 @@ def view(c: Mapping[str, Any], own: Mapping[str, Any], songs: list[dict[str, Any
     }
 
 
-def gather(ask: JudgeAsk) -> list[dict[str, Any]]:
+def gather(ask: MatchAsk) -> list[dict[str, Any]]:
     """The candidates for one album folder, best first, each with its songs (see the module's docstring). The
     catalogue's own errors (catalog.FETCH_ERRORS) are for the caller: Apple couldn't be asked."""
     cands: dict[int, Any] = {}

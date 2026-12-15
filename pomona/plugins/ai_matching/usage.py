@@ -1,5 +1,5 @@
-"""What the album judge has used each month: albums judged, tokens and dollars per model, kept in the plugin's state
-folder (usage.json). The monthly spending limit is held against it: once a month's cost reaches the limit the judge
+"""What AI album matching has used each month: albums matched, tokens and dollars per model, kept in the plugin's state
+folder (usage.json). The monthly spending limit is held against it: once a month's cost reaches the limit matching
 stops for the rest of that month and the rules alone decide (14 Dec 2026, the owner: $5 a month by default)."""
 
 from __future__ import annotations

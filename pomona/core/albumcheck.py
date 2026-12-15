@@ -7,6 +7,12 @@ Apple's catalogue: the album by name (catalog.lookup_album); when Apple answers 
 by one (catalog.lookup_album_tracks, confident matches only; rules catalog.track_fallback). The log and the review's
 notes say which it was: an album match, tracks matched one by one, or nothing found.
 
+Album matching (14 Dec 2026, owner: any import should be able to use the same smart matching where needed): when the
+job imports a whole album folder and a plugin that matches albums is switched on, the album lookup asks it with the
+rules' answer in hand (core/albummatch.py; jobs/album.matcher hands in the callable). Its decided answer is the album
+(by its id) or that Apple has none (the track-by-track fallback, never the rules' album); one that can't decide leaves
+the rules' answer, and the log says why. The report, the review and Import history keep who decided (checks["match"]).
+
 Explicit policy (streaming badges alone are not proof): Apple sells the album ONLY in an explicit edition and flags
 the track -> EXPLICIT is added (title and filename). Nothing else is marked here: a track Apple also sells clean, one in
 a download batch or one matched track by track is left to the contributors (explicit content flags it for its
@@ -26,10 +32,12 @@ import logging
 import re
 import urllib.request
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from . import albumask, albumfolder, catalog, tagclean
+from . import albumask, albumfolder, albummatch, catalog, tagclean
+from .albummatch import Matcher
 from .albumpolicy import GENERAL, AlbumPolicy
 from .models import (
     AlbumChecks,
@@ -106,7 +114,7 @@ def decide(
     contributors: Sequence[Contributor] = (),
     source: Path | None = None,
     discs: Mapping[str, int] | None = None,
-    judged: int | None = None,
+    matcher: Matcher | None = None,
 ) -> tuple[CleanOptions, AlbumChecks]:
     """The album's cleaner options and findings: 1. Apple's catalogue (titles, explicit flags, a missing cover),
     2. the contributors, 3. the genre. Returns (options for tagclean.clean_album, summary for the report).
@@ -116,7 +124,8 @@ def decide(
     source: the album's own folder, when src holds a selection's staged copies (what an untagged album is named
     after, and where its songs' places by name come from). discs: {file name in src: disc} when src is the staging
     copy of an album in disc folders (14 Dec 2026): the cleaner numbers its songs straight through by disc.
-    judged: the Apple album the Album judge chose for the folder (14 Dec 2026): looked up by its id, not searched."""
+    matcher: asks the album matching plugin switched on about the album folder (jobs/album.matcher: None for a selection
+    of songs, a replace, an audit, or when no plugin matches albums)."""
     src = Path(src)
     cache_dir = Path(cache_dir or src / "_cache")
     store = store or TrackFiles()
@@ -157,8 +166,9 @@ def decide(
         in {x.lower() for x in cr.get("per_track_album_artists", ["Various Artists"])}
     )
     folder_name = (source if source is not None else src).name
+    step = Step.of(matcher, source if source is not None else src, f)
     cat, lookups = (
-        _ask_catalogue(p0, local, cr, per_track, cache_dir, log, folder_name, judged) if pol.catalog else (None, None)
+        _ask_catalogue(p0, local, cr, per_track, cache_dir, log, folder_name, step) if pol.catalog else (None, None)
     )
     f["catalog"] = cat
     if cat and cat["ok"]:
@@ -198,16 +208,24 @@ def decide(
         "notes": f["notes"],
         "extra": f["extra"],
     }
-    if not pol.general:
-        summary["policy"] = pol.owner
-    if pol.former_names:
-        summary["former_names"] = list(pol.former_names)
+    _noted(summary, f, pol)
     opts = _cleaner_options(rules, p0, f, genre, per_track, pol)
     if source is not None:
         opts["source_folder"] = str(source)
     if discs:
         opts["discs"] = dict(discs)
     return opts, summary
+
+
+def _noted(summary: AlbumChecks, f: AlbumChecks, pol: AlbumPolicy) -> None:
+    """What the summary says besides the findings: who matched the album, when a plugin was asked, and the album
+    policy's owner and former names."""
+    if "match" in f:
+        summary["match"] = f["match"]
+    if not pol.general:
+        summary["policy"] = pol.owner
+    if pol.former_names:
+        summary["former_names"] = list(pol.former_names)
 
 
 REMIX = re.compile(r"\b(remix|rmx|edit|flip|bootleg|mashup|vip mix|extended mix|club mix|dub)\b", re.I)
@@ -226,7 +244,7 @@ def _ask_catalogue(
     cache_dir: Path,
     log: Log,
     folder_name: str = "",
-    judged: int | None = None,
+    step: Step | None = None,
 ) -> tuple[CatalogResult | None, list[LocalTrack] | None]:
     """(Apple's answer, the tracks asked about); (None, None) when the catalogue is off or the folder lacks an album
     artist or a track number. A download batch (per_track) is looked up track by track, without its DJ remixes."""
@@ -247,7 +265,7 @@ def _ask_catalogue(
     cat = (
         catalog.lookup_tracks(_queries(lookups), cache_dir, cr.get("country", "us"))
         if per_track or not p0["album"]
-        else _ask_album(p0, local, cr, cache_dir, log, folder_name, judged)
+        else _ask_album(p0, local, cr, cache_dir, log, folder_name, step)
     )
     if not cat["ok"]:
         log(f"Apple catalogue: {cat['reason']}; carrying on with the local rules")
@@ -266,33 +284,82 @@ def _ask_album(
     cache_dir: Path,
     log: Log,
     folder_name: str = "",
-    judged: int | None = None,
+    step: Step | None = None,
 ) -> CatalogResult:
     """The album by name; when Apple answers but has no such album (or none whose tracks match enough), its tracks
     one by one, unless rules catalog.track_fallback is off. That answer has mode "album_tracks" and album_reason.
     The songs are asked about as albumask.build numbers them, with the performers the folder names (14 Dec 2026),
     as Ready to import asks.
-    judged: the album the Album judge chose for this folder (14 Dec 2026): looked up by its id and matched to the songs,
-    with no search; when that fails, the search below, as ever."""
+    step: the album matching plugin's, when one is asked about this import (14 Dec 2026): it is asked after the rules,
+    and its decided answer replaces theirs (_matched)."""
     aa, album, country = p0["album_artist"] or "", p0["album"] or "", cr.get("country", "us")
     ask = albumask.build(folder_name, album, aa, local)
     queries, hints = (ask["queries"], ask["hints"]) if ask else (_queries(local), {})
-    if judged is not None:
-        chosen = catalog.lookup_album_by_id(judged, queries, cache_dir, country)
-        if chosen["ok"]:
-            return chosen
-        log(f"Apple catalogue: the album judge's choice couldn't be used ({chosen['reason']}); searching instead")
     cat = (
         catalog.lookup_album(aa, album, queries, cache_dir, country, hints)
         if hints
         else catalog.lookup_album(aa, album, queries, cache_dir, country)
     )
+    if step is not None and ask is not None and not _unavailable(cat):
+        cat = _matched(step, cat, local, ask, country, cache_dir, log)
     if cat["ok"] or _unavailable(cat) or not cr.get("track_fallback", True):
         return cat
     log(f"Apple catalogue: {cat['reason']}; looking up its tracks one by one")
     one_by_one = catalog.lookup_album_tracks(aa, album, queries, cache_dir, country)
     one_by_one["album_reason"] = cat["reason"]
     return one_by_one
+
+
+@dataclass
+class Step:
+    """What the catalogue step needs to ask an album matching plugin: the plugin's callable, the album's own folder (not
+    a staging copy of it) and the findings, where the match is kept (checks["match"])."""
+
+    matcher: Matcher
+    folder: Path
+    checks: AlbumChecks
+
+    @staticmethod
+    def of(matcher: Matcher | None, folder: Path, checks: AlbumChecks) -> Step | None:
+        """The step for an import's catalogue lookup, or None when no plugin is to be asked."""
+        return Step(matcher, folder, checks) if matcher is not None else None
+
+
+def _matched(
+    step: Step,
+    cat: CatalogResult,
+    local: list[LocalTrack],
+    ask: albumask.AlbumAsk,
+    country: str,
+    cache_dir: Path,
+    log: Log,
+) -> CatalogResult:
+    """The rules' answer (cat) after the album matching plugin has been asked about the folder with it in hand: the
+    plugin's decided album (the rules' own result when it is the one they found, else looked up by its id), or, when it
+    decided Apple sells none like it, a "not found" that the track-by-track fallback then answers, never the rules'
+    album; an answer that isn't decided leaves cat. The log and checks["match"] say who decided (albummatch.note)."""
+    found = cat["collection"] if cat["ok"] and "collection" in cat else None
+    rules = {
+        "state": "found" if found else "not_found",
+        "name": found.get("name") if found else "",
+        "why": cat["reason"],
+    }
+    asked = albummatch.ask_for(step.folder, local, ask, rules, found.get("id") if found else None, country, cache_dir)
+    got = albummatch.resolve(step.matcher, asked)
+    if got.answer is None:
+        return cat
+    note = albummatch.note(got, asked)
+    step.checks["match"] = note
+    log(f"Album matching: {note['line']}")
+    if got.kind == albummatch.NONE:
+        return {"ok": False, "reason": f"{got.answer.by} says Apple has no such album ({got.why})"}
+    if got.kind == albummatch.RULES or (found is not None and found.get("id") == got.album_id):
+        return cat
+    chosen = catalog.lookup_album_by_id(int(got.album_id or 0), ask["queries"], cache_dir, country)
+    if chosen["ok"]:
+        return chosen
+    log(f"Apple catalogue: {got.answer.by}'s album couldn't be used ({chosen['reason']}); the rules' answer stands")
+    return cat
 
 
 def matched_album(cat: CatalogResult | None) -> CatalogCollection | None:
@@ -304,7 +371,7 @@ FOUND_BY = {
     "name search": "found by its name and its songs (Apple sells it under other artists than the files name)",
     "song search": "found through a song search (Apple's album search missed it)",
     "artist search": "found in the artist's album list (Apple's album and song searches missed it)",
-    "album judge": "chosen by the Album judge (looked up by its id, not searched for)",
+    "album id": "chosen by the album matching plugin (looked up by its id, not searched for)",
 }
 
 

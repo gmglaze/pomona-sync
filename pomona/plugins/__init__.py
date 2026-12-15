@@ -20,6 +20,7 @@ The hooks (docs/architecture.html, Plugins):
   (e) send          JobContext.send: a dropped plan's album to the iPod shown, a found one's to the main iPod only
   (f) status        what it is watching, doing and what needs the owner; the window adds its plans with Go and Skip
   (h) job_ended     (API 3) every job that ends, of any kind, handed over off the job's thread: plans it makes from it
+  (i) match_album   (Pomona's own plugins) which Apple album an album being imported is; every import asks it
 API 2 adds (base.py): routes of its own, job lanes and other job options, settings kept where they were, album
 check contributors (album_checks), the filing gate (holds_folder, folder_moved), Cleanup tools, a program folder,
 window scripts and styles (ui_scripts, ui_styles), and what the installed app carries (shipped, selfcheck). API 3
@@ -33,9 +34,10 @@ setting (found) or drop setting (dropped) says it goes straight through."""
 import os
 from pathlib import Path
 
-from .album_judge import AlbumJudge
+from ..core.albummatch import MatchAnswer, MatchAsk
+from .ai_matching import AiMatching
 from .archive import Archive
-from .base import API, Drop, DropItem, JobEnded, JobKind, JudgeAsk, Judgement, Plugin, Proposal, Setting, Status, Step
+from .base import API, Drop, DropItem, JobEnded, JobKind, Plugin, Proposal, Setting, Status, Step
 from .convert_mp3 import ConvertMp3
 from .explicit_content import ExplicitContent
 from .phone_sync import PhoneSync
@@ -45,15 +47,15 @@ from .registry import (
     Registry,
     album_contributors,
     album_policy,
-    chosen_album,
     cleanup_tools,
     config_of,
     enabled,
     first_start,
     folder_moved,
     holds_folder,
-    judge_album,
-    judging,
+    housekeeping,
+    match_album,
+    matching,
     placed_tools,
     program_folders,
 )
@@ -62,7 +64,7 @@ from .registry import selfcheck as _selfcheck
 from .tag_cleanup import TagCleanup
 
 # every Pomona has these (each off until on)
-BUILTIN: tuple[type[Plugin], ...] = (ExplicitContent, TagCleanup, PhoneSync, ConvertMp3, Archive, AlbumJudge)
+BUILTIN: tuple[type[Plugin], ...] = (ExplicitContent, TagCleanup, PhoneSync, ConvertMp3, Archive, AiMatching)
 
 
 def register_builtin() -> None:
@@ -107,8 +109,8 @@ __all__ = [
     "DropItem",
     "JobEnded",
     "JobKind",
-    "JudgeAsk",
-    "Judgement",
+    "MatchAnswer",
+    "MatchAsk",
     "Plugin",
     "Proposal",
     "Registry",
@@ -117,15 +119,15 @@ __all__ = [
     "Step",
     "album_contributors",
     "album_policy",
-    "chosen_album",
     "cleanup_tools",
     "config_of",
     "enabled",
     "first_start",
     "folder_moved",
     "holds_folder",
-    "judge_album",
-    "judging",
+    "housekeeping",
+    "match_album",
+    "matching",
     "placed_tools",
     "program_folders",
     "register_builtin",

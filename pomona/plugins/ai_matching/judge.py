@@ -1,5 +1,5 @@
-"""The album judge itself: one album folder in, a Judgement out (14 Dec 2026, the design the owner chose after testing
-208 of his albums).
+"""The matcher itself: one album folder in, a MatchAnswer out (14 Dec 2026, the design the owner chose after testing
+208 of his albums). It is asked from every import and from Ready to import, through core/albummatch.py.
 
 The first model (Claude Haiku 5.5) judges every album and says how sure it is, 0 to 100. When that is under the
 threshold (80), the second model (Claude Sonnet 5.5) judges the album instead and its answer stands. On the test set
@@ -7,9 +7,10 @@ about 1 album in 13 went to the second model, with no wrong offers, no wrong edi
 got right, for about $1 per 1,000 albums. An answer that can't be read counts as no confidence at all, so it goes to the
 second model too; the second model's own unreadable answer leaves the rules' answer standing.
 
-An album the judge can't answer for (no key, the monthly limit reached, Apple or Anthropic out of reach, nothing
-readable) is an undecided Judgement that says why, and the rules' answer stands. Only decided answers are kept, so
-the others are asked again later (readycheck.RETRY)."""
+An album it can't answer for (the owner hasn't agreed to what is sent, no key, the monthly limit reached, Apple or
+Anthropic out of reach, nothing readable) is an undecided MatchAnswer that says why, and the rules' answer stands. Only
+decided answers are kept, so the others are asked again later. Nothing leaves the computer before the owner has agreed
+(consent.py): that is checked first, before a kept answer is looked at, so withdrawing the agreement stops it all."""
 
 from __future__ import annotations
 
@@ -20,8 +21,8 @@ from typing import Any
 
 from ... import incoming
 from ...core import catalog
-from ..base import JudgeAsk, Judgement
-from . import candidates, keystore, prompt
+from ...core.albummatch import MatchAnswer, MatchAsk
+from . import candidates, consent, keystore, prompt
 from .client import Anthropic, Backend, JudgeError
 from .store import Store
 from .usage import Usage
@@ -31,7 +32,7 @@ log = logging.getLogger(__name__)
 Factory = Callable[[str], Backend]  # the owner's key -> a model service
 
 
-def local_facts(ask: JudgeAsk) -> dict[str, Any]:
+def local_facts(ask: MatchAsk) -> dict[str, Any]:
     """What the prompt says of the folder: its tags (album, album artist, genre, year, read from its first song) and
     its songs."""
     album = artist = genre = year = ""
@@ -94,63 +95,65 @@ class Judge:
         return ""
 
     # ---- one album ----
-    def judge(self, ask: JudgeAsk) -> Judgement:
+    def judge(self, ask: MatchAsk) -> MatchAnswer:
+        if not consent.agreed(self.state):
+            return MatchAnswer(False, why="you haven't agreed yet to what is sent to Anthropic")
         kept = self.store.get(ask.folder, ask.signature)
         if kept is not None:
             return kept  # never asked twice for an album that hasn't changed
         key = keystore.load(self.state)
         if not key:
-            return Judgement(False, why="no Anthropic API key is set")
+            return MatchAnswer(False, why="no Anthropic API key is set")
         if why := self.stopped():
-            return Judgement(False, why=why)
+            return MatchAnswer(False, why=why)
         try:
             cands = candidates.gather(ask)
         except catalog.FETCH_ERRORS as e:
-            return Judgement(False, why=f"Apple Music couldn't be asked ({type(e).__name__})")
+            return MatchAnswer(False, why=f"Apple Music couldn't be asked ({type(e).__name__})")
         if ask.rules_id is not None and not any(c.get("id") == ask.rules_id for c in cands):
-            # the judge may take back a match of the rules only having seen it (14 Dec 2026)
-            return Judgement(False, why="Apple's record of the album the rules matched couldn't be read")
+            # the plugin may take back a match of the rules only having seen it (14 Dec 2026)
+            return MatchAnswer(False, why="Apple's record of the album the rules matched couldn't be read")
         got = self._ask_models(self.factory(key), ask, cands)
         if got.decided:
-            self.store.put(ask.folder, ask.signature, got)
+            self.store.put(ask.folder, ask.signature, got, dict(ask.rules))
         return got
 
-    def _ask_models(self, backend: Backend, ask: JudgeAsk, cands: list[dict[str, Any]]) -> Judgement:
+    def _ask_models(self, backend: Backend, ask: MatchAsk, cands: list[dict[str, Any]]) -> MatchAnswer:
         user = prompt.prompt(ask.folder.name, local_facts(ask), cands)
         model = self.first
         first = self._once(backend, model, user, cands)
-        if isinstance(first, Judgement):
+        if isinstance(first, MatchAnswer):
             return first  # a request failed outright: the same would happen again
         conf = first[0].get("confidence")
         if first[0]["verdict"] != "unreadable" and isinstance(conf, int) and conf >= self.threshold:
             return self._judgement(first[0], model, cands)
         if why := self.stopped():  # the first model's answer wasn't sure enough, and the second can't be asked
-            return Judgement(False, why=why)
+            return MatchAnswer(False, why=why)
         model = self.second
         second = self._once(backend, model, user, cands)
-        if isinstance(second, Judgement):
+        if isinstance(second, MatchAnswer):
             return second
         return self._judgement(second[0], model, cands)
 
     def _once(
         self, backend: Backend, model: str, user: str, cands: list[dict[str, Any]]
-    ) -> tuple[dict[str, object], str] | Judgement:
-        """(the parsed answer, its raw text) of one model, counted; or an undecided Judgement saying why not."""
+    ) -> tuple[dict[str, object], str] | MatchAnswer:
+        """(the parsed answer, its raw text) of one model, counted; or an undecided MatchAnswer saying why not."""
         try:
             reply = backend.complete(model, prompt.SYSTEM_CONF, user)
         except JudgeError as e:
-            return Judgement(False, why=str(e))
+            return MatchAnswer(False, why=str(e))
         self.usage.add(model, reply.tokens_in, reply.tokens_out)
         return prompt.parse(reply.text, cands), reply.text
 
-    def _judgement(self, answer: dict[str, object], model: str, cands: list[dict[str, Any]]) -> Judgement:
+    def _judgement(self, answer: dict[str, object], model: str, cands: list[dict[str, Any]]) -> MatchAnswer:
         verdict = str(answer["verdict"])
         if verdict == "unreadable":
-            return Judgement(False, why=f"{model}'s answer couldn't be read")
+            return MatchAnswer(False, why=f"{model}'s answer couldn't be read")
         cand: dict[str, Any] = next((c for c in cands if c["id"] == answer.get("id")), {})
         conf = answer.get("confidence")
         songs = cand.get("songs") or []
-        return Judgement(
+        return MatchAnswer(
             True,
             verdict=verdict,
             album_id=int(cand["id"]) if cand else None,

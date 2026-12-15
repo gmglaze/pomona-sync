@@ -19,7 +19,7 @@ log = logging.getLogger(__name__)
 
 NAME_WINDOWS = "key.dpapi"  # DPAPI's blob
 NAME_PLAIN = "key.txt"  # a file only the user can read, where there is no DPAPI
-DESCRIPTION = "Pomona album judge"
+DESCRIPTION = "Pomona AI album matching"
 UI_FORBIDDEN = 1  # CRYPTPROTECT_UI_FORBIDDEN: Windows never asks the user anything
 MAX_KEY = 400  # characters: Anthropic's keys are about 110
 
@@ -109,7 +109,7 @@ def load(folder: Path) -> str:
     except FileNotFoundError:
         return ""
     except (OSError, ValueError) as e:
-        log.warning("the album judge's key can't be read (%s: %s)", type(e).__name__, e)
+        log.warning("AI album matching's key can't be read (%s: %s)", type(e).__name__, e)
         return ""
 
 

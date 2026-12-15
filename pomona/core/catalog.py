@@ -330,11 +330,11 @@ def lookup_album(
 def lookup_album_by_id(
     album_id: int, local: Sequence[CatalogQuery], cache_dir: Path, country: str = "us"
 ) -> CatalogResult:
-    """The same answer as lookup_album gives, for an album already chosen (the Album judge's, 14 Dec 2026): that album
+    """The same answer as lookup_album gives, for an album already chosen (a matching plugin's, 14 Dec 2026): that album
     looked up by its id (its songs with limit 200) and the folder's songs matched to it, with no search. Its other
     editions are read from its artist's album list, as the search would have found them. Not ok when Apple has no such
-    album, lists no songs for it, or fewer than 60% of the folder's songs match it: the caller then searches as before.
-    found_by is "album judge"."""
+    album, lists no songs for it, or fewer than 60% of the folder's songs match it: the caller keeps the rules' answer.
+    found_by is "album id"."""
     res: CatalogResult = {"ok": False, "reason": None}
     try:
         q = urllib.parse.urlencode({"id": album_id, "entity": "song", "country": country, "limit": SONG_LIMIT})
@@ -370,11 +370,11 @@ def lookup_album_by_id(
                 "tracks": found["tracks"],
                 "unmatched": found["unmatched"],
                 "missing": found["missing"],
-                "found_by": "album judge",
+                "found_by": "album id",
             }
         )
         return res
-    except Exception as e:  # noqa: BLE001 - as lookup_album: any failure is its reason; the caller searches instead
+    except Exception as e:  # noqa: BLE001 - as lookup_album: any failure is its reason; the caller keeps the rules' answer
         res["reason"] = f"catalogue lookup unavailable ({type(e).__name__}: {e})"
         log.debug("catalogue lookup of album %s: %s", album_id, res["reason"])
         return res

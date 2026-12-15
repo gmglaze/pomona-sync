@@ -138,6 +138,7 @@ class Send(DeviceJob):
                 "album": rep["album"],
                 "album_artist": rep["album_artist"],
                 "write_back": self.wb,
+                "match": self._prepared().checks.get("match"),
             }
         for a in assets.values():
             if (audio := a.get("audio")) and await ip.afc.exists(audio[1]):
@@ -158,6 +159,7 @@ class Send(DeviceJob):
             "album": prep.rep["album"],
             "album_artist": prep.rep["album_artist"],
             "concerns": found,
+            "match": prep.checks.get("match"),
             "review": album.review(self.job, prep, self.pl, self.folder, ip.bdir.name, found),
             "checks": {k: prep.checks.get(k) for k in ("flags", "notes", "extra")},  # extra: each plugin's own
         }
@@ -385,4 +387,5 @@ class Send(DeviceJob):
             "write_back": self.wb,
             "tag_report": self._prepared().rep,
             "checks": {k: self._prepared().checks.get(k) for k in ("flags", "notes", "extra")},
+            "match": self._prepared().checks.get("match"),  # who matched the album, when a plugin was asked
         }

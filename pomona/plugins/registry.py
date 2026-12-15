@@ -22,9 +22,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ..core.albummatch import MatchAnswer, MatchAsk
 from ..core.albumpolicy import GENERAL, AlbumPolicy
 from ..core.models import AlbumData, AlbumFindings, Contributor
-from .base import API, MAX_TEXT, JobKind, JudgeAsk, Judgement, Plugin, Setting, check_plugin
+from .base import API, MAX_TEXT, JobKind, Plugin, Setting, check_plugin
 
 if TYPE_CHECKING:
     from ..cleanup.registry import CleanupTool
@@ -92,10 +93,10 @@ class Registry:
         if source and type(plugin).keeps_off is not Plugin.keeps_off:  # Ready to import: not a published API yet either
             raise ValueError(f"plugin {plugin.id}: only Pomona's own plugins may use the keeps_off hook")
         if source and (
-            type(plugin).judge_album is not Plugin.judge_album or type(plugin).chosen_album is not Plugin.chosen_album
+            type(plugin).match_album is not Plugin.match_album or type(plugin).housekeeping is not Plugin.housekeeping
         ):
             raise ValueError(
-                f"plugin {plugin.id}: only Pomona's own plugins may use the judge_album and chosen_album hooks"
+                f"plugin {plugin.id}: only Pomona's own plugins may use the match_album and housekeeping hooks"
             )
         theirs = {d for p in self._plugins.values() for d in p.data_folders}
         if set(plugin.data_folders) & (theirs | POMONAS_FOLDERS):
@@ -456,42 +457,39 @@ def program_folders(program: str) -> list[str]:
     return out
 
 
-def judging() -> bool:
-    """Whether a plugin switched on judges albums (judge_album): Ready to import then asks it about every album."""
-    return any(type(p).judge_album is not Plugin.judge_album for p, _c in enabled())
+def matching() -> bool:
+    """Whether a plugin switched on matches albums (match_album): imports and Ready to import then ask it."""
+    return any(type(p).match_album is not Plugin.match_album for p, _c in enabled())
 
 
-def judge_album(ask: JudgeAsk) -> Judgement | None:
-    """The first judgement a plugin switched on gives for an album (readycheck.look_up). A judge that raises, or
-    answers in another shape, gives an undecided one saying so: the rules' answer then stands."""
+def match_album(ask: MatchAsk) -> MatchAnswer | None:
+    """The first answer a plugin switched on gives for an album (core/albummatch.resolve asks it through here), with the
+    plugin's id and name on it. One that raises, or answers in another shape, gives an undecided answer saying so: the
+    rules' answer then stands."""
     for p, c in enabled():
-        if type(p).judge_album is Plugin.judge_album:
+        if type(p).match_album is Plugin.match_album:
             continue
         try:
-            got = p.judge_album(ask, c.settings)
-            if got is not None and not isinstance(got, Judgement):
-                raise TypeError(f"judge_album returned {type(got).__name__}, not a Judgement")
-        except Exception as e:  # noqa: BLE001 - a judge's mistake leaves the rules' answer, never stops the check
-            return Judgement(False, why=f"{p.name} failed ({_failed_here(p, f'judge_album for {ask.folder.name}', e)})")
+            got = p.match_album(ask, c.settings)
+            if got is not None and not isinstance(got, MatchAnswer):
+                raise TypeError(f"match_album returned {type(got).__name__}, not a MatchAnswer")
+        except Exception as e:  # noqa: BLE001 - a plugin's mistake leaves the rules' answer, never stops the import
+            why = f"{p.name} failed ({_failed_here(p, f'match_album for {ask.folder.name}', e)})"
+            return MatchAnswer(False, why=why, plugin=p.id, by=p.name)
         if got is not None:
-            return got
+            return dataclasses.replace(got, plugin=p.id, by=p.name)
     return None
 
 
-def chosen_album(folder: Path) -> int | None:
-    """The Apple album id a plugin switched on chose for an album folder (Plugin.chosen_album), or None. One that
-    raises is logged; the import then searches as it always did."""
+def housekeeping(now: float) -> None:
+    """Asks each plugin switched on to tidy its own state folder (Plugin.housekeeping). One that raises is logged."""
     for p, c in enabled():
-        if type(p).chosen_album is Plugin.chosen_album:
+        if type(p).housekeeping is Plugin.housekeeping:
             continue
         try:
-            got = p.chosen_album(folder, c.settings)
-        except Exception as e:  # noqa: BLE001 - the import goes on with its own search
-            _failed_here(p, f"chosen_album for {folder.name}", e)
-            continue
-        if isinstance(got, int) and not isinstance(got, bool):
-            return got
-    return None
+            p.housekeeping(now, c.settings)
+        except Exception as e:  # noqa: BLE001 - tidying is never worth stopping the app for
+            _failed_here(p, "housekeeping", e)
 
 
 def cleanup_tools() -> list[CleanupTool]:
