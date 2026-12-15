@@ -194,7 +194,15 @@ def main() -> None:
     # album (as it does whenever the catalogue is switched off) instead of checking them against Apple
     rules = {"library_roots": [str(data / "Music")], "catalog": {"enabled": False}}
     config.RULES.write_text(json.dumps(rules), encoding="utf-8")
-    config.save_settings({"file_from": str(incoming), "file_to": str(done), "theme": a.theme, "show_plays": True})
+    config.save_settings(
+        {
+            "file_from": str(incoming),
+            "file_to": str(done),
+            "theme": a.theme,
+            "show_plays": True,
+            "plugins": {"auto_import": {"enabled": True}},
+        }
+    )
 
     sim = fakeipod.simulator()
     if sim is None:

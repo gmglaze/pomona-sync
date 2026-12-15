@@ -52,6 +52,11 @@ AI is used in two places, both plugins you switch on yourself. The **Explicit co
 - **Rules and a person decide.** The models never decide: Pomona aligns what they heard with the song's published
   lyrics, a table of rules settles each candidate, and you listen to each word and approve how it is cleaned.
 
+The **Auto-import** plugin, off for a new install and switched on once for an install that already used the incoming
+folder, lists the albums waiting in your incoming folder under Ready to import in Activity, checks them against Apple's
+catalogue, and files each finished album into your done folder. Without it, drag and drop, Import and the command line
+import albums just the same.
+
 The **AI album matching** plugin, off until you switch it on, asks Claude (through Anthropic's API, with your own key
 and only after you have agreed to what is sent) which Apple Music album an album you import is, edition included, for
 every import, from any way to import, and for Ready to import: Claude Haiku answers with how sure it is, and Claude
