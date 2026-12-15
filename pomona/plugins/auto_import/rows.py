@@ -63,7 +63,11 @@ def _folder_says(a: Mapping[str, Any]) -> str:
     """The line for an album whose folder is named for another artist than its songs' (readycheck.py): "The folder says
     Lana Del Rey; its songs are dArtagnan's", or "" when the folder and the songs agree."""
     folder, songs = str(a.get("folder_artist") or ""), str(a.get("songs_artist") or "")
-    return f"The folder says {folder}; its songs are {songs}'s" if folder and songs else ""
+    if folder and songs:
+        return f"The folder says {folder}; its songs are {songs}'s"
+    if a.get("named_otherwise"):  # the same act, another album (15 Dec 2026)
+        return f"The folder is named for another album; its songs are {a.get('apple_name') or 'another album'}"
+    return ""
 
 
 def _ready_note(apple: Mapping[str, Any]) -> Row | None:

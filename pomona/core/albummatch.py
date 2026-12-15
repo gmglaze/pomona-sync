@@ -43,6 +43,7 @@ log = logging.getLogger(__name__)
 
 RULES, ALBUM, NONE = "rules", "album", "none"  # what an album is (Matched.kind)
 NOT_THIS, OFFER = "not_this", "offer"  # the owner's two corrections of an answer (MatchAnswer.owner)
+MISMATCH = "mismatch"  # the verdict for a folder named for another album than its songs (MatchAnswer.verdict)
 
 
 @dataclass(frozen=True)
@@ -108,17 +109,20 @@ class Matched:
 
 def decide(rules_found: bool, rules_id: int | None, answer: MatchAnswer | None) -> Matched:
     """The album given whether the rules found it (and which Apple album) and the plugin's answer (None: none asked).
-    The plugin decided "same" with an album: that album. Anything else it decided (not on Apple, a mismatch, an edition
-    Apple has only in a short form): not on Apple, as when the rules find none, and never the rules' album. One that
-    couldn't decide leaves the rules' answer. The owner's correction wins: "not this album" is not on Apple, and "offer
-    anyway" offers the album the plugin named or, for a held back album the rules found, their own match."""
+    The plugin decided "same" with an album: that album. A "mismatch" (the folder is named for another album than its
+    songs) that names the album the songs are: that album, so the import corrects the folder's album to what it really
+    is (owner, 15 Dec 2026: "albums should be corrected to what they really are if you can detect that"). Anything else
+    it decided (not on Apple, a mismatch naming no album, an edition Apple has only in a short form): not on Apple, as
+    when the rules find none, and never the rules' album. One that couldn't decide leaves the rules' answer. The owner's
+    correction wins: "not this album" is not on Apple, and "offer anyway" offers the album the plugin named or, for a
+    held back album the rules found, their own match."""
     if answer is None:
         return Matched(RULES, rules_id)
     if not answer.decided:
         return Matched(RULES, rules_id, answer, why=answer.why)
     if answer.owner == NOT_THIS:
         return Matched(NONE, None, answer, "you said it isn't this album")
-    same = answer.verdict == "same" and answer.album_id is not None
+    same = answer.verdict in ("same", MISMATCH) and answer.album_id is not None
     if answer.owner == OFFER:
         if same:
             return Matched(ALBUM, answer.album_id, answer, offered=True)
@@ -265,6 +269,12 @@ def describe(n: Mapping[str, Any]) -> str:
         return f"You said it isn't this album ({by}, {how}): not on Apple Music; {had}"
     if n.get("outcome") == NONE:
         return f"{by} ({how}) says it isn't an album Apple Music sells: {n.get('reason') or 'no reason given'}; {had}"
+    if n.get("outcome") == ALBUM and n.get("verdict") == MISMATCH:
+        said = (
+            f"{by} ({how}) says the folder is named for another album; its songs are {n.get('album') or 'that album'}"
+            f", so it is imported as that: {n.get('reason') or 'no reason given'}"
+        )
+        return f"{said}; {had}" if n.get("differs") else said
     if n.get("outcome") == ALBUM:
         said = f"{by} ({how}) says it is {n.get('album') or 'that album'}: {n.get('reason') or 'no reason given'}"
         return f"{said}; {had}" if n.get("differs") else said
