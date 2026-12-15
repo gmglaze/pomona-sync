@@ -16,7 +16,7 @@ from pomona.plugins import REGISTRY, JobEnded, JobKind, Plugin, Proposal, Settin
 from test_plugin_api2_window import _folder, _trust, clean_imports  # noqa: F401 - clean_imports is a fixture
 
 # The plugin framework's own tests: Pomona's own Explicit content plugin is registered but stays off
-pytestmark = pytest.mark.explicit_off
+pytestmark = [pytest.mark.explicit_off, pytest.mark.auto_import_off]
 
 HEARD: list[tuple[str, JobEnded, str]] = []
 

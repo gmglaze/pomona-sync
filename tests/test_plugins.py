@@ -23,7 +23,7 @@ from sim import album_folder
 from sim.media import jpeg
 
 # The plugin framework's own tests: Pomona's own Explicit content plugin is registered but stays off
-pytestmark = pytest.mark.explicit_off
+pytestmark = [pytest.mark.explicit_off, pytest.mark.auto_import_off]
 
 
 def _zip(path: Path, album: str = "EXAMPLE Release 1", artist: str = "EX TEST") -> Path:
@@ -824,6 +824,7 @@ def test_the_api_lists_the_plugins_and_takes_go_skip_and_look(example, places, a
         "convert": False,
         "archive": False,
         "ai_matching": False,
+        "auto_import": False,
         "example": True,
     }
 
@@ -872,7 +873,15 @@ def test_a_plans_picture_comes_from_the_plugins_own_folder_and_nowhere_else(exam
 def test_the_example_plugin_is_registered_only_when_asked(monkeypatch):
     from pomona import plugins
 
-    assert [c.id for c in plugins.BUILTIN] == ["explicit", "tags", "phones", "convert", "archive", "ai_matching"]
+    assert [c.id for c in plugins.BUILTIN] == [
+        "explicit",
+        "tags",
+        "phones",
+        "convert",
+        "archive",
+        "ai_matching",
+        "auto_import",
+    ]
     assert REGISTRY.get("example") is None
     monkeypatch.setenv("POMONA_EXAMPLE_PLUGIN", "1")
     plugins.register_builtin()

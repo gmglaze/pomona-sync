@@ -18,7 +18,7 @@ from types import SimpleNamespace
 import pytest
 
 from helpers_ai_matching import HAIKU, KEY, SONNET, FakeAnthropic, MiniApple, verdict
-from pomona import activity, cli, config, imports, inbox, jobs, plugins, readycheck, server
+from pomona import activity, cli, config, imports, inbox, jobs, plugins, server
 from pomona.core import albumcheck, albummatch, catalog
 from pomona.core.albummatch import MatchAnswer, MatchAsk
 from pomona.jobs import album as album_job
@@ -27,6 +27,8 @@ from pomona.plugins.ai_matching import AiMatching, candidates, client, consent, 
 from pomona.plugins.ai_matching.judge import Judge
 from pomona.plugins.ai_matching.store import Store
 from pomona.plugins.ai_matching.usage import Usage, cost
+from pomona.plugins.auto_import import readycheck
+from pomona.plugins.auto_import import rows as new_rows
 from sim import album_folder
 
 # Explicit content stays off: its checks aren't what is tested here
@@ -443,9 +445,9 @@ def test_an_unchanged_album_is_never_asked_twice_and_a_changed_one_is(on, new, t
 
 
 def _listing(folder):
-    from pomona import incoming
+    from pomona.core import albumfolders
 
-    return {**incoming.summary(folder).view(), "on_ipod": False}
+    return {**albumfolders.summary(folder).view(), "on_ipod": False}
 
 
 def test_decisions_that_couldnt_be_made_are_asked_again_later(on, new, monkeypatch):
@@ -606,9 +608,9 @@ def test_the_decision_is_one_function_for_the_import_and_for_ready_to_import():
 
 def test_the_signature_is_the_listings_and_the_core_never_imports_a_plugin(on, new):
     folder = neon(new)
-    from pomona import incoming
+    from pomona.core import albumfolders
 
-    assert albummatch.signature(folder) == readycheck._sig(incoming.summary(folder).view())
+    assert albummatch.signature(folder) == readycheck._sig(albumfolders.summary(folder).view())
     assert albummatch.signature(new / "nothing") is None
     import pathlib
     import re
@@ -675,6 +677,21 @@ def test_a_send_asks_once_even_when_it_checks_the_album_again(lib, hook, claude,
 def test_a_drop_asks_through_the_same_step(lib, hook, claude, sim_ipod):
     app = server.App(fake=False, watch=False)
     out = app.drop({"paths": [str(lib)]})  # what dragging the album in, and Import, do
+    j = wait_for(app, out["jobs"][0])
+    assert j.kind == "send" and j.state == "done" and hook == [lib.name] and claude.models() == [HAIKU]
+    assert j.result["match"]["by"] == "AI album matching"
+
+
+@pytest.mark.parametrize("auto_import", [False, True])
+def test_a_dropped_album_is_matched_with_auto_import_on_or_off(lib, hook, claude, sim_ipod, auto_import):
+    """AI album matching stands alone (15 Dec 2026): it is a hook into the import, so the incoming folder workflow,
+    now the Auto-import plugin, is not needed for it."""
+    config.SETTINGS.write_text(
+        json.dumps({"plugins": {"ai_matching": {"enabled": True}, "auto_import": {"enabled": auto_import}}}),
+        encoding="utf-8",
+    )
+    app = server.App(fake=False, watch=False)
+    out = app.drop({"paths": [str(lib)]})
     j = wait_for(app, out["jobs"][0])
     assert j.kind == "send" and j.state == "done" and hook == [lib.name] and claude.models() == [HAIKU]
     assert j.result["match"]["by"] == "AI album matching"
@@ -787,7 +804,7 @@ def test_the_report_and_import_history_say_who_matched_the_album(lib, claude, si
 def ready_rows(rc, folders):
     albums = [_listing(f) for f in folders]
     got = rc.mark(albums)
-    return albums, got, activity._new_rows({"albums": albums, "apple": got})
+    return albums, got, new_rows._new_rows({"albums": albums, "apple": got})
 
 
 def test_a_matched_album_shows_its_chip_data_and_a_not_this_album_button(on, new, tmp_path):

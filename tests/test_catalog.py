@@ -347,6 +347,7 @@ def test_responses_are_cached_on_disk(tmp_path, itunes):
 
 
 @pytest.mark.explicit_off  # no settings.json beside the cache entry it ages
+@pytest.mark.auto_import_off
 def test_a_stale_cache_entry_is_fetched_again(tmp_path, itunes, clock):
     http = itunes(answer=lambda url: {"results": [{"n": len(http.calls)}]})
     url = catalog.API + "/search?term=x"
@@ -391,6 +392,7 @@ def test_a_rate_limit_answer_backs_off_and_retries(tmp_path, itunes, clock, code
 
 
 @pytest.mark.explicit_off  # no settings.json beside the cache it looks in
+@pytest.mark.auto_import_off
 def test_gives_up_after_the_last_back_off(tmp_path, itunes, clock):
     http = itunes(answer=lambda url: http_error(url, 429))
     with pytest.raises(urllib.error.HTTPError):

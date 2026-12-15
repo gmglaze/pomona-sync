@@ -16,7 +16,7 @@ from pomona import config, inbox, jobs, server
 from pomona.plugins import REGISTRY, JobKind, Plugin, Proposal, Step, base, registry
 
 # The plugin framework's own tests: Pomona's own Explicit content plugin is registered but stays off
-pytestmark = pytest.mark.explicit_off
+pytestmark = [pytest.mark.explicit_off, pytest.mark.auto_import_off]
 
 GATES: dict[str, threading.Event] = {}
 SEEN: list[tuple[str, str, float, float]] = []  # (kind, thread, started, ended)

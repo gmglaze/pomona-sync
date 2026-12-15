@@ -108,7 +108,7 @@ def test_an_album_only_in_the_archive_is_found_from_its_saved_list_made_in_the_b
     saved = json.loads((config.CACHE / "archive_albums.json").read_text(encoding="utf-8"))
     assert saved["root"] == str(archive) and saved["albums"][0][0] == str(want)
     walks = []
-    monkeypatch.setattr(localcopies.incoming, "album_folders", lambda *a: walks.append(a) or [])
+    monkeypatch.setattr(localcopies.albumfolders, "album_folders", lambda *a: walks.append(a) or [])
     localcopies.ARCHIVE = localcopies.ArchiveIndex()  # a new start: the saved list is used, the share not walked
     localcopies._folders.clear()
     assert localcopies.ARCHIVE.find(("album four", "other artist")) == want

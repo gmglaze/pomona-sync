@@ -12,11 +12,12 @@ from mutagen.id3 import ID3, TALB, TCON, TIT2, TPE1, TPE2, TRCK
 
 from conftest import make_track
 from helpers_explicit import install_fake_worker
-from pomona import cleanup, config, filing, inbox, jobs, plugins, server
+from pomona import cleanup, config, inbox, jobs, plugins, server
 from pomona.cleanup import Context
 from pomona.core import albumcheck, tagclean
 from pomona.jobs import album as album_job
 from pomona.plugins import registry
+from pomona.plugins.auto_import import filing
 from pomona.plugins.explicit_content.explicit import gate, record, service
 from pomona.plugins.explicit_content.workersetup import layout
 from test_albumcheck import album, apple_album, run, stubs  # noqa: F401 - stubs is a fixture

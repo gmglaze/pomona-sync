@@ -9,15 +9,16 @@ from pathlib import Path
 
 import pytest
 
-from pomona import cleanup, config, filing, programs
+from pomona import cleanup, config, programs
 from pomona.cleanup import CleanupTool
 from pomona.core import albumcheck
 from pomona.jobs import album as album_job
 from pomona.plugins import REGISTRY, JobKind, Plugin, base, registry
+from pomona.plugins.auto_import import filing
 from test_albumcheck import album
 
 # The plugin framework's own tests: Pomona's own Explicit content plugin is registered but stays off
-pytestmark = pytest.mark.explicit_off
+pytestmark = [pytest.mark.explicit_off, pytest.mark.auto_import_off]
 
 RULES = copy.deepcopy(config.default_rules())
 RULES["catalog"]["enabled"] = False

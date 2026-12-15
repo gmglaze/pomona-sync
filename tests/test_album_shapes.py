@@ -10,8 +10,10 @@ from pathlib import Path
 import pytest
 from mutagen.id3 import ID3
 
-from pomona import activity, config, drops, filing, incoming, jobs, zips
-from pomona.core import albumcheck, albumfolder
+from pomona import config, drops, jobs, zips
+from pomona.core import albumcheck, albumfolder, albumfolders
+from pomona.plugins.auto_import import filing, listing
+from pomona.plugins.auto_import import rows as ready_rows
 from sim import album_folder
 
 
@@ -106,7 +108,7 @@ def test_a_wrapper_whose_inner_folder_has_no_songs_is_no_album(tmp_path):
     (outer / "Inner").mkdir(parents=True)
     (outer / "Inner" / "cover.jpg").write_bytes(b"j")
     assert not albumfolder.is_album(outer) and albumfolder.songs(outer) == []
-    assert incoming.summary(outer) is None
+    assert albumfolders.summary(outer) is None
 
 
 def test_pomonas_own_and_hidden_folders_are_never_albums_nor_discs(tmp_path):
@@ -147,7 +149,7 @@ def test_ready_to_import_lists_each_shape_as_the_owner_sees_it(library):
     album_folder(new / "Use It Twice" / "Use It Twice I", ["One"], album="Use It Twice I")
     _discs(new / "Use It Twice" / "Use It Twice II", ["CD1", "CD2"], album="Use It Twice II", titles=["Song"])
     (new / "Use It Twice" / "Booklet").mkdir()
-    rows = {a["name"]: a for a in incoming.waiting(new, None)["albums"]}
+    rows = {a["name"]: a for a in listing.waiting(new, None)["albums"]}
     assert {n: (a["songs"], a["album"], a["within"]) for n, a in rows.items()} == {
         "Two Discs": (4, "Two Discs", ""),
         "Wrapper": (3, "Wrapped", ""),
@@ -155,8 +157,8 @@ def test_ready_to_import_lists_each_shape_as_the_owner_sees_it(library):
         "Use It Twice II": (2, "Use It Twice II", "Use It Twice"),
     }
     assert rows["Two Discs"]["path"] == str(new / "Two Discs") and rows["Wrapper"]["path"] == str(new / "Wrapper")
-    assert activity._new_sub(rows["Use It Twice II"]).endswith("in Use It Twice")
-    assert "in " not in activity._new_sub(rows["Two Discs"])
+    assert ready_rows._new_sub(rows["Use It Twice II"]).endswith("in Use It Twice")
+    assert "in " not in ready_rows._new_sub(rows["Two Discs"])
 
 
 def test_the_albums_in_a_working_folder_arent_listed(library):
@@ -164,14 +166,14 @@ def test_the_albums_in_a_working_folder_arent_listed(library):
     album_folder(new / "_cleaning batch" / "First", ["One"], album="First")
     album_folder(new / "_cleaning batch" / "Second", ["Two"], album="Second")
     album_folder(new / "_download batch", ["Loose"], album="Loose")  # songs of its own: listed, as ever
-    assert [a["name"] for a in incoming.waiting(new, None)["albums"]] == ["_download batch"]
+    assert [a["name"] for a in listing.waiting(new, None)["albums"]] == ["_download batch"]
 
 
 def test_a_song_added_to_a_disc_is_counted(library):
     album = _discs(library / "new" / "Two Discs", ["CD1", "CD2"])
-    assert incoming.summary(album).songs == 4
+    assert albumfolders.summary(album).songs == 4
     album_folder(album / "CD2", ["Late Arrival"], album="Two Discs", first=3)
-    assert incoming.summary(album).songs == 5
+    assert albumfolders.summary(album).songs == 5
 
 
 def test_a_chart_line_naming_the_outer_folder_keeps_each_album_in_it_out(api, library):
@@ -182,7 +184,7 @@ def test_a_chart_line_naming_the_outer_folder_keeps_each_album_in_it_out(api, li
         album_folder(pack / week, ["Song"], album=f"Hot 100 {week}")
     album_folder(library / "new" / "Plain Album", ["Song"], album="Plain Album")
     config.save_settings({"plugins": {"archive": {"enabled": True}}})
-    out = json.loads(req("/api/incoming", headers={"X-Token": app.token})[2])
+    out = json.loads(req("/api/plugin/auto_import/incoming", headers={"X-Token": app.token})[2])
     kept = {a["name"]: a["kept_off"] for a in out["albums"]}
     assert kept == {"Week 1": "a chart pack", "Week 2": "a chart pack", "Plain Album": None}
 

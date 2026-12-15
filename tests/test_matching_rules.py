@@ -14,8 +14,10 @@ import pytest
 
 from conftest import make_track
 from helpers_matching import FakeApple, ask_for, case_tracks, load_cases
-from pomona import activity, config, readycheck
+from pomona import config
 from pomona.core import albumask, albumcheck, catalog, tagclean
+from pomona.plugins.auto_import import readycheck
+from pomona.plugins.auto_import import rows as ready_rows
 from sim.media import song_frames
 
 CASES = {c["id"]: c for c in load_cases()}
@@ -428,7 +430,7 @@ def test_r7_the_ready_row_says_so_in_amber_and_still_offers_the_album(tmp_path):
             "apple": "found",
         },
     ]
-    rows = [r for r in activity._new_rows({"albums": albums, "apple": {}}) if r["state"] == "new"]
+    rows = [r for r in ready_rows._new_rows({"albums": albums, "apple": {}}) if r["state"] == "new"]
     assert rows[0]["tone"] == "amber"
     assert rows[0]["detail"]["warn"] == "The folder says Lana Del Rey; its songs are dArtagnan's"
     assert rows[1]["tone"] == "" and "warn" not in rows[1]["detail"]

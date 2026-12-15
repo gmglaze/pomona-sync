@@ -16,7 +16,7 @@ from pomona.plugins.base import Route
 from pomona.plugins.runtime import Host
 
 # The plugin framework's own tests: Pomona's own Explicit content plugin is registered but stays off
-pytestmark = pytest.mark.explicit_off
+pytestmark = [pytest.mark.explicit_off, pytest.mark.auto_import_off]
 
 CALLS: list[tuple[str, dict]] = []
 SHA = "0123abcd"

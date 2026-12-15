@@ -9,9 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from pomona import config, filing, jobs, library, server
+from pomona import config, jobs, library, server
 from pomona.core import fsutil
 from pomona.devices import main, registry, store
+from pomona.plugins.auto_import import filing
 from sim import album_folder, build_device, plug_in_many
 from sim.device import MuxDevice
 

@@ -8,7 +8,8 @@ import json
 
 import pytest
 
-from pomona import config, incoming, jobs
+from pomona import config, jobs
+from pomona.core import albumfolders
 from pomona.devices import main, rules, store
 from sim import album_folder, build_device, plug_in_many
 
@@ -224,7 +225,9 @@ def test_a_keep_send_that_needed_a_look_isnt_recorded(music, monkeypatch):
     step.job = jobs.Job("send", "Keep", {"folder": str(music / "Gym" / "Release 1"), "keep": True}, udid=B)
     step.manager, step.folder = Held(), music / "Gym" / "Release 1"
     step.job.verdict = "CHECK"
-    monkeypatch.setattr("pomona.filing.file_album", lambda *a: type("O", (), {"moved_to": "", "why": ""})())
+    monkeypatch.setattr(
+        "pomona.plugins.auto_import.filing.file_album", lambda *a: type("O", (), {"moved_to": "", "why": ""})()
+    )
     step.after()
     assert calls == []
     step.job.verdict = "PASS"
@@ -282,5 +285,5 @@ def test_scripts_can_ask_for_a_keep_check():
 
 
 def test_incoming_and_rules_share_the_album_summary(music):
-    a = incoming.summary(music / "Gym" / "Release 1")
+    a = albumfolders.summary(music / "Gym" / "Release 1")
     assert (a.album, a.album_artist, a.songs) == ("Release 1", "Club", 2)

@@ -517,7 +517,7 @@ def test_an_album_another_plugin_owns_or_one_in_the_archive_itself_is_left_alone
 
 
 def test_the_plugin_says_where_it_writes_and_the_rest_of_pomona_still_only_reads_there(archive):
-    js = (Path(server.__file__).parent / "ui" / "filing.js").read_text(encoding="utf-8")
+    js = (Path(server.__file__).parent / "ui" / "settings.js").read_text(encoding="utf-8")
     assert "only the Archive plugin, when you switch it on, copies albums there" in js
     assert config.in_archive(archive / "Club" / "x.mp3")  # Explicit content still never writes there
     assert REGISTRY.get("archive") is not None and Archive.part_of_pomona and not Archive.claims_drops
