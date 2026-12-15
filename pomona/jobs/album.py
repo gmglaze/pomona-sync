@@ -162,6 +162,7 @@ def check(
         contributors=contributors(),
         source=Path(job.params.get("folder") or src),
         discs={name: song.disc for name, song in spread.items() if song.disc} or None,
+        judged=judged_album(job),
     )
     if detect := opts.get("detect_bpm"):
         opts["bpm"] = missing_bpms(src, detect, files, log)
@@ -263,6 +264,17 @@ def ffmpeg_path() -> str | None:
     from .. import plugins
 
     return programs.ffmpeg(plugins.program_folders("ffmpeg"))
+
+
+def judged_album(job: Job) -> int | None:
+    """The Apple album the Album judge chose for the album folder this job imports (14 Dec 2026), when the plugin is on
+    and the whole folder is imported (not a selection of its songs)."""
+    folder = job.params.get("folder")
+    if job.params.get("files") or not folder:
+        return None
+    from .. import plugins
+
+    return plugins.chosen_album(Path(folder))
 
 
 def contributors() -> list[Contributor]:

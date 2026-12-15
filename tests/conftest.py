@@ -141,6 +141,16 @@ def no_internet(monkeypatch):
         return real(url, *a, **k)
 
     monkeypatch.setattr(urllib.request, "urlopen", local_only)
+    # an opener of one's own (the Album judge's, which refuses redirects) goes round urlopen: shut that way too
+    real_open = urllib.request.OpenerDirector.open
+
+    def open_local_only(self, fullurl, *a, **k):
+        host = urlparse(fullurl.full_url if hasattr(fullurl, "full_url") else fullurl).hostname
+        if host not in ("127.0.0.1", "localhost"):
+            raise urllib.error.URLError(f"tests don't use the internet ({host})")
+        return real_open(self, fullurl, *a, **k)
+
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", open_local_only)
     yield
 
 

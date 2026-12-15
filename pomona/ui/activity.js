@@ -134,6 +134,13 @@ function actExplicit(r) {
   }
   return d.explicit === "clean" ? `<span class="chip green" title="A clean version: marked so in its name or song titles, or Apple's clean edition">Clean</span>` : "";
 }
+/* A ready album the Album judge decided (14 Dec 2026): a small AI chip with the model and its confidence, and the
+   judge's one-line reason on hover and in the row's detail (readycheck.py, activity.py _ai) */
+function actAi(r) {
+  const a = r.state === "new" && (r.detail || {}).ai;
+  if (!a || !a.model) return "";
+  return `<span class="chip ai-chip" title="${esc(a.reason || "Decided by the Album judge")}">AI &middot; ${esc(a.model)}${a.confidence === null || a.confidence === undefined ? "" : ` &middot; ${+a.confidence}`}</span>`;
+}
 /* A new album's folder named for one act that holds another's songs (readycheck.py; 14 Dec 2026): one amber line */
 const actWarn = r => r.state === "new" && (r.detail || {}).warn ? `<span class="line warn">${esc(r.detail.warn)}</span>` : "";
 /* Whether a row names who is doing the work: a plugin's rows do ("Convert to MP3", then its state); Pomona's own,
@@ -145,7 +152,7 @@ function actRow(r) {
   return `<div class="act-row${r.group === "need" ? " att" : ""}${open ? " open" : ""}" data-id="${esc(r.id)}">
     <div class="hd" role="button" tabindex="0" aria-expanded="${open}">${actCover(r)}
       <div class="what"><b>${esc(r.title)}</b><small>${esc(sub)}</small><span class="line${r.group === "need" ? " need" : ""}">${esc(r.line)}</span>${actWarn(r)}</div>
-      <span class="chips">${actSrc(r) ? `<span class="src">${esc(r.source.name)}</span>` : ""}${r.group === "running" && r.state === "running" ? '<span class="spin sm"></span>' : ""}${actSrc(r) && r.label === r.source.name ? "" : `<span class="chip ${esc(r.tone)}">${esc(r.label)}</span>`}${actExplicit(r)}${actCounts(r)}${actFiled(r)}</span>
+      <span class="chips">${actSrc(r) ? `<span class="src">${esc(r.source.name)}</span>` : ""}${r.group === "running" && r.state === "running" ? '<span class="spin sm"></span>' : ""}${actSrc(r) && r.label === r.source.name ? "" : `<span class="chip ${esc(r.tone)}">${esc(r.label)}</span>`}${actExplicit(r)}${actAi(r)}${actCounts(r)}${actFiled(r)}</span>
       <span class="dim small when">${esc(actWhen(r.when))}</span></div>
     ${actProgress(r)}${actButtons(r)}
     ${open ? `<div class="detail">${actDetail(r)}</div>` : ""}</div>`;
@@ -156,6 +163,10 @@ function actDetail(r) {
   const d = r.detail || {}, parts = [];
   if ((d.reasons || []).length > 1) parts.push(`<div class="reasons">${d.reasons.map(x => `<div>${esc(x)}</div>`).join("")}</div>`);
   if (d.summary && d.summary !== r.line) parts.push(`<div class="dim small">${esc(d.summary)}</div>`);
+  if (r.state === "new" && d.ai) {
+    parts.push(d.ai.model ? `<div class="dim small">Album judge, ${esc(d.ai.model)}, ${d.ai.confidence ?? "?"} sure: ${esc(d.ai.reason)}</div>`
+      : `<div class="dim small">The Album judge couldn't answer for this one (${esc(d.ai.unable)}): the rules decided.</div>`);
+  }
   if (d.note && r.group !== "need") parts.push(`<div class="note${r.tone === "red" ? " red" : ""}">${esc(d.note)}</div>`);
   if (d.owner_only && r.state === "waiting") parts.push('<div class="dim small">Bulk work: it starts only when you press Go, even when hands-off.</div>');
   if ((d.jobs || []).length > 1 || (d.jobs || []).some(j => j.state === "failed")) parts.push(plJobs({jobs: d.jobs}));
@@ -213,12 +224,25 @@ function actMatches(r) {
   if (!S.q) return true;
   return `${r.title} ${r.sub} ${r.line} ${r.source.name}`.toLowerCase().includes(S.q.toLowerCase());
 }
+/* The albums the Album judge held back, in the ready note's details, each with Offer anyway (14 Dec 2026) */
+function actHeld(n) {
+  const held = (n.detail || {}).held || [];
+  if (!held.length) return "";
+  return `<details class="act-held"><summary class="dim small">${plural(held.length, "album")} the Album judge held back</summary>${held.map(h => `<div class="pl">
+    <div><b>${esc(h.title)}</b>${h.artist ? ` <span class="dim small">${esc(h.artist)}</span>` : ""}<div class="why">${esc((h.ai || {}).reason || "")}</div></div>
+    <button class="act-offer" data-offer="${esc(h.path)}">Offer anyway</button></div>`).join("")}</details>`;
+}
+/* The owner's correction of the judge's answer for an album folder; kept as a labelled example, sent nowhere */
+async function actCorrect(folder, action) {
+  await api("plugin/album_judge/correct", {folder, action});
+  loadActivity(true);
+}
 /* A group; a note in it (state "note": Ready to import's albums still being checked against Apple Music, or not known
    there) is a line under its heading, not a row */
 function actSection([g, title], rows) {
   const all = rows.filter(r => r.group === g), notes = all.filter(r => r.state === "note"), xs = all.filter(r => r.state !== "note");
   if (!all.length) return "";
-  const said = notes.map(n => `<p class="dim small act-note">${esc(n.line)}</p>`).join("");
+  const said = notes.map(n => `<p class="dim small act-note">${esc(n.line)}</p>${actHeld(n)}`).join("");
   if (g !== "done") return `<section class="act-sec ${g}"><h3>${g === "need" ? '<i data-i="alert"></i>' : ""}${esc(title)}<span class="chip${g === "need" ? " amber" : ""}">${xs.length}</span></h3>${said}<div class="acts">${xs.map(actRow).join("")}</div></section>`;
   const open = ACT.doneOpen ?? !!S.q, shown = xs.slice(0, ACT.more);
   return `<details class="act-sec done"${open ? " open" : ""}><summary><b>Done</b><span class="dim">${xs.length}${rows.some(r => r.group === "need") ? "" : ", nothing needs you"}</span></summary>
@@ -282,6 +306,10 @@ function actBind(el, rows, kept = new Set()) {
   if (fin) $("summary", fin).onclick = () => { ACT.doneOpen = !fin.open; };   // your choice holds across refreshes
   const more = $(".act-more", el); if (more) more.onclick = () => { ACT.more += 40; renderActivity(); };
   const set = $("#act-set", el); if (set) set.onclick = () => openSettings(typeof SET_GROUPS !== "undefined" && SET_GROUPS.has(ACT.plugin) ? ACT.plugin : "plugin:" + ACT.plugin);
+  $$(".act-offer", el).forEach(b => b.onclick = async e => {
+    e.stopPropagation(); b.disabled = true;
+    try { await actCorrect(b.dataset.offer, "offer"); toast("Offered: it is in Ready to import now."); } catch (err) { b.disabled = false; toast(err.message, "bad"); }
+  });
   const all = $("#act-all", el); if (all) all.onclick = () => openActivity();
   const look = $("#act-look", el); if (look) look.onclick = async () => {
     look.disabled = true;
@@ -341,6 +369,7 @@ async function actDo(r, a, b) {
     // Import: a drop of the album's folder (14 Dec 2026, the owner: the same as dragging it in), so the plugins see it
     // first and the import checks it the same way; to the main iPod, filed into done afterwards when Filing is on
     else if (a.id === "import") await handlePaths([(r.detail.album || {}).path], null, a.device || undefined);
+    else if (a.id === "not_this") { await actCorrect((r.detail.album || {}).path, "not_this"); said(`"${r.title}" is no longer offered.`); }
     else if (a.id === "unzip") await handlePaths([r.links.zip], null, a.device || undefined);   // as a drop of it, to the main iPod
   } catch (e) { b.disabled = false; return toast(e.message, "bad"); }
   b.disabled = false;   // a row that reads the same afterwards is kept as it is (renderActivity), button and all

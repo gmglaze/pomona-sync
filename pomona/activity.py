@@ -38,6 +38,7 @@ NEED, RUNNING, READY, DONE = "need", "running", "ready", "done"
 GROUPS = (NEED, RUNNING, READY, DONE)
 PLANS_SHOWN = 60  # a plugin's newest plans shown (every one waiting for Go, however old)
 JOBS_SHOWN = 50  # the jobs of this run nobody else shows, newest first (as /api/jobs)
+HELD_SHOWN = 100  # the albums the Album judge held back that Ready to import lists with Offer anyway
 IMPORT = {"id": "import", "name": "Import"}
 JOBS_SOURCE = {"id": "pomona", "name": "Pomona"}
 NEW = {"id": "new", "name": "New"}
@@ -429,10 +430,41 @@ def _ready_note(apple: Mapping[str, Any]) -> Row | None:
         "progress": None,
         "cover": None,
         "actions": [],
-        "detail": {},
+        "detail": {"held": _held(apple)} if apple.get("held") else {},
         "links": {},
         "when": 0.0,
     }
+
+
+def _model_label(model: object) -> str:
+    """A model's id as the row says it: "claude-haiku-5-5" -> "Haiku 5.5"."""
+    m = re.fullmatch(r"(?:claude-)?([a-z]+)-(\d+)-(\d+)", str(model or ""))
+    return f"{m.group(1).title()} {m.group(2)}.{m.group(3)}" if m else str(model or "").removeprefix("claude-")
+
+
+def _ai(judge: Mapping[str, Any] | None, why: object = "") -> dict[str, Any]:
+    """What the Album judge says of a ready album, for its AI chip and its detail: model (as said), confidence and the
+    one-line reason; or, for an album it couldn't answer for, why (14 Dec 2026)."""
+    if judge:
+        return {
+            "model": _model_label(judge.get("model")),
+            "confidence": judge.get("confidence"),
+            "reason": str(judge.get("reason") or ""),
+        }
+    return {"unable": str(why)} if why else {}
+
+
+def _held(apple: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The albums the judge held back (readycheck.mark's held), each with what it said, for Offer anyway."""
+    return [
+        {
+            "path": h["path"],
+            "title": h.get("album") or h.get("name") or "",
+            "artist": h.get("album_artist") or "",
+            "ai": _ai(h),
+        }
+        for h in apple.get("held") or []
+    ][:HELD_SHOWN]
 
 
 def _new_rows(incoming: Mapping[str, Any]) -> list[Row]:
@@ -470,12 +502,18 @@ def _new_rows(incoming: Mapping[str, Any]) -> list[Row]:
                 "progress": None,
                 "cover": f"/api/incoming/{new_key(a['path'])}/art",
                 # Import: a drop of the folder, so it goes the way a dragged album does (14 Dec 2026)
-                "actions": [{"id": "import", "label": "Import", "primary": True, "device": dev}],
+                "actions": [
+                    {"id": "import", "label": "Import", "primary": True, "device": dev},
+                    # the owner's correction of the judge's answer: the album leaves Ready to import (14 Dec 2026)
+                    *([Action(id="not_this", label="Not this album")] if a.get("judge") else []),
+                ],
                 "detail": {
                     "album": {
                         k: a.get(k) for k in ("path", "name", "album", "album_artist", "explicit", "explicit_songs")
                     },
                     **({"warn": said} if said else {}),
+                    **({"ai": _ai(a["judge"])} if a.get("judge") else {}),
+                    **({"ai": _ai(None, a["judge_why"])} if a.get("judge_why") and not a.get("judge") else {}),
                 },
                 "links": {"folder": a["path"]},
                 "when": float(a.get("added") or a.get("changed") or 0.0),

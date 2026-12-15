@@ -106,6 +106,7 @@ def decide(
     contributors: Sequence[Contributor] = (),
     source: Path | None = None,
     discs: Mapping[str, int] | None = None,
+    judged: int | None = None,
 ) -> tuple[CleanOptions, AlbumChecks]:
     """The album's cleaner options and findings: 1. Apple's catalogue (titles, explicit flags, a missing cover),
     2. the contributors, 3. the genre. Returns (options for tagclean.clean_album, summary for the report).
@@ -114,7 +115,8 @@ def decide(
     contributors: the album check contributors, in order (jobs/album.contributors: the plugins switched on).
     source: the album's own folder, when src holds a selection's staged copies (what an untagged album is named
     after, and where its songs' places by name come from). discs: {file name in src: disc} when src is the staging
-    copy of an album in disc folders (14 Dec 2026): the cleaner numbers its songs straight through by disc."""
+    copy of an album in disc folders (14 Dec 2026): the cleaner numbers its songs straight through by disc.
+    judged: the Apple album the Album judge chose for the folder (14 Dec 2026): looked up by its id, not searched."""
     src = Path(src)
     cache_dir = Path(cache_dir or src / "_cache")
     store = store or TrackFiles()
@@ -156,7 +158,7 @@ def decide(
     )
     folder_name = (source if source is not None else src).name
     cat, lookups = (
-        _ask_catalogue(p0, local, cr, per_track, cache_dir, log, folder_name) if pol.catalog else (None, None)
+        _ask_catalogue(p0, local, cr, per_track, cache_dir, log, folder_name, judged) if pol.catalog else (None, None)
     )
     f["catalog"] = cat
     if cat and cat["ok"]:
@@ -224,6 +226,7 @@ def _ask_catalogue(
     cache_dir: Path,
     log: Log,
     folder_name: str = "",
+    judged: int | None = None,
 ) -> tuple[CatalogResult | None, list[LocalTrack] | None]:
     """(Apple's answer, the tracks asked about); (None, None) when the catalogue is off or the folder lacks an album
     artist or a track number. A download batch (per_track) is looked up track by track, without its DJ remixes."""
@@ -244,7 +247,7 @@ def _ask_catalogue(
     cat = (
         catalog.lookup_tracks(_queries(lookups), cache_dir, cr.get("country", "us"))
         if per_track or not p0["album"]
-        else _ask_album(p0, local, cr, cache_dir, log, folder_name)
+        else _ask_album(p0, local, cr, cache_dir, log, folder_name, judged)
     )
     if not cat["ok"]:
         log(f"Apple catalogue: {cat['reason']}; carrying on with the local rules")
@@ -257,15 +260,28 @@ def _unavailable(cat: CatalogResult) -> bool:
 
 
 def _ask_album(
-    p0: TagPlan, local: list[LocalTrack], cr: JSONObject, cache_dir: Path, log: Log, folder_name: str = ""
+    p0: TagPlan,
+    local: list[LocalTrack],
+    cr: JSONObject,
+    cache_dir: Path,
+    log: Log,
+    folder_name: str = "",
+    judged: int | None = None,
 ) -> CatalogResult:
     """The album by name; when Apple answers but has no such album (or none whose tracks match enough), its tracks
     one by one, unless rules catalog.track_fallback is off. That answer has mode "album_tracks" and album_reason.
     The songs are asked about as albumask.build numbers them, with the performers the folder names (14 Dec 2026),
-    as Ready to import asks."""
+    as Ready to import asks.
+    judged: the album the Album judge chose for this folder (14 Dec 2026): looked up by its id and matched to the songs,
+    with no search; when that fails, the search below, as ever."""
     aa, album, country = p0["album_artist"] or "", p0["album"] or "", cr.get("country", "us")
     ask = albumask.build(folder_name, album, aa, local)
     queries, hints = (ask["queries"], ask["hints"]) if ask else (_queries(local), {})
+    if judged is not None:
+        chosen = catalog.lookup_album_by_id(judged, queries, cache_dir, country)
+        if chosen["ok"]:
+            return chosen
+        log(f"Apple catalogue: the album judge's choice couldn't be used ({chosen['reason']}); searching instead")
     cat = (
         catalog.lookup_album(aa, album, queries, cache_dir, country, hints)
         if hints
@@ -288,6 +304,7 @@ FOUND_BY = {
     "name search": "found by its name and its songs (Apple sells it under other artists than the files name)",
     "song search": "found through a song search (Apple's album search missed it)",
     "artist search": "found in the artist's album list (Apple's album and song searches missed it)",
+    "album judge": "chosen by the Album judge (looked up by its id, not searched for)",
 }
 
 

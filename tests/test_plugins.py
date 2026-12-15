@@ -823,6 +823,7 @@ def test_the_api_lists_the_plugins_and_takes_go_skip_and_look(example, places, a
         "phones": False,
         "convert": False,
         "archive": False,
+        "album_judge": False,
         "example": True,
     }
 
@@ -871,7 +872,7 @@ def test_a_plans_picture_comes_from_the_plugins_own_folder_and_nowhere_else(exam
 def test_the_example_plugin_is_registered_only_when_asked(monkeypatch):
     from pomona import plugins
 
-    assert [c.id for c in plugins.BUILTIN] == ["explicit", "tags", "phones", "convert", "archive"]
+    assert [c.id for c in plugins.BUILTIN] == ["explicit", "tags", "phones", "convert", "archive", "album_judge"]
     assert REGISTRY.get("example") is None
     monkeypatch.setenv("POMONA_EXAMPLE_PLUGIN", "1")
     plugins.register_builtin()
