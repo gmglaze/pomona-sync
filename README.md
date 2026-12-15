@@ -34,16 +34,16 @@ Features only some people want are plugins, each off until switched on in Settin
 
 | Plugin | What it does |
 |---|---|
-| **Explicit content** | Finds explicit words in songs and makes clean versions: published lyrics, speech recognition and stem separation, with every edit approved by ear. Scans can run on a home server, set up from Pomona. *The one place Pomona uses AI* (below). |
+| **Explicit content** | Finds explicit words in songs and makes clean versions: published lyrics, speech recognition and stem separation, with every edit approved by ear. Scans can run on a home server, set up from Pomona. *One of the two places Pomona uses AI* (below). |
 | **Tag cleanup** | Titles a new import leaves with an underscore Pomona can't settle, with the likely characters to pick from. |
 | **Archive** | Copies every finished album to a NAS, into artist or genre folders, checked file by file. |
 | **Convert to MP3** | FLAC, WAV, M4A and other formats converted to 320 kbps MP3 albums, then imported. |
 | **Phone sync** | Chosen folders kept on Android phones over USB. |
-| **Album judge** | Claude decides whether a folder waiting to be imported is an album Apple Music sells, and which one (off until switched on; your own API key). |
+| **AI album matching** | Claude decides which Apple Music album each album you import is, edition included, where the rules might miss it or pick the wrong one (off until switched on; your own API key and your agreement to what is sent). *The second place Pomona uses AI* (below). |
 
 ## AI in Pomona
 
-AI is used in two places. The **Explicit content** plugin runs on your own computers, never in a cloud AI service:
+AI is used in two places, both plugins you switch on yourself. The **Explicit content** plugin runs on your own computers, never in a cloud AI service:
 
 - **Whisper** speech recognition (via faster-whisper) hears the words: a fast model listens to the whole song twice,
   and a larger one re-reads around each candidate.
@@ -52,10 +52,12 @@ AI is used in two places. The **Explicit content** plugin runs on your own compu
 - **Rules and a person decide.** The models never decide: Pomona aligns what they heard with the song's published
   lyrics, a table of rules settles each candidate, and you listen to each word and approve how it is cleaned.
 
-The **Album judge** plugin, off until you switch it on, asks Claude (through Anthropic's API, with your own key) whether
-a folder waiting to be imported is an album Apple Music sells, and which edition: Claude Haiku answers with how sure it
-is, and Claude Sonnet decides the albums Haiku is unsure of. It was tested on 208 real albums before it was allowed to
-decide on its own; each decision shows its reason, one click undoes it, and a monthly spending limit caps its cost.
+The **AI album matching** plugin, off until you switch it on, asks Claude (through Anthropic's API, with your own key
+and only after you have agreed to what is sent) which Apple Music album an album you import is, edition included, for
+every import, from any way to import, and for Ready to import: Claude Haiku answers with how sure it is, and Claude
+Sonnet decides the albums Haiku is unsure of. It was tested on 208 real albums before it was allowed to decide on its
+own; each decision shows its reason and who made it, one click undoes it, and a monthly spending limit caps its cost.
+Pomona works fully without it. A local model was tried and is not good enough yet (see the AI page).
 
 The page [AI in Pomona](https://pomona-sync.pages.dev/docs/ai.html) covers the models, how they were evaluated and
 refined against real songs, how scans were made faster (a model cascade, reuse, a home server), and the move to a GPU.

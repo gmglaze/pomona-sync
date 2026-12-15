@@ -166,7 +166,7 @@ ul.entries>li{margin:7px 0}
 <div class="wrap">
 <p class="eyebrow">Pomona developer docs</p>
 <h1>AI in Pomona</h1>
-<p class="lede">Pomona uses AI in two places: its Explicit content plugin listens to songs for explicit words and helps make clean versions of them, with models that run on the owner's own computers; and its Album judge plugin, off until it is switched on, asks Claude whether a folder waiting to be imported is an album Apple Music sells, and which one. Everything else in Pomona is plain, deterministic code. Pomona itself was built with an AI coding agent, inside the checks this page describes.</p>
+<p class="lede">Pomona uses AI in two places, both plugins the owner switches on himself: Explicit content listens to songs for explicit words and helps make clean versions of them, with models that run on the owner's own computers; and AI album matching asks Claude which Apple Music album each album being imported is, and helps every import (a drop, Import, the review, the command line, the automation inbox) and Ready to import alike, only with the owner's own API key and his agreement to what is sent. Pomona works fully without either. Everything else in Pomona is plain, deterministic code. Pomona itself was built with an AI coding agent, inside the checks this page describes.</p>
 </div>
 </header>
 <main class="wrap">
@@ -188,9 +188,9 @@ ul.entries>li{margin:7px 0}
 
 <h2 id="glance">At a glance</h2>
 <div class="grid">
-<div class="card bar"><h3>Two features use AI</h3><p>The Explicit content plugin: speech recognition (Whisper) hears the words, and source separation (Demucs) splits the voice from the music to find and remove them. The Album judge plugin: Claude Haiku decides which Apple album a folder is, and Claude Sonnet decides the ones Haiku is unsure of. Syncing, tagging and filing use no AI.</p></div>
-<div class="card bar"><h3>On your own computers, with one exception</h3><p>The explicit-content models run on the PC or on a home server on the home network, never in a cloud AI service. Their files come from their authors' pages, each checked against a pinned size and SHA-256. The Album judge is the exception: when it is switched on, album and song names and lengths go to Anthropic, with your own API key.</p></div>
-<div class="card bar"><h3>A person decides, or can undo</h3><p>For explicit words, the models hear; rules and a person decide. Every word goes to a listening queue with short excerpts, and a clean version is made only from what was approved. The Album judge decides which albums are offered for import on its own, as it was tested to (208 albums, no wrong offers or editions); each decision shows its reason, and one click undoes it.</p></div>
+<div class="card bar"><h3>Two features use AI</h3><p>The Explicit content plugin: speech recognition (Whisper) hears the words, and source separation (Demucs) splits the voice from the music to find and remove them. The AI album matching plugin: Claude Haiku decides which Apple album an album being imported is, and Claude Sonnet decides the ones Haiku is unsure of. Syncing, tagging and filing use no AI.</p></div>
+<div class="card bar"><h3>On your own computers, with one exception</h3><p>The explicit-content models run on the PC or on a home server on the home network, never in a cloud AI service. Their files come from their authors' pages, each checked against a pinned size and SHA-256. AI album matching is the exception: when it is switched on and you have agreed to the statement of what is sent, album and song names and lengths go to Anthropic, with your own API key.</p></div>
+<div class="card bar"><h3>A person decides, or can undo</h3><p>For explicit words, the models hear; rules and a person decide. Every word goes to a listening queue with short excerpts, and a clean version is made only from what was approved. AI album matching decides which Apple album an import is, and which albums are offered in Ready to import, on its own, as it was tested to (208 albums, no wrong offers or editions); each decision shows who made it, how sure it was and its reason, in the import's log, its report, the review and Import history, and one click (Not this album) undoes it.</p></div>
 <div class="card bar"><h3>Built with an AI agent</h3><p>Claude Code wrote most of the code, tests and these docs under the owner's direction: 1.0.0 to 1.13.0 in under two weeks, 370 commits, 3,041 tests, an 85% branch-coverage gate, and releases signed by the owner.</p></div>
 </div>
 
@@ -201,13 +201,14 @@ ul.entries>li{margin:7px 0}
 <tr><td>Explicit content: hearing the words</td><td><span class="pill amber">yes</span></td><td>Whisper speech recognition, two full listens and closer re-reads (below)</td></tr>
 <tr><td>Explicit content: finding and removing a word</td><td><span class="pill amber">yes</span></td><td>Demucs separates the vocal from the music, so an edit changes the voice and leaves the beat</td></tr>
 <tr><td>Explicit content: deciding</td><td><span class="pill info">no</span></td><td>published lyrics, an alignment and a table of rules, then the owner listens and decides</td></tr>
-<tr><td>Album judge: is a folder an album Apple sells, and which one</td><td><span class="pill amber">yes</span></td><td>Claude Haiku 5.5 answers with its confidence; under 80, Claude Sonnet 5.5 answers instead. Off until switched on; a monthly spending limit</td></tr>
+<tr><td>AI album matching: which Apple album an album being imported is, edition included</td><td><span class="pill amber">yes</span></td><td>Claude Haiku 5.5 answers with its confidence; under 80, Claude Sonnet 5.5 answers instead. Off until switched on and agreed to; the rules answer first, and alone whenever it can't decide; a monthly spending limit</td></tr>
 <tr><td>Tags, covers, Apple's catalogue rules</td><td><span class="pill info">no</span></td><td>a tag policy (an allowlist), Apple's public catalogue search, word lists; the tag cleanup tool was asked for "from a word list, no AI"</td></tr>
 <tr><td>Sending to the iPod</td><td><span class="pill info">no</span></td><td>the device's own sync protocol (a port of rustunes), planned, written and read back</td></tr>
 <tr><td>Filing, archiving, plugins</td><td><span class="pill info">no</span></td><td>rules the owner sets</td></tr>
 </tbody>
 </table></div>
-<p>That boundary is deliberate: the models do what only a model can (hear a word in a song, weigh a folder against Apple's albums), and everything that writes or sends is code with tests. A model's mistake can put a word in the listening queue or miss one, or offer or hold back an album in Ready to import; it can't change a file on its own.</p>
+<p>That boundary is deliberate: the models do what only a model can (hear a word in a song, weigh a folder against Apple's albums), and everything that writes or sends is code with tests. A model's mistake can put a word in the listening queue or miss one, or offer or hold back an album in Ready to import, or have an import look up another Apple album's titles; it can't change a file on its own, and the import's report says which model decided.</p>
+<p>AI album matching has a provider seam, and Claude is the only provider for now. A local model (llama.cpp) was tried on the owner's 208 albums and is not good enough yet: it gave wrong editions and wrong offers at a confidence of 95, which is the failure the design must not have. It can be added behind the same seam when one passes the same test.</p>
 
 <h2 id="pipeline">What the models do in a scan</h2>
 <figure class="diagram">
