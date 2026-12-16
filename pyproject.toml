@@ -44,14 +44,16 @@ include = ["pomona*"]
 
 [tool.setuptools.package-data]
 pomona = [
-  "default_rules.json", "ui/*", "plugins/explicit_content/ui/*", "plugins/tag_cleanup/ui/*",
+  "default_rules.json", "ui/*", "plugins/explicit_content/ui/*", "plugins/tag_cleanup/ui/*", "plugins/auto_import/ui/*",
+  "plugins/ai_matching/ui/*",
   "plugins/explicit_content/workersetup/worker-lock.txt", "plugins/explicit_content/workersetup/worker-requirements.in",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = [
-    "explicit_off: start with nothing stored in settings.json, so the Explicit content plugin is off",
+    "explicit_off: start without the Explicit content plugin switched on in settings.json (a new install)",
+    "auto_import_off: start without the Auto-import plugin switched on in settings.json (a new install)",
     "real_pacing: keep the online services' real gaps between requests (tests/conftest.py no_pacing)",
 ]
 

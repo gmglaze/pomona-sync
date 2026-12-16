@@ -2,9 +2,9 @@
 
 A zip holds an mp3 album when it has mp3s at its top, or in one top folder (stripped on the way out, so the songs
 land directly in the folder named after the zip), or in several album folders (each one is an album). It is
-extracted into a new folder named after the zip, in the incoming folder (Settings' file_from) or, when that isn't
-set, Pomona's own unzipped folder (DATA/unzipped; destination() says which and why). The zip itself is never
-changed or removed.
+extracted into a new folder named after the zip, in the incoming folder (Auto-import's file_from) while that plugin
+is on and has one set, else Pomona's own unzipped folder (DATA/unzipped; destination() says which and why). The zip
+itself is never changed or removed.
 
 Safety, every entry checked before anything is written:
   - names: no absolute path, drive or UNC prefix, no "..", no characters Windows can't hold in a name, no device names
@@ -193,14 +193,19 @@ def look_cached(path: str | Path) -> Look:
 
 
 def destination() -> tuple[Path, str]:
-    """Where a dropped zip is extracted, and why there: the incoming folder (Settings' file_from) when it is set and
-    there, else Pomona's own unzipped folder (an album needs a home on disk: the tag write-back and filing use it)."""
+    """Where a dropped zip is extracted, and why there: the folder a plugin switched on names for it (Plugin.zip_folder:
+    Auto-import's incoming folder, when it is set and there), else Pomona's own unzipped folder (an album needs a home
+    on disk: the tag write-back and filing use it)."""
     from . import config
+    from .plugins import registry
 
-    inc = str(config.settings().get("file_from") or "")
-    if inc and os.path.isdir(inc):
-        return Path(inc), "the incoming folder"
-    return config.UNZIPPED, "Pomona's unzipped folder (set an incoming folder in Settings to extract zips there)"
+    got = registry.zip_folder()
+    if got is not None:
+        return got
+    return (
+        config.UNZIPPED,
+        "Pomona's unzipped folder (switch on Auto-import and set an incoming folder to extract zips there)",
+    )
 
 
 def extract(
@@ -254,12 +259,14 @@ def _write_member(z: zipfile.ZipFile, info: zipfile.ZipInfo, target: Path) -> No
             dst.write(chunk)
 
 
-def album_dirs(root: Path, depth: int = 4, exts: tuple[str, ...] = (".mp3",)) -> list[Path]:
-    """The album folders in a folder (an extracted zip, or a folder dropped on the window): itself when it has mp3s
-    directly in it, else the album folders under it, to depth levels. exts: the endings of the files that make a
-    song (a plugin that takes songs in other formats names its own; the folders are found the same way)."""
-    from . import incoming
+def album_dirs(root: Path, depth: int = 4, exts: tuple[str, ...] = (".mp3",), shapes: bool = True) -> list[Path]:
+    """The album folders in a folder (an extracted zip, or a folder dropped on the window): itself when it is an album
+    (mp3s directly in it, or since 14 Dec 2026 in its disc folders or the one album folder it wraps:
+    core/albumfolder.py), else the album folders under it, to depth levels. exts: the endings of the files that make a
+    song (a plugin that takes songs in other formats names its own; the folders are found the same way). shapes False:
+    only songs directly in a folder make it an album (albumfolders.album_folders)."""
+    from .core import albumfolder, albumfolders
 
-    if incoming.songs_in(root, exts):
+    if albumfolder.is_album(root, exts) if shapes else albumfolder.songs_in(root, exts):
         return [root]
-    return incoming.album_folders(root, depth, exts)
+    return albumfolders.album_folders(root, depth, exts, shapes)

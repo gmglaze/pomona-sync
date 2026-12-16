@@ -20,6 +20,9 @@ The hooks (docs/architecture.html, Plugins):
   (e) send          JobContext.send: a dropped plan's album to the iPod shown, a found one's to the main iPod only
   (f) status        what it is watching, doing and what needs the owner; the window adds its plans with Go and Skip
   (h) job_ended     (API 3) every job that ends, of any kind, handed over off the job's thread: plans it makes from it
+  (i) match_album   (Pomona's own plugins) which Apple album an album being imported is; every import asks it
+  (j) after_send    (Pomona's own plugins) a finished send, with its folder and flagged songs: Auto-import files it
+  (k) zip_folder    (Pomona's own plugins) where a dropped zip is extracted; (l) activity_rows: Ready to import's rows
 API 2 adds (base.py): routes of its own, job lanes and other job options, settings kept where they were, album
 check contributors (album_checks), the filing gate (holds_folder, folder_moved), Cleanup tools, a program folder,
 window scripts and styles (ui_scripts, ui_styles), and what the installed app carries (shipped, selfcheck). API 3
@@ -33,8 +36,11 @@ setting (found) or drop setting (dropped) says it goes straight through."""
 import os
 from pathlib import Path
 
+from ..core.albummatch import MatchAnswer, MatchAsk
+from .ai_matching import AiMatching
 from .archive import Archive
-from .base import API, Drop, DropItem, JobEnded, JobKind, Plugin, Proposal, Setting, Status, Step
+from .auto_import import AutoImport
+from .base import API, Drop, DropItem, JobEnded, JobKind, Plugin, Proposal, SentAlbum, Setting, Status, Step
 from .convert_mp3 import ConvertMp3
 from .explicit_content import ExplicitContent
 from .phone_sync import PhoneSync
@@ -42,6 +48,7 @@ from .registry import (
     REGISTRY,
     Config,
     Registry,
+    after_send,
     album_contributors,
     album_policy,
     cleanup_tools,
@@ -50,15 +57,28 @@ from .registry import (
     first_start,
     folder_moved,
     holds_folder,
+    housekeeping,
+    match_album,
+    matching,
+    own_setting,
     placed_tools,
     program_folders,
+    zip_folder,
 )
 from .registry import home as _home
 from .registry import selfcheck as _selfcheck
 from .tag_cleanup import TagCleanup
 
 # every Pomona has these (each off until on)
-BUILTIN: tuple[type[Plugin], ...] = (ExplicitContent, TagCleanup, PhoneSync, ConvertMp3, Archive)
+BUILTIN: tuple[type[Plugin], ...] = (
+    ExplicitContent,
+    TagCleanup,
+    PhoneSync,
+    ConvertMp3,
+    Archive,
+    AiMatching,
+    AutoImport,
+)
 
 
 def register_builtin() -> None:
@@ -103,12 +123,16 @@ __all__ = [
     "DropItem",
     "JobEnded",
     "JobKind",
+    "MatchAnswer",
+    "MatchAsk",
     "Plugin",
     "Proposal",
     "Registry",
+    "SentAlbum",
     "Setting",
     "Status",
     "Step",
+    "after_send",
     "album_contributors",
     "album_policy",
     "cleanup_tools",
@@ -117,9 +141,14 @@ __all__ = [
     "first_start",
     "folder_moved",
     "holds_folder",
+    "housekeeping",
+    "match_album",
+    "matching",
+    "own_setting",
     "placed_tools",
     "program_folders",
     "register_builtin",
     "selfcheck",
     "shipped",
+    "zip_folder",
 ]

@@ -4,8 +4,8 @@
    /api/settings ({settings, rules, plugins, data_folder}). The app's own groups are below; each enabled plugin gets
    a group of its own, drawn from the settings it declares (pluginGroup), and a plugin with more to show registers its
    own group the same way from its window script, in place of that one (as Explicit content does). A plugin's group
-   shows only while it is on. The section modules (filing.js, devices.js) keep their html(st) and bind(el) and are
-   drawn inside their groups. Loaded after app.js. */
+   shows only while it is on. The section module (devices.js) keeps their html(st) and bind(el) and is
+   drawn inside its group. Loaded after app.js. */
 "use strict";
 
 const SET = {group: "general", cur: null, drawn: null};
@@ -30,7 +30,7 @@ function updLine() {
 }
 function mainLine(st) {      // Settings: the default iPod (pomona/devices/main.py)
   return st.main_device
-    ? `${esc(st.main_device_name || "iPod")}. Scripts and the command line use it when they name no iPod, and its sends file albums into the done folder. Each iPod keeps its own library; Forget it and the next iPod Pomona reads becomes the main one.`
+    ? `${esc(st.main_device_name || "iPod")}. Scripts and the command line use it when they name no iPod${pluginOn("auto_import") ? ", and its sends file albums into the done folder" : ""}. Each iPod keeps its own library; Forget it and the next iPod Pomona reads becomes the main one.`
     : "None yet: the first iPod Pomona reads becomes its main iPod.";
 }
 const setTog = (ru, k, label, help) => `<label class="set-row"><span>${label}<small>${help}</small></span><input type="checkbox" data-r="${k}" ${ru[k] ? "checked" : ""}></label>`;
@@ -89,13 +89,26 @@ settingsGroup("import", {
     ${setTog(ru, "write_back", "Write cleaned tags back to my files", "After a verified send; the old tags are kept for an exact restore.")}
     ${setTog(ru, "catalog", "Check albums against Apple's catalogue", "Official titles, explicit flags, missing tracks.")}
     ${setTog(ru, "fetch_cover", "Use Apple's cover when an album has none", "Exact album matches only.")}
-    ${typeof filingSettings === "object" ? filingSettings.html(st) : ""}
-    <p class="xs-own">Zips you drop are extracted into the incoming folder (into Pomona's own unzipped folder when none is set), then imported. The zip itself is kept.</p>`,
+    <h3 class="set-h">Archive</h3>
+    <div class="set-row xp-path"><span>Archive folder<small>Where every album ends up (your NAS, say). Pomona looks there for a song's MP3 when you ask for a scan and it has no copy on this PC, and reads it there; only the Archive plugin, when you switch it on, copies albums there.</small><span class="fl-pick"><input type="text" id="fl-arch" value="${esc(st.archive_folder || "")}" placeholder="M:\\Music" spellcheck="false"><button class="fl-browse" data-for="fl-arch">Browse</button></span></span></div>
+    <p class="xs-own" id="fl-line"></p>
+    <p class="xs-own">Zips you drop are extracted into Pomona's own unzipped folder (into the incoming folder, when you switch on the Auto-import plugin and set one), then imported. The zip itself is kept.</p>`,
   bind(el) {
     $("#s-imp", el).onchange = e => { S.settings.import_without_review = e.target.checked; setSave({import_without_review: e.target.checked}); };
     $("#s-store", el).onchange = e => { S.settings.remove_converted_store = e.target.checked; setSave({remove_converted_store: e.target.checked}); };
     setRules(el);
-    if (typeof filingSettings === "object") filingSettings.bind(el);
+    const line = $("#fl-line", el);
+    $("#fl-arch", el).onchange = async e => {
+      try { await setSave({archive_folder: e.target.value.trim()}); line.textContent = ""; } catch (err) { line.textContent = err.message; }
+    };
+    $$(".fl-browse", el).forEach(b => b.onclick = async e => {
+      e.preventDefault();
+      const p = await pick("folder");
+      if (!p) return;
+      const f = $(`#${b.dataset.for}`, el);
+      f.value = p;
+      f.onchange({target: f});
+    });
   },
 });
 settingsGroup("updates", {

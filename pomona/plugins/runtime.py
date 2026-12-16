@@ -1019,6 +1019,40 @@ class Runtime:
                     out.setdefault(key, why[:MAX_TEXT])
         return out
 
+    # ---- Activity's Ready group: rows a plugin offers to start (Plugin.activity_rows) ----
+    def ready_rows(self) -> list[dict[str, Any]]:
+        """The rows the plugins switched on offer in Activity's Ready group, each made whole (what a row lacks is
+        filled in, its plugin is the plugin that gave it, and its source defaults to the plugin's name). A row that
+        isn't a dict, has no text id, repeats an id or is for another group is left out."""
+        out: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for p, _c in registry.enabled():
+            if type(p).activity_rows is Plugin.activity_rows:
+                continue
+            for r in self._hook(p, "activity_rows", functools.partial(p.activity_rows, self.host(p)), []) or []:
+                if not isinstance(r, dict) or not isinstance(r.get("id"), str) or r["id"] in seen:
+                    continue
+                if r.get("group", "ready") != "ready":
+                    continue
+                seen.add(r["id"])
+                whole: dict[str, Any] = {
+                    "source": {"id": p.id, "name": p.name},
+                    "state": "",
+                    "label": "",
+                    "tone": "",
+                    "title": "",
+                    "sub": "",
+                    "line": "",
+                    "progress": None,
+                    "cover": None,
+                    "actions": [],
+                    "detail": {},
+                    "links": {},
+                    "when": 0.0,
+                }
+                out.append({**whole, **r, "group": "ready", "plugin": p.id})
+        return out
+
     # ---- (f) what the window shows ----
     def art(self, plugin_id: object, proposal_id: object) -> tuple[bytes, str] | None:
         """A plan's picture (Plugin.art) as (bytes, its type), or None: the plugin has none for it, its hook failed,

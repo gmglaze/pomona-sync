@@ -18,7 +18,8 @@ One; a few albums sit directly in a category). The owner's rule (5 Dec 2026), in
   c. else it waits: no category is known for its genre, until the owner adds it to the genre map.
 
 An album of several discs (Album\\CD1, Album\\CD2: a folder whose name is a disc's) is the folder above its discs, and
-goes in whole (album_root).
+goes in whole (album_root); so does an album in the one folder another wraps. Which folders those are is core's
+(core/albumfolder.py, shared with the album folder listing and imports since 14 Dec 2026).
 
 The album folder keeps the name it has on this PC; when the artist folder has a folder of that name already (not this
 album's own copy), the next free "name (2)" is taken as it goes in (fsutil.rename_new), never merged into. Reading the
@@ -34,17 +35,22 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from ... import incoming
-from ...core import catalog
+from ...core import albumfolder, albumfolders, catalog
 from ..base import check_lines
 
 # The chart folders a new install starts with (the owner's, 6 Dec 2026): album folder name pattern = place
 DEFAULT_CHARTS = "\n".join(
     [
         "Billboard Hot 100* = Charts\\Billboard Hot 100",
+        "VA - Billboard Hot 100* = Charts\\Billboard Hot 100",  # monthly packs (not *Billboard Hot 100*: Japan's)
         "Billboard Global 200* = Charts\\Billboard Global 200",
         "Billboard Year End* = Charts\\Billboard Year End",
         "*Official UK Top 100* = Charts\\UK Top 100",
+        "*Official UK Top 40* = Charts\\UK Top 40",
+        "NOW UK Top 40* = Charts\\UK Top 40",
+        "TikTok Billboard Top 50* = Charts\\TikTok Billboard Top 50",
+        "Top Songs of * = Charts\\Top Songs of the Year",
+        "*Top 100 Italia* = Italiano\\Top 100 Italia",
         "Billboard Japan* = Japanese\\Billboard Japan",
         "Melon Top 100* = Korean\\Melon",
         "멜론* = Korean\\Melon",
@@ -52,7 +58,10 @@ DEFAULT_CHARTS = "\n".join(
         "Top 100 EDM Chart* = Club\\Charts\\Top 100 EDM",
         "*Tomorrowland*Top 100* = Club\\Charts\\Tomorrowland",
         "*Beatport*Top 100* = Club\\Charts\\Beatport",
+        "*Beatport Weekend Picks* = Club\\Charts\\Beatport Weekend Picks",
         "*New Music Releases Week* = Charts\\New Music Releases",
+        "MP3 NEW RELEASES*WEEK* = Charts\\New Music Releases",
+        "VA - Week Single* = Charts\\New Music Releases",
     ]
 )
 MAX_CHART_DEPTH = 3  # folders in a chart's place (Club\\Charts\\Beatport)
@@ -128,8 +137,8 @@ DEFAULT_GENRES = "\n".join(
         "Cantopop = Chinese",
     ]
 )
-# a disc's folder in an album of several: CD1, Disc 2, and with the disc's own title, CD1 - Nonetheless (rc.3)
-DISC = re.compile(r"(?:cd|dis[ck])[\s_-]*\d{1,2}(?:\s*[-\u2013:._]\s*\S.*)?", re.I)
+# a disc's folder in an album of several (CD1, Disc 2, CD1 - Nonetheless): core's since 14 Dec 2026
+DISC = albumfolder.DISC
 FEAT = re.compile(r"\s+(?:feat\.?|ft\.|featuring)\s+|\s*[&,]\s*", re.I)  # where the first artist ends
 PARTS = re.compile(r"\s*[/;,|]\s*")  # between the parts of a genre ("Dance/Electronic")
 BAD_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')  # characters a Windows folder name can't hold
@@ -261,14 +270,14 @@ def album_root(folder: str | os.PathLike[str]) -> Path:
 
     f = Path(folder)
     up = f.parent
-    if not DISC.fullmatch(f.name) or up == f or up.parent == up or incoming.songs_in(up):
+    if not DISC.fullmatch(f.name) or up == f or up.parent == up or albumfolder.songs_in(up):
         return f
     if _key(up) in {_key(r) for r in localcopies.music_roots()}:
         return f
     try:
         with os.scandir(up) as it:
             others = [
-                e.name for e in it if e.is_dir() and not DISC.fullmatch(e.name) and incoming.songs_in(Path(e.path))
+                e.name for e in it if e.is_dir() and not DISC.fullmatch(e.name) and albumfolder.songs_in(Path(e.path))
             ]
     except OSError:
         return f
@@ -276,26 +285,20 @@ def album_root(folder: str | os.PathLike[str]) -> Path:
 
 
 def discs(folder: Path) -> list[Path]:
-    """The folders that hold an album's songs: the folder itself when it has songs, else its disc folders, in order."""
-    if incoming.songs_in(folder):
-        return [folder]
-    try:
-        with os.scandir(folder) as it:
-            subs = sorted((Path(e.path) for e in it if e.is_dir() and DISC.fullmatch(e.name)), key=lambda p: p.name)
-    except OSError:
-        return []
-    return [d for d in subs if incoming.songs_in(d)]
+    """The folders that hold an album's songs: the folder itself when it has songs, else its disc folders in disc
+    order (CD2 before CD10, since 14 Dec 2026), or the album folder it wraps (core/albumfolder.py)."""
+    return [d for d, _n in albumfolder.parts(folder)]
 
 
 def songs(folder: Path) -> list[str]:
     """The paths of an album's songs, disc by disc."""
-    return [e.path for d in discs(folder) for e in incoming.songs_in(d)]
+    return [str(s.path) for s in albumfolder.songs(folder)]
 
 
-def summary(folder: Path) -> incoming.Album | None:
+def summary(folder: Path) -> albumfolders.Album | None:
     """The album (its album artist, its name) from its first disc; None when it has no songs."""
     found = discs(folder)
-    return incoming.summary(found[0]) if found else None
+    return albumfolders.summary(found[0]) if found else None
 
 
 def _tag(path: str, frame: str) -> str:
@@ -356,7 +359,7 @@ class Archive:
 
     def artist_folders(self, k: str) -> list[Path]:
         """The folders of an artist (by name_key) in any category that aren't albums themselves."""
-        return [f for f in self._artists().get(k, []) if not incoming.songs_in(f)]
+        return [f for f in self._artists().get(k, []) if not albumfolder.songs_in(f)]
 
     def category(self, name: str) -> Path:
         """A category's folder: the one there whose name matches (as names do), else a new one of that name."""
@@ -427,6 +430,6 @@ def where(
     if not artist:
         return Spot(cat, f"{genre} goes in {cat.name} (the genre map); without an album artist, directly in it")
     there = cat / artist
-    if incoming.songs_in(there):  # an album folder of that name sits in the category: not an artist's folder
+    if albumfolder.songs_in(there):  # an album folder of that name sits in the category: not an artist's folder
         return Spot(cat, f"{genre} goes in {cat.name} (the genre map); {artist} there is an album, so directly in it")
     return Spot(there, f"{genre} goes in {cat.name} (the genre map), in a folder for {artist}")

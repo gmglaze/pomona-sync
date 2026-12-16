@@ -14,7 +14,8 @@ from pathlib import Path
 from typing import cast
 
 from .. import config, jobs, library, programs, syncplan
-from ..core import albumcheck, albumpolicy, plan, tagclean, tagwriteback, tempo
+from ..core import albumcheck, albumfolder, albumpolicy, plan, tagclean, tagwriteback, tempo
+from ..core.albummatch import MatchAnswer, MatchAsk, Matcher
 from ..core.atcsync import SyncError
 from ..core.models import (
     AlbumChecks,
@@ -55,6 +56,22 @@ class Prepared:
     sizes: dict[str, set[int]]  # cleaned copy path -> its size and the source file's
     files: TrackFiles  # the album's MP3s, each read once (the cleaned copies are in memory for the plan and upload)
     names_before: set[tuple[str, str | None]] = field(default_factory=set)  # (album, album artist) before write-backs
+    # an album in disc folders or in a folder another wraps, read from its staging copy (14 Dec 2026): cleaned file
+    # name -> the song's path from the album folder ("CD2/01 Song.mp3") now (places), and after the write-back, which
+    # renames it in its own disc folder when the cleaner did (targets); empty for an album whose songs are in it
+    places: dict[str, str] = field(default_factory=dict)
+    targets: dict[str, str] = field(default_factory=dict)
+
+    def source(self, cleaned: str) -> str:
+        """A cleaned copy's song as it is named in the album folder before the write-back (its path from the folder
+        for a song in a disc folder)."""
+        return self.places.get(cleaned) or self.names.get(cleaned, cleaned)
+
+    def in_folder(self, cleaned: str, folder: Path) -> str:
+        """A cleaned copy's song as it is named in the album folder now: the name the write-back gave it, if it is
+        there, else its name before."""
+        after = self.targets.get(cleaned, cleaned)
+        return after if (folder / after).exists() else self.source(cleaned)
 
 
 def selection(job: Job, src: Path, store: TrackFiles | None = None) -> Path:
@@ -64,7 +81,7 @@ def selection(job: Job, src: Path, store: TrackFiles | None = None) -> Path:
     is kept there for the checks)."""
     files = job.params.get("files") or []
     if not files:
-        return src
+        return spread_copy(job, src, store)
     missing = [f for f in files if not (src / f).is_file()]
     if missing:
         raise SyncError(f"not found in {src.name}: {', '.join(missing)}")
@@ -84,6 +101,40 @@ def selection(job: Job, src: Path, store: TrackFiles | None = None) -> Path:
     return stage
 
 
+def spread_copy(job: Job, src: Path, store: TrackFiles | None = None) -> Path:
+    """An album whose songs sit in its disc folders or in the one album folder it wraps (core/albumfolder.py, 14 Dec
+    2026): copies of all its songs, disc by disc, in one staging folder, which the checks and the cleaner read as they
+    read any album folder (each song keeps its name; albumfolder.staged). Each song's disc goes to the cleaner, which
+    numbers the songs straight through, and the write-back puts the cleaned tags back into each song where it is
+    (check). An album whose songs are in its folder is read there (src)."""
+    if not albumfolder.spread(src):
+        return src
+    songs = albumfolder.staged(src)
+    stage = config.WORK / "selection" / f"{job.id}"
+    if stage.exists():
+        shutil.rmtree(stage)
+    stage.mkdir(parents=True)
+    store = store or TrackFiles()
+    for name, song in songs.items():
+        store.copy(song.path, stage / name)
+    discs = sorted({song.disc for song in songs.values()} - {0})
+    if discs:
+        plural = "s" if len(discs) != 1 else ""
+        job.say(f"{len(songs)} songs in {len(discs)} disc folder{plural} of {src.name}, as one album")
+    else:
+        inner = next(iter(songs.values())).path.parent
+        job.say(f"{len(songs)} songs in {inner.relative_to(src).as_posix()}, the album folder {src.name} holds")
+    return stage
+
+
+def spread_songs(job: Job, src: Path) -> dict[str, albumfolder.Song]:
+    """The staged songs of an album read from spread_copy's staging folder ({} for one read where it is)."""
+    folder = Path(job.params.get("folder") or src)
+    if job.params.get("files") or folder == src:
+        return {}
+    return albumfolder.staged(folder)
+
+
 def prepare(job: Job, folder: Path, work: Path, library_genre: GenreLookup | None, log: Log) -> Prepared:
     """Everything about an album folder that needs no iPod: the selection, then check()."""
     files = TrackFiles()
@@ -99,6 +150,7 @@ def check(
     upload and the write-back."""
     files = files or TrackFiles()
     rules = config.rules()
+    spread = spread_songs(job, src)
     opts, checks = albumcheck.decide(
         src,
         rules,
@@ -110,6 +162,8 @@ def check(
         policy=policy_lookup(Path(job.params.get("folder") or src)),
         contributors=contributors(),
         source=Path(job.params.get("folder") or src),
+        discs={name: song.disc for name, song in spread.items() if song.disc} or None,
+        matcher=matcher(job),
     )
     if detect := opts.get("detect_bpm"):
         opts["bpm"] = missing_bpms(src, detect, files, log)
@@ -132,9 +186,32 @@ def check(
         rows.append({**r, "has_cover": bool(files.cover(p))})
     partial = bool(job.params.get("files"))
     out = Prepared(src, work, partial, rules, opts, checks, rep, rows, names, sizes, files)
+    if spread:
+        out.places, out.targets = _places(spread, names, Path(job.params["folder"]))
+        for t in rep["tracks"]:  # the report names each song where it is, as the write-back's report does
+            t["file"] = out.places.get(t["out_file"], t["file"])
     if shas and not partial:  # the album names these songs had before: where to look first for a renamed album
         out.names_before = tagwriteback.albums_before(backups, shas)
     return out
+
+
+def _places(
+    spread: Mapping[str, albumfolder.Song], names: Mapping[str, str], folder: Path
+) -> tuple[dict[str, str], dict[str, str]]:
+    """(cleaned name -> the song's path from the album folder now, cleaned name -> its path after the write-back) for
+    an album read from its staging copy: a song the cleaner renamed (EXPLICIT added) keeps its own name with the same
+    ending added, in its own disc folder."""
+    places: dict[str, str] = {}
+    targets: dict[str, str] = {}
+    for cleaned, staged in names.items():
+        song = spread.get(staged)
+        if song is None:
+            continue
+        rel = song.path.relative_to(folder)
+        places[cleaned] = rel.as_posix()
+        added = cleaned[len(Path(staged).stem) :] if cleaned != staged else song.path.suffix
+        targets[cleaned] = rel.with_name(song.path.stem + added).as_posix()
+    return places, targets
 
 
 _bpm_seen: dict[tuple[str, int, int, float, float, float | None], tuple[float, float]] = {}  # a preview's answers
@@ -188,6 +265,28 @@ def ffmpeg_path() -> str | None:
     from .. import plugins
 
     return programs.ffmpeg(plugins.program_folders("ffmpeg"))
+
+
+def matcher(job: Job) -> Matcher | None:
+    """What asks the album matching plugin switched on about the album folder this job imports (14 Dec 2026, owner: the
+    hook kicks in when an album is imported, from any way to import): None when no plugin matches albums, or the job
+    imports a selection of the folder's songs (an import of some songs isn't a decision about the album)."""
+    folder = job.params.get("folder")
+    if job.params.get("files") or not folder:
+        return None
+    from .. import plugins
+
+    if not plugins.matching():
+        return None
+
+    def once(ask: MatchAsk) -> MatchAnswer | None:
+        """The plugin's answer, asked once per album for this job (a job that checks again isn't a second question)."""
+        key = (str(ask.folder), tuple(ask.signature))
+        if key not in job.matched:
+            job.matched[key] = plugins.match_album(ask)
+        return job.matched[key]
+
+    return once
 
 
 def contributors() -> list[Contributor]:
@@ -268,6 +367,7 @@ def review(
         "plan": pl,
         "checks": {k: checks.get(k) for k in ("flags", "notes", "titles", "explicit", "extra")},
         "catalog": cat.get("collection") if (cat := checks.get("catalog")) else None,
+        "match": checks.get("match"),  # who matched the album, when a plugin was asked (core/albummatch.note)
         "snapshot_from": snapshot_from,
         "concerns": found,
     }
@@ -301,7 +401,7 @@ def _tracks(prep: Prepared) -> list[dict[str, object]]:
             "artist": r["artist"],
             "ms": r["total_time_ms"],
             "kbps": r["bit_rate"],
-            "file": prep.names.get(Path(r["path"]).name, Path(r["path"]).name),
+            "file": prep.source(Path(r["path"]).name),
             "changes": changes.get(Path(r["path"]).name, []),
         }
         for r in prep.rows
@@ -380,13 +480,22 @@ def mmss(ms: float | None) -> str:
 
 
 def write_back(
-    job: Job, work: Path, src: Path, names: Mapping[str, str], retry: str, files: TrackFiles | None = None
+    job: Job,
+    work: Path,
+    src: Path,
+    names: Mapping[str, str],
+    retry: str,
+    files: TrackFiles | None = None,
+    targets: Mapping[str, str] | None = None,
 ) -> list[WriteBackResult] | None:
     """Write the cleaned tags back to the source files, their old tags saved first (contract C3). If that fails the
     iPod is fine: the cleaned copies are kept, and the job says what to do (retry names the files and the job).
-    files: the job's files, holding the cleaned copies in memory (each source is still read from disk)."""
+    files: the job's files, holding the cleaned copies in memory (each source is still read from disk). targets:
+    where each song is to be after it (Prepared.targets: a song in a disc folder stays in it)."""
     try:
-        return tagwriteback.write_back(work, src, jobs.tag_backup_dir(job), names=names, log=job.say, files=files)
+        return tagwriteback.write_back(
+            work, src, jobs.tag_backup_dir(job), names=names, log=job.say, files=files, targets=targets
+        )
     except Exception as e:  # broad on purpose: the iPod is already written; any failure is the job's to report
         job.keep_work = True
         job.say(f"write-back failed ({e}); the iPod is fine. Close any app using {retry} again.")

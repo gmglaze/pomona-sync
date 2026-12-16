@@ -2,8 +2,9 @@
 where, that the originals then move to _to_delete, and the send to the iPod shown. A lossy source is said plainly:
 320 kbps keeps everything it has, and can't bring back what its format already lost.
 
-The MP3 folder is the plugin's own setting when it names one, else the incoming folder (Settings, Import and
-filing): where a new album waits to be sent, and is filed from. What would stop the job (no MP3 folder, two songs
+The MP3 folder is the plugin's own setting when it names one, else the incoming folder while Auto-import is on
+(Settings, Auto-import; 15 Dec 2026: the incoming folder is that plugin's): where a new album waits to be sent, and is
+filed from. What would stop the job (no MP3 folder, two songs
 that would take one name, a folder that can't move whole) is a note in the plan, so the owner sees it before Go."""
 
 from __future__ import annotations
@@ -12,25 +13,26 @@ import os
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 
-from ... import config
 from ...core import fsutil
+from .. import registry
 from ..base import MAX_TEXT, Proposal, Step
 from . import encode, folders
 from .albums import MAX_ALBUMS, Album
 
 KIND = "convert"
 NO_FOLDER = (
-    "No folder for the MP3s yet: set the incoming folder in Settings, Import and filing (or this plugin's MP3 folder), "
+    "No folder for the MP3s yet: set this plugin's MP3 folder (or switch on Auto-import and set its incoming folder), "
     "then press Go."
 )
 SET_FOLDER = (
-    "Set the incoming folder in Settings, Import and filing (or this plugin's MP3 folder): converted albums go there."
+    "Set this plugin's MP3 folder (or switch on Auto-import and set its incoming folder): converted albums go there."
 )
 
 
 def destination(settings: Mapping[str, object]) -> Path | None:
-    """The MP3 folder: the plugin's own setting, else the incoming folder; None when neither is set and there."""
-    for f in (settings.get("folder"), config.settings().get("file_from")):
+    """The MP3 folder: the plugin's own setting, else the incoming folder while Auto-import is on; None when neither is
+    set and there."""
+    for f in (settings.get("folder"), registry.own_setting("auto_import", "file_from")):
         if isinstance(f, str) and f and os.path.isdir(f):
             return Path(f)
     return None

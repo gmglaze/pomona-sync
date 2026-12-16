@@ -517,7 +517,7 @@ def test_an_album_another_plugin_owns_or_one_in_the_archive_itself_is_left_alone
 
 
 def test_the_plugin_says_where_it_writes_and_the_rest_of_pomona_still_only_reads_there(archive):
-    js = (Path(server.__file__).parent / "ui" / "filing.js").read_text(encoding="utf-8")
+    js = (Path(server.__file__).parent / "ui" / "settings.js").read_text(encoding="utf-8")
     assert "only the Archive plugin, when you switch it on, copies albums there" in js
     assert config.in_archive(archive / "Club" / "x.mp3")  # Explicit content still never writes there
     assert REGISTRY.get("archive") is not None and Archive.part_of_pomona and not Archive.claims_drops
@@ -677,6 +677,39 @@ def test_a_chart_goes_to_its_own_place_before_any_artist_folder_or_genre(tmp_pat
         assert place.chart_for(name, CHARTS)[1] == parts, name
     assert place.chart_for("Beatport VA - The House Shortlist August 2026 MP3", CHARTS) is None
     assert place.chart_for("[2024] Hits", place.chart_map("[2024]* = Charts\\Old")) is not None  # [ is plain text
+
+
+@pytest.mark.parametrize(
+    ("name", "parts"),
+    [
+        ("NOW UK Top 40 Chart (19-January-2024) Mp3 320kbps", ["Charts", "UK Top 40"]),
+        ("The Official UK Top 40 Singles Chart (24.10.2025) Mp3 (320kbps)", ["Charts", "UK Top 40"]),
+        ("TikTok Billboard Top 50 Singles Chart (27-July-2024) Mp3 320kbps", ["Charts", "TikTok Billboard Top 50"]),
+        ("VA - Billboard Hot 100 - August [2026] [MP3 320]", ["Charts", "Billboard Hot 100"]),
+        ("Billboard Japan Hot 100 Singles Chart (19-July-2025)", ["Japanese", "Billboard Japan"]),  # not Hot 100's
+        ("VA - Top 100 Italia - 26-06.2026 [MP3 320]", ["Italiano", "Top 100 Italia"]),
+        ("MP3 NEW RELEASES 2025 EXTRA PACK WEEK 10", ["Charts", "New Music Releases"]),
+        ("VA - Week Single (24.10.2025) Mp3 (320kbps)", ["Charts", "New Music Releases"]),
+        ("Various Artists - Beatport Weekend Picks 14 April (2023)", ["Club", "Charts", "Beatport Weekend Picks"]),
+        ("Top Songs of 2024 Italy (Mp3 320kbps)", ["Charts", "Top Songs of the Year"]),
+    ],
+)
+def test_the_chart_lines_added_on_14_dec_2026(name, parts):
+    """The owner's yes to the lines proposed from the incoming folder's review (14 Dec 2026). The monthly Hot 100
+    packs have a line of their own: *Billboard Hot 100* would have sent Billboard Japan's Hot 100 to Charts."""
+    assert place.chart_for(name, CHARTS)[1] == parts
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Various Artists - Italian Pop Hits Top Charts (2024)",
+        "BEATPORT  Warm Up Essentials 2025",
+        "Radio Italia Summer Hits",
+    ],
+)
+def test_compilations_with_chart_like_names_are_no_charts(name):
+    assert place.chart_for(name, CHARTS) is None
 
 
 def test_the_chart_folders_setting_is_checked_line_by_line():

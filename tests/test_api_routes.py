@@ -54,7 +54,6 @@ def test_the_tables_hold_the_routes_the_window_uses():
         "/api/jobs",
         "/api/imports",
         "/api/cleanup",
-        "/api/incoming",  # the New view (1.6.0)
         "/api/rules",  # what each iPod keeps (1.6.0)
         "/api/plugins",  # the plugins, their settings and their plans
         "/api/plugin_art",  # a plan's picture, from its plugin (1.8.0)

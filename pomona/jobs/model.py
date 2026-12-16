@@ -10,7 +10,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 from .. import config, jobs
-from ..core import fsutil
+from ..core import albumfolder, fsutil
+from ..core.albummatch import MatchAnswer
 from ..core.models import JobProgress, JobView, JSONObject
 
 _ids = itertools.count(1)
@@ -83,7 +84,8 @@ def _songs_in(kind: str, params: JSONObject | None) -> int:
         if found and found[1].songs is not None:
             return _plugin_songs(found[1].songs, p)
         if kind in ("preview", "send"):
-            return len(p["files"]) if p.get("files") else len(list(Path(p["folder"]).glob("*.mp3")))
+            # an album in disc folders counts the songs of all its discs (14 Dec 2026)
+            return len(p["files"]) if p.get("files") else len(albumfolder.songs(Path(p["folder"])))
         if kind == "remove":
             return len(p.get("ids") or [])
         if kind == "replace":
@@ -130,6 +132,9 @@ class Job:
         self.cancelled = False
         self.temp_paths = []  # working folders removed when the job ends, whatever happens
         self.keep_work = False  # set when a failed write-back leaves the cleaned copies needed
+        # the matching plugin's answers this job was given, by folder and signature (jobs/album.matcher): a job that
+        # checks its album again (the genre came late) doesn't ask again
+        self.matched: dict[tuple[str, tuple[object, ...]], MatchAnswer | None] = {}
         self.told_ended = False  # the plugins have been told it ended (Manager._ended): once only
         self.progress: float | None = (
             None  # how far along a running job is (0 to 1), for a job that says (set_progress)

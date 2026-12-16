@@ -137,6 +137,7 @@ class CleanOptions(TypedDict, total=False):
     detect_bpm: BpmDetect  # a missing BPM is detected (jobs/album.py fills bpm before the cleaner runs)
     bpm: dict[str, int]  # source file name -> the BPM detected for it, set only where the file has none
     source_folder: str  # the album's own folder, when the songs read are a selection's staged copies
+    discs: dict[str, int]  # staged file name -> its disc, for an album in disc folders (jobs/album.selection)
 
 
 class CleanedFile(TypedDict):
@@ -325,10 +326,22 @@ class CatalogQuery(TypedDict):
     duration: float  # seconds
 
 
+class CatalogHints(TypedDict, total=False):
+    """What else says who made an album, for lookup_album's last routes (14 Dec 2026): the performers its folder's name
+    or its songs' tags give (a conductor, a soloist, an orchestra), as names."""
+
+    performers: list[str]
+
+
 class LocalTrack(TypedDict):
     """One MP3 of a folder, as albumcheck.local_tracks reads it for the checks."""
 
-    file: str
+    file: str  # its name, or its path from the album folder for a song in a disc folder ("CD2/01 Song.mp3")
+    disc: NotRequired[int]  # the disc it is on (0: the album isn't in disc folders; 14 Dec 2026)
+    tag_disc: NotRequired[int]  # the disc its tag says (TPOS; 0: none), for numbering songs straight through
+    album_artist: NotRequired[str]  # its album artist tag (TPE2)
+    composer: NotRequired[str]  # its composer tag (TCOM)
+    conductor: NotRequired[str]  # its conductor tag (TPE3)
     n: int | None  # its track number; None when it has none (the cleaner then refuses the folder)
     title: str
     artist: str
@@ -384,7 +397,9 @@ class CatalogResult(TypedDict):
     ok: bool
     reason: str | None
     mode: NotRequired[Literal["tracks", "album_tracks"]]
-    found_by: NotRequired[str]  # how the album was found: "album search", "song search" or "artist search"
+    found_by: NotRequired[
+        str
+    ]  # how the album was found: "album search", "song search", "artist search", "name search" or "album id"
     album_reason: NotRequired[str | None]
     collection: NotRequired[CatalogCollection]
     editions: NotRequired[CatalogEditions]
@@ -470,6 +485,7 @@ class AlbumChecks(TypedDict):
     extra: dict[str, dict[str, object]]  # a contributor's name -> what it keeps in the report (explicit: lyrics)
     policy: NotRequired[str]  # the album policy's owner (a plugin's id), when it isn't Pomona's general rules
     former_names: NotRequired[list[str]]  # the policy's older names of the album (albumpolicy.former_names)
+    match: NotRequired[dict[str, Any]]  # who matched the album when a plugin was asked (albummatch.note)
     cover_jpeg: NotRequired[bytes]  # Apple's cover for a folder without one (not in the returned summary)
 
 

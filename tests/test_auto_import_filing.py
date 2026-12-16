@@ -8,8 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from pomona import config, filing, jobs
+from pomona import config, jobs
 from pomona.jobs.kinds import send as send_mod
+from pomona.plugins.auto_import import filing
 from sim import album_folder
 
 
@@ -228,13 +229,17 @@ def test_the_explicit_records_of_a_filed_album_point_at_its_new_place(library, s
 
 
 # ---- the window -------------------------------------------------------------------------------------------------
-def test_settings_have_a_filing_section_and_history_shows_where_the_folder_went(api):
-    req = api[2]
-    assert '<script src="/static/filing.js"></script>' in req("/")[2]
-    js = req("/static/filing.js")[2]
-    assert "const filingSettings" in js and 'id="fl-on"' in js and "file_from" in js and "file_to" in js
-    assert "filingSettings.html(st)" in req("/static/settings.js")[2]  # in Settings, Import and filing
-    assert "function actFiled(r)" in req("/static/activity.js")[2]  # a finished import's row in Activity
+def test_the_plugin_has_its_settings_group_and_history_shows_where_the_folder_went(api):
+    app, _port, req = api
+    h = {"X-Token": app.token}
+    got = json.loads(req("/api/settings", headers=h)[2])
+    mine = next(p for p in got["plugins"] if p["id"] == "auto_import")
+    assert [s["key"] for s in mine["settings"]] == ["file_from", "file_to", "file_done"]  # its own Settings group
+    assert (
+        "filingSettings" not in req("/static/settings.js")[2] and '<script src="/static/filing.js"' not in req("/")[2]
+    )
+    js = req("/static/plugins/auto_import/ui/ready.js")[2]
+    assert "function aiFiled(r)" in js  # a finished import's row in Activity
 
 
 def test_a_history_line_carries_the_filing_outcome(library, sim_ipod):

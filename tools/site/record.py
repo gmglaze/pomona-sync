@@ -127,6 +127,19 @@ class Tour:
             await self.pg.wait_for_timeout(int(left * 1000))
 
 
+async def open_done_row(t: Tour, row: str) -> None:
+    """Activity's Done group opened, then the row (row: its selector) and its changes loaded. A click landing as
+    Activity redraws a changed row can be lost, so each is looked at, and clicked again if need be."""
+    if not await t.pg.evaluate("!!document.querySelector('details.act-sec.done')?.open"):
+        await t.click("details.act-sec.done > summary", 700, 700)
+    for _ in range(3):
+        if await t.pg.locator(f"{row} .hd").first.get_attribute("aria-expanded") == "true":
+            break
+        await t.click(f"{row} .hd >> nth=0", 700, 900)
+        await t.wait(600)
+    await t.pg.wait_for_selector(f"{row} details > summary:text-is('Log')", timeout=15_000)
+
+
 def chapters(t: Tour, folder: str) -> list[tuple[str, Callable[[], Awaitable[None]]]]:
     """What happens on screen in each chapter of tour.json, in order. folder: the album the drop chapter brings in."""
     pg = t.pg
@@ -145,9 +158,10 @@ def chapters(t: Tour, folder: str) -> list[tuple[str, Callable[[], Awaitable[Non
             await t.wait(250)
         await t.click("#back", 800, 600)
 
-    async def new() -> None:
-        await t.click('a[data-view="incoming"]', 800, 900)
-        await t.to(".rowbtn.send >> nth=0", 900, dx=-420)
+    async def new() -> None:  # Activity's Ready to import (New before 1.14)
+        await t.click('a[data-view="activity"]', 800, 900)
+        await t.to(".act-sec.ready .act-row >> nth=0", 700, dx=-300)
+        await t.to(".act-sec.ready .act-b >> nth=0", 900)
 
     async def drop() -> None:
         await t.click('a[data-view="albums"]', 700, 400)
@@ -165,15 +179,29 @@ def chapters(t: Tour, folder: str) -> list[tuple[str, Callable[[], Awaitable[Non
         await t.click('a[data-view="recent"]', 700, 1400)
         await t.to(".alb >> nth=0", 700)
 
-    async def checked() -> None:
+    async def checked() -> None:  # the import's row in Activity's Done, opened, and its log's end: the iPod read back
         await t.click('a[data-view="activity"]', 800, 900)
-        await t.to("pre >> nth=0", 900)
+        await until(pg, "!document.querySelector('.act-sec.running')", 60)
+        row = '.act-row:has-text("Relaxing Ukulele")'
+        await open_done_row(t, row)
+        log = f"{row} details > summary:text-is('Log')"
+        await pg.locator(log).first.evaluate("s => s.scrollIntoView({block: 'center', behavior: 'smooth'})")
+        await t.wait(1000)
+        await t.click(log, 600, 500)
+        await pg.locator(f"{row} details pre").first.evaluate(
+            "p => { p.scrollTop = p.scrollHeight; p.scrollIntoView({block: 'end', behavior: 'smooth'}); }"
+        )
+        await t.wait(900)
+        await t.to(f"{row} details pre", 900, dy=60)
         await t.wait(600)
         await t.move(t.x + 160, t.y + 40, 1200)
 
-    async def history() -> None:
-        await t.click('a[data-view="imports"]', 800, 900)
-        await t.click(".imp-row >> nth=0", 700, 1300)
+    async def history() -> None:  # the same row's songs: what the import changed (History before 1.14)
+        await pg.locator('.act-row:has-text("Relaxing Ukulele")').first.evaluate(
+            "r => r.scrollIntoView({block: 'start', behavior: 'smooth'})"
+        )
+        await t.wait(1200)
+        await t.to('.act-row:has-text("Relaxing Ukulele") .why >> nth=0', 900)
         for _ in range(3):
             await pg.mouse.wheel(0, 260)
             await t.wait(1400)

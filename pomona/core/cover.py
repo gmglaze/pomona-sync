@@ -50,13 +50,21 @@ def album_cover(folder: Path) -> tuple[bytes, float] | None:
     file in the folder (folder_image), or None. An import's row in Activity shows this (GET /api/imports/<uid>/art);
     the review sheet (jobs/album._cover) takes the songs' cover as its checks read it, then the same folder_image, so an
     album whose songs carry no cover but whose folder holds a .jpg shows it in both (14 Dec 2026: the sheet showed
-    none for such an album while History's row showed the .jpg)."""
-    for f in sorted(folder.glob("*.mp3"))[:3]:
+    none for such an album while History's row showed the .jpg). An album in disc folders, or in a folder another
+    wraps, is read there (core/albumfolder.py): its first songs, then an image beside its songs if the album folder
+    itself has none (14 Dec 2026)."""
+    from . import albumfolder
+
+    found = albumfolder.songs(folder)
+    for f, _disc in found[:3]:
         got = front_cover(f)
         if got:
             return got, f.stat().st_mtime
-    pick = folder_image(folder)
-    return (pick.read_bytes(), pick.stat().st_mtime) if pick is not None else None
+    for where in dict.fromkeys([folder, *(s.path.parent for s in found[:1])]):
+        pick = folder_image(where)
+        if pick is not None:
+            return pick.read_bytes(), pick.stat().st_mtime
+    return None
 
 
 def normalise(img_bytes: bytes, max_side: int = MAX_SIDE, max_kb: int = MAX_KB) -> tuple[bytes, CoverInfo]:

@@ -17,8 +17,8 @@ from functools import partial
 from pathlib import Path
 from typing import cast
 
-from ... import config, filing, incoming, jobs, syncplan
-from ...core import cover, plan
+from ... import config, jobs, syncplan
+from ...core import albumfolders, cover, plan
 from ...core.atcsync import SyncError
 from ...core.models import (
     AlbumPlan,
@@ -138,6 +138,7 @@ class Send(DeviceJob):
                 "album": rep["album"],
                 "album_artist": rep["album_artist"],
                 "write_back": self.wb,
+                "match": self._prepared().checks.get("match"),
             }
         for a in assets.values():
             if (audio := a.get("audio")) and await ip.afc.exists(audio[1]):
@@ -158,6 +159,7 @@ class Send(DeviceJob):
             "album": prep.rep["album"],
             "album_artist": prep.rep["album_artist"],
             "concerns": found,
+            "match": prep.checks.get("match"),
             "review": album.review(self.job, prep, self.pl, self.folder, ip.bdir.name, found),
             "checks": {k: prep.checks.get(k) for k in ("flags", "notes", "extra")},  # extra: each plugin's own
         }
@@ -337,27 +339,42 @@ class Send(DeviceJob):
         prep = self._prepared()
         if self.job.verdict == "PASS" and prep.rules.get("write_back_to_source", True):
             self.wb = await asyncio.to_thread(  # the whole album's files: off the event loop
-                album.write_back, self.job, self.work, self.folder, prep.names, "the files and send", self.files
+                album.write_back,
+                self.job,
+                self.work,
+                self.folder,
+                prep.places or prep.names,  # an album in disc folders: each song where it is (14 Dec 2026)
+                "the files and send",
+                self.files,
+                prep.targets,
             )
 
     def after(self) -> dict[str, object]:
-        """A finished album's folder is filed into the done folder, when Settings say so (pomona/filing.py); a keep
-        send records the album as kept on its iPod (devices/rules.py)."""
+        """A finished album's folder is handed to the plugins that act on a sent folder (Plugin.after_send: Auto-import
+        files it into the done folder, when Settings say so), and what they add is the send's result; a keep send
+        records the album as kept on its iPod (devices/rules.py)."""
         if self.job.verdict not in ("PASS", "CHECK"):  # stopped for review: the owner has it in hand
             return {}
         if self.job.params.get("keep") and self.job.verdict == "PASS":
-            a = incoming.summary(self.folder)
+            a = albumfolders.summary(self.folder)
             if a is not None:
                 rules.record(self.job.udid, a)
-        if self.job.udid != main.main()[0] and not self.manager.fake:  # filed once it is on the main iPod
-            return {}
-        out = filing.file_album(self.manager, self.job, self.folder, getattr(self, "wb", None), self._flagged())
-        return {"filed": out.view()} if out.moved_to or out.why else {}
+        from ... import plugins  # not at the top: the plugins import the jobs
+
+        sent = plugins.SentAlbum(
+            self.job,
+            self.manager,
+            self.folder,
+            getattr(self, "wb", None),
+            tuple(self._flagged()),
+            main=self.job.udid == main.main()[0] or self.manager.fake,
+        )
+        return plugins.after_send(sent)
 
     def _flagged(self) -> list[str]:
         """The songs this send's checks flagged as maybe explicit (Apple's catalogue or the lyrics screen), by the
         names they have in the folder now (the write-back may have renamed them): filing waits for each to be
-        settled while the explicit scan is on (pomona/filing.py)."""
+        settled while the explicit scan is on (Auto-import's filing, pomona/plugins/auto_import/filing.py)."""
         prep = getattr(self, "prep", None)
         if prep is None:
             return []
@@ -365,8 +382,8 @@ class Send(DeviceJob):
         out = []
         for r in prep.rows:
             if r["track"] in flagged:
-                name = Path(r["path"]).name  # the cleaned copy's name, which the write-back gives the source
-                out.append(name if (self.folder / name).exists() else prep.names.get(name, name))
+                # the cleaned copy's name, which the write-back gives the source (in its disc folder for one there)
+                out.append(prep.in_folder(Path(r["path"]).name, self.folder))
         return out
 
     def result(self) -> dict[str, object]:
@@ -378,4 +395,5 @@ class Send(DeviceJob):
             "write_back": self.wb,
             "tag_report": self._prepared().rep,
             "checks": {k: self._prepared().checks.get(k) for k in ("flags", "notes", "extra")},
+            "match": self._prepared().checks.get("match"),  # who matched the album, when a plugin was asked
         }

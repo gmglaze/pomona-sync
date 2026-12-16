@@ -2,18 +2,20 @@
 
 Every source fills the same kind of row: the imports (History's list, imports.py), the plugins' plans (plugins/
 runtime.py), the jobs nobody else shows (a check, a read of the iPod, an unzip, a plugin's job started from the window)
-and the album folders waiting in the incoming folder that the main iPod doesn't have (the New list, incoming.py). One
+and the rows a plugin offers in the Ready group (Plugin.activity_rows: Auto-import's album folders waiting in the
+incoming folder that the main iPod doesn't have, 15 Dec 2026). One
 album is one row through all its stages: a plan that converts a FLAC download and sends it (Proposal.jobs names its
 send) shares one row with the import that send made, so the row reads "converting 9 of 17", then "importing", then
 "needs you", then done. A plugin's plan about an album folder an import worked on (Explicit content's scan of the songs
 an import flagged) joins that import's row, and what a plugin says about an import (Plugin.activity) adds its line and
 its panel there.
 
-  rows(manager, runtime, incoming)   every row, in its group: need (the owner has something to do), running (under
-                                     way, queued or waiting for the iPod), ready (new albums to send), done
+  rows(manager, runtime, ready)      every row, in its group: need (the owner has something to do), running (under
+                                     way, queued or waiting for the iPod), ready (what a plugin offers to start: new
+                                     albums to send), done
   summary(manager, runtime)          {"need", "running"}: Activity's badge in the window's status poll, counted from
-                                     the same rows (no incoming folder read; the plugins' notes are the ones the
-                                     watcher's look asked for last)
+                                     the same rows (the ready rows never asked for, so no incoming folder read; the
+                                     plugins' notes are the ones the watcher's look asked for last)
 
 A row: {id, source {id, name}, plugin, group, state, label, tone, title, sub, line, progress, cover, actions, detail,
 links, when}. Its id stays the same through its stages (a plan's, once a plan started it), so the window keeps it open
@@ -22,12 +24,12 @@ the plugins' notes from what they keep."""
 
 from __future__ import annotations
 
-import hashlib
 import os
 from collections.abc import Iterable, Mapping
-from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict, cast
 
 from . import imports, jobs
+from .core import albummatch
 
 if TYPE_CHECKING:
     from .plugins.base import ActivityNote, Proposal
@@ -39,7 +41,6 @@ PLANS_SHOWN = 60  # a plugin's newest plans shown (every one waiting for Go, how
 JOBS_SHOWN = 50  # the jobs of this run nobody else shows, newest first (as /api/jobs)
 IMPORT = {"id": "import", "name": "Import"}
 JOBS_SOURCE = {"id": "pomona", "name": "Pomona"}
-NEW = {"id": "new", "name": "New"}
 
 # What an import's outcome reads as on its row: the chip's words and colour
 IMPORT_LABEL = {
@@ -98,12 +99,6 @@ class Row(TypedDict):
 
 def _key(folder: object) -> str:
     return os.path.normcase(os.path.normpath(str(folder))) if folder else ""
-
-
-def new_key(path: object) -> str:
-    """A new album's or zip's key in Activity: made from its path, so its cover's address (/api/incoming/<key>/art)
-    names no path, and the server finds the folder by the key in its own listing."""
-    return hashlib.sha256(_key(path).encode("utf-8")).hexdigest()[:16]
 
 
 def _name(path: object) -> str:
@@ -199,7 +194,13 @@ def _import_row(e: imports.Entry, job: jobs.Job | None) -> Row:
         "progress": dict(p) if job is not None and (p := job.progress_view()) else None,
         "cover": f"/api/imports/{e['uid']}/art" if e["folder"] else None,
         "actions": acts,
-        "detail": {"changes": e["uid"], "reasons": e["reasons"], "filed": e["filed"], "counts": e["counts"]},
+        "detail": {
+            "changes": e["uid"],
+            "reasons": e["reasons"],
+            "filed": e["filed"],
+            "counts": e["counts"],
+            **({"match": {**m, "model": albummatch.model_label(m.get("model"))}} if (m := e.get("match")) else {}),
+        },
         "links": {"import": e["uid"], "job": e["job"], "folder": e["folder"], "album": e["album"]},
         "when": float(e["finished"] or e["created"] or 0.0),
     }
@@ -371,122 +372,6 @@ def _job_row(j: jobs.Job, names: Mapping[str, str]) -> Row:
     }
 
 
-# ---- the new albums ----------------------------------------------------------------------------------------------
-def _new_sub(a: Mapping[str, Any]) -> str:
-    """A new album's second line: its album artist, and its folder's name unless that only says "<artist> - <album>"
-    again ("Mira Vale · Mira Vale - Night Train" read twice; 14 Dec 2026)."""
-    artist, album, name = str(a.get("album_artist") or ""), str(a.get("album") or ""), str(a.get("name") or "")
-    plain = " ".join(f"{artist} - {album}".split()).casefold()
-    shown = name if album and " ".join(name.split()).casefold() != plain else ""
-    return " · ".join(x for x in (artist, shown) if x)
-
-
-def _ready_note(apple: Mapping[str, Any]) -> Row | None:
-    """Ready to import's note (state "note": the window shows its line under the group's heading, not as a row): the
-    albums still being checked against Apple's catalogue, and those it doesn't know, which a drop imports."""
-    checking, left = int(apple.get("checking") or 0), int(apple.get("not_offered") or 0)
-    parts = []
-    if checking:
-        wait = " (Apple Music isn't answering now: asked again in a few minutes)" if apple.get("offline") else ""
-        parts.append(f"Checking {_plural(checking, 'album')} against Apple Music{wait}")
-    if left:
-        verb = "isn't" if left == 1 else "aren't"
-        parts.append(
-            f"{_plural(left, 'album')} not matched on Apple Music {verb} listed: drop one on Pomona to import it"
-        )
-    if not parts:
-        return None
-    return {
-        "id": "ready:note",
-        "source": dict(NEW),
-        "plugin": "",
-        "group": READY,
-        "state": "note",
-        "label": "",
-        "tone": "",
-        "title": "",
-        "sub": "",
-        "line": ". ".join(parts) + ".",
-        "progress": None,
-        "cover": None,
-        "actions": [],
-        "detail": {},
-        "links": {},
-        "when": 0.0,
-    }
-
-
-def _new_rows(incoming: Mapping[str, Any]) -> list[Row]:
-    """The album folders waiting in the incoming folder that the main iPod doesn't have and nothing is sending yet, and
-    the zips there not extracted yet: Ready to import. An album a plugin says isn't for the iPod (kept_off: the Archive
-    plugin's chart packs, kept there for remixes) is left out, and so is one Apple's catalogue doesn't know as an
-    album, or hasn't been asked about yet (readycheck.py; apple None: the catalogue is off and every album is
-    offered). A note says how many wait to be checked or aren't offered (14 Dec 2026)."""
-    out: list[Row] = []
-    dev = str(incoming.get("ipod") or "")
-    for a in incoming.get("albums") or []:
-        if a.get("on_ipod") or a.get("sending") or a.get("kept_off") or a.get("apple") not in (None, "found"):
-            continue
-        apple, mine = str(a.get("apple_name") or ""), str(a.get("album") or "")
-        known = (
-            (f"; on Apple Music as {apple}" if apple.casefold() != mine.casefold() else "; on Apple Music")
-            if apple
-            else ""
-        )
-        out.append(
-            {
-                "id": f"new:{new_key(a['path'])}",
-                "source": dict(NEW),
-                "plugin": "",
-                "group": READY,
-                "state": "new",
-                "label": "New",
-                "tone": "",
-                "title": a.get("album") or a["name"],
-                "sub": _new_sub(a),
-                "line": f"{_plural(int(a.get('songs') or 0), 'song')} in the incoming folder{known}",
-                "progress": None,
-                "cover": f"/api/incoming/{new_key(a['path'])}/art",
-                # Import: a drop of the folder, so it goes the way a dragged album does (14 Dec 2026)
-                "actions": [{"id": "import", "label": "Import", "primary": True, "device": dev}],
-                "detail": {
-                    "album": {
-                        k: a.get(k) for k in ("path", "name", "album", "album_artist", "explicit", "explicit_songs")
-                    }
-                },
-                "links": {"folder": a["path"]},
-                "when": float(a.get("added") or a.get("changed") or 0.0),
-            }
-        )
-    if note := _ready_note(incoming.get("apple") or {}):
-        out.append(note)
-    for z in incoming.get("zips") or []:
-        if z.get("unzipping"):
-            continue
-        many = f" in {z['albums']} albums" if int(z.get("albums") or 0) > 1 else ""
-        out.append(
-            {
-                "id": f"zip:{new_key(z['path'])}",
-                "source": dict(NEW),
-                "plugin": "",
-                "group": READY,
-                "state": "zip",
-                "label": "Zip",
-                "tone": "",
-                "title": z["name"],
-                "sub": "",
-                "line": f"{_plural(int(z.get('songs') or 0), 'song')}{many}, not extracted yet",
-                "progress": None,
-                "cover": None,
-                "actions": [{"id": "unzip", "label": "Extract and import", "primary": True, "device": dev}],
-                "detail": {},
-                "links": {"zip": z["path"]},
-                "when": float(z.get("added") or 0.0),
-            }
-        )
-    return out
-
-
 # ---- all of them -------------------------------------------------------------------------------------------------
 def _plans(runtime: Runtime) -> list[tuple[str, Proposal, bool]]:
     """(the plugin's name, a plan, whether its plugin draws pictures) of each plugin switched on: every plan waiting
@@ -545,12 +430,11 @@ def _place_plans(runtime: Runtime, by_uid: dict[str, Row], out: list[Row]) -> se
     return owned
 
 
-def rows(
-    manager: jobs.Manager, runtime: Runtime, incoming: Mapping[str, Any] | None = None, notes_age: float = 2.0
-) -> list[Row]:
+def rows(manager: jobs.Manager, runtime: Runtime, ready: bool = False, notes_age: float = 2.0) -> list[Row]:
     """Every row, need first, then running, ready and done; each group newest first (see the module's docstring).
-    incoming: the New list (App.incoming), None to leave the new albums out. notes_age: how old the plugins' notes
-    may be (Runtime.notes)."""
+    ready: also ask the plugins for the rows of their own they offer in the Ready group (Runtime.ready_rows), which can
+    read a folder, so the window's status poll leaves them out. notes_age: how old the plugins' notes may be
+    (Runtime.notes)."""
     live = {j.uid: j for j in manager.list_jobs()}
     by_uid = {e["uid"]: _import_row(e, live.get(e["uid"])) for e in imports.entries(manager)}
     out: list[Row] = []
@@ -568,8 +452,8 @@ def rows(
         if j.state in jobs.ACTIVE or others < JOBS_SHOWN:
             out.append(_job_row(j, names))
             others += j.state not in jobs.ACTIVE
-    if incoming is not None:
-        out.extend(_new_rows(incoming))
+    if ready:
+        out.extend(cast("list[Row]", runtime.ready_rows()))
     rank = {g: i for i, g in enumerate(GROUPS)}
     running_first = {"running": 0, "waiting": 1, "queued": 2}
     return sorted(
@@ -598,7 +482,7 @@ def counts(all_rows: Iterable[Row]) -> dict[str, int]:
 
 
 def summary(manager: jobs.Manager, runtime: Runtime) -> dict[str, int]:
-    """Activity's badge, for the window's status poll: counted from the same rows Activity shows (but the new albums,
+    """Activity's badge, for the window's status poll: counted from the same rows Activity shows (but the ready rows,
     which never need the owner), with the plugins' notes as the watcher's look last asked for them
     (the first poll of a run may ask them itself)."""
-    return counts(rows(manager, runtime, None, notes_age=60.0))
+    return counts(rows(manager, runtime, False, notes_age=60.0))

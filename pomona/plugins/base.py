@@ -27,17 +27,20 @@ from __future__ import annotations
 import ntpath
 import os
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
+from ..core.albummatch import MatchAnswer, MatchAsk
 from ..core.albumpolicy import AlbumPolicy
 
 if TYPE_CHECKING:
     from ..cleanup.registry import CleanupTool
     from ..core.models import AlbumData, AlbumFindings
+    from ..jobs.manager import Manager
+    from ..jobs.model import Job
     from .runtime import Host, JobContext
 
 API = 3  # the plugin API version: a plugin folder's manifest names the one it was written for ("api": 1, 2 or 3)
@@ -258,6 +261,22 @@ class ActivityNote:
 
 
 @dataclass(frozen=True)
+class SentAlbum:
+    """(Pomona's own plugins only) A send of an album folder, once its iPod session has closed, as the after_send hook
+    hears of it (15 Dec 2026): the send's job (its verdict and params, and job.say for a line in Activity's log), the
+    manager (the jobs queued or running now), the album folder as it is now, what the tag write-back did song by song
+    (None when it was off or didn't run), the file names, as they are in the folder now, of the songs the send's checks
+    flagged, and whether the iPod was the main one (or the simulated one, in test mode)."""
+
+    job: Job
+    manager: Manager
+    folder: Path
+    write_back: Sequence[Mapping[str, Any]] | None
+    flagged: tuple[str, ...]
+    main: bool
+
+
+@dataclass(frozen=True)
 class JobEnded:
     """(API 3) A job that has ended, as the job_ended hook hears of it: any kind (Pomona's own, such as "send", or a
     plugin's "<plugin id>.<name>", such as "explicit.clean"), how it ended (state: "done", "failed" or "cancelled"),
@@ -463,6 +482,23 @@ class Plugin:
     def folder_moved(self, old: Path, new: Path, settings: Mapping[str, object]) -> None:
         """(API 2) A sent album's folder moved from old to new (filing.py), so it can repoint what it keeps."""
 
+    def after_send(self, sent: SentAlbum, settings: Mapping[str, object]) -> Mapping[str, object] | None:
+        """(Pomona's own plugins only, 15 Dec 2026) A send of an album folder has ended PASS or CHECK and its iPod
+        session has closed (SentAlbum): what the plugin does about the folder now (Auto-import files it into the done
+        folder, asking the other plugins' gates first), and what it adds to the send's result, which the send's report
+        keeps and History reads (a key the result has already is left as it was). Asked on the send's own thread, for
+        each plugin switched on, in registry order, so a plugin that moves the folder is asked before the next one hears
+        of it; keep it to what the send's report should say. None for nothing to add. One that raises is logged and
+        adds nothing."""
+        return None
+
+    def zip_folder(self, settings: Mapping[str, object]) -> tuple[Path, str] | None:
+        """(Pomona's own plugins only, 15 Dec 2026) The folder a dropped zip is extracted into instead of Pomona's own
+        unzipped folder, with why (zips.destination: "the incoming folder"), or None. Asked, while the plugin is on, for
+        every zip a drop, Import or Ready to import extracts; the first plugin to give one wins. Must be quick and
+        give a folder that is there."""
+        return None
+
     def program_folder(self, program: str, settings: Mapping[str, object]) -> str:
         """(API 2) The folder its settings name for a program Pomona runs ("ffmpeg": a folder holding ffmpeg and
         ffprobe), or "" (programs.py then looks on PATH and where winget put it)."""
@@ -475,12 +511,41 @@ class Plugin:
         One that raises adds nothing to the rows, and the failure shows as the plugin's problem."""
         return []
 
+    def activity_rows(self, host: Host) -> list[dict[str, Any]]:
+        """(Pomona's own plugins only, 15 Dec 2026) Rows the plugin adds to Activity's Ready group ("Ready to import"):
+        things it offers to start, in the row shape of pomona/activity.py (id, source, state, label, tone, title, sub,
+        line, progress, cover, actions, detail, links, when; the runtime fills what is missing and makes the row's
+        plugin this one). A row with state "note" is a line under the group's heading, not a row. Asked only when
+        Activity's rows are asked for (never by the window's status poll, so the badge, which counts what needs the
+        owner and what is under way, never waits for it), so it may read a folder, but nothing slow. A row that isn't a
+        dict, or whose group isn't "ready", is left out; one that raises adds nothing, and the failure shows as the
+        plugin's problem. What it draws on the row (chips, a detail, buttons) is the plugin's window script's
+        (activityRow in app.js)."""
+        return []
+
     def keeps_off(self, host: Host, folders: list[Path]) -> dict[str, str]:
-        """(Pomona's own plugins only, 14 Dec 2026) Of the album folders waiting in the incoming folder, the ones that
-        aren't for the iPod, each with why in a few words ({folder: "a chart pack"}); {} for none. Activity's Ready to
-        send leaves them out (the owner keeps weekly chart packs there for remixes: 311 albums were waiting, most of
-        them charts). Asked each time Activity's rows are made, so it goes by the folders' names only: nothing slow."""
+        """(Pomona's own plugins only, 14 Dec 2026) Of the album folders waiting in the incoming folder (Auto-import's),
+        the ones that aren't for the iPod, each with why in a few words ({folder: "a chart pack"}); {} for none.
+        Activity's Ready to import leaves them out (the owner keeps weekly chart packs there for remixes: 311 albums
+        were waiting, most of them charts). Asked each time Activity's rows are made, so it goes by the folders' names
+        only: nothing slow."""
         return {}
+
+    def match_album(self, ask: MatchAsk, settings: Mapping[str, object]) -> MatchAnswer | None:
+        """(Pomona's own plugins only, 14 Dec 2026) Which Apple Music album an album folder is, or that Apple sells none
+        like it, edition included, for every import that looks an album up as an album (core/albumcheck's catalogue
+        step: a drop, Import, the review sheet's preview, the command line, the automation inbox) and for Ready to
+        import, all through one step (core/albummatch.py). Asked with the rules' own answer in hand; a MatchAnswer that
+        isn't decided leaves the rules' answer, with its why. Asked once for an album that hasn't changed: a plugin
+        keeps its answer by the folder's signature, so the second ask costs nothing. None for no opinion. It may be slow
+        (a network request) but must not touch the window's thread, and it must send nothing anywhere the owner
+        hasn't agreed to."""
+        return None
+
+    def housekeeping(self, now: float, settings: Mapping[str, object]) -> None:
+        """(Pomona's own plugins only, 14 Dec 2026) Tidy what the plugin keeps in its own state folder: asked once at
+        start-up and then once a day while the app runs, with Pomona's own housekeeping (housekeeping.py), for each
+        plugin switched on. One that raises is logged."""
 
     def starts_on(self) -> str:
         """(API 2, Pomona's own plugins only) Asked once, at the first start that finds no switch stored for it (a

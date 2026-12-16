@@ -9,7 +9,7 @@ from pomona import config
 from pomona.plugins import REGISTRY, Plugin, Setting, base, registry
 
 # The plugin framework's own tests: Pomona's own Explicit content plugin is registered but stays off
-pytestmark = pytest.mark.explicit_off
+pytestmark = [pytest.mark.explicit_off, pytest.mark.auto_import_off]
 
 
 def _tool(v):

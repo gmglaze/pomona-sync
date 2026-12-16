@@ -27,8 +27,9 @@ __all__ = ["FIXTURE", "jpeg", "make_track"]
 @pytest.fixture(autouse=True)
 def private_data(tmp_path, monkeypatch, request):
     """Every test gets its own data, reports and settings folders, so nothing touches a real install or another test.
-    The Explicit content plugin starts switched on, as on an install that used it before, so the tests of what it does
-    run as they always did; a test marked explicit_off starts with nothing stored (a new install: off)."""
+    The Explicit content and Auto-import plugins start switched on, as on an install that used them before, so the tests
+    of what they do run as they always did; a test marked explicit_off or auto_import_off starts without that one (a
+    new install: off)."""
     import json
 
     from pomona import config
@@ -51,8 +52,13 @@ def private_data(tmp_path, monkeypatch, request):
         monkeypatch.setattr(config, k, v)
         if k not in ("STATE", "SETTINGS", "RULES"):
             v.mkdir(parents=True, exist_ok=True)
+    on = {}
     if request.node.get_closest_marker("explicit_off") is None:
-        paths["SETTINGS"].write_text(json.dumps({"plugins": {"explicit": {"enabled": True}}}), encoding="utf-8")
+        on["explicit"] = {"enabled": True}
+    if request.node.get_closest_marker("auto_import_off") is None:
+        on["auto_import"] = {"enabled": True}
+    if on:
+        paths["SETTINGS"].write_text(json.dumps({"plugins": on}), encoding="utf-8")
     yield
 
 
@@ -141,6 +147,16 @@ def no_internet(monkeypatch):
         return real(url, *a, **k)
 
     monkeypatch.setattr(urllib.request, "urlopen", local_only)
+    # an opener of one's own (AI album matching's, which refuses redirects) goes round urlopen: shut that way too
+    real_open = urllib.request.OpenerDirector.open
+
+    def open_local_only(self, fullurl, *a, **k):
+        host = urlparse(fullurl.full_url if hasattr(fullurl, "full_url") else fullurl).hostname
+        if host not in ("127.0.0.1", "localhost"):
+            raise urllib.error.URLError(f"tests don't use the internet ({host})")
+        return real_open(self, fullurl, *a, **k)
+
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", open_local_only)
     yield
 
 

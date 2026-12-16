@@ -10,8 +10,9 @@ from pathlib import Path
 import pytest
 
 from helpers_plugins import wait
-from pomona import config, drops, incoming, jobs, server
+from pomona import config, drops, jobs, server
 from pomona.devices import store
+from pomona.plugins.auto_import import listing
 from sim import album_folder
 
 
@@ -240,9 +241,9 @@ def test_the_new_view_lists_zips_of_albums_not_extracted_yet(places):
     with zipfile.ZipFile(new / "docs.zip", "w") as f:
         f.writestr("readme.txt", "hi")
     (new / ".hidden.zip").write_bytes(b"x")
-    zs = incoming.waiting(new, None)["zips"]
+    zs = listing.waiting(new, None)["zips"]
     assert [(z["name"], z["songs"], z["albums"]) for z in zs] == [("Waiting.zip", 1, 1)]
-    assert incoming.zips_waiting(music / "missing") == []
+    assert listing.zips_waiting(music / "missing") == []
 
 
 def test_the_new_view_says_which_zip_is_being_extracted(api, places, monkeypatch):
@@ -253,7 +254,7 @@ def test_the_new_view_says_which_zip_is_being_extracted(api, places, monkeypatch
     z = _zip(music / "new" / "Waiting.zip", {"01 One.mp3": next(a.glob("*.mp3"))})
     app.jobs.previews.submit = lambda *a, **k: None
     app.jobs.submit(jobs.Job("unzip", "Unzip", {"zip": str(z)}, device=False))
-    out = json.loads(req("/api/incoming", headers={"X-Token": app.token})[2])
+    out = json.loads(req("/api/plugin/auto_import/incoming", headers={"X-Token": app.token})[2])
     assert out["zips"][0]["unzipping"] is True
 
 
@@ -268,6 +269,8 @@ def test_the_window_sends_drops_to_the_server_and_follows_unzips():
         "p => handlePaths([p])" not in js and "handlePaths([p]);" in js
     )  # Import, Album folder: a folder of albums too
     # a zip waiting in the incoming folder: Ready to import in Activity, extracted and sent as a drop of it would be
-    act = (Path(server.UI) / "activity.js").read_text(encoding="utf-8")
+    act = (Path(server.UI).parent / "plugins" / "auto_import" / "ui" / "ready.js").read_text(encoding="utf-8")
     assert 'else if (a.id === "unzip") await handlePaths([r.links.zip], null, a.device || undefined);' in act
-    assert '"Extract and import"' in (Path(server.__file__).parent / "activity.py").read_text(encoding="utf-8")
+    assert '"Extract and import"' in (Path(server.__file__).parent / "plugins" / "auto_import" / "rows.py").read_text(
+        encoding="utf-8"
+    )

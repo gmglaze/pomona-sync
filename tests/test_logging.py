@@ -250,6 +250,7 @@ def _defaults():
 
 
 @pytest.mark.explicit_off  # nothing stored at all
+@pytest.mark.auto_import_off
 def test_no_settings_file_is_the_defaults_and_no_problem(settings_problem, caplog):
     with caplog.at_level(logging.DEBUG, logger="pomona"):
         assert config.settings() == _defaults()

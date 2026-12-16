@@ -7,8 +7,10 @@ import time
 
 import pytest
 
-from pomona import activity, config, readycheck
+from pomona import config
 from pomona.core import catalog
+from pomona.plugins.auto_import import readycheck
+from pomona.plugins.auto_import import rows as ready_rows
 from sim import album_folder
 
 
@@ -60,7 +62,7 @@ def test_only_albums_apple_knows_are_offered_and_a_note_says_what_waits(music, t
     albums = _albums(music)
     got = rc.mark(albums)
     assert got == {"checking": 0, "not_offered": 1, "offline": False}
-    rows = activity._new_rows({"albums": albums, "apple": got})
+    rows = ready_rows._new_rows({"albums": albums, "apple": got})
     assert [r["title"] for r in rows if r["state"] == "new"] == ["Fever"]
     assert rows[0]["line"] == "2 songs in the incoming folder; on Apple Music"
     note = next(r for r in rows if r["state"] == "note")
@@ -74,7 +76,7 @@ def test_while_albums_are_checked_none_is_offered_yet_and_the_note_says_so(music
     rc = readycheck.ReadyCheck(tmp_path / "rc.json", lookup=_known, busy=lambda: True)  # an import runs: it waits
     albums = _albums(music)
     got = rc.mark(albums)
-    rows = activity._new_rows({"albums": albums, "apple": got})
+    rows = ready_rows._new_rows({"albums": albums, "apple": got})
     assert [r["state"] for r in rows] == ["note"]
     assert rows[0]["line"] == "Checking 2 albums against Apple Music."
     assert not rc.settle(0.3)  # still waiting for the import
@@ -102,7 +104,7 @@ def test_albums_apple_couldnt_be_asked_about_wait_and_are_asked_again_later(musi
     albums = _albums(music)
     got = rc.mark(albums)
     assert got["checking"] == 2 and got["offline"] is True and rc.settle()  # not asked again yet
-    assert "isn't answering now" in activity._ready_note(got)["line"]
+    assert "isn't answering now" in ready_rows._ready_note(got)["line"]
     monkeypatch.setattr(readycheck, "RETRY", 0.0)
     rc.mark(_albums(music))
     assert rc.settle()
@@ -114,7 +116,7 @@ def test_with_the_catalogue_off_every_album_is_offered(music, tmp_path):
     rc = readycheck.ReadyCheck(tmp_path / "rc.json", lookup=lambda f: pytest.fail("asked Apple"))
     albums = _albums(music)
     got = rc.mark(albums)
-    rows = activity._new_rows({"albums": albums, "apple": got})
+    rows = ready_rows._new_rows({"albums": albums, "apple": got})
     assert [r["state"] for r in rows] == ["new", "new"]
 
 
@@ -166,9 +168,9 @@ def test_an_album_without_album_tags_isnt_looked_up(tmp_path, monkeypatch):
 def test_the_app_checks_the_incoming_folder_and_activity_offers_only_what_apple_knows(api, music):
     app, _port, req = api
     config.save_settings({"file_from": str(music)})
-    app.ready._lookup = _known
+    readycheck.checker(app.plugins)._lookup = _known
     req("/api/activity", headers={"X-Token": app.token})
-    assert app.ready.settle()
+    assert readycheck.checker(app.plugins).settle()
     rows = json.loads(req("/api/activity", headers={"X-Token": app.token})[2])
     ready = [(r["state"], r["title"]) for r in rows if r["group"] == "ready"]
     assert ("new", "Fever") in ready and all(t != "My Remix Pack" for _, t in ready)
@@ -193,25 +195,63 @@ def test_a_clean_or_explicit_marker_is_found_in_a_name(text, said):
 
 
 def test_a_marker_in_the_names_overrides_apple_and_the_titles_come_next():
-    apple = ["explicit", "notExplicit"]
-    assert readycheck.explicitness("Album (Clean)", "Album", ["A", "B"], apple, "explicit")["explicit"] == "clean"
-    assert readycheck.explicitness("Album", "Album (Explicit)", ["A"], [], "notExplicit")["explicit"] == "explicit"
-    by_titles = readycheck.explicitness("Album", "Album", ["A CLEAN", "B EXPLICIT"], [], "cleaned")
+    apple = [True, False]  # each matched song: explicit in the original
+    assert readycheck.explicitness("Album (Clean)", "Album", ["A", "B"], apple, True)["explicit"] == "clean"
+    assert readycheck.explicitness("Album", "Album (Explicit)", ["A"], [], False)["explicit"] == "explicit"
+    by_titles = readycheck.explicitness("Album", "Album", ["A CLEAN", "B EXPLICIT"], [], False)
     assert by_titles == {"explicit": "explicit", "explicit_songs": 0, "explicit_by": "titles"}
-    assert readycheck.explicitness("Album", "Album", ["A CLEAN", "B"], apple, None)["explicit"] == "clean"
-    by_apple = readycheck.explicitness("Album", "Album", ["A", "B"], apple, "explicit")
+    assert readycheck.explicitness("Album", "Album", ["A CLEAN", "B"], apple, True)["explicit"] == "clean"
+    by_apple = readycheck.explicitness("Album", "Album", ["A", "B"], apple, True)
     assert by_apple == {"explicit": "explicit", "explicit_songs": 1, "explicit_by": "apple"}
-    assert readycheck.explicitness("Album", "Album", ["A"], ["cleaned"], "cleaned")["explicit"] == "clean"
-    assert readycheck.explicitness("Album", "Album", ["A"], ["notExplicit"], "notExplicit")["explicit"] == ""
+    assert readycheck.explicitness("Album", "Album", ["A"], [False], False)["explicit"] == ""
+
+
+def test_apples_clean_edition_is_no_sign_of_a_clean_copy():
+    """14 Dec 2026: Afrojack's Forget the World and Don Toliver's NITROUS showed Clean. Apple sells an explicit and a
+    clean edition with the same titles and lengths, and the match landed on the clean one: its cleaned songs are
+    explicit in the original, and an explicit edition makes the album explicit even when no matched song says so."""
+    cleaned_edition = [True, False, True]  # explicit_original of the clean edition's songs
+    got = readycheck.explicitness("Forget the World", "Forget the World", ["A", "B", "C"], cleaned_edition, True)
+    assert got == {"explicit": "explicit", "explicit_songs": 2, "explicit_by": "apple"}
+    assert readycheck.explicitness("Album", "Album", ["A"], [False], True)["explicit"] == "explicit"
+
+
+def test_the_lookup_reads_the_clean_edition_as_explicit(music, monkeypatch):
+    def lookup_album(artist, album, local, cache_dir, country):
+        tracks = {
+            1: {"explicit": "cleaned", "explicit_original": True},
+            2: {"explicit": "notExplicit", "explicit_original": False},
+        }
+        return {
+            "ok": True,
+            "reason": None,
+            "collection": {"name": "Fever", "explicitness": "cleaned"},
+            "editions": {"explicit": True, "clean": True},
+            "tracks": tracks,
+        }
+
+    monkeypatch.setattr(catalog, "lookup_album", lookup_album)
+    got = readycheck.look_up(music / "Kylie Minogue - Fever")
+    assert got == {
+        "state": "found",
+        "name": "Fever",
+        "explicit": "explicit",
+        "explicit_songs": 1,
+        "explicit_by": "apple",
+    }
 
 
 def test_the_lookup_says_whether_apple_marks_the_album_explicit(music, monkeypatch):
     def lookup_album(artist, album, local, cache_dir, country):
-        tracks = {1: {"explicit": "explicit"}, 2: {"explicit": "notExplicit"}}
+        tracks = {
+            1: {"explicit": "explicit", "explicit_original": True},
+            2: {"explicit": "notExplicit", "explicit_original": False},
+        }
         return {
             "ok": True,
             "reason": None,
             "collection": {"name": "Fever", "explicitness": "explicit"},
+            "editions": {"explicit": True, "clean": False},
             "tracks": tracks,
         }
 
@@ -244,6 +284,6 @@ def test_a_ready_album_carries_its_e_and_answers_from_before_it_are_asked_again(
     assert rc.mark(_albums(music))["checking"] == 2 and rc.settle()
     albums = _albums(music)
     rc.mark(albums)
-    rows = activity._new_rows({"albums": albums})
+    rows = ready_rows._new_rows({"albums": albums})
     got = [(r["detail"]["album"]["explicit"], r["detail"]["album"]["explicit_songs"]) for r in rows]
     assert got == [("explicit", 3)] * 2

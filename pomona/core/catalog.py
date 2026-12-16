@@ -11,6 +11,10 @@ search answered nothing in the US store, while a song search and the artist's al
 album search finds nothing close, a song search for the artist and the album's name gives the albums of the songs it
 finds, and failing that the artist's own album list does (found_by says which). When the album still isn't found,
 lookup_album_tracks looks up each track on its own and keeps only the confident matches.
+
+Last of all (14 Dec 2026), for an album sold under other artists than its files name (a classical recording tagged with
+its composer, a soundtrack of many artists): the album's name alone, the performers the folder names, "Various
+Artists", and a candidate counts only when its songs match strongly, by title and length (found_by says so).
 """
 
 import hashlib
@@ -24,6 +28,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Sequence
+from contextvars import ContextVar
 from difflib import SequenceMatcher
 from pathlib import Path
 from typing import TypedDict, cast
@@ -32,6 +37,7 @@ from . import fsutil
 from .models import (
     CatalogCollection,
     CatalogEditions,
+    CatalogHints,
     CatalogQuery,
     CatalogResult,
     CatalogSong,
@@ -65,6 +71,14 @@ TRAILING_EDITION = re.compile(
     r"(?:edition|version|deluxe|reissue|remaster(?:ed)?)\s*$",
     re.I,
 )
+# A soundtrack's own label, which Apple's name for the album may or may not carry ("(Original Soundtrack)", "[OST]",
+# "Seoul Busters OST"): left out of the name an album is found by, as an edition is (14 Dec 2026)
+SOUNDTRACK = re.compile(
+    r"\s*[\(\[]\s*(?:the\s+)?(?:original\s+(?:motion\s+picture\s+|movie\s+|tv\s+|game\s+|series\s+)?soundtrack|"
+    r"music\s+from\s+the\s+(?:original\s+)?(?:motion\s+picture|movie|film)|ost)\s*[\)\]]"
+    r"|\s+(?:original\s+(?:motion\s+picture\s+)?soundtrack|ost)\s*$",
+    re.I,
+)
 MARKER = re.compile(r"\s+(EXPLICIT|CLEAN)\s*$")
 # A karaoke, cover, tribute or sound-alike version of a song (they often come first in a song search).
 COVER_VERSION = re.compile(
@@ -72,10 +86,16 @@ COVER_VERSION = re.compile(
     r"piano version|instrumental version|lullaby|8-bit|music box|sound-?alike",
     re.I,
 )
+VARIOUS_ARTISTS = "Various Artists"
 MIN_GAP = 3.1  # seconds between requests: Apple allows roughly 20 requests a minute
 RETRY_WAITS = (5, 15, 30)  # back-off after a rate-limit answer
 _spacing = Spacing(MIN_GAP)  # one for Apple, shared by every thread that asks it
 NAME_CLOSE = 0.6  # how alike (0 to 1) an album's name must be to the folder's to be a candidate
+LOOSE_CLOSE = 0.4  # the same, for the last routes (an album under other artists), whose songs must then match strongly
+SONG_LIMIT = 200  # the most songs asked of an album (Apple gives 50 when no limit is said)
+LOOSE_TOP = 3  # how many such candidates have their songs looked up
+STRONG_SHARE = 0.8  # of the folder's songs, and of the album's, that must match strongly for such a candidate
+FRESH_AFTER_DAYS = 7  # a lookup that failed on kept answers is asked again with fresh ones at most this often per album
 SURE_SECONDS = 4.0  # a track looked up on its own: Apple's length within this many seconds of the file's
 # The ways several artists are named in one artist field ("A & B", "A, B", "A x B", "A vs. B", "A feat. B")
 ARTIST_SEPARATORS = re.compile(r"\s*(?:&|,|;|\band\b|\bx\b|\bvs\.?|\bfeat\.?|\bft\.?|\bfeaturing\b|\bwith\b)\s*", re.I)
@@ -114,12 +134,33 @@ def _cached(f: Path, max_age_days: float) -> JSONObject | None:
     return data
 
 
+# What a lookup is doing now, for the retry with fresh answers (lookup_album): whether it asks for answers kept
+# on disk or fresh ones, and how many of its answers came from what was kept. Per thread of work (a context), since
+# the import and the ready check each look albums up on threads of their own.
+_fresh: ContextVar[bool] = ContextVar("catalog_fresh", default=False)
+_kept_answers: ContextVar[list[float] | None] = ContextVar("catalog_kept_answers", default=None)
+
+
+def note_cache_hit(written: float = 0.0) -> None:
+    """Counts an answer taken from the kept ones, for the lookup running in this context (if one counts): one written
+    (at time written) before the lookup began, not one this lookup itself asked for a moment ago."""
+    if (hits := _kept_answers.get()) is not None and written < hits[0]:
+        hits.append(written)
+
+
+def _get(url: str, cache_dir: Path) -> JSONObject:
+    """get_json for the lookup running now: its kept answers, or (the retry) none of them. Called with the two
+    arguments alone while kept answers are fine, as the tests' stand-ins for get_json take them."""
+    return get_json(url, cache_dir, 0) if _fresh.get() else get_json(url, cache_dir)
+
+
 def get_json(url: str, cache_dir: Path, max_age_days: float = 30, timeout: float = 12) -> JSONObject:
     cache_dir = Path(cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
     f = cache_dir / (hashlib.sha1(url.encode(), usedforsecurity=False).hexdigest()[:20] + ".json")
     cached = _cached(f, max_age_days)
     if cached is not None:
+        note_cache_hit(f.stat().st_mtime)
         return cached
     data: JSONObject
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
@@ -157,12 +198,13 @@ def album_key(s: str | None) -> str:
 def match_key(s: str | None) -> str:
     """An album's name as Apple's albums are matched to it: album_key, and an edition named without brackets left out
     too ("Fever XXV Anniversary Edition" as "fever", like Apple's "Fever (XXV Edition)"; "Purple Rain Deluxe -
-    Expanded Edition" as "purple rain"). Only for finding the album on Apple: whether an album is on the iPod
-    already still tells "Fever XXV Anniversary Edition" from "Fever" (album_key). A name that is only an edition
-    word stays itself."""
+    Expanded Edition" as "purple rain"). A soundtrack's label ("(Original Soundtrack)", "OST") goes too. Only for
+    finding the album on Apple: whether an album is on the iPod already still tells "Fever XXV Anniversary Edition"
+    from "Fever" (album_key). A name that is only an edition word stays itself."""
     base = EDITION.sub("", s or "")
     for _ in range(2):
         base = TRAILING_EDITION.sub("", base) or base
+    base = SOUNDTRACK.sub("", base) or base
     return _key(base)
 
 
@@ -190,26 +232,36 @@ def _guests(title: str | None) -> set[str]:
     return {_key(x) for x in re.split(r"\s*(?:&|,| and | x )\s*", m.group(1))} if m else set()
 
 
-def match_tracks(local: Sequence[CatalogQuery], apple: list[AppleItem]) -> dict[int, AppleItem]:
-    """local: [{"n", "title", "artist", "duration"}]; apple: song results. -> {local n: apple song}"""
+def track_keys(local: Sequence[CatalogQuery]) -> list[int]:
+    """The key of each local song in match_tracks' answer: its track number, or its place in the list (1, 2, ...) when
+    the numbers repeat (a second disc numbered 1 on; 14 Dec 2026), so no song is dropped for sharing a number."""
+    numbers = [lt["n"] for lt in local]
+    return numbers if len(set(numbers)) == len(numbers) else list(range(1, len(numbers) + 1))
+
+
+def match_tracks(local: Sequence[CatalogQuery], apple: list[AppleItem], strict: bool = False) -> dict[int, AppleItem]:
+    """local: [{"n", "title", "artist", "duration"}]; apple: song results. -> {local key: apple song}, the key being
+    the song's number (track_keys: its place when the numbers repeat). strict: only a title that is alike and a length
+    that is, as for an album found under other artists (_strong_pair), where a track number says nothing."""
+    keys = track_keys(local)
     multi_disc = len({a.get("discNumber", 1) for a in apple}) > 1
-    pairs: list[tuple[float, int, int]] = []  # (score, local number, Apple's index)
-    for lt in local:
+    pairs: list[tuple[float, int, int]] = []  # (score, local index, Apple's index)
+    for i, lt in enumerate(local):
         lguests = {_key(x) for x in re.split(r";|&|,", lt.get("artist") or "")} - {""}
         for j, a in enumerate(apple):
-            score = _pair_score(lt, lguests, a, multi_disc)
+            score = _strong_pair(lt, a) if strict else _pair_score(lt, lguests, a, multi_disc)
             if score is not None:
-                pairs.append((score, lt["n"], j))
+                pairs.append((score, i, j))
     pairs.sort(reverse=True)
     used_l: set[int] = set()
     used_a: set[int] = set()
     out: dict[int, AppleItem] = {}
-    for _score, n, j in pairs:
-        if n in used_l or j in used_a:
+    for _score, i, j in pairs:
+        if i in used_l or j in used_a:
             continue
-        used_l.add(n)
+        used_l.add(i)
         used_a.add(j)
-        out[n] = apple[j]
+        out[keys[i]] = apple[j]
     return out
 
 
@@ -226,26 +278,160 @@ def _pair_score(lt: CatalogQuery, lguests: set[str], a: AppleItem, multi_disc: b
     return None
 
 
+def _strong_pair(lt: CatalogQuery, a: AppleItem) -> float | None:
+    """The score of a local track and an Apple song that are surely the same recording: a title that is alike, and a
+    length within 6 seconds or 3 percent (a long movement's length differs by a few seconds between a rip and the
+    store), or the title alone when the file has no length. None otherwise. 14 Dec 2026: a classical album's other
+    pairing, or another pianist's, has titles as alike as this and different lengths."""
+    ts = SequenceMatcher(None, title_key(lt["title"]), title_key(a.get("trackName", ""))).ratio()
+    have = lt.get("duration") or 0
+    dd = abs(have - a.get("trackTimeMillis", 0) / 1000) if have else 0
+    if ts < (0.6 if have else 0.8) or dd > max(6.0, 0.03 * have):
+        return None
+    return ts * 0.7 + (1 - min(dd / max(6.0, 0.03 * have), 1)) * 0.3
+
+
 def unavailable(cat: CatalogResult) -> bool:
     """Whether the catalogue could not be asked at all (no network, an error): not an answer about the album."""
     return (cat["reason"] or "").startswith("catalogue lookup unavailable")
 
 
 def lookup_album(
-    album_artist: str, album: str, local: Sequence[CatalogQuery], cache_dir: Path, country: str = "us"
+    album_artist: str,
+    album: str,
+    local: Sequence[CatalogQuery],
+    cache_dir: Path,
+    country: str = "us",
+    hints: CatalogHints | None = None,
 ) -> CatalogResult:
     """-> {"ok": bool, "reason", "collection": {...}, "editions": {...}, "tracks": {n: {...}},
-    "unmatched": [...], "missing": [...]}"""
+    "unmatched": [...], "missing": [...], "found_by"}. hints: what else says who made the album (the performers its
+    folder names), for the last routes. An album not found from answers kept on disk (they are kept 30 days) is asked
+    for again with fresh answers, at most once a week for the album and only when some answer was a kept one, so
+    an album Apple has listed since is found without waiting out the 30 days (14 Dec 2026: Tori Amos's Embers
+    Edition was listed after the answers on the owner's PC were kept); an album that is found, or whose answers are
+    all fresh, costs no more requests than before."""
+    hits: list[float] = [time.time()]  # when the lookup began, then the times the answers it was given were kept
+    token = _kept_answers.set(hits)
+    try:
+        res = _lookup_album(album_artist, album, local, cache_dir, country, hints or {})
+        if res["ok"] or unavailable(res) or len(hits) < 2 or not _fresh_due(cache_dir, album_artist, album):
+            return res
+        fresh = _fresh.set(True)
+        try:
+            again = _lookup_album(album_artist, album, local, cache_dir, country, hints or {})
+        finally:
+            _fresh.reset(fresh)
+        return again if again["ok"] or unavailable(again) else res
+    finally:
+        _kept_answers.reset(token)
+
+
+def lookup_album_by_id(
+    album_id: int, local: Sequence[CatalogQuery], cache_dir: Path, country: str = "us"
+) -> CatalogResult:
+    """The same answer as lookup_album gives, for an album already chosen (a matching plugin's, 14 Dec 2026): that album
+    looked up by its id (its songs with limit 200) and the folder's songs matched to it, with no search. Its other
+    editions are read from its artist's album list, as the search would have found them. Not ok when Apple has no such
+    album, lists no songs for it, or fewer than 60% of the folder's songs match it: the caller keeps the rules' answer.
+    found_by is "album id"."""
+    res: CatalogResult = {"ok": False, "reason": None}
+    try:
+        q = urllib.parse.urlencode({"id": album_id, "entity": "song", "country": country, "limit": SONG_LIMIT})
+        results = _get(f"{API}/lookup?{q}", cache_dir).get("results", [])
+        songs = [x for x in results if x.get("wrapperType") == "track" and x.get("kind") == "song"]
+        own = [x for x in results if x.get("wrapperType") == "collection" and x.get("collectionId") == album_id]
+        if not own:
+            res["reason"] = f"Apple has no album {album_id}"
+            return res
+        c = own[0]
+        if not songs:
+            res["reason"] = f"Apple lists no songs for it ({c.get('collectionName')})"
+            return res
+        m = match_tracks(local, songs)
+        if len(m) < max(1, round(0.6 * len(local))):
+            res["reason"] = f"only {len(m)} of {len(local)} tracks matched the chosen album ({c.get('collectionName')})"
+            return res
+        editions: dict[int, AppleItem] = {}
+        _add_artist_albums(editions, str(c.get("artistName") or ""), cache_dir, country, ids=[c.get("artistId")])
+        same = [
+            x
+            for x in editions.values()
+            if match_key(x.get("collectionName", "")) == match_key(c.get("collectionName", ""))
+        ]
+        found = _album_result(
+            c, songs, m, [(1.0, c), *((0.9, x) for x in same if x["collectionId"] != album_id)], local
+        )
+        res.update(
+            {
+                "ok": True,
+                "collection": found["collection"],
+                "editions": found["editions"],
+                "tracks": found["tracks"],
+                "unmatched": found["unmatched"],
+                "missing": found["missing"],
+                "found_by": "album id",
+            }
+        )
+        return res
+    except Exception as e:  # noqa: BLE001 - as lookup_album: any failure is its reason; the caller keeps the rules' answer
+        res["reason"] = f"catalogue lookup unavailable ({type(e).__name__}: {e})"
+        log.debug("catalogue lookup of album %s: %s", album_id, res["reason"])
+        return res
+
+
+def _fresh_due(cache_dir: Path, album_artist: str, album: str) -> bool:
+    """Whether this album may be asked for again with fresh answers now (not within FRESH_AFTER_DAYS of the last
+    time); says so for the time being, as the retry is made right after."""
+    stamp = Path(cache_dir) / (
+        "fresh-"
+        + hashlib.sha1(f"{_key(album_artist)}|{match_key(album)}".encode(), usedforsecurity=False).hexdigest()[:20]
+    )
+    try:
+        if time.time() - stamp.stat().st_mtime < FRESH_AFTER_DAYS * 86400:
+            return False
+    except FileNotFoundError:
+        pass
+    except OSError as e:  # unreadable: no retry now rather than one on every look
+        log.debug("fresh-answer stamp %s can't be read (%s)", stamp.name, e)
+        return False
+    try:
+        fsutil.atomic_write_text(stamp, "")
+    except OSError as e:
+        log.debug("fresh-answer stamp %s can't be written (%s)", stamp.name, e)
+        return False
+    return True
+
+
+def _lookup_album(
+    album_artist: str,
+    album: str,
+    local: Sequence[CatalogQuery],
+    cache_dir: Path,
+    country: str,
+    hints: CatalogHints,
+) -> CatalogResult:
     res: CatalogResult = {"ok": False, "reason": None}
     try:
         cands, scored, found_by = _find_album(album_artist, album, len(local), cache_dir, country)
-        if not cands:
-            res["reason"] = "album not found in Apple's catalogue"
-            return res
+        loose = False
         if not scored:
-            res["reason"] = "no catalogue album close enough to the album name"
+            scored = _find_under_other_artists(album_artist, album, local, hints, cache_dir, country)
+            loose, found_by = bool(scored), "name search"
+        if not scored:
+            res["reason"] = (
+                "no catalogue album close enough to the album name" if cands else "album not found in Apple's catalogue"
+            )
             return res
-        c, songs, m = _best_album(scored, local, cache_dir, country)
+        c, songs, m = _best_album(scored, local, cache_dir, country, strict=loose)
+        if not songs and not loose:
+            res["reason"] = f"Apple lists no songs for it ({c.get('collectionName')})"
+            return res
+        if loose and not _strong(m, songs, local):
+            res["reason"] = (
+                "no catalogue album close enough to the album name" if cands else "album not found in Apple's catalogue"
+            )
+            return res
         if len(m) < max(1, round(0.6 * len(local))):
             res["reason"] = (
                 f"only {len(m)} of {len(local)} tracks matched the closest catalogue album ({c.get('collectionName')})"
@@ -304,7 +490,7 @@ def _search_albums(album_artist: str, album: str, cache_dir: Path, country: str)
     cands: dict[int, AppleItem] = {}
     for term in (f"{album_artist} {match_key(album) or album}", album):
         q = urllib.parse.urlencode({"term": term, "entity": "album", "country": country, "limit": 50})
-        for c in _albums_of(get_json(f"{API}/search?{q}", cache_dir).get("results", []), album_artist):
+        for c in _albums_of(_get(f"{API}/search?{q}", cache_dir).get("results", []), album_artist):
             cands[c["collectionId"]] = c
         if cands:
             break
@@ -327,7 +513,7 @@ def _add_artist_albums(
             continue
         looked.add(aid)
         q = urllib.parse.urlencode({"id": aid, "entity": "album", "country": country, "limit": 200})
-        for c in _albums_of(get_json(f"{API}/lookup?{q}", cache_dir).get("results", []), album_artist):
+        for c in _albums_of(_get(f"{API}/lookup?{q}", cache_dir).get("results", []), album_artist):
             cands.setdefault(c["collectionId"], c)
 
 
@@ -350,7 +536,7 @@ def _albums_from_songs(
     ak = match_key(album) or _key(album)
     q = urllib.parse.urlencode({"term": f"{album_artist} {ak}", "entity": "song", "country": country, "limit": 50})
     cands: dict[int, AppleItem] = {}
-    for s in get_json(f"{API}/search?{q}", cache_dir).get("results", []):
+    for s in _get(f"{API}/search?{q}", cache_dir).get("results", []):
         if s.get("wrapperType") != "track" or not s.get("collectionId") or s["collectionId"] in cands:
             continue
         c = _collection_of(s)
@@ -367,12 +553,77 @@ def _albums_of_named_artist(
     q = urllib.parse.urlencode({"term": album_artist, "entity": "musicArtist", "country": country, "limit": 10})
     ids = [
         a["artistId"]
-        for a in get_json(f"{API}/search?{q}", cache_dir).get("results", [])
+        for a in _get(f"{API}/search?{q}", cache_dir).get("results", [])
         if a.get("artistId") and _key(a.get("artistName")) == _key(album_artist)
     ][:2]
     cands: dict[int, AppleItem] = {}
     _add_artist_albums(cands, album_artist, cache_dir, country, looked, ids)
     return cands
+
+
+def _first_artist(name: str | None) -> str:
+    return _key(ARTIST_SEPARATORS.split(name or "")[0])
+
+
+def many_artists(local: Sequence[CatalogQuery]) -> bool:
+    """Whether the songs are by many artists, as a compilation or a soundtrack's are: at least three artists (the
+    first named on each song), none of them on half the songs or more."""
+    firsts = [a for lt in local if (a := _first_artist(lt.get("artist")))]
+    if len(set(firsts)) < 3:
+        return False
+    return max(firsts.count(a) for a in set(firsts)) * 2 < len(local)
+
+
+def _without_performers(album: str, performers: Sequence[str]) -> str:
+    """The album's name without a trailing bracket that names the performers ("... No.24 (Serkin, Abbado)")."""
+    m = re.search(r"\s*[\(\[]([^\)\]]*)[\)\]]\s*$", album)
+    if m and any(_key(p) and _key(p) in _key(m.group(1)) for p in performers):
+        return album[: m.start()]
+    return album
+
+
+def _find_under_other_artists(
+    album_artist: str, album: str, local: Sequence[CatalogQuery], hints: CatalogHints, cache_dir: Path, country: str
+) -> list[tuple[float, AppleItem]]:
+    """The last routes, when the artist routes found nothing close (14 Dec 2026): albums found by their name alone,
+    by the performers the folder names (with the album artist, who may be the composer), and, for songs by many
+    artists, as Various Artists; whoever Apple names as the artist. Scored by how alike the names are, the numbers in
+    them (a classical album's concerto numbers) and a performer among the artists; the best LOOSE_TOP are returned,
+    for _best_album to look at their songs (which must match strongly: the name and the artist no longer vouch)."""
+    performers = [p for p in hints.get("performers") or [] if _key(p)]
+    bare = _without_performers(album, performers)
+    name = match_key(bare) or album
+    terms = [bare if _key(bare) == name else name]  # as the album routes asked it, where that says the same: kept
+    if performers:
+        terms.append(" ".join([*([album_artist] if _key(album_artist) != _key(VARIOUS_ARTISTS) else []), *performers]))
+    if many_artists(local):
+        terms.append(f"{VARIOUS_ARTISTS} {name}")
+    cands: dict[int, AppleItem] = {}
+    for term in dict.fromkeys(t for t in terms if t.strip()):
+        q = urllib.parse.urlencode({"term": term, "entity": "album", "country": country, "limit": 50})
+        for c in _get(f"{API}/search?{q}", cache_dir).get("results", []):
+            if c.get("wrapperType") == "collection" and c.get("collectionId"):
+                cands.setdefault(c["collectionId"], c)
+    wanted = set(re.findall(r"\d+", name))
+    scored: list[tuple[float, AppleItem]] = []
+    for c in cands.values():
+        theirs = match_key(c.get("collectionName", ""))
+        sim = SequenceMatcher(None, name, theirs).ratio()
+        if sim < LOOSE_CLOSE:
+            continue
+        numbers = set(re.findall(r"\d+", theirs))
+        alike = len(wanted & numbers) / len(wanted | numbers) if wanted | numbers else 0.0
+        by = any(_key(p) and _key(p) in _key(c.get("artistName")) for p in performers)
+        scored.append((sim + 0.3 * alike + 0.15 * by - 0.002 * abs(c.get("trackCount", 0) - len(local)), c))
+    scored.sort(key=lambda x: -x[0])
+    return scored[:LOOSE_TOP]
+
+
+def _strong(m: dict[int, AppleItem], songs: list[AppleItem], local: Sequence[CatalogQuery]) -> bool:
+    """Whether an album's songs match the folder's strongly: most of the folder's songs, and most of the album's, are
+    surely the same recording (match_tracks, strict), so an album with only some of the folder's songs, or the folder
+    with only some of the album's, is not it."""
+    return bool(songs) and len(m) >= STRONG_SHARE * len(local) and len(m) >= STRONG_SHARE * len(songs)
 
 
 def _score_albums(cands: dict[int, AppleItem], album: str, n_local: int) -> list[tuple[float, AppleItem]]:
@@ -392,20 +643,28 @@ def _score_albums(cands: dict[int, AppleItem], album: str, n_local: int) -> list
 
 
 def _best_album(
-    scored: list[tuple[float, AppleItem]], local: Sequence[CatalogQuery], cache_dir: Path, country: str
+    scored: list[tuple[float, AppleItem]],
+    local: Sequence[CatalogQuery],
+    cache_dir: Path,
+    country: str,
+    strict: bool = False,
 ) -> tuple[AppleItem, list[AppleItem], dict[int, AppleItem]]:
     """(album, its songs, {local n: song}) for the best of the top three: the most tracks matched, then the best
-    score. Stops at the first that matches every track."""
+    score. Stops at the first that matches every track. strict: matched as match_tracks does for an album under
+    other artists."""
     best: _Best | None = None
     for s, cand in scored[:3]:
-        q = urllib.parse.urlencode({"id": cand["collectionId"], "entity": "song", "country": country})
-        results = get_json(f"{API}/lookup?{q}", cache_dir).get("results", [])
+        # limit 200: Apple gives 50 songs without one, so a box set of more never matched past 50 (14 Dec 2026)
+        q = urllib.parse.urlencode(
+            {"id": cand["collectionId"], "entity": "song", "country": country, "limit": SONG_LIMIT}
+        )
+        results = _get(f"{API}/lookup?{q}", cache_dir).get("results", [])
         songs = [x for x in results if x.get("wrapperType") == "track" and x.get("kind") == "song"]
         own = [
             x for x in results if x.get("wrapperType") == "collection" and x.get("collectionId") == cand["collectionId"]
         ]
         c = {**cand, **own[0]} if own else cand  # the album's own record, with its year and genre, where it is given
-        m = match_tracks(local, songs)
+        m = match_tracks(local, songs, strict)
         rank = (len(m), s)
         if best is None or rank > best[0]:
             best = (rank, c, songs, m)
@@ -452,7 +711,7 @@ def _album_result(
             }
             for n, a in m.items()
         },
-        "unmatched": [lt["n"] for lt in local if lt["n"] not in m],
+        "unmatched": [k for k in track_keys(local) if k not in m],
         "missing": [
             f"{a.get('trackNumber'):02d}. {house_title(a.get('trackName', ''))}" for a in songs if a not in m.values()
         ],
@@ -471,7 +730,7 @@ def lookup_tracks(local: Sequence[CatalogQuery], cache_dir: Path, country: str =
             )
             songs = [
                 s
-                for s in get_json(f"{API}/search?{q}", cache_dir).get("results", [])
+                for s in _get(f"{API}/search?{q}", cache_dir).get("results", [])
                 if s.get("kind") == "song"
                 and artist_ok(artist, s.get("artistName", ""))
                 and title_key(s.get("trackName", "")) == title_key(lt["title"])
@@ -559,7 +818,7 @@ def _sure_songs(
         q = urllib.parse.urlencode({"term": f"{term_artist} {term}", "entity": "song", "country": country, "limit": 25})
         sure = [
             s
-            for s in get_json(f"{API}/search?{q}", cache_dir).get("results", [])
+            for s in _get(f"{API}/search?{q}", cache_dir).get("results", [])
             if s.get("kind") == "song"
             and any(_artist_named(a, s.get("artistName")) for a in artists)
             and same_title(lt["title"], s.get("trackName"))
@@ -631,7 +890,7 @@ def lookup_song(
         )
         songs = [
             s
-            for s in get_json(f"{API}/search?{q}", cache_dir).get("results", [])
+            for s in _get(f"{API}/search?{q}", cache_dir).get("results", [])
             if s.get("kind") == "song"
             and artist_ok(artist, s.get("artistName", ""))
             and title_key(s.get("trackName", "")) == title_key(title)

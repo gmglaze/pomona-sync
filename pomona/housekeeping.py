@@ -4,7 +4,9 @@ At start-up, and then once a day while the app runs:
 - job reports (reports/<kind>_<uid>.json) and the automation inbox's answers (automation/outbox/*.json) older than
   REPORT_DAYS are deleted;
 - Apple catalogue and lyrics cache entries (cache/*.json) older than CACHE_DAYS are deleted: they are stale by
-  then and would be fetched again anyway.
+  then and would be fetched again anyway;
+- each plugin switched on tidies its own state folder (Plugin.housekeeping; AI album matching drops the kept answers
+  for folders that are gone and older than 90 days, 14 Dec 2026).
 
 Tag backups (reports/tag_backups/) are never touched: they are the only way back to a file's original tags. Database
 backups keep their own rule (each iPod's newest 10, store.prune_backups). Cover thumbnails (art/) have no expiry."""
@@ -59,6 +61,9 @@ def prune(now: float | None = None) -> dict[str, int]:
         "inbox_answers": _delete(_old_files(config.DATA / "automation" / "outbox", REPORT_DAYS, now)),
         "cache": _delete(_old_files(config.CACHE, CACHE_DAYS, now)),
     }
+    from . import plugins
+
+    plugins.housekeeping(now)
     if any(done.values()):
         log.info(
             "housekeeping: deleted %d reports and %d inbox answers older than %d days, %d cache entries older than %d",

@@ -88,7 +88,7 @@ def flag_concern(flag: str) -> Concern:
 
 def flagged_songs(checks: Mapping[str, Any] | None) -> set[int]:
     """The track numbers of the songs albumcheck flagged as maybe explicit (Apple's catalogue or the lyrics screen),
-    whatever a send does with them: the songs filing waits for while the explicit scan is on (pomona/filing.py)."""
+    whatever a send does with them: the songs filing waits for while the explicit scan is on (Auto-import's filing)."""
     out: set[int] = set()
     for flag in (checks or {}).get("flags") or []:
         c = flag_concern(str(flag))

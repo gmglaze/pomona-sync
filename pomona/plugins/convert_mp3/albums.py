@@ -92,7 +92,9 @@ def look(folder: Path) -> Album:
 def find(root: Path) -> list[Album]:
     """The album folders a dropped folder holds (itself, or those under it), each looked at; [] when none holds a song
     of any kind."""
-    return [look(f) for f in zips.album_dirs(root, drops.MAX_DEPTH, formats.AUDIO)]
+    # songs directly in a folder only (shapes False): an album's subfolders are looked at as nested (look), as before
+    # disc folders were albums of their own for imports (14 Dec 2026)
+    return [look(f) for f in zips.album_dirs(root, drops.MAX_DEPTH, formats.AUDIO, shapes=False)]
 
 
 def to_convert(albums: list[Album]) -> bool:

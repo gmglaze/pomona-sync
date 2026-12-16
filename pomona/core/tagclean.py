@@ -313,7 +313,10 @@ def plan_album(folder: Path, defaults: CleanOptions | None = None, store: TrackF
     (read once; a store of its own if not given)."""
     defaults = defaults or {}
     store = store or TrackFiles()
-    files = sorted(Path(folder).glob("*.mp3"))
+    # an album in disc folders is read from its staging copy, with each song's disc (defaults["discs"], 14 Dec 2026):
+    # its songs disc by disc
+    discs = defaults.get("discs") or {}
+    files = sorted(Path(folder).glob("*.mp3"), key=lambda f: (discs.get(f.name, 0), f.name))
     tags = {f: read_tags(f, store.load(f)) for f in files}
     albums, aas = _values(tags, "TALB"), _values(tags, "TPE2")
     source = Path(defaults.get("source_folder") or folder)  # the album's own folder (a selection is staged)
@@ -339,11 +342,11 @@ def plan_album(folder: Path, defaults: CleanOptions | None = None, store: TrackF
         )
     if aa is None:
         issues.append(f"album artist not identical or missing: {aas}")
-    numbers = _numbers_by_name(files, tags, source)
+    numbers = _numbers_by_name(files, tags, source, discs)
     if numbers:
         filled.append(f"track numbers 1 to {max(numbers.values())}, in the order of the file names")
     else:
-        numbers, why = _straight_through(files, tags, source)
+        numbers, why = _straight_through(files, tags, source, discs)
         if why:
             conformed.append(why)
     counts = collections.Counter(g for t in tags.values() if (g := real_genre(_txt(t, "TCON"))))
@@ -387,13 +390,16 @@ def _album_artist_for(tags: Mapping[Path, ID3], folder_name: str, seps: Sequence
 NAME_NUMBER = re.compile(r"^\s*(\d{1,3})(?=\s|[-._)\]])")
 
 
-def _straight_through(files: Sequence[Path], tags: Mapping[Path, ID3], source: Path) -> tuple[dict[str, int], str]:
+def _straight_through(
+    files: Sequence[Path], tags: Mapping[Path, ID3], source: Path, folders: Mapping[str, int] | None = None
+) -> tuple[dict[str, int], str]:
     """({file name: track number}, why) for an album whose track numbers repeat because they start again partway,
     as a second disc's do: numbered straight through by disc when the songs' disc numbers differ (disc 2's songs
     after disc 1's highest number), else by the numbers their file names start with, when those are all different
     and in each run the songs' own numbers rise ("01".."12", then "01".."11" again). ({}, "") when no number repeats,
     a song has none, or the repeats fit neither way (then they stop the album, as ever). A selection's songs are
-    numbered within the whole album folder."""
+    numbered within the whole album folder. folders: {file name: disc} for an album in disc folders, whose disc
+    folders say each song's disc whatever its tag says (14 Dec 2026)."""
     songs = _album_songs(files, tags, source)
     own: dict[str, int] = {}
     for name, t in songs.items():
@@ -405,6 +411,20 @@ def _straight_through(files: Sequence[Path], tags: Mapping[Path, ID3], source: P
         return {}, ""
     picked = {f.name for f in files}
     discs = {name: int(m.group()) if (m := re.match(r"\d+", _txt(t, "TPOS") or "")) else 0 for name, t in songs.items()}
+    discs |= {name: d for name, d in (folders or {}).items() if name in discs and d}
+    numbers, why = straight_numbers(own, discs, {x: x for x in own})
+    return {x: n for x, n in numbers.items() if x in picked}, why
+
+
+def straight_numbers(
+    own: Mapping[str, int], discs: Mapping[str, int], names: Mapping[str, str]
+) -> tuple[dict[str, int], str]:
+    """({song: track number}, why) for songs whose own numbers repeat (see _straight_through, which says how they are
+    numbered): own: each song's own number, discs: its disc (0: none known), names: the file name its number may be
+    read from. The songs are named by any key; the same rules number them for the import and for the catalogue
+    lookup (14 Dec 2026, so a second disc's 1 to 17 no longer collapse onto the first's)."""
+    if len(set(own.values())) == len(own):
+        return {}, ""
     if 0 not in discs.values() and len(set(discs.values())) > 1 and len({(discs[x], own[x]) for x in own}) == len(own):
         offset: dict[int, int] = {}
         total = 0
@@ -414,10 +434,10 @@ def _straight_through(files: Sequence[Path], tags: Mapping[Path, ID3], source: P
         out = {x: offset[discs[x]] + own[x] for x in own}
         later = ", ".join(f"disc {d} from {offset[d] + 1}" for d in sorted(offset) if offset[d])
         why = f"track numbers 1 to {max(out.values())} straight through, by disc ({later}); the disc numbers go"
-        return {x: n for x, n in out.items() if x in picked}, why
+        return out, why
     by_name: dict[str, int] = {}
     for x in own:
-        m = NAME_NUMBER.match(x)
+        m = NAME_NUMBER.match(names[x])
         if not m:
             return {}, ""
         by_name[x] = int(m.group(1))
@@ -433,7 +453,7 @@ def _straight_through(files: Sequence[Path], tags: Mapping[Path, ID3], source: P
         f"numbers start again at {own[starts[0]]:02d} from the song named {first:02d}"
         + (f" (and {len(starts) - 1} more time{'s' if len(starts) > 2 else ''})" if len(starts) > 1 else "")
     )
-    return {x: n for x, n in by_name.items() if x in picked}, why
+    return by_name, why
 
 
 def _album_songs(files: Sequence[Path], tags: Mapping[Path, ID3], source: Path) -> dict[str, ID3]:
@@ -450,10 +470,13 @@ def _album_songs(files: Sequence[Path], tags: Mapping[Path, ID3], source: Path) 
     return songs
 
 
-def _numbers_by_name(files: Sequence[Path], tags: Mapping[Path, ID3], source: Path) -> dict[str, int]:
+def _numbers_by_name(
+    files: Sequence[Path], tags: Mapping[Path, ID3], source: Path, discs: Mapping[str, int] | None = None
+) -> dict[str, int]:
     """Track numbers for songs none of which has one (not even in its file name): their places in the album folder's
-    list of MP3s by name, as Explorer sorts them (a selection's songs keep their places in the whole album).
-    Empty when any song has a number: a gap then is a real one, which the cleaner names."""
+    list of MP3s by name, as Explorer sorts them (a selection's songs keep their places in the whole album; an
+    album's in disc folders, disc by disc: discs, 14 Dec 2026). Empty when any song has a number: a gap then is a
+    real one, which the cleaner names."""
     if not files or any(_txt(t, "TRCK") for t in tags.values()):
         return {}
     staged = {f.name for f in files}
@@ -468,7 +491,7 @@ def _numbers_by_name(files: Sequence[Path], tags: Mapping[Path, ID3], source: Pa
     except OSError:
         names = []
     if not {f.name for f in files} <= set(names):
-        names = sorted((f.name for f in files), key=str.casefold)
+        names = sorted((f.name for f in files), key=lambda x: ((discs or {}).get(x, 0), x.casefold()))
     return {f.name: names.index(f.name) + 1 for f in files}
 
 
