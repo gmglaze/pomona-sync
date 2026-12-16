@@ -175,6 +175,7 @@ ul.entries>li{margin:7px 0}
 <h2>On this page</h2>
 <ol>
 <li><a href="#unreleased">Unreleased</a></li>
+<li><a href="#v1.14.1">1.14.1 (16 Dec 2026)</a></li>
 <li><a href="#v1.14.0">1.14.0 (14 Dec 2026)</a></li>
 <li><a href="#v1.13.0">1.13.0 (9 Dec 2026)</a></li>
 <li><a href="#v1.12.0">1.12.0 (7 Dec 2026)</a></li>
@@ -196,6 +197,10 @@ ul.entries>li{margin:7px 0}
 </nav>
 <h2 id="unreleased">Unreleased</h2>
 <ul class="entries" id="unreleased-list">
+</ul>
+<h2 id="v1.14.1">1.14.1 (16 Dec 2026)</h2>
+<p>On staging as release candidates 1.14.1-rc.1 (14 Dec 2026) to 1.14.1-rc.6 (15 Dec 2026); this release is rc.6's code, with the download page's new part on the two AI plugins (16 Dec 2026).</p>
+<ul class="entries">
 <li><b>The download page says there are two AI plugins.</b> A new part of the page, "AI where it helps, only if you switch it on", sets Explicit content beside AI album matching, both off until switched on; the walkthrough mentions AI album matching and Auto-import, the Plugins picture shows all seven plugins (Auto-import on), and the line that called Explicit content the one part of Pomona that uses AI is gone. The top menu links to the AI plugins</li>
 <li><b>A folder named for another album is imported as the album its songs are.</b> With AI album matching on, a folder whose name says one album while its songs are another (a folder named for Lana Del Rey's Norman Fucking Rockwell! holding dArtagnan's Helden X Hymnen) is imported as the album its songs are, with that album's titles, numbers and flags, and the import's log and review say the folder is named otherwise. Ready to import offers it under that album, with a line saying "The folder is named for another album; its songs are ...". It used to be treated as not on Apple Music and matched song by song. The plugin's prompt now asks the model to name that album; tested again on the same 208 albums on 15 Dec 2026 with no wrong offers or editions and nothing lost</li>
 <li><b>Auto-import: the incoming folder is now a plugin.</b> Listing the folder, Ready to import, the check against Apple, filing finished albums to the done folder and their settings (the incoming folder, the done folder, filing on or off) moved into a bundled plugin, Auto-import. If you already used the incoming folder or filing it switches itself on once and nothing changes for you; a new install has it off, so Pomona has no incoming folder until you switch it on in Settings, Plugins. With it off, drag and drop, Import, the command line and the automation inbox import albums as before, a dropped zip is extracted into Pomona's own unzipped folder, and AI album matching still matches a dropped album. Your settings stay where they were. The address of the list changed from <code>/api/incoming</code> to <code>/api/plugin/auto_import/incoming</code>.</li>
