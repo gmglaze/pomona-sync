@@ -145,6 +145,15 @@ h3 { font-weight: 720; font-stretch: 86%; font-size: 25px; line-height: 1.15; }
 .how b { display: block; font-stretch: 86%; font-weight: 720; font-size: 22px; }
 .how li span { color: #3a3e47; }
 
+/* ---- the two AI plugins ---- */
+.ai { padding: 100px 0; }
+.how + .ai { padding-top: 0; }
+.ai-lede { max-width: 66ch; font-size: 19px; color: #3a3e47; margin: 14px 0 0; }
+.ai-two { display: grid; grid-template-columns: 1fr 1fr; gap: 44px; margin: 44px 0 0; }
+.ai-two > div { border-top: 3px solid var(--ink); padding-top: 18px; }
+.ai-two h3 { margin: 0 0 8px; font-stretch: 86%; font-weight: 720; font-size: 22px; }
+.ai-two p { margin: 0; color: #3a3e47; font-size: 16px; }
+
 /* ---- questions ---- */
 .faq { padding: 0 0 100px; }
 
@@ -217,7 +226,7 @@ footer .small { color: #9aa0ab; max-width: 80ch; }
   .top nav a:not(.btn) { display: none; }
   .hero { padding-top: 44px; }
   .tracks { grid-template-columns: 1fr; }
-  .care dl, .how ol, .clean ol, .clean-more { grid-template-columns: 1fr; }
+  .care dl, .how ol, .clean ol, .clean-more, .ai-two { grid-template-columns: 1fr; }
   .themes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .part.part-wide .part-text { display: block; }
   .part-wide .play { margin-top: 18px; }

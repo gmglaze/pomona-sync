@@ -18,7 +18,7 @@
   <div class="wrap bar">
     <a class="brand" href="./"><img src="assets/icon-256.png" alt="" width="30" height="30">Pomona</a>
     <nav aria-label="Page">
-      <a href="#tour">Tour</a><a href="#care">Features</a><a href="#clean">Clean versions</a><a href="#faq">Questions</a><a href="https://github.com/gmglaze/pomona-sync">GitHub</a>
+      <a href="#tour">Tour</a><a href="#care">Features</a><a href="#ai">AI plugins</a><a href="#faq">Questions</a><a href="https://github.com/gmglaze/pomona-sync">GitHub</a>
       <a class="btn primary" href="#get">Download</a>
     </nav>
   </div>
@@ -117,7 +117,7 @@
         <div class="part-text">
           <span class="part-no">2</span>
           <h3>New albums, ready to import</h3>
-          <p>With the Auto-import plugin on (Settings, Plugins), point Pomona at the folder where new albums land. Activity lists each one under Ready to import until it's on the iPod, and Import puts it there. With Apple's catalogue on, it offers the albums Apple knows, with an E on explicit ones; anything else, you drop in.</p>
+          <p>With the Auto-import plugin on (Settings, Plugins), point Pomona at the folder where new albums land. Activity lists each one under Ready to import until it's on the iPod, and Import puts it there. With Apple's catalogue on, it offers the albums Apple knows, with an E on explicit ones; with AI album matching on too, it knows which album each one really is. Anything else, you drop in.</p>
           <button class="play" data-play="new">Play this part</button>
         </div>
         <figure class="win"><img src="img/ready.webp" width="1600" height="719" loading="lazy" alt="Pomona's Activity view: Ready to import lists three albums waiting in the incoming folder, Relaxing Ukulele, Poupi's Incredible Adventures and Permafrost, each with its cover and an Import button."></figure>
@@ -195,10 +195,10 @@
         <div class="part-text">
           <span class="part-no">9</span>
           <h3>Plugins for what you need</h3>
-          <p>Switch on only what you use: clean versions of explicit songs, made and checked on your own PC or a home server; fixes for titles with an underscore where a character belongs; every finished album archived to your NAS; other formats converted to MP3; and chosen folders copied to your Android phone.</p>
+          <p>Switch on only what you use: a folder Pomona watches for new albums; AI album matching, so each album gets the right Apple Music album; clean versions of explicit songs, made and checked on your own PC or a home server; fixes for titles with an underscore where a character belongs; every finished album archived to your NAS; other formats converted to MP3; and chosen folders copied to your Android phone.</p>
           <button class="play" data-play="plugins">Play this part</button>
         </div>
-        <figure class="win"><img src="img/plugins.webp" width="1600" height="709" loading="lazy" alt="Pomona's Settings on Plugins: Explicit content, Tag cleanup and Phone sync, each with a switch, and a place to add plugin folders."></figure>
+        <figure class="win"><img src="img/plugins.webp" width="1600" height="959" loading="lazy" alt="Pomona's Settings on Plugins: Explicit content, Tag cleanup, Phone sync, Convert to MP3, Archive, AI album matching and Auto-import, each with what it does and a switch; Auto-import is on."></figure>
       </article>
     </div>
   </div>
@@ -232,10 +232,28 @@
   </div>
 </section>
 
+<section class="ai" id="ai" aria-labelledby="ai-h">
+  <div class="wrap">
+    <h2 id="ai-h">AI where it helps, only if you switch it on</h2>
+    <p class="ai-lede">Two of Pomona's plugins use AI. Both are off until you switch them on in Settings, Plugins, and Pomona does everything else without them: the tags, the albums, the iPod.</p>
+    <div class="ai-two">
+      <div>
+        <h3>Explicit content</h3>
+        <p>Finds the explicit words in a song and makes a clean copy for your iPod. A speech model hears the words and a second model separates the voice from the music. Both run on your own computers, never in a cloud service, and you approve every edit by ear. <a href="#clean">How it works</a></p>
+      </div>
+      <div>
+        <h3>AI album matching</h3>
+        <p>Decides which Apple Music album each album you import really is, edition included, even when its folder is named for another album or its tags are thin, so the right titles, track order and explicit flags go onto your iPod. It asks Claude, with your own Anthropic API key, and only after you have agreed to what is sent: album and song names and lengths. Tested on 208 albums with no wrong album offered, at about $1 per 1,000 albums. Each decision shows its reason, and one click undoes it.</p>
+      </div>
+    </div>
+    <p class="clean-link"><a href="docs/ai.html">How each one works, how it was tested, and what comes next</a></p>
+  </div>
+</section>
+
 <section class="clean" id="clean" aria-labelledby="clean-h">
   <div class="wrap">
     <h2 id="clean-h">Clean versions of explicit songs</h2>
-    <p class="clean-lede">The Explicit content plugin finds the explicit words in a song and makes a clean copy beside it for your iPod. It is the one part of Pomona that uses AI: speech recognition hears the words, and source separation pulls the voice apart from the music. Both run on your own computer, and you decide every edit.</p>
+    <p class="clean-lede">The Explicit content plugin finds the explicit words in a song and makes a clean copy beside it for your iPod. Speech recognition hears the words, and source separation pulls the voice apart from the music. Both run on your own computer, and you decide every edit.</p>
     <ol>
       <li><b>Listen</b><span>A speech model (Whisper) listens to the whole song twice, then listens closer wherever a word needs checking. The song's published lyrics say what to listen for.</span></li>
       <li><b>Check</b><span>Pomona lines up what it heard with the lyrics and settles each word by clear rules, so a mishearing doesn't turn into an edit.</span></li>

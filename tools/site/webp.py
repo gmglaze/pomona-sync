@@ -11,7 +11,7 @@ from pathlib import Path
 WIDTHS = {"albums": 2200}  # the hero is shown largest; every other shot at 1600
 # Where a view's content ends, as a fraction of the window's height: the page shows that much of it (Ready to import,
 # Activity and Cleanup are mostly empty space below their lists in a fresh library).
-KEEP = {"ready": 0.69, "cleanup": 0.46, "plugins": 0.68, "album": 0.82}
+KEEP = {"ready": 0.69, "cleanup": 0.46, "plugins": 0.92, "album": 0.82}
 THEMES = ("midnight", "graphite", "daylight", "aurora", "forest")
 
 
