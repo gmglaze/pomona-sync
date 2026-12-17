@@ -797,3 +797,66 @@ def test_a_new_store_is_one_small_class_and_a_search_page_one_row(monkeypatch):
     assert [s.id for s in store_pkg.enabled({"menu_other": False})] == ["apple"]
     assert [s.id for s in store_pkg.enabled({}, "search")] == ["other"]
     assert store_pkg.by_id("other").host_ok(Other().link("A", "B", None))
+
+
+# ---- albums imported before the feature --------------------------------------------------------------------------
+@pytest.fixture
+def old_album(api, fake, tmp_path, monkeypatch):
+    """An album in the music folders that no import of this run noted: no record."""
+    from pomona import localcopies
+
+    app, _port, req = api
+    config.RULES.write_text(json.dumps({"library_roots": [str(tmp_path / "Music")]}), encoding="utf-8")
+    _explicit_album(fake)
+    _clean_album(fake)
+    folder = _album(tmp_path)
+    cleancheck.TRIED.clear()
+    localcopies.forget()
+    yield app, req, folder
+    cleancheck.TRIED.clear()
+    localcopies.forget()
+
+
+def test_an_album_with_no_record_gets_one_first_look_queued_once_when_the_window_asks(old_album):
+    app, req, folder = old_album
+    assert _records() == {}
+    body = {"songs": [_window_song(2, "Rude Song"), _window_song(3, "Other Rude")]}
+    assert _post(req, app, "offers", body)[0] == 200
+    assert app.plugins.settle()
+    [rec] = _records().values()
+    assert rec["folder"] == str(folder) and rec["checks"] == 1 and rec["offers"]
+    asked = offers.load()[rec["id"]]["checked"]
+    code, d = _post(req, app, "offers", body)
+    assert code == 200 and d["songs"] and app.plugins.settle()
+    assert _records()[rec["id"]]["checked"] == asked and _records()[rec["id"]]["checks"] == 1  # no second look
+
+
+def test_an_album_whose_folder_is_not_found_is_not_searched_for_again(old_album, monkeypatch):
+    app, req, _folder = old_album
+    searched = []
+    from pomona.plugins.runtime import Host
+
+    monkeypatch.setattr(Host, "local_album", lambda self, album, artist: searched.append(album) or None)
+    body = {"songs": [{**_window_song(2, "Rude Song"), "album": "Not Here"}]}
+    for _ in range(3):
+        assert _post(req, app, "offers", body)[0] == 200
+        assert app.plugins.settle()
+    assert searched == ["Not Here"] and _records() == {}
+
+
+def test_nothing_is_looked_up_for_an_old_album_while_the_look_is_off(old_album, fake):
+    app, req, _folder = old_album
+    config.save_settings({"plugins": {"explicit": {"enabled": True, "settings": {"look": False}}}})
+    assert _post(req, app, "offers", {"songs": [_window_song(2, "Rude Song")]})[0] == 200
+    assert app.plugins.settle() and fake.count == 0 and _records() == {} and not cleancheck.TRIED
+
+
+def test_the_menus_check_the_stores_now_finds_the_album_by_its_name(old_album):
+    app, req, folder = old_album
+    code, d = _post(req, app, "offer_check", {"album": ALBUM, "album_artist": ARTIST})
+    assert code == 200 and d == {"queued": True} and app.plugins.settle()
+    [rec] = _records().values()
+    assert rec["folder"] == str(folder) and rec["offers"]
+    assert _post(req, app, "offer_check", {"album": "Nowhere", "album_artist": ARTIST})[0] == 400
+    js = (UI / "offers.js").read_text(encoding="utf-8")
+    assert "Check the stores now" in js and "data-xo-now" in js

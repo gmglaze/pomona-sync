@@ -24,10 +24,10 @@ const XO = {songs: new Map(), albums: [], folders: new Map(), asked: new Map(), 
 ICONS.find = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg>';
 const xoIcon = ICONS.dollar;
 /* The "Find a clean version" menu button for words (artist, album, a song's title or none for the album) */
-function xoFind(artist, album, song) {
+function xoFind(artist, album, song, check) {
   if (!XO.on || !XO.menu.length) return "";
   const what = song ? `"${song}"` : "this album";
-  return `<button class="xo-btn xo-find" type="button" data-xo-menu data-artist="${esc(artist)}" data-album="${esc(album)}"${song ? ` data-song="${esc(song)}"` : ""}
+  return `<button class="xo-btn xo-find" type="button" data-xo-menu data-artist="${esc(artist)}" data-album="${esc(album)}"${song ? ` data-song="${esc(song)}"` : ""}${check ? " data-check" : ""}
     title="Find a clean version of ${esc(what)} in a store's own search" aria-label="Find a clean version of ${esc(what)}">${ICONS.find}</button>`;
 }
 /* The $ button for a view that has offers (an album's or a song's): it opens the best price */
@@ -62,7 +62,7 @@ const xoAlbum = a => XO.albums.find(x => x.window_album === a.album && x.window_
 albumInfo("explicit", {
   html(a, songs) {
     const v = xoAlbum(a);
-    const find = a.explicit && XO.on ? xoFind(a.album_artist, a.album, "") : "";
+    const find = a.explicit && XO.on ? xoFind(a.album_artist, a.album, "", true) : "";
     const buy = v && v.offers.length ? xoBtn(v) : "";
     return buy || find ? ` <span class="xo-hd">${buy}${find}</span>` : "";
   },
@@ -119,7 +119,7 @@ function xoPopup(btn) {
   closePop();
   const d = btn.dataset, r = btn.getBoundingClientRect(), pop = document.createElement("div");
   pop.id = "xo-pop"; pop.className = "xo-pop";
-  pop.innerHTML = `<div class="xo-pop-h">Find a clean version</div>${XO.menu.map(m => `<button type="button" data-xo-find="${esc(m.store)}">${esc(m.name)}</button>`).join("")}`;
+  pop.innerHTML = `<div class="xo-pop-h">Find a clean version</div>${XO.menu.map(m => `<button type="button" data-xo-find="${esc(m.store)}">${esc(m.name)}</button>`).join("")}${d.check !== undefined ? '<button type="button" data-xo-now title="Asks the stores again now, for this album">Check the stores now</button>' : ""}`;
   pop.style.top = `${Math.min(r.bottom + 4, window.innerHeight - 40 - 34 * XO.menu.length)}px`;
   pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 200))}px`;
   pop.dataset.artist = d.artist; pop.dataset.album = d.album; if (d.song) pop.dataset.song = d.song;
@@ -138,7 +138,7 @@ function xoRefresh() {
   if (typeof loadActivity === "function" && S.view === "activity") loadActivity(true);
 }
 document.addEventListener("click", async ev => {
-  const t = ev.target.closest && ev.target.closest("[data-xo-open],[data-xo-menu],[data-xo-find],[data-xo-hide],[data-xo-check],[data-xo-tile]");
+  const t = ev.target.closest && ev.target.closest("[data-xo-open],[data-xo-menu],[data-xo-now],[data-xo-find],[data-xo-hide],[data-xo-check],[data-xo-tile]");
   if (!t) return;
   ev.preventDefault(); ev.stopPropagation();
   const d = t.dataset;
@@ -146,6 +146,12 @@ document.addEventListener("click", async ev => {
     if (d.xoTile) return xfOpen(null, d.xoTile);
     if ("xoMenu" in d) return xoPopup(t);
     if (d.xoOpen) { await api("plugin/explicit/offer_open", {offer: d.xoOpen}); toast("Opened the store's page. Buy it there: Pomona buys nothing."); }
+    else if ("xoNow" in d) {
+      const p = t.closest("#xo-pop"); closePop();
+      const r = await api("plugin/explicit/offer_check", {album: p.dataset.album, album_artist: p.dataset.artist});
+      toast(r.queued ? "Looking for clean versions for sale: it takes a few seconds a song." : "It can't be looked up now.", r.queued ? "" : "warn");
+      setTimeout(xoRefresh, 15000);
+    }
     else if (d.xoFind) {
       const p = t.closest("#xo-pop"); closePop();
       await api("plugin/explicit/offer_open", {store: d.xoFind, artist: p.dataset.artist, album: p.dataset.album, song: p.dataset.song || null});

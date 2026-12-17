@@ -379,9 +379,9 @@ def offers_route(host: Host, body: dict[str, Any]) -> JSONObject:
         raise ValueError("songs and folders must be lists (at most 600 and 200)")
     if not cleancheck.active(host.settings):
         return {"on": False, "songs": {}, "albums": [], "folders": {}, "official": [], "menu": []}
-    got = offers.views_for(
-        host.settings, [s for s in songs if isinstance(s, dict)], [f for f in folders if isinstance(f, str)]
-    )
+    rows = [s for s in songs if isinstance(s, dict)]
+    cleancheck.first_looks(host, rows)  # albums imported before this feature: one first look each, in the background
+    got = offers.views_for(host.settings, rows, [f for f in folders if isinstance(f, str)])
     return {"on": True, **got}
 
 
@@ -412,7 +412,13 @@ def offer_check(host: Host, body: dict[str, Any]) -> JSONObject:
 
     if not cleancheck.active(host.settings):
         raise ValueError("looking for clean versions for sale is off in Settings")
-    folder = Path(str(body["folder"]))
+    if body.get("folder") is not None:
+        folder = Path(str(body["folder"]))
+    else:  # the album's folder on this PC, found from its name (the menu's "Check the stores now")
+        found = host.local_album(body.get("album"), body.get("album_artist"))
+        if found is None:
+            raise ValueError("that album's folder isn't on this PC")
+        folder = found
     if not folder.is_dir():
         raise ValueError("that folder isn't there")
     if not cleancheck.explicit_songs(folder)[3]:
@@ -523,7 +529,7 @@ ROUTES = (
     Route("offers", "POST", offers_route),
     Route("offer_open", "POST", offer_open),
     Route("offer_hide", "POST", offer_hide),
-    Route("offer_check", "POST", offer_check, paths=folder_paths),
+    Route("offer_check", "POST", offer_check, paths=ask_paths),
     Route("ping", "POST", ping),
     Route("server_token", "POST", server_token),
     Route("server_kit", "POST", server_kit, paths=kit_paths),

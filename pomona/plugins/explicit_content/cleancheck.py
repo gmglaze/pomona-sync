@@ -21,7 +21,7 @@ from __future__ import annotations
 import functools
 import logging
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -168,6 +168,34 @@ def recheck(host: Host) -> None:
 
 def _look_due(settings: Mapping[str, object], rid: str) -> None:
     look(dict(settings), rid)
+
+
+TRIED: set[str] = set()  # albums a first look was queued for (or whose folder wasn't found) in this run
+
+
+def first_looks(host: Host, songs: Sequence[Mapping[str, Any]]) -> None:
+    """Albums imported before this feature have no record, so they never got a $: the window asking about their songs
+    (an album opened, the Songs list) queues one first look for each album among them that has none, at most once per
+    album per run (TRIED), on the runtime's own thread like the look after an import, not forced: the record it notes
+    is what stops a second look. Its folder is found on this PC (Host.local_album); one not found is not searched
+    again until the next run. Only while the look is on (17 Dec 2026)."""
+    if not active(host.settings):
+        return
+    have = offers.load()
+    groups: dict[str, tuple[str, str]] = {}
+    for s in songs:
+        rid = offers.record_id(s.get("album"), s.get("album_artist"))
+        if rid not in have and rid not in TRIED and rid not in groups:
+            groups[rid] = (str(s.get("album") or ""), str(s.get("album_artist") or ""))
+    for rid, (album, album_artist) in groups.items():
+        TRIED.add(rid)
+        host.submit(functools.partial(_first_look, host, album, album_artist), f"clean-first|{rid}")
+
+
+def _first_look(host: Host, album: str, album_artist: str) -> None:
+    folder = host.local_album(album, album_artist)
+    if folder is not None:
+        _run(host.settings, folder, force=False)
 
 
 def check_again(host: Host, folder: Path) -> bool:
