@@ -22,8 +22,12 @@ const XE_LYR = {strong: ["lyrics: strong words", "amber"], clean: ["lyrics: clea
   not_found: ["no lyrics found", ""], checking: ["checking lyrics", ""]};
 const xeSong = s => ({id: s.id, title: s.title, artist: s.artist, album: s.album, album_artist: s.album_artist, ms: s.ms,
   track: s.track, disc: s.disc, art: s.art || null});
+const xeOffer = s => typeof xoSong !== "function" ? "" : (xoSong(s) ? xoBtn(xoSong(s)) : "") + xoSongFind(s);   // the $ (offers.js)
 
 function xeCell(s) {
+  return xeStatus(s) + xeOffer(s);
+}
+function xeStatus(s) {
   const e = XE.got.get(s.id);
   if (!e) return "";
   const [label, col] = XE_SCAN[e.scan] || XE_LYR[e.lyrics] || ["", ""];
@@ -40,6 +44,7 @@ function xeCell(s) {
 
 async function xeWant(songs, opened, force) {
   if (!songs.length) return;
+  if (typeof xoWant === "function") xoWant(songs);   // what is for sale (offers.js)
   const key = songs.map(s => s.id).join(",");
   if (!force && key === XE.last && Date.now() - XE.at < 15000) return;   // drawn again with what it has: not asked again
   XE.last = key; XE.at = Date.now();

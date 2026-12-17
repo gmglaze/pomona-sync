@@ -59,3 +59,17 @@ td.plug{white-space:nowrap} .vt-row .plug{min-width:0;overflow:hidden}
 .xf-where{display:block;margin-top:2px} .xf-where.green{color:var(--green)}
 @media (max-width:760px){.xf-song{grid-template-columns:24px minmax(0,1fr) auto}.xf-heard{grid-column:2/4;grid-row:2;text-align:left;white-space:normal}.xf-heard:empty{display:none}.xf-one{grid-row:1;grid-column:3}}
 .set-row small.xp-said{display:block;margin-top:6px;padding:6px 9px;border-radius:6px;background:var(--notebg);color:var(--notetext);overflow-wrap:anywhere}
+
+/* clean versions for sale (offers.js): the $ button, and the lines in an album's tile */
+.xo-btn{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;margin-left:6px;padding:0;vertical-align:middle;
+  border:1px solid var(--line2);border-radius:50%;background:var(--card);color:var(--green);cursor:pointer}
+.xo-btn:hover{border-color:var(--green);background:var(--warnbg)} .xo-btn svg{width:14px;height:14px}
+.xo-hd{display:inline-flex;vertical-align:middle}
+.xo-tile{margin-top:10px;padding-top:8px;border-top:1px solid var(--row)}
+.xo-tile .xo-hd{display:flex;align-items:baseline;gap:10px;margin-bottom:4px}
+.xo-alb{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;padding:3px 0} .xo-alb>span:first-child{min-width:160px;font-weight:600}
+.xo-line{display:inline-flex;align-items:baseline;gap:8px} .xo-p{font-weight:600;color:var(--green)}
+.xo-find{color:var(--muted)} .xo-find:hover{color:var(--accentl);border-color:var(--accent)}
+.xo-pop{position:fixed;z-index:60;min-width:170px;background:var(--panel);border:1px solid var(--line2);border-radius:10px;padding:6px;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+.xo-pop-h{font-size:11.5px;color:var(--muted);padding:2px 8px 4px} .xo-pop button{display:block;width:100%;text-align:left;border:0;background:none;padding:6px 8px;border-radius:6px;cursor:pointer;color:inherit}
+.xo-pop button:hover{background:var(--card)}
