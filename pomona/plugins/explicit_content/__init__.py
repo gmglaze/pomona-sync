@@ -5,6 +5,11 @@ and acts on it, reached by the base app only through the plugin API (docs/explic
   setup.py     setup and remove_worker (Set up audio scan, workersetup/)
   routes.py    its routes at /api/plugin/explicit/... (the listening queue, decisions, flagged songs, the worker)
   cleanup.py   its Cleanup tool
+  cleancheck.py  the look for clean versions for sale: after an import, on request, and a quiet look each week for eight
+               weeks (17 Dec 2026)
+  offers.py    the offers found (<data>/explicit/clean_offers.json), what the window shows, and the link a click opens
+  stores/      where it looks: Apple's iTunes Store (priced, apple.py), the search pages of six stores for the Find a
+               clean version menu (links.py), and the one set of rules for what counts as a clean version (matching.py)
   ui/          its window scripts and styles: the Cleanup tool, the Settings group, the flagged songs in the review
                sheet and in the import's row in Activity
 
@@ -28,8 +33,8 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ..base import ActivityNote, JobKind, Params, Plugin, Proposal, Setting
-from . import cleanup
+from ..base import ActivityNote, JobEnded, JobKind, Params, Plugin, Proposal, Setting
+from . import cleancheck, cleanup, offers, stores
 from . import flagged as _flagged
 from . import routes as _routes
 
@@ -141,6 +146,41 @@ def _signs() -> str:
     return ""
 
 
+# Clean versions for sale (17 Dec 2026): kept under the plugin's own entry in settings.json
+OFFER_SETTINGS = (
+    # Clean versions for sale (17 Dec 2026): kept under the plugin's own entry in settings.json
+    Setting(
+        "look",
+        "Look for clean versions for sale",
+        "After an import of an album with explicit songs, look in the stores below for a clean edition of the "
+        "album or clean versions of its songs, and show a $ button where one is for sale. Nothing is ever bought "
+        "by Pomona.",
+        "bool",
+        True,
+    ),
+    Setting(
+        "open_in",
+        "Open store pages in",
+        "iTunes opens the store's page where iTunes is installed; Your browser opens Apple Music's page.",
+        "choice",
+        "itunes",
+        choices=(("itunes", "iTunes"), ("browser", "Your browser")),
+    ),
+    *(
+        Setting(
+            stores.setting_key(st),
+            f"Look in {st.name}" if st.kind == "priced" else f"Find a clean version menu: {st.name}",
+            "Confirmed clean versions with their prices, best price first (the $ button)."
+            if st.kind == "priced"
+            else "Opens its own search page from the Find a clean version menu. It has no prices to show.",
+            "bool",
+            True,
+        )
+        for st in stores.all_stores()
+    ),
+)
+
+
 class ExplicitContent(Plugin):
     id = "explicit"
     name = "Explicit content"
@@ -224,6 +264,7 @@ class ExplicitContent(Plugin):
             validate=_check("check_shared"),
             stored_as="explicit_shared",
         ),
+        *OFFER_SETTINGS,
     )
     jobs = (
         JobKind(
@@ -271,7 +312,7 @@ class ExplicitContent(Plugin):
     cleanup_tools = (cleanup.TOOL,)
     place = "cleanup"  # its home is its Cleanup tab, not a page in the sidebar (3 Dec 2026)
     watch_every = _flagged.WATCH_EVERY  # its look: imports with flagged songs not scanned yet (flagged.py)
-    ui_scripts = ("ui/explicit.js", "ui/flagged.js", "ui/songs.js")
+    ui_scripts = ("ui/explicit.js", "ui/flagged.js", "ui/offers.js", "ui/songs.js")
     ui_styles = ("ui/explicit.css",)
     shipped = (
         ("pomona/plugins/explicit_content/workersetup/worker-lock.txt", "pomona/plugins/explicit_content/workersetup"),
@@ -294,8 +335,16 @@ class ExplicitContent(Plugin):
 
     def watch(self, host: Host) -> list[Proposal]:
         """A plan to scan the songs an import flagged that wait unscanned (flagged.py): Go in its Cleanup tab, or
-        straight through with hands-off on."""
+        straight through with hands-off on. Also the quiet look at an album's clean versions for sale that is due
+        (cleancheck.recheck)."""
+        cleancheck.recheck(host)
         return _flagged.plans(host)
+
+    def job_ended(self, host: Host, job: JobEnded) -> list[Proposal]:
+        """An import that ended well: the look for clean versions for sale of its album, in the background
+        (cleancheck.after_import, 17 Dec 2026)."""
+        cleancheck.after_import(host, job)
+        return []
 
     def activity(self, host: Host) -> list[ActivityNote]:
         """Each import whose flagged songs still wait in its folder: where they stand, for its row in Activity, which
@@ -320,6 +369,7 @@ class ExplicitContent(Plugin):
         from .explicit import gate
 
         gate.moved(old, new)
+        offers.moved(old, new)
 
     def program_folder(self, program: str, settings: Mapping[str, object]) -> str:
         """Its ffmpeg folder, which tempo detection uses too."""

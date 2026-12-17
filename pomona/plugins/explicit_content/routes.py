@@ -11,6 +11,11 @@ route has (host, origin, token, size, JSON, and every path a request names check
                       stands, their MP3 found on this PC (evidence.py; an album opened has its lyrics looked up)
   POST ask            the owner asks about songs: an album's tile in Cleanup with them, and a scan (asked.py)
   POST close          the owner closes an asked album's tile
+  POST offers         the clean versions for sale for songs as the window lists them and for albums' folders (offers.py)
+  POST offer_open     a click on a $ or an item of the "Find a clean version" menu: opens the store's page outside the
+                      app (by the offer's id, or by a search-link store and the words; never a URL from the window)
+  POST offer_hide     "Not interested": the offer is not shown again
+  POST offer_check    Check again, for one album: the look for clean versions for sale, queued
   POST ping           Settings' Test worker (the home server's worker when Settings send scans there)
   POST server_token   the home server's token saved (or removed, for ""); never sent back (GET setup says only
                       whether one is saved)
@@ -100,6 +105,7 @@ def flagged(host: Host, body: dict[str, Any]) -> JSONObject:
             }
         )
     _add_asked(host, albums, st, scanning, made)
+    _add_offers(host, albums)
     other = [
         {"id": p.id, "title": p.title, "summary": p.summary, "state": p.state, "note": p.note}
         for p in plans
@@ -109,6 +115,17 @@ def flagged(host: Host, body: dict[str, Any]) -> JSONObject:
     me = registry.REGISTRY.get("explicit")
     hands_off = bool(me and registry.config_of(me).hands_off)
     return {"albums": albums, "other": other, "ready": ready, "hands_off": hands_off}
+
+
+def _add_offers(host: Host, albums: list[dict[str, Any]]) -> None:
+    """Each tile's clean versions for sale (offers.tile_view): "clean" is its view, None for an album not looked up
+    yet, and always None while the look is off (17 Dec 2026)."""
+    from . import cleancheck, offers
+
+    on = cleancheck.active(host.settings)
+    for a in albums:
+        a["clean"] = offers.tile_view(a["folder"], a["album"], a["album_artist"], host.settings) if on else None
+        a["clean_on"] = on
 
 
 def _add_asked(host: Host, albums: list[dict[str, Any]], st: Any, scanning: Scanning, made: Made) -> None:
@@ -344,6 +361,65 @@ def close(host: Host, body: dict[str, Any]) -> JSONObject:
     return {"closed": asked.AskedStore(host.state_dir).close(tile)}
 
 
+# ---- clean versions for sale (offers.py, cleancheck.py; 17 Dec 2026) ---------------------------------------------
+def open_url(url: str) -> None:
+    """Open a link with the system's default handler, as the app opens its own (a seam for the tests)."""
+    import webbrowser
+
+    webbrowser.open(url)
+
+
+def offers_route(host: Host, body: dict[str, Any]) -> JSONObject:
+    """The offers to draw: for songs as the window lists them (each with id, title, album and album artist) and for
+    folders; and the stores of the "Find a clean version" menu. Nothing at all while the look is off."""
+    from . import cleancheck, offers
+
+    songs, folders = body.get("songs") or [], body.get("folders") or []
+    if not isinstance(songs, list) or not isinstance(folders, list) or len(songs) > 600 or len(folders) > 200:
+        raise ValueError("songs and folders must be lists (at most 600 and 200)")
+    if not cleancheck.active(host.settings):
+        return {"on": False, "songs": {}, "albums": [], "folders": {}, "official": [], "menu": []}
+    got = offers.views_for(
+        host.settings, [s for s in songs if isinstance(s, dict)], [f for f in folders if isinstance(f, str)]
+    )
+    return {"on": True, **got}
+
+
+def offer_open(host: Host, body: dict[str, Any]) -> JSONObject:
+    """Open a store page: the offer by its id, or a search-link store's page for words (artist, album, song). The link
+    is built and checked here, never taken from the window; nothing is bought."""
+    from . import cleancheck, offers
+
+    if not cleancheck.active(host.settings):
+        raise ValueError("looking for clean versions for sale is off")
+    url = offers.open_link(body, host.settings)
+    open_url(url)
+    return {"opened": True}
+
+
+def offer_hide(host: Host, body: dict[str, Any]) -> JSONObject:
+    from . import offers
+
+    offer = body.get("offer")
+    if not isinstance(offer, str):
+        raise ValueError("which offer?")
+    return {"hidden": offers.hide(offer)}
+
+
+def offer_check(host: Host, body: dict[str, Any]) -> JSONObject:
+    """Check again for one album folder: the look is queued (a few seconds a song), and the window asks again."""
+    from . import cleancheck
+
+    if not cleancheck.active(host.settings):
+        raise ValueError("looking for clean versions for sale is off in Settings")
+    folder = Path(str(body["folder"]))
+    if not folder.is_dir():
+        raise ValueError("that folder isn't there")
+    if not cleancheck.explicit_songs(folder)[3]:
+        raise ValueError("it has no explicit songs")
+    return {"queued": cleancheck.check_again(host, folder)}
+
+
 def ping(host: Host, body: dict[str, Any]) -> JSONObject:
     from .explicit import service
 
@@ -444,6 +520,10 @@ ROUTES = (
     Route("evidence", "POST", evidence_route),
     Route("ask", "POST", ask, paths=ask_paths),
     Route("close", "POST", close),
+    Route("offers", "POST", offers_route),
+    Route("offer_open", "POST", offer_open),
+    Route("offer_hide", "POST", offer_hide),
+    Route("offer_check", "POST", offer_check, paths=folder_paths),
     Route("ping", "POST", ping),
     Route("server_token", "POST", server_token),
     Route("server_kit", "POST", server_kit, paths=kit_paths),

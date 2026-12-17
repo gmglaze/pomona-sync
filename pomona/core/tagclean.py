@@ -62,7 +62,11 @@ CORE_FRAMES = {"TIT2", "TPE1", "TPE2", "TALB", "TRCK", "TYER", "TDRC", "TCON", "
 # kept when a file has them, unless the rules say otherwise (tag_policy.keep_when_present)
 OPTIONAL_FRAMES = {"lyrics": {"USLT"}, "composer": {"TCOM"}, "sort": {"TSOP", "TSOA", "TSO2", "TSOT", "TSOC"}}
 DEFAULT_OPTIONAL = ("lyrics", "composer", "sort")
-KEEP_TXXX = {"ITUNESADVISORY"}
+# ITUNESADVISORY is the explicit / clean flag. POMONA_EDIT is a provenance mark, "clean edit" today: a plugin that made
+# a copy of the owner's own song writes it, so tag cleanup keeps it and a copy Pomona made can be told from one that
+# came from a store (17 Dec 2026, owner: only an official clean version stops a clean version for sale being offered).
+EDIT_MARK = "POMONA_EDIT"
+KEEP_TXXX = {"ITUNESADVISORY", EDIT_MARK}
 # An underscore where a file-name-safe spelling dropped an apostrophe: a word of letters (not glued to the word before
 # by another underscore), then one of the English endings, ending the word ("We_ll", "Don_t", "Mama_s", "I_m").
 CONTRACTION = re.compile(r"(?<![\w'])([^\W\d_]+)_(ll|s|t|re|ve|d|m)(?![\w'])", re.I)
