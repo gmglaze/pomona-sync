@@ -18,7 +18,8 @@ what is joined), each song of it in turn:
      is added beside it, as the plugin's setting says.
 
 A song that can't be joined is named, with why, in the job's log and in Activity; the others go on, and the job then
-fails so that Go again tries the rest."""
+fails so that Go again tries the rest. A send that can't be queued (no main iPod known yet) fails nothing: the album
+is joined here, and its next send takes the clean version to the iPod."""
 
 from __future__ import annotations
 
@@ -70,6 +71,7 @@ class Joiner:
         self.left: list[str] = []
         self.failed: list[str] = []
         self.folders: dict[str, str] = {}  # album folder -> album's name
+        self.unsent: list[str] = []  # albums joined here whose send couldn't be queued
         self.moved = ""
 
     # ---- the songs ----
@@ -224,12 +226,15 @@ class Joiner:
 
     def _send(self) -> None:
         """Each album that changed, brought up to date on the main iPod (an update: an album the iPod doesn't have is
-        not added). When it can't be queued (no main iPod known yet) the job fails, and Go again sends it."""
+        not added). When it can't be queued (no main iPod known yet) the job says so and goes on: the album is joined
+        and its store file dealt with already, so Go again would find nothing to do; the album's next send takes the
+        clean version to the iPod."""
         for folder, album in self.folders.items():
             try:
                 self.ctx.send(folder, title=f"Store purchases: update {album}", update_only=True)
             except ValueError as e:
-                self.failed.append(f"{album} is updated but couldn't be sent: {e}")
+                self.unsent.append(album)
+                self.ctx.say(f"{album} is updated here but wasn't sent: {e}. Its next send takes it to the iPod.")
 
     def report(self) -> dict[str, object]:
         return {
@@ -240,6 +245,7 @@ class Joiner:
             "failed": self.failed,
             "moved_to": self.moved,
             "albums": sorted(self.folders.values()),
+            "unsent": self.unsent,
         }
 
 

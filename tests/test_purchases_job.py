@@ -177,15 +177,18 @@ def test_a_zip_with_a_song_that_is_not_ours_stays_whole_in_its_place(tmp_path):
     assert out["moved_to"] == ""
 
 
-def test_a_failed_send_queue_fails_the_job_so_go_again_retries(tmp_path):
-    record(album(tmp_path))
+def test_a_send_that_cant_be_queued_is_said_and_the_join_stands(tmp_path):
+    folder = album(tmp_path)
+    record(folder)
     dl = tmp_path / "dl"
     f = store_mp3(dl / "Rude Song [Clean].mp3", title="Rude Song [Clean]")
     p = plan(tmp_path, f, dl)
     ctx = Ctx(dict(p.params), tmp_path / "state")
     ctx.send_error = "Pomona doesn't know a main iPod yet"
-    with pytest.raises(ValueError, match="Press Go again"):
-        job.run(ctx)
+    out = job.run(ctx)  # joined and filed already: Go again would find nothing, so the job doesn't fail
+    assert (folder / "04 Rude Song CLEAN.mp3").is_file()
+    assert out["unsent"] and out["failed"] == []
+    assert any("wasn't sent" in line for line in ctx.lines)
 
 
 def test_a_store_file_that_cant_be_read_any_more_is_not_joined_and_the_job_says_so(tmp_path):
