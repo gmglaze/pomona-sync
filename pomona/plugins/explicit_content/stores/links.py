@@ -49,7 +49,7 @@ class PageStore(SearchStore):
 
     def link(self, artist: str, album: str, title: str | None) -> str:
         words = " ".join(w.strip() for w in (artist, title or album, "clean") if w and w.strip())
-        q = urllib.parse.urlencode({self.page.param: words, **self.page.fixed})
+        q = urllib.parse.urlencode({self.page.param: words, **self.page.fixed}, quote_via=urllib.parse.quote)
         return urllib.parse.urlunsplit(("https", self.page.host, self.page.path, q, ""))
 
 

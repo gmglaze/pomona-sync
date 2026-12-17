@@ -285,10 +285,10 @@ def test_the_menu_has_six_search_stores_in_order_each_built_with_urllib_on_its_o
         link = m.link("Example & Co", "Album One", "Rude Song")
         p = urllib.parse.urlsplit(link)
         assert p.scheme == "https" and p.hostname == m.page.host and m.host_ok(link), m.id
-        assert p.hostname in m.hosts and "Example+%26+Co+Rude+Song+clean" in link, m.id
+        assert p.hostname in m.hosts and "Example%20%26%20Co%20Rude%20Song%20clean" in link, m.id
     amazon = next(m for m in menu if m.id == "amazon")
     link = amazon.link("A", "Album One", None)
-    assert link == "https://www.amazon.com/s?k=A+Album+One+clean&i=digital-music"
+    assert link == "https://www.amazon.com/s?k=A%20Album%20One%20clean&i=digital-music"
     assert next(m for m in menu if m.id == "itunes").page.host == "music.apple.com"
     assert not amazon.host_ok("https://www.amazon.com.evil.example/s") and not amazon.host_ok("http://www.amazon.com/s")
 
