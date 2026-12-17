@@ -19,8 +19,9 @@ from mutagen.id3 import APIC, ID3, TALB, TCON, TDRC, TIT2, TPE1, TPE2, TPOS, TRC
 from helpers_convert import Ctx, FakeFfmpeg, Host, mp3_bytes, wav
 from pomona import config
 from pomona.core import fsutil
+from pomona.core import mp3encode as encode
 from pomona.plugins.base import Drop, DropItem
-from pomona.plugins.convert_mp3 import ConvertMp3, albums, carry, encode, folders, formats, job, plan, source, verify
+from pomona.plugins.convert_mp3 import ConvertMp3, albums, carry, folders, formats, job, plan, source, verify
 from pomona.plugins.runtime import Cancelled
 from sim.media import jpeg
 

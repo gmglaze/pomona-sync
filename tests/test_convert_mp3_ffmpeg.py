@@ -12,10 +12,11 @@ import pytest
 from helpers_convert import FakeFfmpeg, mp3_bytes, wav
 from helpers_plugins import wait
 from pomona import config, programs, server
+from pomona.core import mp3encode as encode
 from pomona.core import mp3info
 from pomona.devices import store
 from pomona.plugins.base import DropItem
-from pomona.plugins.convert_mp3 import carry, encode
+from pomona.plugins.convert_mp3 import carry
 from sim.media import jpeg
 
 pytestmark = pytest.mark.explicit_off  # Pomona's own Explicit content plugin stays off: only this one is on

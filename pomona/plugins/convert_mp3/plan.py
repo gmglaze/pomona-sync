@@ -14,9 +14,10 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 from ...core import fsutil
+from ...core import mp3encode as encode
 from .. import registry
 from ..base import MAX_TEXT, Proposal, Step
-from . import encode, folders
+from . import folders
 from .albums import MAX_ALBUMS, Album
 
 KIND = "convert"

@@ -1,11 +1,22 @@
-"""ffmpeg, which makes each MP3: the ffmpeg Pomona already finds (a folder a plugin names, PATH, or where winget put it:
+"""The MP3 Pomona makes from a song in another format, and the check of it (17 Dec 2026: moved here from Convert to MP3,
+so Store purchases can make the MP3 of a bought song the same way, without one plugin importing another).
+
+ffmpeg, which makes each MP3: the ffmpeg Pomona already finds (a folder a plugin names, PATH, or where winget put it:
 pomona/programs.py), never one it downloads.
 
 Each song becomes a constant 320 kbps MP3 (LAME, -b:a 320k), its audio alone: no tag (carry.py writes it after), no
 cover, no chapters. 44.1 and 48 kHz are kept as the song has them; a high-resolution song is resampled, to 44.1 kHz
 from 88.2, 176.4 or 352.8 kHz (a whole multiple) and to 48 kHz from any other rate above 48 kHz; a song below 44.1
 kHz is brought up to 44.1, as LAME makes 320 kbps only at MPEG-1's rates. A song with more than two channels is mixed
-down to stereo. 24-bit audio needs nothing: an MP3 has no bit depth."""
+down to stereo. 24-bit audio needs nothing: an MP3 has no bit depth.
+
+  rate_for, command, Ffmpeg, find   the sample rate, the ffmpeg command, running it, finding ffmpeg
+  check_audio                       the check of a new MP3's audio: every frame (core/mp3info.py), a constant
+                                    320 kbps at the rate asked for, and as long as the song it came from (the tags are
+                                    the caller's)
+
+How long: within TOLERANCE seconds of the song (an MP3 adds a few frames of the encoder's own, about 0.05 s). A raw AAC
+stream (.aac) says how long it is only as an estimate from its bit rate, so within ESTIMATED of its length too."""
 
 from __future__ import annotations
 
@@ -13,7 +24,8 @@ import subprocess
 from pathlib import Path
 from typing import Protocol
 
-from ... import programs
+from .. import programs
+from . import mp3info
 
 BITRATE = 320  # kbps
 KEPT = (44100, 48000)  # sample rates kept as they are
@@ -79,7 +91,30 @@ class Ffmpeg:
 def find() -> Ffmpeg | None:
     """The ffmpeg Pomona uses (jobs.album.ffmpeg_path: a folder a plugin switched on names, PATH, or winget's), or
     None when there is none."""
-    from ...jobs.album import ffmpeg_path
+    from ..jobs.album import ffmpeg_path
 
     exe = ffmpeg_path()
     return Ffmpeg(exe) if exe else None
+
+
+TOLERANCE = 0.5  # seconds
+ESTIMATED = 0.05  # of the length, for a song whose length is an estimate
+
+
+def check_audio(mp3: Path, name: str, rate: int, length: float, estimated: bool = False) -> None:
+    """ValueError, saying what is wrong (name is the song's, as the message says it), unless the MP3 made from a song
+    of this sample rate (0: not said) and length in seconds is whole: every frame readable, a constant 320 kbps, at
+    the rate the song asks for, and as long as the song."""
+    try:
+        info = mp3info.analyse(mp3)
+    except (ValueError, OSError) as e:
+        raise ValueError(f"{name}: its MP3 can't be read back ({e})") from None
+    if info["bit_rate"] != BITRATE or info["vbr_header"]:
+        raise ValueError(f"{name}: its MP3 isn't a constant {BITRATE} kbps ({info['bit_rate']} kbps)")
+    rates = (rate_for(rate),) if rate else KEPT
+    if info["sample_rate"] not in rates:
+        raise ValueError(f"{name}: its MP3 is at {info['sample_rate']} Hz, not {' or '.join(map(str, rates))} Hz")
+    seconds = info["total_time_ms"] / 1000
+    allowed = max(TOLERANCE, ESTIMATED * length) if estimated else TOLERANCE
+    if abs(seconds - length) > allowed:
+        raise ValueError(f"{name}: its MP3 is {seconds:.1f} s long, the song {length:.1f} s")
