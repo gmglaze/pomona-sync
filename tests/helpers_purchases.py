@@ -106,7 +106,7 @@ def store_mp3(
     t.add(TALB(encoding=3, text=album_name))
     t.add(TRCK(encoding=3, text="1/1"))
     t.add(TCON(encoding=3, text="Store Genre"))
-    t.add(TXXX(encoding=3, desc="apID", text="someone@example.invalid"))
+    t.add(TXXX(encoding=3, desc="apID", text="buyer-account-id-0001"))
     t.add(TXXX(encoding=3, desc="ownr", text="A Buyer"))
     t.add(TXXX(encoding=3, desc="purd", text="2026-12-17 10:00:00"))
     if comment:
@@ -152,7 +152,7 @@ def store_m4a(
         f["cnID"] = [track_id]
     if album_id:
         f["plID"] = [album_id]
-    f["apID"] = ["someone@example.invalid"]
+    f["apID"] = ["buyer-account-id-0001"]
     f["ownr"] = ["A Buyer"]
     f["purd"] = ["2026-12-17 10:00:00"]
     f["----:com.apple.iTunes:note"] = [MP4FreeForm(b"x")]

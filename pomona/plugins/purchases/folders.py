@@ -3,7 +3,7 @@
 
 The default is iTunes' standard media folder, Music/iTunes/iTunes Media, and the Downloads folder of the user running
 Pomona (where Amazon, Bandcamp and Qobuz leave a song or a zip). Both are found the Windows way, by the Music and
-Downloads known folders (SHGetKnownFolderPath: they move when the owner moves them, as OneDrive does), falling back to
+Downloads known folders (SHGetKnownFolderPath: they follow the folder when the owner moves it), falling back to
 ~/Music and ~/Downloads; never a user name written into Pomona.
 
   known(name)      one of the user's known folders ("Music", "Downloads")

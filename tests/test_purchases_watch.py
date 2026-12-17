@@ -209,7 +209,7 @@ def test_an_amazon_mp3_is_read_by_its_tags_and_comment_and_nothing_of_the_accoun
         "amazon",
     )
     assert s.amazon_id == "2468" and s.explicitness == UNKNOWN and abs(s.seconds - 1.5) < 0.1
-    assert "someone@example" not in repr(s) and "A Buyer" not in repr(s) and "2026-12-17" not in repr(s)
+    assert "buyer-account-id" not in repr(s) and "A Buyer" not in repr(s) and "2026-12-17" not in repr(s)
 
 
 def test_a_plain_mp3_is_the_other_store_and_its_advisory_tag_is_read(tmp_path):
@@ -239,7 +239,7 @@ def test_an_itunes_purchase_is_read_by_its_apple_ids_and_rating_never_its_accoun
     assert s.store == "itunes" and (s.apple_track, s.apple_album) == (111, 222) and s.explicitness == said
     assert s.title == "Rude Song" and s.album_artist == ARTIST and s.track == 1
     assert got.estimated is False and got.rate > 0 and got.channels > 0
-    assert "someone@example" not in repr(got) and "A Buyer" not in repr(got)
+    assert "buyer-account-id" not in repr(got) and "A Buyer" not in repr(got)
 
 
 @pytest.mark.skipif(ffmpeg() is None, reason="needs ffmpeg to make a small AAC")

@@ -175,7 +175,7 @@ def test_the_clean_version_takes_the_explicit_songs_place_with_the_albums_own_ta
     assert t.getall("APIC")[0].data == before.getall("APIC")[0].data  # the album's cover, not the store's
     assert str(t["TPE1"]) == ARTIST and str(t["TCON"]) == "Pop"  # not "Store Genre"
     everything = " ".join(str(v) for v in t.values()) + " ".join(f.HashKey for f in t.values())
-    for leak in ("apID", "ownr", "purd", "someone@example", "A Buyer", "Store Genre", "Amazon.com Song ID"):
+    for leak in ("apID", "ownr", "purd", "buyer-account-id", "A Buyer", "Store Genre", "Amazon.com Song ID"):
         assert leak not in everything
     assert tagwriteback.split(placed.read_bytes())[1] == tagwriteback.split(mp3.read_bytes())[1]  # the store's audio
     assert MP3(str(placed)).info.length > 1.4

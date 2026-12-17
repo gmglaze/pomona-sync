@@ -14,7 +14,12 @@ from pomona.core import tagclean, tagwriteback
 from pomona.plugins.explicit_content import ExplicitContent
 from pomona.plugins.explicit_content.explicit import install, pipeline, service
 from pomona.plugins.registry import REGISTRY
-from test_explicit_pipeline import _roots, album, fake, original, rendered_copy  # noqa: F401 - album is a fixture
+from test_explicit_pipeline import _roots, fake, original, rendered_copy
+
+
+@pytest.fixture
+def album(tmp_path):
+    return original(tmp_path / "Music" / "Nova Bright - Glass Album")
 
 
 def _setting(value):
@@ -34,7 +39,7 @@ def test_the_setting_is_a_choice_that_starts_at_replace():
         s.check("delete")
 
 
-def test_install_replaces_by_default_the_original_goes_to_to_delete(tmp_path, album):  # noqa: F811
+def test_install_replaces_by_default_the_original_goes_to_to_delete(tmp_path, album):
     data = album.read_bytes()
     done = install.install(album, rendered_copy(tmp_path), data, "beside", tmp_path / "tag_backups" / "j1")
     moved = Path(done["moved_to"])
@@ -60,14 +65,14 @@ def test_install_keep_leaves_the_original_in_the_album_marked_explicit(tmp_path)
     assert plain.read_bytes() == data and not kept.exists()  # restore-tags puts the song back as it was
 
 
-def test_install_keep_of_an_original_already_marked_writes_nothing_to_it(tmp_path, album):  # noqa: F811
+def test_install_keep_of_an_original_already_marked_writes_nothing_to_it(tmp_path, album):
     data = album.read_bytes()
     done = install.install(album, rendered_copy(tmp_path), data, "beside", tmp_path / "tb" / "j1", keep=True)
     assert Path(done["moved_to"]) == album and Path(done["tag_backup"] or "x").name != "never"
     assert tagclean.advisory(ID3(album)) == 1 and Path(done["file"]).is_file()
 
 
-def test_a_clean_job_keeps_both_when_the_setting_says_so_and_scan_again_still_works(tmp_path, monkeypatch, album):  # noqa: F811
+def test_a_clean_job_keeps_both_when_the_setting_says_so_and_scan_again_still_works(tmp_path, monkeypatch, album):
     _roots(tmp_path)
     _setting("keep")
     w, _ = fake(tmp_path, monkeypatch)
@@ -88,7 +93,7 @@ def test_a_clean_job_keeps_both_when_the_setting_says_so_and_scan_again_still_wo
     assert again["sha"] == rec["sha"] and again["state"] == "installed"
 
 
-def test_a_clean_job_replaces_when_the_setting_says_replace(tmp_path, monkeypatch, album):  # noqa: F811
+def test_a_clean_job_replaces_when_the_setting_says_replace(tmp_path, monkeypatch, album):
     from test_explicit_pipeline import ctx_for
 
     _roots(tmp_path)
@@ -105,7 +110,7 @@ def test_a_clean_job_replaces_when_the_setting_says_replace(tmp_path, monkeypatc
     assert any("is in _to_delete" in line for line in j.log)
 
 
-def test_a_song_a_store_clean_version_replaced_is_not_cleaned_again(tmp_path, monkeypatch, album):  # noqa: F811
+def test_a_song_a_store_clean_version_replaced_is_not_cleaned_again(tmp_path, monkeypatch, album):
     w, _ = fake(tmp_path, monkeypatch)
     from test_explicit_pipeline import ctx_for
 

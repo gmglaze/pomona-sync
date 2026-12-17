@@ -240,6 +240,6 @@ def test_an_itunes_purchase_is_made_a_320_kbps_mp3_and_joins_by_its_apple_id(tmp
     assert info["bit_rate"] == 320 * 1000 or info["bit_rate"] == 320
     t = ID3(placed)
     assert str(t["TIT2"]) == "Rude Song CLEAN" and tagclean.advisory(t) == 2
-    assert "apID" not in str(t) and "A Buyer" not in str(t) and "someone@example" not in str(t)
+    assert "apID" not in str(t) and "A Buyer" not in str(t) and "buyer-account-id" not in str(t)
     assert (root / "_to_delete" / "Music" / "Example Artist" / "Single Version" / "01 Rude Song.m4a").is_file()
     assert out["failed"] == []
