@@ -152,7 +152,7 @@ document.addEventListener("click", async ev => {
   try {
     if (d.xoTile) return xfOpen(null, d.xoTile);
     if ("xoMenu" in d) return xoPopup(t);
-    if (d.xoOpen) { await api("plugin/explicit/offer_open", {offer: d.xoOpen}); toast("Opened the store's page. Buy it there: Pomona buys nothing."); }
+    if (d.xoOpen) { await api("plugin/explicit/offer_open", {offer: d.xoOpen}); toast("Opened the store's page. Buy it there (Pomona buys nothing). Once iTunes has downloaded it, quit iTunes so Pomona can send it to your iPod."); }
     else if ("xoNow" in d) {
       const p = t.closest("#xo-pop"); closePop();
       const r = await api("plugin/explicit/offer_check", {album: p.dataset.album, album_artist: p.dataset.artist});

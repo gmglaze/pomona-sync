@@ -332,3 +332,11 @@ label.opt{display:flex;gap:9px;align-items:flex-start;padding:9px 0;color:var(--
 .pl-files{margin:8px 0} .pl-files summary{cursor:pointer;color:var(--muted);font-size:12.5px}
 .pl-files ul{max-height:220px;overflow:auto;margin:6px 0 0;padding:0 0 0 18px;font-size:12.5px}
 .pl-sha{display:block;font:12px Consolas,"Cascadia Mono",monospace;word-break:break-all;color:var(--codetext);margin:4px 0 10px}
+
+/* Quit iTunes to send (app.js renderItunesBar): one fixed orange in every theme, so it stands out against all of them */
+.itunes-bar{display:flex;align-items:flex-start;gap:10px;margin:10px 16px 0;padding:11px 14px;border-radius:10px;background:#F28C28;color:#1F1200;font-size:13.5px;line-height:1.4;box-shadow:0 0 0 0 rgba(242,140,40,.55);animation:itunes-pulse 2.4s ease-out infinite}
+.itunes-bar.hidden{display:none}
+.itunes-bar b{font-weight:700}
+.itunes-bar i{flex:0 0 auto;width:18px;height:18px;margin-top:1px}
+@keyframes itunes-pulse{0%{box-shadow:0 0 0 0 rgba(242,140,40,.55)}70%{box-shadow:0 0 0 9px rgba(242,140,40,0)}100%{box-shadow:0 0 0 0 rgba(242,140,40,0)}}
+@media (prefers-reduced-motion: reduce){.itunes-bar{animation:none}}
