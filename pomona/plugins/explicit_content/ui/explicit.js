@@ -559,7 +559,8 @@ const explicitSettings = {
     // the plugin's own settings (Setting, no stored_as): Look for clean versions for sale, the stores, and where a page opens
     const mine = Object.fromEntries(((own || {}).settings || []).map(x => [x.key, x]));
     const of = {look: !mine.look || mine.look.value !== false, open_in: (mine.open_in || {}).value || "itunes",
-      stores: Object.values(mine).filter(x => x.key.startsWith("store_")).map(x => [x.key, x.label, x.help, x.value !== false])};
+      stores: Object.values(mine).filter(x => x.key.startsWith("store_")).map(x => [x.key, x.label, x.help, x.value !== false]),
+      arrives: mine.clean_arrives || {label: "When a clean version arrives", help: "", choices: [], value: "replace"}};
     const path = (id, label, help, value, ph) => `<div class="set-row xp-path"><span>${label}<small>${help}</small><input type="text" id="${id}" value="${esc(value || "")}" placeholder="${esc(ph)}" spellcheck="false"></span></div>`;
     return `<div class="note xp-yours">Clean versions are for your own listening: made from music you own, kept on your own computer and your own iPods. Pomona has no way to share them, and it doesn't open copy-protected files. Copyright rules differ from country to country, so check what yours allows.</div>
       <h3 class="set-h">Clean versions for sale</h3>
@@ -567,6 +568,8 @@ const explicitSettings = {
       ${of.stores.map(([k, label, help, on]) => `<label class="set-row"><span>${esc(label)}<small>${esc(help)}</small></span><input type="checkbox" data-xo="${esc(k)}" ${on ? "checked" : ""}></label>`).join("")}
       <div class="set-row"><span>Open store pages in<small>iTunes opens Apple's link where iTunes is installed; Your browser opens Apple Music's page.</small></span>
         <select data-xo="open_in">${[["itunes", "iTunes"], ["browser", "Your browser"]].map(([v, l]) => `<option value="${v}" ${of.open_in === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+      <div class="set-row"><span>${esc(of.arrives.label)}<small>${esc(of.arrives.help)}</small></span>
+        <select data-xo="clean_arrives">${(of.arrives.choices || []).map(([v, l]) => `<option value="${esc(v)}" ${(of.arrives.value || "replace") === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
       <h3 class="set-h">Audio scan</h3>
       <label class="set-row"><span>Scan the audio for explicit words<small>Off by default. Needs the audio worker: Set up audio scan gets it for you. Without it a scan checks Apple's flag and the lyrics only.</small></span><input type="checkbox" id="xp-on" ${st.explicit_scan ? "checked" : ""}></label>
       <label class="set-row"><span>Scan flagged songs on their own<small>When an import flags songs as maybe explicit, scan them in the background as soon as it does, so their results wait in Cleanup, Explicit content. Off: each scan waits there for your Go. Needs the audio scan on and set up.</small></span><input type="checkbox" id="xp-auto" ${auto ? "checked" : ""}></label>

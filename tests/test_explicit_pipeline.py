@@ -408,7 +408,7 @@ def test_explicit_jobs_run_one_at_a_time_on_their_own_thread(monkeypatch):
     m = jobs.Manager()
     seen = []
     monkeypatch.setattr(
-        kind, "clean", lambda mgr, job: seen.append(__import__("threading").current_thread().name) or {}
+        kind, "clean", lambda mgr, job, settings=None: seen.append(__import__("threading").current_thread().name) or {}
     )
     j = m.submit(jobs.Job("explicit_clean", "Clean", {}, device=False))  # its old name still queues it
     end = time.time() + 5

@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Any
 from ... import config
 from ...core import catalog
 from . import offers, stores
-from .stores import JSONObject, Wanted, WantedSong
+from .stores import JSONObject, Wanted, WantedSong, matching
 
 if TYPE_CHECKING:
     from ..base import JobEnded
@@ -130,10 +130,14 @@ def look(settings: dict[str, object], rid: str) -> None:
     rec = offers.load().get(rid)
     if rec is None or not rec.get("explicit") or not active(settings):
         return
+    have = offers.official_titles(rec.get("folder"))  # a song the album has an official clean copy of is not looked for
+    wanted = [s for s in rec["explicit"] if matching.base_title(str(s["title"])) not in have]
+    if not wanted:
+        return
     want = Wanted(
         artist=str(rec.get("artist") or rec.get("album_artist") or ""),
         album=str(rec.get("album") or ""),
-        songs=tuple(WantedSong(str(s["title"]), float(s.get("seconds") or 0)) for s in rec["explicit"]),
+        songs=tuple(WantedSong(str(s["title"]), float(s.get("seconds") or 0)) for s in wanted),
         country=str(config.rules().get("catalog", {}).get("country") or "us"),
         cache_dir=config.CACHE,
     )
@@ -161,9 +165,13 @@ def recheck(host: Host) -> None:
     if not active(host.settings):
         return
     recs = offers.load()
-    for rid in offers.due(recs, time.time())[:1]:
+    for rid in offers.due(recs, time.time()):
+        if offers.covered(recs[rid], offers.official_titles(recs[rid].get("folder"))):  # bought since: nothing to find
+            offers.update(lambda r, rid=rid: r[rid].update(next_check=None) if rid in r else None)
+            continue
         key = f"clean-due|{rid}|{int(recs[rid].get('checks') or 0)}"
         host.submit(functools.partial(_look_due, host.settings, rid), key)
+        break
 
 
 def _look_due(settings: Mapping[str, object], rid: str) -> None:

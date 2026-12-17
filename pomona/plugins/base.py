@@ -35,6 +35,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from ..core.albummatch import MatchAnswer, MatchAsk
 from ..core.albumpolicy import AlbumPolicy
+from ..core.boughtsong import BoughtSong, BoughtUse
 
 if TYPE_CHECKING:
     from ..cleanup.registry import CleanupTool
@@ -213,6 +214,9 @@ class Proposal:
     owner_only: the plan starts only on the owner's Go, never on its own (hands-off, or a drop that goes straight
     through): for bulk work, such as clearing out a library or filling in an archive.
 
+    go_label, skip_label: (Pomona's own plugins only, 17 Dec 2026) the words of Activity's two buttons for a plan
+    waiting for the owner, when "Go" and "Skip" don't say what is asked ("Use it as the clean version", "Leave it").
+
     key, title and summary are at most MAX_TEXT characters, steps 1 to MAX_STEPS, params JSON."""
 
     key: str
@@ -224,6 +228,8 @@ class Proposal:
     origin: Origin = "found"
     udid: str = ""
     owner_only: bool = False
+    go_label: str = ""
+    skip_label: str = ""
     # set by the runtime
     id: str = ""
     plugin: str = ""
@@ -409,6 +415,9 @@ class Plugin:
     watch_every: ClassVar[float] = 0.0
     claims_drops: ClassVar[bool] = False
     drop_go_default: ClassVar[bool] = False
+    # Pomona's own plugins only (17 Dec 2026): whether what it finds on its own goes straight through (hands-off) until
+    # the owner says otherwise; every other plugin's plans wait for Go until its hands-off setting is switched on
+    hands_off_default: ClassVar[bool] = False
     # API 2, Pomona's own plugins only: a feature of the app made a plugin. Its jobs run on any job manager, as the
     # app's own kinds do, and one that raises fails that job only (the plugin stays on, as the app's own would).
     part_of_pomona: ClassVar[bool] = False
@@ -515,11 +524,12 @@ class Plugin:
         """(Pomona's own plugins only, 15 Dec 2026) Rows the plugin adds to Activity's Ready group ("Ready to import"):
         things it offers to start, in the row shape of pomona/activity.py (id, source, state, label, tone, title, sub,
         line, progress, cover, actions, detail, links, when; the runtime fills what is missing and makes the row's
-        plugin this one). A row with state "note" is a line under the group's heading, not a row. Asked only when
+        plugin this one). A row with "group": "done" (17 Dec 2026) goes to the Done group instead: what it finished. A
+        row with state "note" is a line under the group's heading, not a row. Asked only when
         Activity's rows are asked for (never by the window's status poll, so the badge, which counts what needs the
         owner and what is under way, never waits for it), so it may read a folder, but nothing slow. A row that isn't a
-        dict, or whose group isn't "ready", is left out; one that raises adds nothing, and the failure shows as the
-        plugin's problem. What it draws on the row (chips, a detail, buttons) is the plugin's window script's
+        dict, or whose group isn't "ready" or "done", is left out; one that raises adds nothing, and the failure shows
+        as the plugin's problem. What it draws on the row (chips, a detail, buttons) is the plugin's window script's
         (activityRow in app.js)."""
         return []
 
@@ -541,6 +551,32 @@ class Plugin:
         (a network request) but must not touch the window's thread, and it must send nothing anywhere the owner
         hasn't agreed to."""
         return None
+
+    def bought_song(self, song: BoughtSong, settings: Mapping[str, object]) -> BoughtUse | None:
+        """(Pomona's own plugins only, 17 Dec 2026) Whether it wants a song that was bought from a store (Store
+        purchases asks every plugin switched on, in registry order, for each new song it finds in the folders a store
+        saves to; core/boughtsong.py): the BoughtUse saying which album folder and album song the bought one is a
+        version of and why, or None for a song that is none of its business (the first plugin to answer wins). Cheap,
+        and it writes nothing: it is asked for every new song, off the watcher's look (Host.submit)."""
+        return None
+
+    def join_bought(
+        self,
+        song: BoughtSong,
+        mp3: Path,
+        use: BoughtUse,
+        settings: Mapping[str, object],
+        say: Callable[[str], object],
+        backup_dir: Path,
+    ) -> Mapping[str, object]:
+        """(Pomona's own plugins only, 17 Dec 2026) Place the bought song it said it wants (use is its own answer,
+        asked again just before): mp3 is the song as Store purchases made and checked it (a 320 kbps MP3 in a temporary
+        folder, with none of the store file's tags), say writes a line to the job's log in Activity, and backup_dir is
+        the job's tag backup folder (pomona restore-tags <job uid>). Runs inside Store purchases' job, on its thread.
+        Returns what it did, as plain data for the job's report and Activity's row: {"placed": the new file, "track",
+        "album", "original": what became of the explicit song, "folder", ...}. ValueError, in the owner's words, for
+        one it can't place, with nothing changed."""
+        raise ValueError(f"{self.name} doesn't place bought songs")
 
     def housekeeping(self, now: float, settings: Mapping[str, object]) -> None:
         """(Pomona's own plugins only, 14 Dec 2026) Tidy what the plugin keeps in its own state folder: asked once at

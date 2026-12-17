@@ -17,13 +17,14 @@ import functools
 import json
 import logging
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ..core.albummatch import MatchAnswer, MatchAsk
 from ..core.albumpolicy import GENERAL, AlbumPolicy
+from ..core.boughtsong import BoughtSong, BoughtUse
 from ..core.models import AlbumData, AlbumFindings, Contributor
 from .base import API, MAX_TEXT, JobKind, Plugin, SentAlbum, Setting, check_plugin
 
@@ -99,12 +100,15 @@ class Registry:
                 f"plugin {plugin.id}: only Pomona's own plugins may use the match_album and housekeeping hooks"
             )
         if source and any(
-            getattr(type(plugin), h) is not getattr(Plugin, h) for h in ("after_send", "zip_folder", "activity_rows")
+            getattr(type(plugin), h) is not getattr(Plugin, h)
+            for h in ("after_send", "zip_folder", "activity_rows", "bought_song", "join_bought")
         ):
             raise ValueError(
-                f"plugin {plugin.id}: only Pomona's own plugins may use the after_send, zip_folder and activity_rows "
-                "hooks"
+                f"plugin {plugin.id}: only Pomona's own plugins may use the after_send, zip_folder, activity_rows, "
+                "bought_song and join_bought hooks"
             )
+        if source and plugin.hands_off_default:
+            raise ValueError(f"plugin {plugin.id}: only Pomona's own plugins may start hands-off")
         theirs = {d for p in self._plugins.values() for d in p.data_folders}
         if set(plugin.data_folders) & (theirs | POMONAS_FOLDERS):
             raise ValueError(f"plugin {plugin.id}: a data folder of its own is another's")
@@ -233,7 +237,7 @@ def config_of(plugin: Plugin, stored: Mapping[str, object] | None = None) -> Con
             values[s.key] = s.default
     return Config(
         enabled=entry.get("enabled") is True,
-        hands_off=entry.get("hands_off") is True,
+        hands_off=entry["hands_off"] if isinstance(entry.get("hands_off"), bool) else plugin.hands_off_default,
         drop_go=entry["drop_go"] if isinstance(entry.get("drop_go"), bool) else plugin.drop_go_default,
         settings=values,
     )
@@ -535,6 +539,45 @@ def match_album(ask: MatchAsk) -> MatchAnswer | None:
         if got is not None:
             return dataclasses.replace(got, plugin=p.id, by=p.name)
     return None
+
+
+def bought_song(song: BoughtSong) -> BoughtUse | None:
+    """The first plugin switched on that wants a bought song (Plugin.bought_song), asked in registry order: its answer
+    with the plugin's id on it. One that raises, or answers in another shape, is logged and passed over."""
+    for p, c in enabled():
+        if type(p).bought_song is Plugin.bought_song:
+            continue
+        try:
+            got = p.bought_song(song, c.settings)
+            if got is not None and not isinstance(got, BoughtUse):
+                raise TypeError(f"bought_song returned {type(got).__name__}, not a BoughtUse")
+        except Exception as e:  # noqa: BLE001 - a plugin's mistake leaves the song where it is, never stops the look
+            _failed_here(p, f"bought_song for {song.name}", e)
+            continue
+        if got is not None:
+            return dataclasses.replace(got, plugin=p.id)
+    return None
+
+
+def join_bought(
+    use: BoughtUse, song: BoughtSong, mp3: Path, say: Callable[[str], object], backup_dir: Path
+) -> dict[str, object]:
+    """The plugin that wanted a bought song (use.plugin) places its MP3 (Plugin.join_bought) and says what it did.
+    ValueError, in the owner's words, when it can't (it is switched off, or it refused the song, or it failed: a
+    mistake in it is logged and shown as its problem, and says so here)."""
+    found = next(((p, c) for p, c in enabled() if p.id == use.plugin), None)
+    if found is None or type(found[0]).join_bought is Plugin.join_bought:
+        raise ValueError(f"{use.plugin or 'the plugin that wanted it'} is switched off now: the song was left as it is")
+    p, c = found
+    try:
+        got = p.join_bought(song, mp3, use, c.settings, say, backup_dir)
+        if not isinstance(got, Mapping):
+            raise TypeError(f"join_bought returned {type(got).__name__}, not a mapping")
+    except ValueError, OSError:
+        raise
+    except Exception as e:
+        raise ValueError(f"{p.name} failed ({_failed_here(p, f'join_bought for {song.name}', e)})") from e
+    return dict(got)
 
 
 def housekeeping(now: float) -> None:

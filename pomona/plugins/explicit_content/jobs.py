@@ -20,6 +20,7 @@ and mark wait while a send of the track's folder runs, since its write-back rewr
 import logging
 import os
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -162,8 +163,9 @@ def scan(manager: Manager, job: Job) -> dict[str, object]:
     return {"tracks": out, "to_review": review, "failed": failed, "audio_scan": ctx.worker is not None}
 
 
-def clean(manager: Manager, job: Job) -> dict[str, object]:
+def clean(manager: Manager, job: Job, settings: Mapping[str, object] | None = None) -> dict[str, object]:
     ctx = service.context(job.say, lambda: job.cancelled)
+    ctx.keep_original = (settings or {}).get("clean_arrives") == "keep"  # "When a clean version arrives": Keep both
     if ctx.worker is None:
         raise SyncError(f"no clean copies made: {ctx.worker_note}")
     recs = service.clean_targets(job.params)
@@ -195,10 +197,9 @@ def clean(manager: Manager, job: Job) -> dict[str, object]:
         if before and out and out.get("replaced"):
             job.say(f"{rec['name']}: made {Path(out['file']).name} again; the copy it replaced is in _to_delete")
         else:
-            job.say(
-                f"{rec['name']}: installed {Path(out['file']).name if out else ''}; "
-                "the original is in _to_delete, marked EXPLICIT"
-            )
+            where = "stays in the album" if out and out.get("original_kept") else "is in _to_delete"
+            name = Path(out["file"]).name if out else ""
+            job.say(f"{rec['name']}: installed {name}; the original {where}, marked EXPLICIT")
         installed.append(
             {
                 "sha": rec["sha"],
