@@ -58,6 +58,7 @@ def update(folder: Path, change: Any) -> Any:
             st["seen"] = dict(keep)
         cut = time.time() - KEEP_RESULTS
         st["results"] = [r for r in st["results"] if float(r.get("at") or 0) >= cut][-MAX_RESULTS:]
+        Path(folder).mkdir(parents=True, exist_ok=True)
         fsutil.atomic_write_text(Path(folder) / FILE, json.dumps(st, indent=1))
         return out
 
