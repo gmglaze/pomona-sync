@@ -517,6 +517,17 @@ def _add_artist_albums(
             cands.setdefault(c["collectionId"], c)
 
 
+def albums_named(album_artist: str, album: str, cache_dir: Path, country: str = "us") -> list[AppleItem]:
+    """Every Apple album by this artist whose name is this album's (match_key: an edition or a clean / explicit label
+    aside), explicit and clean editions alike: a search for the album, then the artist's own album list, which carries
+    the editions a search hides. Cached and paced like every lookup; a network failure is raised, as the caller decides
+    what a failed look means (17 Dec 2026, for the Explicit content plugin's clean versions for sale)."""
+    cands = _search_albums(album_artist, album, cache_dir, country)
+    _add_artist_albums(cands, album_artist, cache_dir, country)
+    want = match_key(album)
+    return [c for c in cands.values() if match_key(c.get("collectionName")) == want]
+
+
 def _collection_of(song: AppleItem) -> AppleItem:
     """The album a song result belongs to, from the album fields Apple puts on each song. Its release date and genre
     are the song's own until the album's songs are looked up (_best_album then takes the album's)."""

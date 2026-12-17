@@ -105,6 +105,8 @@ function coverHtml(tok, label, extra = "") {
                                                  song from what the plugin has; want is told the songs drawn (opened:
                                                  an album opened, not the list scrolled) and calls redrawSongs() once
                                                  it has more to show (5 Dec 2026: Explicit content's status)
+     albumInfo(id, {html(album, songs)})         (17 Dec 2026) something beside an album's name in its header, drawn from
+                                                 what the plugin has (Explicit content's $ for a clean edition for sale)
      songAction(id, {label, icon, title, run(songs, album)})
                                                  a button over an album's songs and the Songs list: run gets the songs
                                                  selected (an album's: all of them when none is)
@@ -124,12 +126,14 @@ function coverHtml(tok, label, extra = "") {
                                                  note(row) HTML under a group's note row; bind(el, rows, kept) after
                                                  Activity is drawn; act(row, action, say) when a button of the row's
                                                  own actions is pressed, returning true when it handled it */
-const PLUGIN_UI = {blocks: new Map(), finished: [], files: new Set(), cols: new Map(), acts: new Map(), newActs: new Map(), panels: new Map(), rows: new Map()};
+const PLUGIN_UI = {blocks: new Map(), finished: [], files: new Set(), cols: new Map(), albums: new Map(), acts: new Map(), newActs: new Map(), panels: new Map(), rows: new Map()};
 const scriptPlugin = () => (document.currentScript && document.currentScript.dataset.plugin) || "";   // "" for Pomona's own
 const pluginOn = id => !id || !!(S.status && (S.status.plugins || []).some(p => p.id === id));
 function reviewBlock(id, b) { PLUGIN_UI.blocks.set(id, {...b, plugin: scriptPlugin()}); }
 function jobFinished(kinds, fn) { PLUGIN_UI.finished.push({kinds: new Set(kinds), fn}); }
 function songInfo(id, c) { PLUGIN_UI.cols.set(id, {...c, plugin: scriptPlugin()}); }
+function albumInfo(id, a) { PLUGIN_UI.albums.set(id, {...a, plugin: scriptPlugin()}); }
+function albumBits(a, songs) { return shownOf(PLUGIN_UI.albums).map(([, x]) => { try { return x.html(a, songs) || ""; } catch (e) { console.warn(e); return ""; } }).join(""); }
 function songAction(id, a) { PLUGIN_UI.acts.set(id, {...a, plugin: scriptPlugin()}); }
 function newAlbumAction(id, a) { PLUGIN_UI.newActs.set(id, {...a, plugin: scriptPlugin()}); }
 /* A plugin's own panel in an Activity row it notes (ActivityNote.panel, pomona/plugins/base.py; 14 Dec 2026):
@@ -325,7 +329,7 @@ function renderAlbum(el, again) {
   el.innerHTML = `
     <button class="ghost" id="back" style="margin:-8px 0 12px -8px"><i data-i="back"></i>Albums</button>
     <div class="hero">${coverHtml(a.art, a.album)}
-      <div><div class="kick">Album on the iPod</div><h2>${esc(a.album)}${a.explicit ? ' <span class="e" title="Has explicit songs">E</span>' : ""}</h2><div class="by">${esc(a.album_artist)}</div>
+      <div><div class="kick">Album on the iPod</div><h2>${esc(a.album)}${a.explicit ? ' <span class="e" title="Has explicit songs">E</span>' : ""}${albumBits(a, ts)}</h2><div class="by">${esc(a.album_artist)}</div>
         <div class="facts">${[a.genre, a.year, `${a.tracks} songs`, hrs(a.ms), size(a.size), a.added ? "added " + day(a.added) : ""].filter(Boolean).map(esc).join(" · ")}</div>
         <div class="sum">${a.missing_art ? `<span class="chip amber">${a.missing_art} without cover</span>` : ""}
           ${(a.duplicate_numbers || []).length ? `<span class="chip red">duplicate track numbers ${a.duplicate_numbers.join(", ")}</span>` : ""}</div>

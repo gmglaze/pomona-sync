@@ -2,7 +2,8 @@
 moves into _to_delete (never deleted), following the write-back's safety rules.
 
   1. The clean copy gets the original's tags, every one, with " CLEAN" ending the title (in place of EXPLICIT) and
-     ITUNESADVISORY = 2 (tag policy v2). The tags are read back and compared: everything else the same, the cover
+     ITUNESADVISORY = 2 (tag policy v2) and POMONA_EDIT = "clean edit" (tagclean.EDIT_MARK: Pomona's own edit, not a
+     store's official clean copy). The tags are read back and compared: everything else the same, the cover
      byte for byte.
   2. Its audio must be MPEG frames of the same length as the original's (within 0.1 s); that nothing outside the
      edits changed is the worker's own check (worker.rendered), made sample by sample before this step.
@@ -36,7 +37,7 @@ if TYPE_CHECKING:
     from mutagen.id3 import ID3
 
 ADVISORY = "ITUNESADVISORY"
-SKIP = {"TIT2", f"TXXX:{ADVISORY}"}
+SKIP = {"TIT2", f"TXXX:{ADVISORY}", f"TXXX:{tagclean.EDIT_MARK}"}
 
 
 class InstallError(Exception):
@@ -166,6 +167,7 @@ def tag_clean_copy(original: bytes, rendered: bytes, name: str = "") -> bytes:
     t.setall("TIT2", [TIT2(encoding=3, text=title)])
     _drop_advisory(t)
     t.add(TXXX(encoding=3, desc=ADVISORY, text="2"))
+    t.add(TXXX(encoding=3, desc=tagclean.EDIT_MARK, text="clean edit"))  # Pomona's own: not a store's official copy
     _, audio, _ = tagwriteback.split(rendered)
     buf = io.BytesIO(audio)
     tagclean._save_v23(t, buf, {k[:4] for k in t})

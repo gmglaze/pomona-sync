@@ -311,6 +311,7 @@ function xfAlbum(a, ready) {
         <small class="xf-where${done ? " green" : ""}">${where}</small></div>
         <div class="btns">${btns}</div></div>
       <div class="xf-songs">${a.songs.map(s => xfSong(s, !one && !a.asked, ready && !busy ? a.uid : "", !busy && xfMarks(a), xfSongPct(a, s))).join("")}</div>
+      ${typeof xoTile === "function" ? xoTile(a) : ""}
     </div></div>`;
 }
 /* The running scan of this album's folder, as Activity shows it: " 42%" (8 Dec 2026), or nothing */
@@ -554,9 +555,18 @@ function xsFinished(j) {
 /* ---------- Settings, Explicit content: the lyrics screen and the audio scan (its own group, in place of the one
    settings.js would draw from its declared settings) ---------- */
 const explicitSettings = {
-  html(st, auto) {
+  html(st, auto, own) {
+    // the plugin's own settings (Setting, no stored_as): Look for clean versions for sale, the stores, and where a page opens
+    const mine = Object.fromEntries(((own || {}).settings || []).map(x => [x.key, x]));
+    const of = {look: !mine.look || mine.look.value !== false, open_in: (mine.open_in || {}).value || "itunes",
+      stores: Object.values(mine).filter(x => x.key.startsWith("store_")).map(x => [x.key, x.label, x.help, x.value !== false])};
     const path = (id, label, help, value, ph) => `<div class="set-row xp-path"><span>${label}<small>${help}</small><input type="text" id="${id}" value="${esc(value || "")}" placeholder="${esc(ph)}" spellcheck="false"></span></div>`;
     return `<div class="note xp-yours">Clean versions are for your own listening: made from music you own, kept on your own computer and your own iPods. Pomona has no way to share them, and it doesn't open copy-protected files. Copyright rules differ from country to country, so check what yours allows.</div>
+      <h3 class="set-h">Clean versions for sale</h3>
+      <label class="set-row"><span>Look for clean versions for sale<small>After an import of an album with explicit songs, look in the stores below for a clean edition of the album or clean versions of its songs, in the background. A $ button shows where one is for sale; a click opens the store's page, where you buy it. Pomona buys nothing.</small></span><input type="checkbox" data-xo="look" ${of.look ? "checked" : ""}></label>
+      ${of.stores.map(([k, label, help, on]) => `<label class="set-row"><span>${esc(label)}<small>${esc(help)}</small></span><input type="checkbox" data-xo="${esc(k)}" ${on ? "checked" : ""}></label>`).join("")}
+      <div class="set-row"><span>Open store pages in<small>iTunes opens Apple's link where iTunes is installed; Your browser opens Apple Music's page.</small></span>
+        <select data-xo="open_in">${[["itunes", "iTunes"], ["browser", "Your browser"]].map(([v, l]) => `<option value="${v}" ${of.open_in === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
       <h3 class="set-h">Audio scan</h3>
       <label class="set-row"><span>Scan the audio for explicit words<small>Off by default. Needs the audio worker: Set up audio scan gets it for you. Without it a scan checks Apple's flag and the lyrics only.</small></span><input type="checkbox" id="xp-on" ${st.explicit_scan ? "checked" : ""}></label>
       <label class="set-row"><span>Scan flagged songs on their own<small>When an import flags songs as maybe explicit, scan them in the background as soon as it does, so their results wait in Cleanup, Explicit content. Off: each scan waits there for your Go. Needs the audio scan on and set up.</small></span><input type="checkbox" id="xp-auto" ${auto ? "checked" : ""}></label>
@@ -582,6 +592,10 @@ const explicitSettings = {
   bind(m) {
     const save = async changes => { try { await api("settings", {settings: changes}); XP.data = null; xsLoad(m); } catch (e) { toast(e.message, "bad"); } };
     $("#xp-on", m).onchange = e => save({explicit_scan: e.target.checked});
+    $$("[data-xo]", m).forEach(x => x.onchange = async () => {   // clean versions for sale: the plugin's own settings
+      try { await setSave({plugins: {explicit: {settings: {[x.dataset.xo]: x.tagName === "SELECT" ? x.value : x.checked}}}}); }
+      catch (err) { if (x.type === "checkbox") x.checked = !x.checked; toast(err.message, "bad"); }
+    });
     // the plugin's hands-off: its plans (scans of flagged songs) go straight through
     $("#xp-auto", m).onchange = async e => {
       try { await setSave({plugins: {explicit: {hands_off: e.target.checked}}}); }
@@ -654,7 +668,7 @@ settingsGroup("explicit", {
   label: "Explicit content", section: "Plugins",
   html: ({settings: st, rules: ru, plugins: pl}) => `<h2>Explicit content</h2>
     ${setTog(ru, "lyrics", "Screen published lyrics for explicit words", "Counts only; lyrics are never stored or shown.")}
-    ${explicitSettings.html(st, ((pl || []).find(x => x.id === "explicit") || {}).hands_off)}`,
+    ${explicitSettings.html(st, ((pl || []).find(x => x.id === "explicit") || {}).hands_off, (pl || []).find(x => x.id === "explicit"))}`,
   bind(el) { setRules(el); explicitSettings.bind(el); },
 });
 jobFinished([XS_SETUP, XS_REMOVE], xsFinished);
