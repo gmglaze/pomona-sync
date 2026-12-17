@@ -204,7 +204,7 @@ function pluginFiles(list) {
 /* ---------- status / device ---------- */
 async function poll() {
   try {
-    const st = await api("status"); S.status = st; renderDevice(); renderUpdate(st.update);
+    const st = await api("status"); S.status = st; renderDevice(); renderItunesBar(st); renderUpdate(st.update);
     artPoll(st);
     if (typeof renderDevices === "function") renderDevices();
     pluginFiles(st.plugins);
@@ -269,6 +269,24 @@ function unplugLine(st, d) {     // the shown iPod: is a job working on it, and 
   return `<div class="unplug ok"><i data-i="check"></i>Safe to unplug${held ? ` · ${held} waiting` : ""}</div>`;
 }
 const canSend = () => S.status && S.status.device && S.status.device.connected && !S.status.itunes_running;
+
+/* The orange bar across the top of the window while iTunes is open and work waits for an iPod: a send can't start
+   until iTunes is closed, and after buying in iTunes (a click on a $ opens it) that isn't obvious (owner, 17 Dec
+   2026: the line on the iPod card was too easy to miss). It pulses gently (not with reduced motion) and goes away
+   by itself once iTunes is closed. Jobs that never touch an iPod don't count. */
+function renderItunesBar(st) {
+  const bar = $("#itunes-bar"); if (!bar) return;
+  const local = k => ["preview", "audit", "keep", "unzip"].includes(k) || String(k).includes(".");
+  const held = (st.itunes_running ? st.active || [] : []).filter(j => ["waiting", "queued"].includes(j.state) && !local(j.kind));
+  bar.classList.toggle("hidden", !held.length);
+  if (!held.length) { bar.innerHTML = ""; return; }
+  const d = st.device || {}, names = [...new Set(held.map(j => j.ipod_name).filter(Boolean))];
+  const to = names.length === 1 ? names[0] : names.length ? "your iPods" : (d.name || "the iPod");
+  const what = held.length === 1 ? esc(held[0].title) : `${held.length} jobs`;
+  const plug = d.connected ? "" : ` Then connect ${esc(to)}.`;
+  const text = `<b>Quit iTunes to send.</b> ${what} ${held.length === 1 ? "is" : "are"} waiting to go to ${esc(to)}, and Pomona can't send while iTunes is open. Let any download in iTunes finish first; the send then starts by itself.${plug}`;
+  if (bar.dataset.text !== text) { bar.dataset.text = text; bar.innerHTML = `<i data-i="alert"></i><span>${text}</span>`; icons(bar); }
+}
 
 /* ---------- views ---------- */
 function setView(v, album) {
