@@ -45,6 +45,7 @@ from .base import API, Drop, DropItem, JobEnded, JobKind, Plugin, Proposal, Sent
 from .convert_mp3 import ConvertMp3
 from .explicit_content import ExplicitContent
 from .phone_sync import PhoneSync
+from .purchases import Purchases
 from .registry import (
     REGISTRY,
     Config,
@@ -81,6 +82,7 @@ BUILTIN: tuple[type[Plugin], ...] = (
     Archive,
     AiMatching,
     AutoImport,
+    Purchases,
 )
 
 

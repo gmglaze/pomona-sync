@@ -12,9 +12,9 @@ import pytest
 from helpers_convert import FakeFfmpeg, mp3_bytes, wav
 from helpers_plugins import wait
 from pomona import config, programs, server
-from pomona.core import mp3encode as encode
 from pomona.core import mp3info
 from pomona.devices import store
+from pomona.jobs import mp3tools
 from pomona.plugins.base import DropItem
 from pomona.plugins.convert_mp3 import carry
 from sim.media import jpeg
@@ -51,7 +51,7 @@ def _album(folder: Path) -> Path:
 
 def test_a_drop_is_planned_waits_for_go_converts_and_sends_to_the_ipod_it_was_for(places, on, monkeypatch):
     downloads = places[1]
-    monkeypatch.setattr(encode, "find", FakeFfmpeg)
+    monkeypatch.setattr(mp3tools, "find", FakeFfmpeg)
     album = _album(downloads / "Album One")
     mp3s = downloads / "Album Two"
     (mp3s).mkdir()
@@ -81,7 +81,7 @@ def test_a_drop_is_planned_waits_for_go_converts_and_sends_to_the_ipod_it_was_fo
 
 def test_a_drop_goes_straight_through_unless_its_setting_says_wait(places, monkeypatch):
     music, downloads = places
-    monkeypatch.setattr(encode, "find", FakeFfmpeg)
+    monkeypatch.setattr(mp3tools, "find", FakeFfmpeg)
     config.save_settings({"file_from": str(music / "new"), "plugins": {"convert": {"enabled": True}}})  # as it ships
     album = _album(downloads / "Album One")
     app = server.App(fake=True, watch=False)

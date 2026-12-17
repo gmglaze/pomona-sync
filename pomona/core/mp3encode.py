@@ -24,17 +24,12 @@ import subprocess
 from pathlib import Path
 from typing import Protocol
 
-from .. import programs
 from . import mp3info
 
 BITRATE = 320  # kbps
 KEPT = (44100, 48000)  # sample rates kept as they are
 TIMEOUT = 1800.0  # seconds one song may take: a two-hour mix at 20 times real time, with room to spare
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # Pomona has no console: ffmpeg mustn't open one per song
-NO_FFMPEG = (
-    f"ffmpeg isn't installed, and it makes the MP3s: run {programs.WINGET_FFMPEG} in a terminal, then press Go "
-    "again (Pomona finds it on PATH or where winget puts it)."
-)
 
 
 def rate_for(rate: int) -> int:
@@ -86,15 +81,6 @@ class Ffmpeg:
             lines = done.stderr.decode("utf-8", "replace").strip().splitlines()
             why = lines[-1][:200] if lines else f"it ended with code {done.returncode}"
             raise ValueError(f"{src.name}: ffmpeg couldn't convert it: {why}")
-
-
-def find() -> Ffmpeg | None:
-    """The ffmpeg Pomona uses (jobs.album.ffmpeg_path: a folder a plugin switched on names, PATH, or winget's), or
-    None when there is none."""
-    from ..jobs.album import ffmpeg_path
-
-    exe = ffmpeg_path()
-    return Ffmpeg(exe) if exe else None
 
 
 TOLERANCE = 0.5  # seconds

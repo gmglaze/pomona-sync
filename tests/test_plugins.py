@@ -825,6 +825,7 @@ def test_the_api_lists_the_plugins_and_takes_go_skip_and_look(example, places, a
         "archive": False,
         "ai_matching": False,
         "auto_import": False,
+        "purchases": False,
         "example": True,
     }
 
@@ -881,6 +882,7 @@ def test_the_example_plugin_is_registered_only_when_asked(monkeypatch):
         "archive",
         "ai_matching",
         "auto_import",
+        "purchases",
     ]
     assert REGISTRY.get("example") is None
     monkeypatch.setenv("POMONA_EXAMPLE_PLUGIN", "1")

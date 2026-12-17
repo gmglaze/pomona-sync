@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ...core import mp3encode as encode
+from ...jobs import mp3tools
 from ..base import Drop, DropItem, JobKind, Params, Plugin, Proposal, Setting, Status
 from . import albums, plan
 
@@ -34,9 +35,9 @@ if TYPE_CHECKING:
 def _convert(ctx: JobContext) -> dict[str, object]:
     from . import job
 
-    ff = encode.find()
+    ff = mp3tools.find()
     if ff is None:
-        raise ValueError(encode.NO_FFMPEG)
+        raise ValueError(mp3tools.NO_FFMPEG)
     return job.run(ctx, ff)
 
 
@@ -92,8 +93,8 @@ class ConvertMp3(Plugin):
     def status(self, host: Host) -> Status:
         dest = plan.destination(host.settings)
         needs = [plan.SET_FOLDER] if dest is None else []
-        if encode.find() is None:
-            needs.append(encode.NO_FFMPEG)
+        if mp3tools.find() is None:
+            needs.append(mp3tools.NO_FFMPEG)
         where = f"into {dest}" if dest else "once it has a folder for them"
         return Status(
             line=f"Converts albums dropped in other formats to {encode.BITRATE} kbps MP3, {where}", needs=tuple(needs)
