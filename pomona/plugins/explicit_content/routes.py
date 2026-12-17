@@ -371,7 +371,8 @@ def open_url(url: str) -> None:
 
 def offers_route(host: Host, body: dict[str, Any]) -> JSONObject:
     """The offers to draw: for songs as the window lists them (each with id, title, album and album artist) and for
-    folders; and the stores of the "Find a clean version" menu. Nothing at all while the look is off."""
+    folders; and the stores of the "Find a clean version" menu; looking: a first look for one of their albums is
+    still running, so the window asks again shortly. Nothing at all while the look is off."""
     from . import cleancheck, offers
 
     songs, folders = body.get("songs") or [], body.get("folders") or []
@@ -382,7 +383,7 @@ def offers_route(host: Host, body: dict[str, Any]) -> JSONObject:
     rows = [s for s in songs if isinstance(s, dict)]
     cleancheck.first_looks(host, rows)  # albums imported before this feature: one first look each, in the background
     got = offers.views_for(host.settings, rows, [f for f in folders if isinstance(f, str)])
-    return {"on": True, **got}
+    return {"on": True, **got, "looking": cleancheck.looking(rows)}  # looking: the window asks again in a moment
 
 
 def offer_open(host: Host, body: dict[str, Any]) -> JSONObject:
