@@ -179,6 +179,7 @@ def _look_due(settings: Mapping[str, object], rid: str) -> None:
 
 
 TRIED: set[str] = set()  # albums a first look was queued for (or whose folder wasn't found) in this run
+LOOKING: set[str] = set()  # albums whose first look is queued or running: the window asks again until it ends
 
 
 def first_looks(host: Host, songs: Sequence[Mapping[str, Any]]) -> None:
@@ -186,7 +187,9 @@ def first_looks(host: Host, songs: Sequence[Mapping[str, Any]]) -> None:
     (an album opened, the Songs list) queues one first look for each album among them that has none, at most once per
     album per run (TRIED), on the runtime's own thread like the look after an import, not forced: the record it notes
     is what stops a second look. Its folder is found on this PC (Host.local_album); one not found is not searched
-    again until the next run. Only while the look is on (17 Dec 2026)."""
+    again until the next run. Only while the look is on (17 Dec 2026). While a first look is queued or running its
+    album is in LOOKING, and the window's answer says so (looking), so the window asks again once it has ended: the $
+    shows up without the album being opened again (owner, 17 Dec 2026: none showed on the album he had just opened)."""
     if not active(host.settings):
         return
     have = offers.load()
@@ -197,13 +200,27 @@ def first_looks(host: Host, songs: Sequence[Mapping[str, Any]]) -> None:
             groups[rid] = (str(s.get("album") or ""), str(s.get("album_artist") or ""))
     for rid, (album, album_artist) in groups.items():
         TRIED.add(rid)
-        host.submit(functools.partial(_first_look, host, album, album_artist), f"clean-first|{rid}")
+        LOOKING.add(rid)
+        try:
+            queued = host.submit(functools.partial(_first_look, host, rid, album, album_artist), f"clean-first|{rid}")
+        except ValueError:
+            queued = False
+        if not queued:
+            LOOKING.discard(rid)
 
 
-def _first_look(host: Host, album: str, album_artist: str) -> None:
-    folder = host.local_album(album, album_artist)
-    if folder is not None:
-        _run(host.settings, folder, force=False)
+def looking(songs: Sequence[Mapping[str, Any]]) -> bool:
+    """Whether a first look is queued or running for the album of any of these songs (the window then asks again)."""
+    return any(offers.record_id(s.get("album"), s.get("album_artist")) in LOOKING for s in songs)
+
+
+def _first_look(host: Host, rid: str, album: str, album_artist: str) -> None:
+    try:
+        folder = host.local_album(album, album_artist)
+        if folder is not None:
+            _run(host.settings, folder, force=False)
+    finally:
+        LOOKING.discard(rid)
 
 
 def check_again(host: Host, folder: Path) -> bool:

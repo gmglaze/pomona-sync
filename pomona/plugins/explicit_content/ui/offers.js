@@ -19,7 +19,8 @@ ICONS.dollar = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
 
 /* songs: song id -> the song's view; albums: the albums asked about (with the window's own album and artist);
    folders: Activity's folder -> its album's view; asked: folder -> when it was asked */
-const XO = {songs: new Map(), albums: [], folders: new Map(), asked: new Map(), last: "", at: 0, sig: "", menu: [], official: new Set(), on: false};
+const XO = {songs: new Map(), albums: [], folders: new Map(), asked: new Map(), last: "", at: 0, sig: "", menu: [], official: new Set(), on: false,
+  again: null};   // again: the timer of an ask repeated while a first look runs
 
 ICONS.find = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg>';
 const xoIcon = ICONS.dollar;
@@ -39,20 +40,26 @@ function xoBtn(v, tile) {
 }
 
 /* The songs on screen (as the window lists them) and the folders of Activity's rows: what is for sale for them */
-async function xoWant(songs) {
+async function xoWant(songs, again) {
   const ask = songs.slice(0, 600).filter(s => s.explicit).map(s => ({id: s.id, title: s.title, album: s.album,
     album_artist: s.album_artist}));
   if (!ask.length) return;
   const key = ask.map(s => s.id).join(",");
-  if (key === XO.last && Date.now() - XO.at < 15000) return;
+  if (!again && key === XO.last && Date.now() - XO.at < 15000) return;
+  if (again && key !== XO.last) return;   // other songs are on screen now: their own ask stands
   XO.last = key; XO.at = Date.now();
+  clearTimeout(XO.again);
   let d;
   try { d = await api("plugin/explicit/offers", {songs: ask}); } catch (e) { console.warn(e); return; }
+  if (XO.last !== key) return;   // a newer ask took its place
   const sig = JSON.stringify([d.songs, d.albums, d.official, d.menu, d.on]);
   XO.on = !!d.on; XO.menu = d.menu || []; XO.official = new Set(d.official || []);
   XO.songs = new Map(Object.entries(d.songs || {}));
   XO.albums = d.albums || [];
   if (sig !== XO.sig) { XO.sig = sig; redrawSongs(); }
+  /* a first look for one of these albums is still running (an album imported before this feature, opened for the
+     first time): ask again in a moment, so its $ shows up without opening the album again */
+  if (d.looking) XO.again = setTimeout(() => xoWant(songs, true), 3000);
 }
 const xoSong = s => XO.songs.get(s.id);
 /* A song's menu button: an explicit song with no official clean copy of it in its album's folder */

@@ -5,6 +5,7 @@ album, song and price made up), and the browser is a stub. Songs are 1.5 seconds
 
 import json
 import re
+import threading
 import time
 import urllib.parse
 from pathlib import Path
@@ -811,9 +812,11 @@ def old_album(api, fake, tmp_path, monkeypatch):
     _clean_album(fake)
     folder = _album(tmp_path)
     cleancheck.TRIED.clear()
+    cleancheck.LOOKING.clear()
     localcopies.forget()
     yield app, req, folder
     cleancheck.TRIED.clear()
+    cleancheck.LOOKING.clear()
     localcopies.forget()
 
 
@@ -829,6 +832,23 @@ def test_an_album_with_no_record_gets_one_first_look_queued_once_when_the_window
     code, d = _post(req, app, "offers", body)
     assert code == 200 and d["songs"] and app.plugins.settle()
     assert _records()[rec["id"]]["checked"] == asked and _records()[rec["id"]]["checks"] == 1  # no second look
+
+
+def test_the_window_is_told_to_ask_again_while_a_first_look_runs(old_album, monkeypatch):
+    """The $ of an album opened for the first time shows up once its first look ends, without opening it again (owner,
+    17 Dec 2026: none showed on the album he had just opened)."""
+    app, req, _folder = old_album
+    gate = threading.Event()
+    real = cleancheck._run
+    monkeypatch.setattr(cleancheck, "_run", lambda *a, **k: gate.wait(10) and real(*a, **k))
+    body = {"songs": [_window_song(2, "Rude Song")]}
+    code, d = _post(req, app, "offers", body)
+    assert code == 200 and d["looking"] is True and d["songs"] == {}
+    gate.set()
+    assert app.plugins.settle()
+    code, d = _post(req, app, "offers", body)
+    assert code == 200 and d["looking"] is False and d["songs"]
+    assert not cleancheck.LOOKING
 
 
 def test_an_album_whose_folder_is_not_found_is_not_searched_for_again(old_album, monkeypatch):
