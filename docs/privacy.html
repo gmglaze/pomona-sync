@@ -212,6 +212,9 @@ ul.entries>li{margin:7px 0}
 <h2 id="stays">What stays on your computer</h2>
 <p>Your device's library, your files and folder names stay on your computer. Device database backups, reports and caches live in <code>%LOCALAPPDATA%\Pomona</code> (<a href="architecture.html#state">Where state lives</a>). The local API listens on 127.0.0.1 only and answers only with this run's token (<a href="architecture.html#local-api">The local API</a>).</p>
 
+<h3 id="store-purchases">Store purchases (17 Dec 2026)</h3>
+<p>The Store purchases plugin, when you switch it on, reads the tags (title, artist, album, track number, length and a clean or explicit rating) of songs that appear in the folders you choose (iTunes' media folder and Downloads by default), to see whether one is a clean version of a song you have. It reads nothing else of a file and sends nothing anywhere: no store is contacted and nothing leaves the computer. Apple's purchase files also carry your Apple ID, your name and the date of the purchase; Pomona never reads those fields, never copies them into the song it adds to your album, and never writes them to a log, a plan, a report or a record. A song it does not recognise is left exactly where it is.</p>
+
 <h2 id="planned">Planned: usage counts and error reports</h2>
 <div class="callout decision">
 <span class="label">On by default, with a notice and an off switch</span>

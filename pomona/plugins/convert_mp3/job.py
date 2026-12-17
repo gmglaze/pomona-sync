@@ -3,7 +3,7 @@ converted), in this order:
 
   1. everything that would stop it is checked before anything is made, for every album: the MP3 folder, two songs
      that would take one name, a folder that can't move whole, a song mutagen can't read, the room the MP3s need;
-  2. each song becomes a 320 kbps MP3 in a temporary folder (encode.py), gets its tags and cover (carry.py, the
+  2. each song becomes a 320 kbps MP3 in a temporary folder (core/mp3encode.py), gets its tags and cover (carry.py, the
      folder's image for a song with no cover of its own), and is checked (verify.py); the album's MP3s are copied as
      they are and compared. Cancel is honoured between songs, and leaves the album folder as it was (the MP3s made so
      far are removed with their temporary folder);
@@ -21,12 +21,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ...core import cover
+from ...core.mp3encode import BITRATE
 from . import albums, carry, folders, plan, source, verify
-from .encode import BITRATE
 
 if TYPE_CHECKING:
+    from ...core.mp3encode import Converter
     from ..runtime import JobContext
-    from .encode import Converter
 
 SPARE = 64 << 20  # bytes left free in the MP3 folder after an album's MP3s
 PER_SECOND = BITRATE * 1000 // 8  # bytes an MP3 takes for each second of a song

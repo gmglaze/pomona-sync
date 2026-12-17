@@ -21,7 +21,7 @@ import re
 import shutil
 import time
 from pathlib import Path
-from typing import Literal, NotRequired, TypedDict, cast
+from typing import Any, Literal, NotRequired, TypedDict, cast
 
 from ....core import fsutil
 from ....core.models import CatalogSong, JSONObject
@@ -196,6 +196,9 @@ class Output(TypedDict):
     verify: JSONObject
     at: float
     replaced: NotRequired[list[str]]  # earlier clean copies a scan again replaced, kept in _to_delete
+    original_kept: NotRequired[
+        bool
+    ]  # the original stayed in the album (the setting Keep both): original_moved_to is it
 
 
 class Kept(TypedDict):
@@ -225,6 +228,7 @@ class TrackRecord(TypedDict):
     candidates: list[Candidate]
     output: NotRequired[Output]
     kept: NotRequired[Kept]
+    bought: NotRequired[dict[str, Any]]  # a clean version bought from a store took the song's place (bought.py)
 
 
 def check_sha(sha: object) -> str:

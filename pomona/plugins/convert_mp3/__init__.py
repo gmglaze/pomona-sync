@@ -7,7 +7,8 @@ album in it").
   albums.py   the album folders in a drop, as a drop of MP3s finds them, from their listings
   plan.py     the MP3 folder, and the plan (Proposal) a drop makes, waiting for Go
   source.py   a song read with mutagen: its length, rate and channels, and the tags it carries over
-  encode.py   ffmpeg: the command for a 320 kbps MP3, and running it
+  (core/mp3encode.py: ffmpeg, the command for a 320 kbps MP3 and running it, and the check of its audio; moved there
+  on 17 Dec 2026 so Store purchases makes the MP3 of a bought song the same way)
   carry.py    the carried tags and cover written as ID3v2.3, and read back
   verify.py   the check of each MP3: every frame, 320 kbps, its rate, its length, its tags and cover
   folders.py  the temporary folder, the MP3s' folder renamed into place, the originals moved to _to_delete
@@ -22,8 +23,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ...core import mp3encode as encode
+from ...jobs import mp3tools
 from ..base import Drop, DropItem, JobKind, Params, Plugin, Proposal, Setting, Status
-from . import albums, encode, plan
+from . import albums, plan
 
 if TYPE_CHECKING:
     from ..runtime import Host, JobContext
@@ -32,9 +35,9 @@ if TYPE_CHECKING:
 def _convert(ctx: JobContext) -> dict[str, object]:
     from . import job
 
-    ff = encode.find()
+    ff = mp3tools.find()
     if ff is None:
-        raise ValueError(encode.NO_FFMPEG)
+        raise ValueError(mp3tools.NO_FFMPEG)
     return job.run(ctx, ff)
 
 
@@ -90,8 +93,8 @@ class ConvertMp3(Plugin):
     def status(self, host: Host) -> Status:
         dest = plan.destination(host.settings)
         needs = [plan.SET_FOLDER] if dest is None else []
-        if encode.find() is None:
-            needs.append(encode.NO_FFMPEG)
+        if mp3tools.find() is None:
+            needs.append(mp3tools.NO_FFMPEG)
         where = f"into {dest}" if dest else "once it has a folder for them"
         return Status(
             line=f"Converts albums dropped in other formats to {encode.BITRATE} kbps MP3, {where}", needs=tuple(needs)

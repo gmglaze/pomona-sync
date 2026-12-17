@@ -218,8 +218,8 @@ def _plan_actions(p: Proposal) -> list[Action]:
     at = {"plugin": p.plugin, "plan": p.id}
     if p.state == "waiting":
         return [
-            {"id": "go", "label": "Go", "primary": True, **at},  # type: ignore[typeddict-item]
-            {"id": "skip", "label": "Skip", **at},  # type: ignore[typeddict-item]
+            {"id": "go", "label": p.go_label or "Go", "primary": True, **at},  # type: ignore[typeddict-item]
+            {"id": "skip", "label": p.skip_label or "Skip", **at},  # type: ignore[typeddict-item]
         ]
     if p.state in ("failed", "stopped"):
         return [{"id": "go", "label": "Go again", **at}]  # type: ignore[typeddict-item]

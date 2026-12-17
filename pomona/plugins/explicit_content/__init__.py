@@ -8,6 +8,8 @@ and acts on it, reached by the base app only through the plugin API (docs/explic
   cleancheck.py  the look for clean versions for sale: after an import, on request, and a quiet look each week for eight
                weeks (17 Dec 2026)
   offers.py    the offers found (<data>/explicit/clean_offers.json), what the window shows, and the link a click opens
+  bought.py    the clean versions the owner buys (Store purchases asks it through bought_song and join_bought): which
+               album song a bought song is, and placing it, by the setting "When a clean version arrives"
   stores/      where it looks: Apple's iTunes Store (priced, apple.py), the search pages of six stores for the Find a
                clean version menu (links.py), and the one set of rules for what counts as a clean version (matching.py)
   ui/          its window scripts and styles: the Cleanup tool, the Settings group, the flagged songs in the review
@@ -33,6 +35,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ...core.boughtsong import BoughtSong, BoughtUse
 from ..base import ActivityNote, JobEnded, JobKind, Params, Plugin, Proposal, Setting
 from . import cleancheck, cleanup, offers, stores
 from . import flagged as _flagged
@@ -67,7 +70,7 @@ def _scan(ctx: JobContext) -> dict[str, object]:
 def _clean(ctx: JobContext) -> dict[str, object]:
     from . import jobs
 
-    return jobs.clean(ctx.runtime.manager, ctx.job)
+    return jobs.clean(ctx.runtime.manager, ctx.job, ctx.settings)
 
 
 def _mark(ctx: JobContext) -> dict[str, object]:
@@ -149,6 +152,19 @@ def _signs() -> str:
 # Clean versions for sale (17 Dec 2026): kept under the plugin's own entry in settings.json
 OFFER_SETTINGS = (
     # Clean versions for sale (17 Dec 2026): kept under the plugin's own entry in settings.json
+    Setting(
+        "clean_arrives",
+        "When a clean version arrives",
+        "Replace the explicit song: the clean version takes its place in the album and the explicit song goes to "
+        "_to_delete, marked EXPLICIT. Keep both: the explicit song stays in the album, marked EXPLICIT, beside the "
+        "CLEAN one. It applies to Pomona's own clean copies and to clean versions you buy (Store purchases); replaced "
+        "songs go to _to_delete, never deleted. A clean version you buy always replaces Pomona's own edit of the same "
+        "song (two clean copies serve no purpose), and the edit goes to _to_delete: this setting only decides whether "
+        "the explicit original stays.",
+        "choice",
+        "replace",
+        choices=(("replace", "Replace the explicit song"), ("keep", "Keep both")),
+    ),
     Setting(
         "look",
         "Look for clean versions for sale",
@@ -371,6 +387,28 @@ class ExplicitContent(Plugin):
         gate.moved(old, new)
         offers.moved(old, new)
 
+    def bought_song(self, song: BoughtSong, settings: Mapping[str, object]) -> BoughtUse | None:
+        """A song bought from a store that is a clean version of an explicit song of an album the records know
+        (bought.py)."""
+        from . import bought
+
+        return bought.answer(song, settings)
+
+    def join_bought(
+        self,
+        song: BoughtSong,
+        mp3: Path,
+        use: BoughtUse,
+        settings: Mapping[str, object],
+        say: Callable[[str], object],
+        backup_dir: Path,
+    ) -> Mapping[str, object]:
+        """The bought clean version placed in its album, the explicit original replaced or kept by the setting "When a
+        clean version arrives" (bought.py)."""
+        from . import bought
+
+        return bought.join(song, mp3, use, settings, say, backup_dir)
+
     def program_folder(self, program: str, settings: Mapping[str, object]) -> str:
         """Its ffmpeg folder, which tempo detection uses too."""
         return str(settings.get("ffmpeg") or "") if program == "ffmpeg" else ""
@@ -386,6 +424,7 @@ class ExplicitContent(Plugin):
         for m in (
             "pomona.plugins.explicit_content.workersetup",
             "pomona.plugins.explicit_content.lyricscheck",
+            "pomona.plugins.explicit_content.bought",
             "pomona.plugins.explicit_content.explicit.service",
         ):
             try:

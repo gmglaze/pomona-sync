@@ -52,6 +52,7 @@ class Context:
     worker: Worker | None
     worker_note: str  # why there is no worker
     cache_dir: Path  # the catalogue's and the lyrics screen's cache
+    keep_original: bool = False  # the setting "When a clean version arrives": Keep both (the explicit song stays)
     catalog_on: bool = True
     lyrics_on: bool = True
     country: str = "us"
@@ -510,9 +511,10 @@ def edits(rec: TrackRecord) -> list[Edit]:
 
 
 def clean_track(ctx: Context, rec: TrackRecord, backup_dir: Path) -> TrackRecord:
-    """S8 and S9 for an approved track: render, check, tag, install, and move the original to _to_delete. A song
-    cleaned before (scanned again, with more to clean) is rendered from its original where it is, in _to_delete, and
-    the new copy replaces the old one, which is kept in _to_delete too (install.replace_clean)."""
+    """S8 and S9 for an approved track: render, check, tag, install, and move the original to _to_delete (or, with the
+    setting "When a clean version arrives" on Keep both, leave it in the album, marked EXPLICIT: ctx.keep_original). A
+    song cleaned before (scanned again, with more to clean) is rendered from its original where it is (in _to_delete, or
+    in the album), and the new copy replaces the old one, which is kept in _to_delete too (install.replace_clean)."""
     if rec["state"] != "approved":
         raise ValueError(f"{rec['name']} is {rec['state']}, not approved")
     if any(needs_decision(c) for c in rec["candidates"]):
@@ -521,6 +523,8 @@ def clean_track(ctx: Context, rec: TrackRecord, backup_dir: Path) -> TrackRecord
     data = src.read_bytes()
     if tagwriteback.audio_sha(data) != rec["sha"]:
         raise ValueError(f"{src.name}'s audio changed since it was scanned; scan it again")
+    if rec.get("bought"):
+        raise ValueError(f"{rec['name']}: a clean version bought from a store has taken its place in the album")
     plan = edits(rec)
     out = ctx.store.work_dir(rec["sha"]) / "clean.mp3"
     out.unlink(missing_ok=True)
@@ -545,7 +549,7 @@ def clean_track(ctx: Context, rec: TrackRecord, backup_dir: Path) -> TrackRecord
         ctx.store.save(rec)
         ctx.store.clear_working(rec["sha"])
         return rec
-    done = install.install(src, out, data, ctx.pol.to_delete, backup_dir)
+    done = install.install(src, out, data, ctx.pol.to_delete, backup_dir, keep=ctx.keep_original)
     output = {
         "file": done["file"],
         "sha256": done["sha256"],
@@ -555,6 +559,8 @@ def clean_track(ctx: Context, rec: TrackRecord, backup_dir: Path) -> TrackRecord
         "verify": verify,
         "at": time.time(),
     }
+    if ctx.keep_original:
+        output["original_kept"] = True
     rec.update({"output": output, "state": "installed", "stage": "S9", "file": done["moved_to"], "note": None})
     ctx.store.save(rec)
     ctx.store.clear_working(rec["sha"])

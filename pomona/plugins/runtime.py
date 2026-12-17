@@ -327,6 +327,36 @@ class JobContext:
         """(API 2) Queue another of its own kinds of job (Host.queue)."""
         return self.host.queue(kind, params, title)
 
+    HOLD_POLL = 2.0  # seconds between looks at the jobs that hold a folder
+
+    def wait_for_sends(self, folder: str | Path, also: Iterable[str] = ()) -> None:
+        """(Pomona's own plugins only, 17 Dec 2026) Wait while a send or replace of this album folder runs, or a job of
+        one of the kinds named in also (another plugin's job that rewrites the same files), saying so once in the log:
+        a send's write-back rewrites the files a job that changes the folder is about to change. Returns at once when
+        none runs, or when the job is cancelled meanwhile (check then raises)."""
+        key = os.path.normcase(os.path.normpath(folder))
+        said = False
+        while not self.job.cancelled:
+            busy = [
+                j
+                for j in self.runtime.manager.list_jobs()
+                if j.state == "running"
+                and j is not self.job
+                and (
+                    j.kind in tuple(also)
+                    or (
+                        j.kind in ("send", "replace")
+                        and os.path.normcase(os.path.normpath(_sent_folder(j.params))) == key
+                    )
+                )
+            ]
+            if not busy:
+                return
+            if not said:
+                self.say(f"waiting for {busy[0].title} to finish: it writes to the same folder")
+                said = True
+            time.sleep(self.HOLD_POLL)
+
     def send(
         self, folder: str | Path, files: list[str] | None = None, title: str = "", update_only: bool = False
     ) -> dict[str, object]:
@@ -358,6 +388,13 @@ class JobContext:
         what = "an update of" if update_only else "the send of"
         self.say(f"queued {what} {folder.name} to {main.label(udid)}; it waits until that iPod is connected")
         return dict(j.view())
+
+
+def _sent_folder(params: Mapping[str, Any]) -> str:
+    """The album folder a send (its folder) or a replace (its file's folder) writes to."""
+    if params.get("folder"):
+        return str(params["folder"])
+    return str(Path(str(params["file"])).parent) if params.get("file") else ""
 
 
 # ---- each plugin's proposals ------------------------------------------------------------------------------------
@@ -458,6 +495,9 @@ def _check_proposal(p: Proposal, plugin: Plugin) -> None:
         raise ValueError(f"plugin {plugin.id}: a proposal's summary must be text")
     if not isinstance(p.owner_only, bool):
         raise ValueError(f"plugin {plugin.id}: a proposal's owner_only must be true or false")
+    for what, v in (("go_label", p.go_label), ("skip_label", p.skip_label)):
+        if not isinstance(v, str) or len(v) > 40 or (v and not plugin.part_of_pomona):
+            raise ValueError(f"plugin {plugin.id}: a proposal's {what} must be a few words, from Pomona's own plugins")
     if not p.steps or len(p.steps) > MAX_STEPS:
         raise ValueError(f"plugin {plugin.id}: a proposal needs its plan: 1 to {MAX_STEPS} steps")
     for s in p.steps:
@@ -1032,7 +1072,7 @@ class Runtime:
             for r in self._hook(p, "activity_rows", functools.partial(p.activity_rows, self.host(p)), []) or []:
                 if not isinstance(r, dict) or not isinstance(r.get("id"), str) or r["id"] in seen:
                     continue
-                if r.get("group", "ready") != "ready":
+                if r.get("group", "ready") not in ("ready", "done"):
                     continue
                 seen.add(r["id"])
                 whole: dict[str, Any] = {
@@ -1050,7 +1090,7 @@ class Runtime:
                     "links": {},
                     "when": 0.0,
                 }
-                out.append({**whole, **r, "group": "ready", "plugin": p.id})
+                out.append({**whole, **r, "group": r.get("group", "ready"), "plugin": p.id})
         return out
 
     # ---- (f) what the window shows ----

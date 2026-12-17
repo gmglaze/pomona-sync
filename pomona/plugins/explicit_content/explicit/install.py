@@ -14,6 +14,10 @@ moves into _to_delete (never deleted), following the write-back's safety rules.
      carries them already is left as it is). Its tags are backed up and its move listed in the job's tag backup
      manifest (tagwriteback.backup_move), so `pomona restore-tags <job uid>` puts back its old tags and its place;
      then it is marked, moved into _to_delete under its EXPLICIT name, and read back.
+     (17 Dec 2026, owner: "I personally always discard explicit tracks when I have a good clean replacement ... that is
+     my preference, should be an option in settings for other users": with the setting "When a clean version arrives"
+     on Keep both, the original is marked and renamed the same way, with the same tag backup, but stays in the album
+     folder beside the clean copy instead of moving to _to_delete.)
 
 The same marking (explicit_title, explicit_name, tag_explicit) serves Keep explicit (mark.py), for a song that stays
 explicit with no clean version.
@@ -182,6 +186,67 @@ def tag_clean_copy(original: bytes, rendered: bytes, name: str = "") -> bytes:
     return out
 
 
+# What describes the audio a tag was written for (the old song's), never the new MP3's: its length, its loudness
+# and its encoder's delay (ReplayGain, Sound Check, gapless), dropped from an official copy's tags
+AUDIO_FRAMES = ("TLEN", "RVA2", "RVAD", "RGAD", "XRVA", "TSSE", "TENC", "TFLT")
+AUDIO_NAMES = re.compile(r"replaygain|itunnorm|itunsmpb|itunpgap|sound\s*check", re.I)
+
+
+def _audio_frame(key: str, frame: object) -> bool:
+    """Whether a frame describes the old audio: by its id, or by the name of a TXXX or COMM frame (ReplayGain, iTunNORM,
+    iTunSMPB and the like)."""
+    if key[:4] in AUDIO_FRAMES:
+        return True
+    return key[:4] in ("TXXX", "COMM") and bool(AUDIO_NAMES.search(str(getattr(frame, "desc", ""))))
+
+
+def _without_audio_frames(t: ID3) -> ID3:
+    for k in [k for k, f in t.items() if _audio_frame(k, f)]:
+        del t[k]
+    return t
+
+
+def tag_official_copy(source: bytes, bought: bytes, name: str = "") -> bytes:
+    """A clean version bought from a store, as the album has it: the bought song's audio (an MP3, its own tags
+    dropped: nothing of the store file's tags is carried, never its account fields) with the tags of source, the song
+    it is a version of (the explicit original, or Pomona's own clean edit when the original has gone), exactly as
+    tag_clean_copy takes them (album, artist, album artist, track number, genre, year, the album's cover, lyrics, BPM),
+    the title ending " CLEAN" and ITUNESADVISORY = 2, and no POMONA_EDIT (a store's copy is official). The frames that
+    describe the old audio (length, ReplayGain, iTunNORM, iTunSMPB) are left out. Checked: every other frame, the cover
+    and the audio read back as they should."""
+    from mutagen.id3 import TIT2, TXXX
+
+    t = _tags(source)
+    title = clean_title(tagclean._txt(t, "TIT2") or tagclean.from_filename(Path(name).stem).get("title"))
+    t.setall("TIT2", [TIT2(encoding=3, text=title)])
+    _drop_advisory(t)
+    t.delall(f"TXXX:{tagclean.EDIT_MARK}")
+    t.add(TXXX(encoding=3, desc=ADVISORY, text="2"))
+    _without_audio_frames(t)
+    _, audio, _ = tagwriteback.split(bought)
+    buf = io.BytesIO(audio)
+    tagclean._save_v23(t, buf, {k[:4] for k in t})
+    out = buf.getvalue()
+    back = _tags(out)
+    if tagclean._txt(back, "TIT2") != title or tagclean.advisory(back) != 2:
+        raise InstallError("the bought copy's title or ITUNESADVISORY did not read back")
+    if any(_audio_frame(k, f) for k, f in back.items()) or back.getall(f"TXXX:{tagclean.EDIT_MARK}"):
+        raise InstallError("the bought copy carries a frame of the old audio or of Pomona's own edit")
+    if _frames(out) != _frames(_marked_like(source)) or _covers(out) != _covers(source):
+        raise InstallError("the bought copy's tags differ from the album song's")
+    if tagwriteback.split(out)[1] != audio:
+        raise InstallError("tagging changed the bought copy's audio")
+    return out
+
+
+def _marked_like(source: bytes) -> bytes:
+    """The source's bytes without the frames that describe its audio: what an official copy's other frames equal."""
+    t = _without_audio_frames(_tags(source))
+    buf = io.BytesIO(b"")
+    tagclean._save_v23(t, buf, {k[:4] for k in t})
+    return buf.getvalue()
+
+
 def _same_length(original: bytes, rendered: bytes) -> None:
     try:
         a = mp3info.analyse(Path("original.mp3"), original)["total_time_ms"]
@@ -192,14 +257,16 @@ def _same_length(original: bytes, rendered: bytes) -> None:
         raise InstallError(f"the clean copy is {abs(a - b) / 1000:.2f} s longer or shorter than the original")
 
 
-def install(src: Path, rendered: Path, original: bytes, where: str, backup_dir: Path) -> Installed:
+def install(src: Path, rendered: Path, original: bytes, where: str, backup_dir: Path, keep: bool = False) -> Installed:
     """S9 for one track: src is the original (its bytes in original, as checked against the record), rendered the
-    worker's clean audio. Returns where everything went."""
+    worker's clean audio. Returns where everything went. keep: the original stays in its folder, marked EXPLICIT (title,
+    tag and file name), beside the clean copy; "moved_to" is then where it is now, in the album."""
     src, rendered = Path(src), Path(rendered)
     dst = src.with_name(clean_name(src.name))
-    moved = to_delete_dir(src.parent, where) / explicit_name(src.name)
+    marked_name = explicit_name(src.name)
+    moved = src.with_name(marked_name) if keep else to_delete_dir(src.parent, where) / marked_name
     for f in (dst, moved):
-        if f.exists():
+        if f.exists() and f != src:
             raise InstallError(f"{f} already exists; nothing was changed")
     if src.read_bytes() != original:
         raise InstallError(f"{src.name} changed since it was checked; nothing was changed")
@@ -217,6 +284,27 @@ def install(src: Path, rendered: Path, original: bytes, where: str, backup_dir: 
         part.unlink(missing_ok=True)
     if not _reads_back(dst, tagged):
         raise InstallError(f"{dst.name} does not read back as written")
+    if keep:
+        backup = mark_in_place(src, original, marked, moved, backup_dir)
+    else:
+        backup = move_away(src, original, marked, moved, backup_dir)
+    return {
+        "file": str(dst),
+        "sha256": hashlib.sha256(tagged).hexdigest(),
+        "moved_to": str(moved),
+        "tag_backup": backup,
+    }
+
+
+def reads_back(path: Path, data: bytes) -> bool:
+    """Whether the file at path holds exactly these bytes."""
+    return _reads_back(path, data)
+
+
+def move_away(src: Path, original: bytes, marked: bytes, moved: Path, backup_dir: Path) -> str:
+    """The explicit original (its bytes in original, marked: the same audio marked EXPLICIT) moved into _to_delete at
+    moved: its tags backed up and its move listed in the job's tag backup manifest first (pomona restore-tags <job uid>
+    puts the old tags and its place back), marked, moved, and read back. Returns its tag backup's path."""
     entry = tagwriteback.backup_move(backup_dir, src, moved, original, after=marked)
     moved.parent.mkdir(parents=True, exist_ok=True)
     if marked != original:
@@ -224,18 +312,37 @@ def install(src: Path, rendered: Path, original: bytes, where: str, backup_dir: 
     src.rename(moved)
     if not _reads_back(moved, marked):
         raise InstallError(f"{moved} does not read back as the original marked EXPLICIT")
-    return {
-        "file": str(dst),
-        "sha256": hashlib.sha256(tagged).hexdigest(),
-        "moved_to": str(moved),
-        "tag_backup": str(Path(backup_dir) / entry["tagbak"]),
-    }
+    return str(Path(backup_dir) / entry["tagbak"])
+
+
+def mark_in_place(src: Path, original: bytes, marked: bytes, target: Path, backup_dir: Path) -> str:
+    """The explicit original kept in its folder (the setting Keep both): marked EXPLICIT and renamed to target, with
+    the old tags and name backed up as move_away does (tagwriteback.rewrite). Returns its tag backup's path ("" when it
+    carried the marker and the name already, so nothing was written)."""
+    if marked == original and target == src:
+        if not _reads_back(src, marked):
+            raise InstallError(f"{src} does not read back as the original marked EXPLICIT")
+        return ""
+    entry = tagwriteback.rewrite(backup_dir, src, original, marked, target)
+    return str(Path(backup_dir) / entry["tagbak"])
 
 
 class Replaced(TypedDict):
     file: str
     sha256: str
     replaced_to: str
+
+
+def replaced_name(dst: Path, where: str) -> Path:
+    """Where a copy about to be replaced at dst is kept: _to_delete as "<name> (replaced <date>).mp3", the next free
+    "<name> (replaced <date>) 2.mp3" when that is taken."""
+    keep = to_delete_dir(dst.parent, where)
+    stem, n = f"{dst.stem} (replaced {time.strftime('%Y%m%d')})", 1
+    kept = keep / f"{stem}{dst.suffix}"
+    while kept.exists():
+        n += 1
+        kept = keep / f"{stem} {n}{dst.suffix}"
+    return kept
 
 
 def replace_clean(dst: Path, rendered: Path, original: bytes, where: str) -> Replaced:
@@ -252,11 +359,7 @@ def replace_clean(dst: Path, rendered: Path, original: bytes, where: str) -> Rep
     _same_length(original, audio)
     tagged = tag_clean_copy(old, audio, dst.name)
     keep = to_delete_dir(dst.parent, where)
-    stem, n = f"{dst.stem} (replaced {time.strftime('%Y%m%d')})", 1
-    kept = keep / f"{stem}{dst.suffix}"
-    while kept.exists():
-        n += 1
-        kept = keep / f"{stem} {n}{dst.suffix}"
+    kept = replaced_name(dst, where)
     part = dst.with_name(dst.name + ".part")
     try:
         fsutil.atomic_write_bytes(part, tagged)

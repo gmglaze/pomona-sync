@@ -154,6 +154,19 @@ def due(recs: Mapping[str, JSONObject], now: float) -> list[str]:
     ]
 
 
+def covered(rec: Mapping[str, Any], official: Iterable[str]) -> bool:
+    """Whether every explicit song of an album's record has an official clean copy (official: the base titles that do):
+    nothing more to look for, so its quiet look is not due again."""
+    have = set(official)
+    titles = [matching.base_title(str(s.get("title"))) for s in rec.get("explicit") or []]
+    return bool(titles) and all(t in have for t in titles)
+
+
+def official_titles(folder: object) -> set[str]:
+    """The base titles of the songs a folder has an official clean copy of (clean_copies)."""
+    return {t for t, how in clean_copies(folder).items() if how == "official"}
+
+
 def finish(rec: JSONObject, offers: list[JSONObject], collection_id: object, now: float, error: str = "") -> None:
     """A look done (or failed): its offers kept (a hidden offer stays hidden), and the next look set a week on while
     the album is within eight weeks of its import and has no offer."""

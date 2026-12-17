@@ -23,6 +23,7 @@ The hooks (docs/architecture.html, Plugins):
   (i) match_album   (Pomona's own plugins) which Apple album an album being imported is; every import asks it
   (j) after_send    (Pomona's own plugins) a finished send, with its folder and flagged songs: Auto-import files it
   (k) zip_folder    (Pomona's own plugins) where a dropped zip is extracted; (l) activity_rows: Ready to import's rows
+  (m) bought_song, join_bought   (Pomona's own plugins) a bought song: does a plugin want it, and placing it
 API 2 adds (base.py): routes of its own, job lanes and other job options, settings kept where they were, album
 check contributors (album_checks), the filing gate (holds_folder, folder_moved), Cleanup tools, a program folder,
 window scripts and styles (ui_scripts, ui_styles), and what the installed app carries (shipped, selfcheck). API 3
@@ -44,6 +45,7 @@ from .base import API, Drop, DropItem, JobEnded, JobKind, Plugin, Proposal, Sent
 from .convert_mp3 import ConvertMp3
 from .explicit_content import ExplicitContent
 from .phone_sync import PhoneSync
+from .purchases import Purchases
 from .registry import (
     REGISTRY,
     Config,
@@ -51,6 +53,7 @@ from .registry import (
     after_send,
     album_contributors,
     album_policy,
+    bought_song,
     cleanup_tools,
     config_of,
     enabled,
@@ -58,6 +61,7 @@ from .registry import (
     folder_moved,
     holds_folder,
     housekeeping,
+    join_bought,
     match_album,
     matching,
     own_setting,
@@ -78,6 +82,7 @@ BUILTIN: tuple[type[Plugin], ...] = (
     Archive,
     AiMatching,
     AutoImport,
+    Purchases,
 )
 
 
@@ -135,6 +140,7 @@ __all__ = [
     "after_send",
     "album_contributors",
     "album_policy",
+    "bought_song",
     "cleanup_tools",
     "config_of",
     "enabled",
@@ -142,6 +148,7 @@ __all__ = [
     "folder_moved",
     "holds_folder",
     "housekeeping",
+    "join_bought",
     "match_album",
     "matching",
     "own_setting",

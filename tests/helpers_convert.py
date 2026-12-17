@@ -54,7 +54,7 @@ class FakeFfmpeg:
     def convert(self, src: Path, out: Path, rate: int, channels: int) -> None:
         import mutagen
 
-        from pomona.plugins.convert_mp3 import encode
+        from pomona.core import mp3encode as encode
 
         self.calls.append((src.name, rate, channels))
         if src.name in self.fail:

@@ -19,8 +19,10 @@ from mutagen.id3 import APIC, ID3, TALB, TCON, TDRC, TIT2, TPE1, TPE2, TPOS, TRC
 from helpers_convert import Ctx, FakeFfmpeg, Host, mp3_bytes, wav
 from pomona import config
 from pomona.core import fsutil
+from pomona.core import mp3encode as encode
+from pomona.jobs import mp3tools
 from pomona.plugins.base import Drop, DropItem
-from pomona.plugins.convert_mp3 import ConvertMp3, albums, carry, encode, folders, formats, job, plan, source, verify
+from pomona.plugins.convert_mp3 import ConvertMp3, albums, carry, folders, formats, job, plan, source, verify
 from pomona.plugins.runtime import Cancelled
 from sim.media import jpeg
 
@@ -515,10 +517,10 @@ def test_ffmpeg_is_found_as_pomona_finds_it(monkeypatch):
     from pomona.jobs import album
 
     monkeypatch.setattr(album, "ffmpeg_path", lambda: None)
-    assert encode.find() is None
+    assert mp3tools.find() is None
     monkeypatch.setattr(album, "ffmpeg_path", lambda: "/opt/ffmpeg/ffmpeg")
-    assert encode.find().exe == "/opt/ffmpeg/ffmpeg"
-    assert "winget install --id Gyan.FFmpeg -e --source winget" in encode.NO_FFMPEG
+    assert mp3tools.find().exe == "/opt/ffmpeg/ffmpeg"
+    assert "winget install --id Gyan.FFmpeg -e --source winget" in mp3tools.NO_FFMPEG
 
 
 # ---- the check of each MP3 ----------------------------------------------------------------------------------------
@@ -830,10 +832,10 @@ def test_only_an_album_it_converts_must_be_able_to_move(places, new, monkeypatch
 def test_without_ffmpeg_the_job_fails_saying_how_to_get_it(new, album, monkeypatch):
     from pomona.plugins import convert_mp3
 
-    monkeypatch.setattr(encode, "find", lambda: None)
+    monkeypatch.setattr(mp3tools, "find", lambda: None)
     with pytest.raises(ValueError, match="ffmpeg isn't installed, and it makes the MP3s: run winget install"):
         convert_mp3._convert(_ctx(album))
-    monkeypatch.setattr(encode, "find", FakeFfmpeg)
+    monkeypatch.setattr(mp3tools, "find", FakeFfmpeg)
     assert convert_mp3._convert(_ctx(album))["songs"] == 2
 
 
@@ -846,11 +848,11 @@ def test_it_describes_itself_and_says_what_it_needs(places, new, monkeypatch):
     assert [k.name for k in ConvertMp3.jobs] == ["convert"] and ConvertMp3.jobs[0].lane == "convert"
     assert ConvertMp3.jobs[0].songs({"songs": 12}) == 12 and ConvertMp3.jobs[0].songs({"songs": True}) == 0
     p = ConvertMp3()
-    monkeypatch.setattr(encode, "find", FakeFfmpeg)
+    monkeypatch.setattr(mp3tools, "find", FakeFfmpeg)
     st = p.status(Host({"folder": ""}))
     assert st.line == f"Converts albums dropped in other formats to 320 kbps MP3, into {new}" and st.needs == ()
-    monkeypatch.setattr(encode, "find", lambda: None)
+    monkeypatch.setattr(mp3tools, "find", lambda: None)
     config.save_settings({"file_from": ""})
     st = p.status(Host({"folder": ""}))
-    assert st.needs == (plan.SET_FOLDER, encode.NO_FFMPEG) and "once it has a folder for them" in st.line
+    assert st.needs == (plan.SET_FOLDER, mp3tools.NO_FFMPEG) and "once it has a folder for them" in st.line
     assert json.dumps(p.claim(Host({}), Drop((), ""))) == "[]"
