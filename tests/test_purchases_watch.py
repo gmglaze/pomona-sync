@@ -101,13 +101,28 @@ def test_a_file_that_changes_waits_to_settle_again_and_is_told_again_once(tmp_pa
     assert [s.size for s in w.look(NOW + 40)] == [200]
 
 
-def test_a_file_older_than_the_switch_on_time_is_never_taken(tmp_path):
+def by_mtime(monkeypatch):
+    """The test's own creation times: Windows keeps a file's real creation time, which os.utime can't set back, so the
+    tests that make an old library read the modification time (which it can) as when the file appeared."""
+    monkeypatch.setattr(deepwatch, "created", lambda st: float(st.st_mtime))
+
+
+def test_a_file_older_than_the_switch_on_time_is_never_taken(tmp_path, monkeypatch):
+    by_mtime(monkeypatch)
     old = time.time() - 3 * 86400
     make(tmp_path / "Artist" / "old.m4a", when=old)
     os.utime(tmp_path / "Artist", (old, old))
     os.utime(tmp_path, (old, old))
     w = DeepWatch(tmp_path, since=time.time() - 3600, every=0)
     assert settle(w, NOW) == [] and w.seen >= 2
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="creation times as Windows keeps them")
+def test_on_windows_a_file_copied_in_with_an_old_modification_time_is_new(tmp_path):
+    old = time.time() - 3 * 86400
+    f = make(tmp_path / "Artist" / "copied in.m4a", when=old)  # created now, modified long ago (a copy keeps that)
+    w = DeepWatch(tmp_path, since=time.time() - 3600, every=0)
+    assert [s.path for s in settle(w, NOW)] == [str(f)]
 
 
 def test_partials_m4p_and_skipped_folders_are_never_taken(tmp_path):
@@ -179,8 +194,7 @@ def test_the_deep_watch_stays_quick_on_20000_entries_and_stats_no_old_file(tmp_p
     os.utime(root, (old, old))
     w = DeepWatch(root, since=time.time() - 3600, every=0)
     looked: list[int] = []
-    real = deepwatch.created
-    monkeypatch.setattr(deepwatch, "created", lambda st: looked.append(1) or real(st))
+    monkeypatch.setattr(deepwatch, "created", lambda st: looked.append(1) or float(st.st_mtime))  # see by_mtime
     start = time.perf_counter()
     got = w.look(NOW)
     took = time.perf_counter() - start
