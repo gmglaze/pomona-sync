@@ -14,7 +14,18 @@ A pair (Pair):
   want     "first" (the first copy waits), "sync" (a job changed the folder: Make clean versions), or "" (the watch
            compares the folder with files)
   tries    how often a plan's job found the archive out of reach: a new plan is made for it once the archive is back
-  note     why it waits ("" when it doesn't): no category known for its genre, say"""
+  note     why it waits ("" when it doesn't): no category known for its genre, say
+
+An album imported from the archive (17 Dec 2026, staging.py) has a pair too, whose pc is its temporary copy on this PC
+and whose archive is the album folder it was copied from, so it is never a new album to archive and the later-changes
+sync writes what the import changed back over it. Its extra fields:
+  staged    the temporary folder it lives in (<state>/staging/<job uid>), which is removed once nothing needs it; ""
+            for an album that came from this PC
+  sent      when the send of the copy passed and its tags were written back to it (0: not yet)
+  send_uid  the send job's uid, for Activity's row
+  flagged   the songs the send flagged as maybe explicit, by their names in the copy (asked of the plugins' gates)
+  updated   how many files the sync has written to the archive so far
+  line      what Activity says about it now"""
 
 from __future__ import annotations
 
@@ -68,6 +79,12 @@ class Pair:
     tries: int = 0
     note: str = ""
     added: float = 0.0
+    staged: str = ""
+    sent: float = 0.0
+    send_uid: str = ""
+    flagged: list[str] = field(default_factory=list)
+    updated: int = 0
+    line: str = ""
 
     @property
     def name(self) -> str:
@@ -106,6 +123,12 @@ def _pair(d: object) -> Pair | None:
         tries=int(_num(d.get("tries"))),
         note=str(d.get("note") or ""),
         added=_num(d.get("added")),
+        staged=str(d.get("staged") or ""),
+        sent=_num(d.get("sent")),
+        send_uid=str(d.get("send_uid") or ""),
+        flagged=[str(x) for x in d["flagged"]] if isinstance(d.get("flagged"), list) else [],
+        updated=int(_num(d.get("updated"))),
+        line=str(d.get("line") or ""),
     )
 
 
@@ -169,6 +192,36 @@ class Pairs:
             return p
 
         return cast(Pair, self._change(add))
+
+    def add_staged(self, pc: str | os.PathLike[str], archive: str, files: dict[str, FileRec], staged: str) -> Pair:
+        """The pair of an album imported from the archive, made whole in one step (its archive folder and the files as
+        copied from it are there from the start, so no look takes it for a new album to archive)."""
+
+        def add(items: list[Pair]) -> Pair:
+            p = Pair(
+                id=secrets.token_hex(6),
+                pc=os.fspath(pc),
+                archive=archive,
+                files=files,
+                copied=time.time(),
+                want="",
+                added=time.time(),
+                staged=staged,
+            )
+            items[:] = [x for x in items if key(x.pc) != key(pc)] + [p]
+            return p
+
+        return cast(Pair, self._change(add))
+
+    def remove(self, pid: str) -> bool:
+        """A pair dropped from the record (its temporary copy is gone). Whether it was there."""
+
+        def rm(items: list[Pair]) -> bool:
+            n = len(items)
+            items[:] = [p for p in items if p.id != pid]
+            return len(items) != n
+
+        return bool(self._change(rm))
 
     def update(self, pid: str, **changes: object) -> Pair | None:
         """Set some of a pair's fields (want, note, tries, archive, files, copied); None when it has gone."""

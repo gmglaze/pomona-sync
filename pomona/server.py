@@ -435,8 +435,10 @@ class App:
     def _tops(self) -> list[str]:
         with self._lock:
             tops = list(self._chosen)
-        # the library roots, and Pomona's own unzipped folder (only what it extracted from zips the owner dropped)
-        return tops + [_real(str(r)) for r in config.library_roots()] + [_real(str(config.UNZIPPED))]
+        # the library roots, Pomona's own unzipped folder (only what it extracted from zips the owner dropped) and the
+        # Archive plugin's temporary folder (only the copies it made of albums imported from the archive)
+        own = [config.UNZIPPED, config.archive_staging()]
+        return tops + [_real(str(r)) for r in config.library_roots()] + [_real(str(p)) for p in own]
 
     def allowed(self, path: object, tops: list[str] | None = None) -> bool:
         """True if path is inside a library root or inside something chosen this run (after following links)."""
