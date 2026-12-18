@@ -104,6 +104,12 @@ def rules() -> JSONObject:
     return _merge(default_rules(), user_rules())
 
 
+def archive_staging() -> Path:
+    """The Archive plugin's temporary folder for albums it imports from the archive (<data>/plugins/archive/staging): a
+    folder an import may use, as the unzipped folder is (server.App._tops), and nothing else of the plugin's."""
+    return DATA / "plugins" / "archive" / "staging"
+
+
 def library_roots() -> list[Path]:
     """The music folders the API may use without asking (rules.json "library_roots"; your Music folder when none
     are set). Anything else needs picking or dropping in the window first (see server.App.allowed)."""

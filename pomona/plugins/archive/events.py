@@ -2,7 +2,8 @@
 
 sent     a send that put a whole album folder on an iPod and checked it (PASS, not a selection of its songs, not an
          update that found nothing to update) with its cleaned tags written back without a failure: the folder, where
-         it is now (filing may have moved it to the done folder as the send ended), and its album artist
+         it is now (filing may have moved it to the done folder as the send ended), and its album artist (a send of
+         chosen songs counts too when asked: an import from the archive sends its temporary copy that way)
 cleaned  Make clean versions (explicit.clean) that installed CLEAN copies: the album folders it changed"""
 
 from __future__ import annotations
@@ -23,12 +24,14 @@ def _seq(v: object) -> tuple[object, ...]:
     return tuple(v) if isinstance(v, (list, tuple)) else ()
 
 
-def sent(job: JobEnded) -> tuple[Path, str] | None:
-    """(the album folder, its album artist) of a send of a whole album folder that ended well; None for any other."""
+def sent(job: JobEnded, songs: bool = False) -> tuple[Path, str] | None:
+    """(the album folder, its album artist) of a send of a whole album folder that ended well; None for any other.
+    songs: a send of chosen songs of a folder counts too (the temporary copy of an import of chosen songs from the
+    archive is sent that way, 17 Dec 2026)."""
     p, r = job.params, job.result
     if job.kind != "send" or job.state != "done" or job.verdict != "PASS":
         return None
-    if p.get("files") or r.get("not_there") or not isinstance(p.get("folder"), str):
+    if (p.get("files") and not songs) or r.get("not_there") or not isinstance(p.get("folder"), str):
         return None
     if any(_map(w).get("error") for w in _seq(r.get("write_back"))):
         return None  # its tags aren't all written back: the folder isn't what was sent

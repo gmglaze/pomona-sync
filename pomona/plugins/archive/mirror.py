@@ -237,10 +237,21 @@ def _replace(pc: Path, archive: Path, rel: str, there: bool, done: Synced) -> No
     done.copied.append(rel)
 
 
-def sync(pc: Path, archive: Path, files: Mapping[str, FileRec], check: Check, say: Say, done: Synced) -> Synced:
+def sync(
+    pc: Path,
+    archive: Path,
+    files: Mapping[str, FileRec],
+    check: Check,
+    say: Say,
+    done: Synced,
+    only_recorded: bool = False,
+) -> Synced:
     """The archive's album (archive) brought in line with the album folder on this PC (pc): each file new or changed
     since the last copy is copied (what it replaces moves to the archive's _to_delete), and each file the archive's
-    album has that the folder on this PC hasn't moves to _to_delete. done is filled in as it goes."""
+    album has that the folder on this PC hasn't moves to _to_delete. done is filled in as it goes.
+    only_recorded: only a file the record has (files) moves there, for the temporary copy of an album imported from the
+    archive (17 Dec 2026): it holds the songs and small files that were copied, not the whole album, so what it never
+    had is not "gone"."""
     now, have = listing(pc), listing(archive)
     if not now:
         raise ValueError(f"{pc.name} has no files now (or isn't there any more): the archive's copy is left as it is")
@@ -252,6 +263,8 @@ def sync(pc: Path, archive: Path, files: Mapping[str, FileRec], check: Check, sa
         say(f"{pc.name}: copying {rel}")
         _replace(pc, archive, rel, rel in have, done)
     for rel in sorted(set(have) - set(now)):
+        if only_recorded and rel not in files:
+            continue
         check()
         done.moved[rel] = str(aside(archive, rel))
         say(f"{pc.name}: {rel} isn't on this PC any more: moved to the archive's _to_delete")

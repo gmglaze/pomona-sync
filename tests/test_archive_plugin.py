@@ -520,8 +520,8 @@ def test_the_plugin_says_where_it_writes_and_the_rest_of_pomona_still_only_reads
     js = (Path(server.__file__).parent / "ui" / "settings.js").read_text(encoding="utf-8")
     assert "archive_folder" not in js and "Archive folder" not in js  # the setting is the plugin's now (17 Dec 2026)
     assert registry.kept(archive / "Club" / "x.mp3")  # Explicit content still never writes there
-    assert REGISTRY.get("archive") is not None and Archive.part_of_pomona and not Archive.claims_drops
-    assert [k.lane for k in Archive.jobs] == ["archive", "archive"]
+    assert REGISTRY.get("archive") is not None and Archive.part_of_pomona and Archive.claims_drops
+    assert [k.lane for k in Archive.jobs] == ["archive", "archive", "archive"]
 
 
 def test_a_copy_already_in_the_archive_under_its_own_name_is_brought_in_line_not_copied_again(archive, new_album):
