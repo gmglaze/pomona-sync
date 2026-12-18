@@ -253,8 +253,12 @@ function renderActivity() {
   if (el.contains(document.activeElement) && document.activeElement.tagName === "SELECT") return;   // a choice being made
   ACT.sig = sig;
   const top = el.scrollTop, was = new Map($$(".act-row", el).map(n => [n.dataset.id, n]));
-  el.innerHTML = `<div class="act-page">${actPluginHead()}${rows.length ? ACT_GROUPS.map(g => actSection(g, rows)).join("")
-    : S.q ? `<div class="empty"><b>Nothing matches</b><span>Nothing here has "${esc(S.q)}" in it.</span></div>`
+  /* The window's one search box (#q) filters Activity as it does Albums and Songs, so a word left in it from an earlier
+     look hides most rows with no sign why (18 Dec 2026: "christmas" left in it showed 2 of dozens ready to import). Say so,
+     with a way out. */
+  const clear = '<button class="ghost act-clear">Clear search</button>';
+  el.innerHTML = `<div class="act-page">${actPluginHead()}${rows.length ? `${S.q ? `<div class="act-filter dim small"><span>Showing only what has "${esc(S.q)}" in it</span>${clear}</div>` : ""}${ACT_GROUPS.map(g => actSection(g, rows)).join("")}`
+    : S.q ? `<div class="empty"><b>Nothing matches</b><span>Nothing here has "${esc(S.q)}" in it.</span>${clear}</div>`
     : `<div class="empty"><i data-i="pulse" style="width:44px;height:44px"></i><b>Nothing going on</b><span>Drag album folders or songs onto the window, or use Import. Each one shows here, with what it changed.</span></div>`}</div>`;
   /* A row drawn just as it was keeps its node (14 Dec 2026): while a job runs, its progress changes every few seconds,
      and drawing every row again with it lost a click made just then and started an open panel over (a song playing in
@@ -267,6 +271,7 @@ function renderActivity() {
   icons(el);
   el.scrollTop = top;
   actBind(el, rows, kept);
+  $$(".act-clear", el).forEach(b => b.onclick = () => { $("#q").value = ""; S.q = ""; render(); });   // as deleting the text does
   for (const r of rows) if (ACT.open.has(r.id) && (r.detail.changes || (r.links.job && r.detail.log))) actFetch(r);
   if (focus) {
     ACT.focus = null;

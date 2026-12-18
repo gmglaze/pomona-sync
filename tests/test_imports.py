@@ -502,6 +502,19 @@ def test_activitys_badge_counts_what_needs_you_and_spins_only_when_nothing_does(
     assert 'el.innerHTML = need ? String(need) : running ? \'<span class="spin sm"></span>\' : "";' in body
 
 
+def test_activity_says_when_the_search_box_is_filtering_it_and_how_to_clear_it():
+    """18 Dec 2026: "christmas" left in the window's one search box showed 2 of dozens of albums ready to import, with
+    nothing saying why. Activity says what it is showing, and clears the box in one click."""
+    act = (Path(server.UI) / "activity.js").read_text(encoding="utf-8")
+    css = (Path(server.UI) / "app.css").read_text(encoding="utf-8")
+    body = act[act.index("function renderActivity()") :]
+    assert 'Showing only what has "${esc(S.q)}" in it' in body and 'Nothing here has "${esc(S.q)}" in it.' in body
+    assert body.count("${clear}") == 2 and ">Clear search</button>" in body  # on the line, and on "Nothing matches"
+    assert body.index("act-filter") < body.index("ACT_GROUPS.map")  # before the groups
+    assert '$("#q").value = ""; S.q = ""; render();' in body  # the same as deleting the text
+    assert ".act-filter" in css and not re.search(r"\.act-(filter|clear)[^{]*\{[^}]*#[0-9a-fA-F]{3,6}", css)  # themed
+
+
 def test_the_import_messages_say_it_compares_and_what_it_did():
     """A drop of an album already on the iPod is compared song by song; "is already on the iPod" read like a skip."""
     js = (Path(server.UI) / "app.js").read_text(encoding="utf-8")
