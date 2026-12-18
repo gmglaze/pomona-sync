@@ -259,7 +259,14 @@ def sentence(song: BoughtSong, use: BoughtUse, got: dict[str, Any]) -> str:
         "gone": "the explicit version was in _to_delete already",
     }.get(str(got.get("original")), "")
     edit = "Pomona's own clean edit is in _to_delete" if got.get("edit_to") else ""
-    tail = "; ".join(x for x in (said, edit) if x)
+    # an iTunes purchase also shows up on the owner's iPods by itself, as a store song with no file, which no sync can
+    # remove (devices/health.py); hiding the purchase keeps it off them (owner, 17 Dec 2026: the Cike Cike single did)
+    hide = (
+        "to keep the store's copy off your iPods, hide it in iTunes (Account > Purchased)"
+        if song.store == "itunes"
+        else ""
+    )
+    tail = "; ".join(x for x in (said, edit, hide) if x)
     return f"Bought: {use.title} (clean, {STORES[song.store]}) joined {use.album}{track}" + (
         f"; {tail}" if tail else ""
     )

@@ -22,7 +22,7 @@ async function renderHealth(el) {
   const cover = g => `<div class="mini">${g.art ? `<img loading="lazy" src="${artUrl(g.art)}&s=64" data-optional alt="">` : ""}</div>`;
   const songs = g => `${plural(g.songs.length, "song")}: ${esc(g.songs.map(x => x.title).slice(0, 4).join(", "))}${g.songs.length > 4 ? "…" : ""}`;
   const how = `<div class="hl-how hidden"><b>A sync can't remove these.</b> They came from your Apple account, not from a computer, so neither Pomona nor iTunes can take them off. To remove them for good:
-      <ol><li>In the Apple Music app on this PC, click your name in the sidebar, then Purchased. Hold the pointer over the album and click Hide. A hidden purchase doesn't come back to your devices.</li>
+      <ol><li>Hide the purchase. In iTunes on this PC, choose Account &gt; Purchased (in the Apple Music app, click your name in the sidebar, then Purchased); hold the pointer over the album or song, click its X, then Hide. A hidden purchase doesn't come back to your devices.</li>
       <li>On the iPod, open Music, touch and hold the album, and choose Delete from Library.</li>
       <li>Then click <button class="lnk hl-check">Check now</button> here.</li></ol></div>`;
   const btns = g => !g.synced ? '<button data-a="how">How to remove</button><button data-a="keep">Hide here</button>'
