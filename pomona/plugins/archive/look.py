@@ -9,7 +9,10 @@ WATCH_EVERY seconds) and straight after a job it hears of (Plugin.job_ended), in
                not copied), and the plans for them (plan.py). Out of reach: no plan, and the next look tries again.
 
 Albums another plugin owns (core/albumpolicy.py: a release that copies itself to the NAS) are left alone, and so is a
-pair with a plan of its own waiting or under way."""
+pair with a plan of its own waiting or under way. A temporary copy of an album imported from the archive (staged) is
+none of that: it is brought in line with its archive folder once its send has passed (never before: the send is still
+rewriting its tags), never copied as a new album, whoever owns the album; and each look ends by asking staging.py which
+copies can go (due() says a look is needed while one has passed its send)."""
 
 from __future__ import annotations
 
@@ -20,7 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ..base import Proposal
-from . import mirror, place, plan
+from . import mirror, place, plan, staging
 from .pairs import FIRST, SYNC, FileRec, Pair, Pairs
 
 if TYPE_CHECKING:
@@ -28,6 +31,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
+WEEK = 7 * 86400.0  # a temporary copy this old with nothing pending is removed (staging.py)
 WATCH_EVERY = 180.0  # seconds between looks (Plugin.watch_every)
 KEY = "archive-look"  # Host.submit's key: one look at a time
 _out_of_reach: dict[str, float] = {}  # archive folder -> since when the look has found it out of reach
@@ -59,7 +63,7 @@ def _wanted(host: Host, pair: Pair, s: dict[str, object], busy: set[object]) -> 
     a plan of its own is waiting or under way, its folder isn't on this PC, it waits for its genre, the switch for it
     is off, or the same plan was made already). Reads only this PC's folders."""
     pc = Path(pair.pc)
-    if pair.id in busy or not pc.is_dir():
+    if pair.id in busy or not pc.is_dir() or (pair.staged and not pair.sent):
         return ""
     if not pair.archive:
         waits = bool(pair.note) and _waits(pair, (s.get("genres"), s.get("charts")))
@@ -71,8 +75,11 @@ def _wanted(host: Host, pair: Pair, s: dict[str, object], busy: set[object]) -> 
 
 def due(host: Host) -> bool:
     """Whether a look is needed now (see the module's docstring): an album that needs a plan."""
-    s, busy = host.settings, _busy(host)
-    return any(_wanted(host, pair, s, busy) for pair in Pairs(host.state_dir).all())
+    s, busy, now = host.settings, _busy(host), time.time()
+    return any(
+        _wanted(host, pair, s, busy) or (pair.staged and (pair.sent or now - pair.added > WEEK))
+        for pair in Pairs(host.state_dir).all()
+    )
 
 
 def start(host: Host) -> bool:
@@ -99,14 +106,15 @@ def plans(host: Host) -> list[Proposal]:
     for pair in store.all():
         what = _wanted(host, pair, s, busy)
         album = place.summary(Path(pair.pc)) if what else None
-        if album is None or host.album_policy(pair.pc, album.album_artist).owner:
+        if album is None or (not pair.staged and host.album_policy(pair.pc, album.album_artist).owner):
             continue
-        if what == FIRST or not Path(pair.archive).is_dir():  # a copy gone from the archive is made again
+        if not pair.staged and (what == FIRST or not Path(pair.archive).is_dir()):  # a copy gone: made again
             got = _first(host, store, pair, archive, genres, album.album_artist, charts)
         else:
             got = _sync(host, store, pair)
         if got is not None:
             out.append(got)
+    staging.settle(host, store, busy)
     return out
 
 
@@ -138,15 +146,24 @@ def _first(
     return plan.first(pair, archive.root, spot, now, have if mirror.same_album(now, have) else None)
 
 
+def differences(store: Pairs, pair: Pair, now: dict[str, tuple[int, int]]) -> tuple[list[str], list[str]]:
+    """(the files to copy, the files to move to the archive's _to_delete) to bring an album's copy in the archive in
+    line with the folder on this PC (now: its listing): a file new here or changed since the last copy, and a file the
+    archive has that this folder hasn't. A file whose time alone changed is noted in the record, not copied. A
+    temporary copy of an album imported from the archive holds only the files that were copied from it, so only
+    one of those can be gone from it."""
+    files = _times_noted(store, pair, now, mirror.changed(now, pair.files))
+    have = mirror.listing(Path(pair.archive))
+    todo = [rel for rel in sorted(now) if rel not in have or _stale(files.get(rel), now[rel])]
+    away = set(have) & set(pair.files) if pair.staged else set(have)
+    return todo, sorted(away - set(now))
+
+
 def _sync(host: Host, store: Pairs, pair: Pair) -> Proposal | None:
     """The plan that brings an album's copy up to date (asked for: _wanted), or None: nothing changed but files'
     times (noted in the record), or proposed already."""
-    pc, archive = Path(pair.pc), Path(pair.archive)
-    now = mirror.listing(pc)
-    files = _times_noted(store, pair, now, mirror.changed(now, pair.files))
-    have = mirror.listing(archive)
-    todo = [rel for rel in sorted(now) if rel not in have or _stale(files.get(rel), now[rel])]
-    gone = sorted(set(have) - set(now))
+    now = mirror.listing(Path(pair.pc))
+    todo, gone = differences(store, pair, now)
     if not todo and not gone:
         if pair.want:
             store.update(pair.id, want="")

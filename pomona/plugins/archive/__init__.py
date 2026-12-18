@@ -13,7 +13,12 @@ before carries it over untouched, and an older Pomona still finds it.
      _to_delete beside the album;
   3. later changes: any later change to the folder (a tag fix, a clean copy made again, a cover) is mirrored the same
      way, found by its watch;
-  4. filing moves the folder on the PC (folder_moved): nothing changes in the archive, the record follows the folder.
+  4. filing moves the folder on the PC (folder_moved): nothing changes in the archive, the record follows the folder;
+  5. an import from the archive (17 Dec 2026): a folder or songs dropped from the archive folder, or its import button
+     (POST /api/plugin/archive/import), are copied to a temporary folder on this PC, imported from there like any
+     local album, and what the import changed is written back over the archive's files (the old ones to its
+     _to_delete) by the sync of 3; nothing changed, nothing written. The copy is removed once the archive has every
+     change and no explicit song waits.
 
 Where an album goes in the archive (<Category>\\<Artist>\\<Album folder>) is place.py's; copying it, with every file
 checked and nothing deleted, mirror.py's. An album another plugin owns (a release that copies itself) is left alone,
@@ -25,7 +30,10 @@ and albums from before it was switched on are not copied (no backfill).
   mirror.py  the checked copy, the album put together and renamed into place, the archive's _to_delete
   look.py    which albums need a plan (its watch, every few minutes, and straight after a job it heard of)
   plan.py    the plans, waiting for Go (or straight through with hands-off on)
-  job.py     its jobs, archive.copy and archive.sync, on its own lane"""
+  job.py     its jobs, archive.copy, archive.sync and archive.import, on its own lane
+  imports.py what asks for an import from the archive (a drop's claim, the window's route) and its plan
+  fetch.py   the checked copy of an archive album to this PC's temporary folder, with its speed
+  staging.py the temporary copies: followed after their send, removed once nothing needs them, Activity's lines"""
 
 from __future__ import annotations
 
@@ -34,8 +42,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ... import config
-from ..base import JobEnded, JobKind, Plugin, Proposal, Setting, Status
-from . import events, look, place
+from ..base import ActivityNote, Drop, DropItem, JobEnded, JobKind, Plugin, Proposal, SentAlbum, Setting, Status
+from . import events, imports, look, place, staging
 from .pairs import SYNC, Pairs, under
 
 if TYPE_CHECKING:
@@ -56,6 +64,12 @@ def _sync(ctx: JobContext) -> dict[str, object]:
     return job.sync(ctx)
 
 
+def _import(ctx: JobContext) -> dict[str, object]:
+    from . import job
+
+    return job.import_(ctx)
+
+
 class Archive(Plugin):
     id = "archive"
     name = "Archive"
@@ -65,6 +79,8 @@ class Archive(Plugin):
         "in the archive is deleted: what it replaces moves to _to_delete."
     )
     part_of_pomona = True
+    claims_drops = True  # a drop from the archive folder is its own (imports.claim); hands-off decides whether it goes
+    routes = (imports.ROUTE,)
     settings = (
         Setting(
             "folder",
@@ -123,6 +139,7 @@ class Archive(Plugin):
     jobs = (
         JobKind("copy", "Copy to the archive", _copy, lane=LANE),
         JobKind("sync", "Bring the archive's copy up to date", _sync, lane=LANE),
+        JobKind("import", "Import from the archive", _import, lane=LANE),
     )
     watch_every = look.WATCH_EVERY
 
@@ -131,16 +148,39 @@ class Archive(Plugin):
         (on the runtime's own thread). Its plans come from that look, so this returns none."""
         store, s = Pairs(host.state_dir), host.settings
         want = False
-        if (got := events.sent(job)) is not None:
+        if job.kind == "send" and (staged := staging.send_ended(host, store, job)) is not None:
+            want = staged  # the temporary copy of an import from the archive
+        elif (got := events.sent(job)) is not None:
             want = _sent(host, store, *got)
         for folder in events.cleaned(job) if s.get("clean_versions") is True else []:
             pair = store.find(place.album_root(folder))
             if pair is not None and pair.archive:
                 store.update(pair.id, want=SYNC)
                 want = True
-        if want:
+        if want or staging.settling(store):  # a copy waiting to be removed looks again whenever a job ends
             look.start(host)
         return []
+
+    def claim(self, host: Host, drop: Drop) -> list[tuple[DropItem, Proposal | None]]:
+        """A folder or songs dropped from the archive folder: taken here, never imported straight from the archive."""
+        return imports.claim(host, drop)
+
+    def after_send(self, sent: SentAlbum, settings: Mapping[str, object]) -> Mapping[str, object] | None:
+        """A send of an import's temporary copy: the songs it flagged as maybe explicit, noted for the removal of the
+        copy (staging.py). Nothing for any other folder."""
+        store = Pairs(config.DATA / "plugins" / self.id)
+        pair = store.find(sent.folder)
+        if pair is not None and pair.staged:
+            store.update(pair.id, flagged=list(sent.flagged), send_uid=sent.job.uid)
+        return None
+
+    def housekeeping(self, now: float, settings: Mapping[str, object]) -> None:
+        """Temporary copies a crash left, with no record of them, removed after a week."""
+        staging.tidy(config.DATA / "plugins" / self.id, now)
+
+    def activity(self, host: Host) -> list[ActivityNote]:
+        """What became of each import from the archive, for its row in Activity (staging.notes)."""
+        return staging.notes(host.state_dir)
 
     def watch(self, host: Host) -> list[Proposal]:
         """Its look at the albums it keeps (look.py): a plan for each that needs one, from the runtime's own thread."""
@@ -170,7 +210,8 @@ class Archive(Plugin):
         out of reach at the last look, an album waiting for its genre. Never looks at the archive itself (the window
         asks for this often, and a NAS out of reach can take seconds to say so)."""
         root = folder_of(host.settings)
-        items = Pairs(host.state_dir).all()
+        every = Pairs(host.state_dir).all()
+        items, staged = [p for p in every if not p.staged], [p for p in every if p.staged]
         copied, waiting = sum(1 for p in items if p.archive), sum(1 for p in items if not p.archive)
         needs = []
         if root is None:
@@ -179,9 +220,12 @@ class Archive(Plugin):
             wait = f"{_albums(waiting)} {'waits' if waiting == 1 else 'wait'}"
             needs.append(f"The archive folder isn't reachable now: {wait}, copied once it is back.")
         needs += [f"{p.name} waits: {p.note}." for p in items if p.note and not p.archive][:5]
+        needs += [f"{p.name}, imported from the archive: {p.note}." for p in staged if p.note][:5]
         where = f"into {root}" if root else "into the archive folder"
         line = f"Copies each album Pomona imports {where}: {_albums(copied)} copied so far"
-        return Status(line=line + (f", {waiting} waiting" if waiting else ""), needs=tuple(needs))
+        line += f", {waiting} waiting" if waiting else ""
+        line += f"; {_albums(len(staged))} being imported from it" if staged else ""
+        return Status(line=line, needs=tuple(needs))
 
 
 def folder_of(settings: Mapping[str, object]) -> Path | None:
