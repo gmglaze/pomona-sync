@@ -10,8 +10,9 @@ hands albumcheck a callable, as it does for the policy and the contributors).
   signature(folder)  the folder's identity (newest song's time, song count, album tags): an answer kept for a folder is
                      good for as long as it stays the same
   MatchAsk           what a matching plugin is asked about one album folder
-  MatchAnswer        what it answers: decided or not, the verdict, the Apple album, the reason, the model, the owner's
-                     own correction of it
+  MatchAnswer        what it answers: decided or not (and whether an undecided one will stay
+                     so until the owner acts), the verdict, the Apple album, the reason, the model, the owner's own
+                     correction of it
   Matched, decide    the album as the rules' answer and the plugin's make it: the rules' own, an Apple album by its id,
                      or not on Apple
   ask_for, resolve   the question made from what the rules read of a folder, asked and decided
@@ -74,7 +75,9 @@ class MatchAnswer:
     album_name; for "edition" the album Apple has only in that edition) with how many of its songs Apple marks explicit
     and whether it is an explicit edition, the one-line reason, the model that decided and its confidence (0 to 100).
     owner: "" or the owner's own correction of it (NOT_THIS, OFFER). plugin and by: the plugin's id and name, which
-    the registry fills in."""
+    the registry fills in. lasting (18 Dec 2026): undecided for a reason asking again won't change until the owner acts
+    or the month turns (no agreement to what is sent, no key, the monthly spending limit reached); Ready to import
+    asks about one album, not all of them, while that is so. decide ignores it."""
 
     decided: bool
     why: str = ""
@@ -89,6 +92,7 @@ class MatchAnswer:
     owner: str = ""
     plugin: str = ""
     by: str = ""
+    lasting: bool = False
 
 
 Matcher = Callable[[MatchAsk], "MatchAnswer | None"]  # what jobs/album.matcher hands the engine

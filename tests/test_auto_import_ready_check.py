@@ -287,3 +287,78 @@ def test_a_ready_album_carries_its_e_and_answers_from_before_it_are_asked_again(
     rows = ready_rows._new_rows({"albums": albums})
     got = [(r["detail"]["album"]["explicit"], r["detail"]["album"]["explicit_songs"]) for r in rows]
     assert got == [("explicit", 3)] * 2
+
+
+# ---- a matching plugin that can't decide for a lasting reason is probed with one album (18 Dec 2026) ----------
+def _many(new, n):
+    for i in range(n):
+        album_folder(new / f"Artist {i} - Album {i}", ["One", "Two"], album=f"Album {i}", album_artist=f"Artist {i}")
+
+
+def _undecided(**more):
+    return {
+        "state": readycheck.FOUND,
+        "name": "x",
+        "match": {"decided": False, "why": "no key", "by": "AI album matching", **more},
+    }
+
+
+def _decided():
+    return {"state": readycheck.FOUND, "name": "x", "match": {"decided": True, "by": "AI album matching"}}
+
+
+def _counted(answer):
+    """A lookup that counts what it is asked, answers with answer() and waits for gate while that is cleared."""
+    import threading
+
+    gate = threading.Event()
+    gate.set()
+    seen: list[str] = []
+
+    def lookup(folder):
+        seen.append(folder.name)
+        gate.wait(5)
+        return answer()
+
+    return lookup, seen, gate
+
+
+def test_a_lasting_undecided_answer_is_asked_again_for_one_album_at_a_time_until_it_decides(
+    music, tmp_path, monkeypatch
+):
+    _many(music, 2)  # four albums with the two it has
+    current = {"answer": _undecided(lasting=True)}
+    lookup, seen, gate = _counted(lambda: current["answer"])
+    monkeypatch.setattr(readycheck, "RETRY", 0.2)
+    rc = readycheck.ReadyCheck(tmp_path / "rc.json", lookup=lookup)
+    rc.mark(_albums(music))
+    assert rc.settle() and len(seen) == 4  # each asked once
+    time.sleep(0.3)
+    gate.clear()
+    rc.mark(_albums(music))  # one probe, held while it is looked up
+    time.sleep(0.1)
+    assert len(seen) == 5
+    time.sleep(0.3)
+    rc.mark(_albums(music))  # the probe isn't answered yet: none more, whatever the time
+    time.sleep(0.1)
+    assert len(seen) == 5
+    gate.set()
+    assert rc.settle() and len(seen) == 5
+    current["answer"] = _decided()  # the owner agreed and added a key
+    time.sleep(0.3)
+    rc.mark(_albums(music))  # the next probe
+    assert rc.settle() and len(seen) == 6
+    rc.mark(_albums(music))  # decided: the rest are asked again, those whose answers are old
+    assert rc.settle() and len(seen) == 9
+
+
+@pytest.mark.parametrize("kept", [{}, {"lasting": False}])
+def test_undecided_answers_that_are_not_lasting_are_all_asked_again_after_the_retry(music, tmp_path, monkeypatch, kept):
+    lookup, seen, _gate = _counted(lambda: _undecided(**kept))
+    monkeypatch.setattr(readycheck, "RETRY", 0.2)
+    rc = readycheck.ReadyCheck(tmp_path / "rc.json", lookup=lookup)
+    rc.mark(_albums(music))
+    assert rc.settle() and len(seen) == 2
+    time.sleep(0.3)
+    rc.mark(_albums(music))
+    assert rc.settle() and len(seen) == 4  # both, as before (a kept answer without lasting counts as not lasting)

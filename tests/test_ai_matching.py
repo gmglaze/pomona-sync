@@ -429,6 +429,41 @@ def test_the_limit_checked_between_the_two_models_holds_back_the_unsure_answer(o
     assert on.models() == [HAIKU] and ans["match"]["decided"] is False and "limit" in ans["match"]["why"]
 
 
+def test_the_judges_undecided_answers_for_lasting_reasons_say_so_and_the_others_dont(apple, claude, new):
+    folder = neon(new)
+    switch()  # on, but not agreed to and with no key
+    assert asked(folder)["match"]["lasting"] is True  # no agreement
+    agree()
+    assert asked(folder)["match"]["lasting"] is True  # no key
+    keystore.save(state_dir(), KEY)
+    claude.fail = 500
+    ans = asked(folder)
+    assert ans["match"]["decided"] is False and ans["match"]["lasting"] is False  # a failed request may pass
+    claude.fail = None
+    claude.answers["Neon Harbor"] = {HAIKU: verdict("A", "same", 95)}
+    assert asked(folder)["match"]["lasting"] is False
+    Usage(state_dir()).add(SONNET, 0, 600_000)
+    ans = asked(
+        neon(new, "Mira Vale - Night Train (2024)", titles=["Platform 9", "Last Carriage"], album="Night Train")
+    )
+    assert "monthly limit" in ans["match"]["why"] and ans["match"]["lasting"] is True
+
+
+def test_the_limit_reached_between_the_two_models_is_lasting_and_apple_out_of_reach_is_not(on, new, monkeypatch):
+    switch(limit=1)
+    on.tokens = (0, 2_000_000)
+    on.answers["Neon Harbor"] = {HAIKU: verdict("A", "same", 40), SONNET: verdict("A", "same", 99)}
+    assert asked(neon(new))["match"]["lasting"] is True
+
+    def down(*_a, **_k):
+        raise OSError("down")
+
+    switch()
+    monkeypatch.setattr(catalog, "get_json", down)
+    ans = Judge(state_dir(), {"limit": 100}).judge(ask_of(neon(new, "Mira Vale - Another (2024)", album="Another")))
+    assert ans.decided is False and ans.lasting is False
+
+
 # ---- kept answers --------------------------------------------------------------------------------
 def test_an_unchanged_album_is_never_asked_twice_and_a_changed_one_is(on, new, tmp_path):
     folder = neon(new)
