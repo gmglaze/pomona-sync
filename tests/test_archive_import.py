@@ -574,7 +574,13 @@ def test_the_plugin_declares_what_it_adds():
     from pomona.plugins.archive import Archive
 
     assert Archive.claims_drops and [k.name for k in Archive.jobs] == ["copy", "sync", "import"]
-    assert {k.lane for k in Archive.jobs} == {"archive"} and [r.name for r in Archive.routes] == ["import"]
+    assert {k.lane for k in Archive.jobs} == {"archive"} and [r.name for r in Archive.routes] == [
+        "import",
+        "state",
+        "items",
+        "album",
+        "cover",
+    ]
 
 
 def test_a_send_of_chosen_songs_counts_for_a_copy_only_when_asked():

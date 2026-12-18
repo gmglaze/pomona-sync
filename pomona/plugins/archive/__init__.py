@@ -100,7 +100,6 @@ class Archive(Plugin):
     )
     part_of_pomona = True
     claims_drops = True  # a drop from the archive folder is its own (imports.claim); hands-off decides whether it goes
-    routes = (imports.ROUTE,)
     settings = (
         Setting(
             "folder",
@@ -172,6 +171,7 @@ class Archive(Plugin):
     )
     watch_every = look.WATCH_EVERY
     routes = (
+        imports.ROUTE,  # POST import: an album or songs from the archive, for the window's button (imports.py)
         Route("state", "GET", api.state),
         Route("items", "GET", api.items),
         Route("album", "GET", api.album),
