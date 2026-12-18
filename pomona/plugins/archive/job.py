@@ -17,7 +17,6 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ... import config
 from . import mirror, place
 from .pairs import Pair, Pairs, key, under
 
@@ -36,9 +35,11 @@ def _pair(ctx: JobContext, store: Pairs) -> Pair:
 
 def _archive(ctx: JobContext, store: Pairs, pair: Pair) -> Path | None:
     """The archive folder, or None when it is out of reach now (said, and the pair's tries counted)."""
-    root = config.archive_folder()
+    from . import folder_of
+
+    root = folder_of(ctx.settings)
     if root is None:
-        raise ValueError("No archive folder is set: set it in Settings, Import and filing, then press Go again")
+        raise ValueError("No archive folder is set: set it in the Archive plugin's settings, then press Go again")
     if under(pair.pc, root):
         raise ValueError(f"{pair.name} is in the archive folder itself: nothing to copy")
     if root.is_dir():

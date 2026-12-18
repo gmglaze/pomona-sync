@@ -16,6 +16,8 @@ import dataclasses
 import functools
 import json
 import logging
+import ntpath
+import os
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -101,11 +103,11 @@ class Registry:
             )
         if source and any(
             getattr(type(plugin), h) is not getattr(Plugin, h)
-            for h in ("after_send", "zip_folder", "activity_rows", "bought_song", "join_bought")
+            for h in ("after_send", "zip_folder", "activity_rows", "bought_song", "join_bought", "kept_folders")
         ):
             raise ValueError(
                 f"plugin {plugin.id}: only Pomona's own plugins may use the after_send, zip_folder, activity_rows, "
-                "bought_song and join_bought hooks"
+                "bought_song, join_bought and kept_folders hooks"
             )
         if source and plugin.hands_off_default:
             raise ValueError(f"plugin {plugin.id}: only Pomona's own plugins may start hands-off")
@@ -539,6 +541,42 @@ def match_album(ask: MatchAsk) -> MatchAnswer | None:
         if got is not None:
             return dataclasses.replace(got, plugin=p.id, by=p.name)
     return None
+
+
+def kept_folders() -> list[Path]:
+    """The folders the plugins switched on keep (Plugin.kept_folders): Pomona reads them and never writes there. Empty
+    with every such plugin off or no folder set. One that raises, or names something that isn't a full path, adds
+    nothing and is logged (the plugin's problem)."""
+    out: list[Path] = []
+    for p, c in enabled():
+        if type(p).kept_folders is Plugin.kept_folders:
+            continue
+        try:
+            got = [Path(f) for f in p.kept_folders(c.settings)]
+        except Exception as e:  # noqa: BLE001 - a plugin's mistake: its folder isn't kept, and nothing stops
+            _failed_here(p, "kept_folders", e)
+            continue
+        out += [f for f in got if f.is_absolute() or ntpath.isabs(os.fspath(f))]
+    return out
+
+
+def kept(path: str | os.PathLike[str]) -> bool:
+    """Whether a file or folder is inside a kept folder (and outside the music folders, where Pomona works): the one
+    rule the core and the plugins ask before they write, rename or move anything (17 Dec 2026). With no plugin
+    switched on that keeps a folder, nothing is kept. Compared as the platform compares paths (Windows folds case and
+    separators)."""
+    from .. import config
+
+    folders = kept_folders()
+    if not folders:
+        return False
+    p = os.fspath(path)
+    return any(_under(p, str(k)) for k in folders) and not any(_under(p, str(r)) for r in config.library_roots())
+
+
+def _under(path: str, root: str) -> bool:
+    a, b = os.path.normcase(os.path.normpath(path)), os.path.normcase(os.path.normpath(root))
+    return a == b or a.startswith(b.rstrip(os.sep) + os.sep)
 
 
 def bought_song(song: BoughtSong) -> BoughtUse | None:

@@ -83,6 +83,10 @@ def run(manager: Manager | None, job: Job) -> dict[str, object]:
     if got is None:
         raise ValueError("that song no longer waits for a title (fixed or kept already, or gone from its folder)")
     album, song, f = got
+    from ..registry import kept
+
+    if kept(f):
+        raise ValueError("that song is in the archive: Pomona doesn't write there; the Archive plugin keeps it")
     if busy(manager, album["folder"]):
         raise ValueError("an import of this album is under way; try again once it has finished")
     job.tracks = 1

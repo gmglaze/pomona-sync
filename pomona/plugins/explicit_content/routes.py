@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ...core.models import JSONObject
+from .. import registry
 from ..base import Params, Route
 
 if TYPE_CHECKING:
@@ -133,7 +134,6 @@ def _add_asked(host: Host, albums: list[dict[str, Any]], st: Any, scanning: Scan
     has a tile for already gets the songs asked about added to that tile; any other gets a tile of its own."""
     import os
 
-    from ... import config
     from . import asked as asked_mod
 
     by_folder = {os.path.normcase(os.path.normpath(a["folder"])): a for a in albums}
@@ -162,7 +162,7 @@ def _add_asked(host: Host, albums: list[dict[str, Any]], st: Any, scanning: Scan
                 "plan": None,
                 "asked": True,  # the owner's: closed with Close, never filed or sent from here
                 "art": a["art"],
-                "archive": config.in_archive(a["folder"]),  # scanned there; cleaned only from a copy on this PC
+                "archive": registry.kept(a["folder"]),  # scanned there; cleaned only from a copy on this PC
             }
         )
 
@@ -247,12 +247,11 @@ def decide_paths(body: Params) -> list[object]:
     """Keep explicit writes to the song's file: that path, checked as every path the API writes is."""
     if body.get("action") != "keep_explicit":
         return []
-    from ... import config
     from .explicit import service
     from .explicit.record import check_sha
 
     rec = service.store().load(check_sha(body.get("sha")))
-    if rec is not None and config.in_archive(rec["file"]):
+    if rec is not None and registry.kept(rec["file"]):
         raise ValueError(f"{rec['name']} can't be marked EXPLICIT: {service.ARCHIVE_ONLY}")
     return [rec["file"]] if rec is not None else []
 

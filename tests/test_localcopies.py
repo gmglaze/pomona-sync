@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from pomona import config, jobs, localcopies
+from pomona.plugins import registry
 from sim import album_folder
 
 
@@ -80,20 +81,20 @@ def archive(music, tmp_path):
     album_folder(
         nas / "Pop" / "Other Artist" / "2020" / "Album Four", ["Delta"], album="Album Four", album_artist="Other Artist"
     )
-    config.save_settings({"archive_folder": str(nas)})
+    config.save_settings({"archive_folder": str(nas), "plugins": {"archive": {"enabled": True}}})
     localcopies.forget()
     return nas
 
 
 def test_the_archive_folder_is_a_full_path_and_read_only(music, archive, tmp_path):
-    assert config.archive_folder() == archive
-    assert config.in_archive(archive / "Pop" / "x.mp3") and not config.in_archive(music / "done" / "x.mp3")
+    assert localcopies.archive_root() == archive
+    assert registry.kept(archive / "Pop" / "x.mp3") and not registry.kept(music / "done" / "x.mp3")
     for bad in ("relative\\path", 5, "x" * 2000):
         with pytest.raises(ValueError, match="setting archive_folder"):
             config.save_settings({"archive_folder": bad})
     config.save_settings({"archive_folder": str(tmp_path / "offline")})  # a network drive may be offline when set
     config.save_settings({"archive_folder": ""})
-    assert config.archive_folder() is None and not config.in_archive(archive / "Pop")
+    assert localcopies.archive_root() is None and not registry.kept(archive / "Pop")
 
 
 def test_an_album_only_in_the_archive_is_found_from_its_saved_list_made_in_the_background(music, archive, monkeypatch):
@@ -116,7 +117,7 @@ def test_an_album_only_in_the_archive_is_found_from_its_saved_list_made_in_the_b
 
 
 def test_an_archive_folder_that_is_offline_lists_nothing_and_breaks_nothing(music, tmp_path):
-    config.save_settings({"archive_folder": str(tmp_path / "offline")})
+    config.save_settings({"archive_folder": str(tmp_path / "offline"), "plugins": {"archive": {"enabled": True}}})
     localcopies.forget()
     assert localcopies.find_folder(jobs.Manager(fake_device=True), "Album Nine", "Nobody") is None
     localcopies.ARCHIVE.wait()

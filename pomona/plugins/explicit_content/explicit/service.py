@@ -16,6 +16,7 @@ from typing import Protocol
 from .... import config
 from ....core import fsutil, tagclean, tagwriteback
 from ....core.models import JSONObject
+from ... import registry
 from ..workersetup import script as worker_script
 from . import install, mark, pipeline, worker
 from . import policy as policy_mod
@@ -143,7 +144,7 @@ def track_view(rec: TrackRecord) -> JSONObject:
         "stage": rec["stage"],
         "note": rec["note"],
         "updated": rec["updated"],
-        "archive": config.in_archive(rec["file"]),  # scanned where it is kept (the NAS): never cleaned there
+        "archive": registry.kept(rec["file"]),  # scanned where it is kept (the NAS): never cleaned there
         "song": {
             "artist": song["artist"],
             "title": song["title"],
@@ -335,7 +336,7 @@ def clean_targets(body: Mapping[str, object]) -> list[TrackRecord]:
     st = store()
     named = body.get("tracks")
     if named is None:
-        return [r for r in st.all() if r["state"] == "approved" and not config.in_archive(r["file"])]
+        return [r for r in st.all() if r["state"] == "approved" and not registry.kept(r["file"])]
     if not isinstance(named, list) or len(named) > 2000:
         raise ValueError("tracks must be a list of track ids")
     out = []
@@ -343,7 +344,7 @@ def clean_targets(body: Mapping[str, object]) -> list[TrackRecord]:
         rec = st.load(check_sha(sha))
         if rec is None:
             raise ValueError(f"no such track: {sha}")
-        if config.in_archive(rec["file"]):
+        if registry.kept(rec["file"]):
             raise ValueError(f"{rec['name']} can't be cleaned: {ARCHIVE_ONLY}")
         out.append(rec)
     return out

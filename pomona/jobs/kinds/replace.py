@@ -17,7 +17,7 @@ from ...core.trackfiles import TrackFiles
 from ...devices import store
 from ...devices.session import Ipod
 from .. import album
-from ..album import write_back
+from ..album import kept_skip, write_back
 from ..pipeline import Check, DeviceJob, Ops
 
 
@@ -32,6 +32,7 @@ class Replace(DeviceJob):
     rules: JSONObject
     rep: CleanReport
     files: TrackFiles  # the new file and its cleaned copy, each read once
+    wb_skipped: str  # why the write-back was skipped (the folder is kept), "" when it wasn't
 
     def prepare(self) -> None:
         self.new, self.tid = Path(self.job.params["file"]), str(self.job.params["id"])
@@ -117,7 +118,10 @@ class Replace(DeviceJob):
         )
 
     async def finish(self, ip: Ipod) -> None:
+        self.wb_skipped = ""
         if self.job.verdict == "PASS" and self.rules.get("write_back_to_source", True):
+            self.wb_skipped = kept_skip(self.job, self.new.parent)
+        if self.job.verdict == "PASS" and self.rules.get("write_back_to_source", True) and not self.wb_skipped:
             names = {t["out_file"]: t["file"] for t in self.rep["tracks"]}
             await asyncio.to_thread(
                 write_back, self.job, self.work, self.new.parent, names, "the file and replace", self.files
@@ -125,4 +129,4 @@ class Replace(DeviceJob):
         shutil.rmtree(self.stage, ignore_errors=True)
 
     def result(self) -> dict[str, object]:
-        return {"tag_report": self.rep}
+        return {"tag_report": self.rep, "write_back_skipped": getattr(self, "wb_skipped", "")}

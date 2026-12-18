@@ -43,9 +43,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ... import config
 from ...core import catalog, fsutil, tagclean, tagwriteback
 from ...core.boughtsong import ABSENT, ELSEWHERE, JOIN, PRESENT, BoughtSong, BoughtUse
+from .. import registry
 from . import offers
 from .explicit import install, pipeline, service
 from .stores import matching
@@ -244,7 +244,7 @@ def answer(song: BoughtSong, settings: Mapping[str, object]) -> BoughtUse | None
     def use(action: str, title: str, track: str = "", note: str = "") -> BoughtUse:
         return BoughtUse(action, folder, album, title, track, hit.why, confirmed, note)
 
-    if not str(rec.get("folder") or "") or not folder.is_dir() or config.in_archive(folder):
+    if not str(rec.get("folder") or "") or not folder.is_dir() or registry.kept(folder):
         where = "only in the archive folder (the NAS, say)" if folder.is_dir() else "not on this computer"
         return use(
             ELSEWHERE, song.title, note=f"{album} is {where}, where Pomona changes nothing: the file was left alone"

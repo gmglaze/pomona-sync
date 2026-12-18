@@ -552,6 +552,13 @@ class Plugin:
         hasn't agreed to."""
         return None
 
+    def kept_folders(self, settings: Mapping[str, object]) -> Sequence[Path]:
+        """(Pomona's own plugins only, 17 Dec 2026) The folders Pomona reads but never writes while the plugin is
+        switched on: an import, a tag write-back, a rename, a clean copy and a filing leave anything inside them as it
+        is (registry.kept asks, so the core and other plugins need not know why: Archive keeps its archive folder).
+        Full paths; one that isn't there now still counts (a NAS out of reach). Must be quick and touch no disk."""
+        return ()
+
     def bought_song(self, song: BoughtSong, settings: Mapping[str, object]) -> BoughtUse | None:
         """(Pomona's own plugins only, 17 Dec 2026) Whether it wants a song that was bought from a store (Store
         purchases asks every plugin switched on, in registry order, for each new song it finds in the folders a store

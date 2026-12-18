@@ -111,9 +111,9 @@ def test_another_artist_or_an_unknown_song_is_not_ours(tmp_path):
 def test_an_album_only_on_the_nas_is_left_alone(tmp_path, monkeypatch):
     folder = album(tmp_path)
     record(folder)
-    from pomona import config
+    from pomona.plugins import registry
 
-    monkeypatch.setattr(config, "in_archive", lambda p: True)
+    monkeypatch.setattr(registry, "kept", lambda p: True)
     use = bought.answer(song(), {})
     assert use.action == ELSEWHERE and "changes nothing" in use.note
 

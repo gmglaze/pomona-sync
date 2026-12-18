@@ -28,6 +28,7 @@ class _Folder(TypedDict):
     songs: int
     changed: list[dict[str, object]]  # the songs that need changes: file, out_file, changes
     problem: str | None
+    skipped: NotRequired[str]  # why its tags weren't written (the folder is kept, jobs/album.kept_skip)
     album: NotRequired[str]
     album_artist: NotRequired[str]
     warnings: NotRequired[list[str]]
@@ -108,7 +109,9 @@ def _folder(job: Job, src: Path, work: Path, rules: JSONObject, totals: dict[str
         entry["album"], entry["album_artist"] = rep["album"], rep["album_artist"]
         entry["songs"] = len(rep["tracks"])
         _changes(entry, rep)
-        if job.params.get("write") and entry["changed"]:
+        if job.params.get("write") and entry["changed"] and (why := album.kept_skip(job, src)):
+            entry["skipped"] = why
+        elif job.params.get("write") and entry["changed"]:
             _write(job, entry, rep, work, src, totals, files)
     except Exception as e:  # broad on purpose: one folder's problem is its entry's, and the audit goes on to the next
         entry["problem"] = f"{type(e).__name__}: {e}"

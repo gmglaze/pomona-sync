@@ -138,8 +138,6 @@ DEFAULTS: JSONObject = {  # settings.json without the user's changes
     "shown_device": "",  # the iPod the window showed last: it opens on it again (devices/main.py last_shown)
     "wifi_sync": False,  # reach the main iPod over Wi-Fi when it isn't plugged in (devices/main.reachable)
     "remove_converted_store": False,  # remove store purchases with an MP3 copy on the iPod (devices/health.py)
-    "archive_folder": "",  # where every album ends up (the NAS, say): read for scans (localcopies); only the Archive
-    # plugin, while it is switched on, writes there (pomona/plugins/archive)
     "plugins": {},  # each plugin's switches and settings, by its id (pomona/plugins/registry.py)
 }
 
@@ -224,39 +222,6 @@ def check_music_folder(v: object) -> str:
     return v
 
 
-def check_archive_folder(v: object) -> str:
-    """The archive folder setting: empty, or the full path of a folder (a network drive's may be offline when it is
-    set). Pomona reads it (and only the Archive plugin, switched on, copies albums into it), so it needn't be one of
-    the music folders."""
-    if v == "":
-        return ""
-    if not isinstance(v, str) or "\x00" in v or len(v) > 1024 or not os.path.isabs(v):
-        raise ValueError("must be the full path of a folder")
-    return v
-
-
-def archive_folder() -> Path | None:
-    """The archive folder (Settings, Import and filing), or None when none is set."""
-    v = settings().get("archive_folder")
-    return Path(v) if isinstance(v, str) and v.strip() else None
-
-
-def in_archive(path: str | os.PathLike[str]) -> bool:
-    """Whether a file or folder is inside the archive folder and outside the music folders: Pomona reads it there (a
-    scan) but never writes there (a clean copy, a tag write-back). The Archive plugin, which copies albums there, is
-    the one writer, and only while it is switched on."""
-    arch = archive_folder()
-    if arch is None:
-        return False
-
-    def under(p: str, root: str) -> bool:
-        a, b = os.path.normcase(os.path.normpath(p)), os.path.normcase(os.path.normpath(root))
-        return a == b or a.startswith(b.rstrip(os.sep) + os.sep)
-
-    p = os.fspath(path)
-    return under(p, str(arch)) and not any(under(p, str(r)) for r in library_roots())
-
-
 def _check_setting(k: str, v: object) -> object:
     """The one value a setting may take (anything else is refused, never stored: settings are written into pages)."""
     if k == "theme":
@@ -292,8 +257,6 @@ def _check_setting(k: str, v: object) -> object:
         ):
             raise ValueError('must be {"k": key, "dir": 1 or -1}')
         return {"k": v["k"], "dir": v["dir"]}
-    if k == "archive_folder":
-        return check_archive_folder(v)
     raise ValueError("unknown setting")
 
 
