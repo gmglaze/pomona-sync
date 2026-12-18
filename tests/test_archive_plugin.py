@@ -15,7 +15,7 @@ from mutagen.id3 import ID3, TIT2
 from helpers_plugins import wait
 from pomona import config, jobs, server
 from pomona.core import fsutil
-from pomona.plugins import REGISTRY
+from pomona.plugins import REGISTRY, registry
 from pomona.plugins.archive import Archive, events, look, mirror, place
 from pomona.plugins.archive.pairs import FileRec, Pairs
 from pomona.plugins.base import JobEnded
@@ -518,8 +518,8 @@ def test_an_album_another_plugin_owns_or_one_in_the_archive_itself_is_left_alone
 
 def test_the_plugin_says_where_it_writes_and_the_rest_of_pomona_still_only_reads_there(archive):
     js = (Path(server.__file__).parent / "ui" / "settings.js").read_text(encoding="utf-8")
-    assert "only the Archive plugin, when you switch it on, copies albums there" in js
-    assert config.in_archive(archive / "Club" / "x.mp3")  # Explicit content still never writes there
+    assert "archive_folder" not in js and "Archive folder" not in js  # the setting is the plugin's now (17 Dec 2026)
+    assert registry.kept(archive / "Club" / "x.mp3")  # Explicit content still never writes there
     assert REGISTRY.get("archive") is not None and Archive.part_of_pomona and not Archive.claims_drops
     assert [k.lane for k in Archive.jobs] == ["archive", "archive"]
 

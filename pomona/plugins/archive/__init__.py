@@ -1,7 +1,10 @@
 """Archive, one of Pomona's own plugins (id "archive"): every album that goes through Pomona reaches the archive
 folder (Settings, Import and filing: a NAS, say), copied at each stage of the flow (the owner's decision, 5 Dec 2026).
 Off until switched on in Settings, Plugins, like every plugin; Pomona works exactly as before while it is off, and the
-rest of Pomona still only reads the archive folder (config.in_archive): this plugin is the only one that writes there.
+rest of Pomona only reads the archive folder, as a kept folder (Plugin.kept_folders, registry.kept): this plugin is the
+only one that writes there. The archive folder is this plugin's own setting (17 Dec 2026, "Archive folder"), kept at the
+top of settings.json under the key it always had (Setting.stored_as: "archive_folder"), so an install that set it
+before carries it over untouched, and an older Pomona still finds it.
 
   1. after an import: once a send has put a whole album folder on an iPod and written its cleaned tags back, the
      folder is copied to the archive (even with a flagged song still waiting for its explicit scan);
@@ -26,7 +29,7 @@ and albums from before it was switched on are not copied (no backfill).
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -63,6 +66,16 @@ class Archive(Plugin):
     )
     part_of_pomona = True
     settings = (
+        Setting(
+            "folder",
+            "Archive folder",
+            "Where every album ends up (your NAS, say). Pomona looks there for a song's MP3 when you ask for a "
+            "scan and it has no copy on this PC, and reads it there; only this plugin writes there, when it "
+            "copies albums.",
+            "path",
+            "",
+            stored_as="archive_folder",
+        ),
         Setting(
             "after_import",
             "Copy after an import",
@@ -135,6 +148,12 @@ class Archive(Plugin):
             look.start(host)
         return []
 
+    def kept_folders(self, settings: Mapping[str, object]) -> Sequence[Path]:
+        """The archive folder: Pomona reads it and never writes there (a send's tag write-back, a rename, a clean copy,
+        a filing), but this plugin's own copies (17 Dec 2026)."""
+        root = folder_of(settings)
+        return [root] if root is not None else []
+
     def keeps_off(self, host: Host, folders: list[Path]) -> dict[str, str]:
         """The chart packs among the incoming folder's albums (their names fit a line of the chart folders setting):
         kept there for remixes and archived as they are, not for the iPod, so Ready to import leaves them out (the
@@ -150,12 +169,12 @@ class Archive(Plugin):
         """Where it copies to and how many albums so far; what needs the owner: the archive folder to set, the archive
         out of reach at the last look, an album waiting for its genre. Never looks at the archive itself (the window
         asks for this often, and a NAS out of reach can take seconds to say so)."""
-        root = config.archive_folder()
+        root = folder_of(host.settings)
         items = Pairs(host.state_dir).all()
         copied, waiting = sum(1 for p in items if p.archive), sum(1 for p in items if not p.archive)
         needs = []
         if root is None:
-            needs.append("Set the archive folder in Settings, Import and filing: albums are copied there.")
+            needs.append("Set the archive folder in this plugin's settings: albums are copied there.")
         elif look.out_of_reach(root):
             wait = f"{_albums(waiting)} {'waits' if waiting == 1 else 'wait'}"
             needs.append(f"The archive folder isn't reachable now: {wait}, copied once it is back.")
@@ -163,6 +182,12 @@ class Archive(Plugin):
         where = f"into {root}" if root else "into the archive folder"
         line = f"Copies each album Pomona imports {where}: {_albums(copied)} copied so far"
         return Status(line=line + (f", {waiting} waiting" if waiting else ""), needs=tuple(needs))
+
+
+def folder_of(settings: Mapping[str, object]) -> Path | None:
+    """The archive folder in a plugin's checked settings, or None when none is set."""
+    v = settings.get("folder")
+    return Path(v) if isinstance(v, str) and v.strip() else None
 
 
 def _albums(n: int) -> str:
@@ -173,7 +198,7 @@ def _sent(host: Host, store: Pairs, folder: Path, artist: str) -> bool:
     """A send that ended well: a new album's first copy noted (Copy after an import), or, for an album copied before,
     a look for its changes (Copy later changes). False for one left alone: an album in the archive itself, or one
     another plugin owns."""
-    root, s = config.archive_folder(), host.settings
+    root, s = folder_of(host.settings), host.settings
     folder = place.album_root(folder)  # one disc of an album of several: the album is the folder above
     if (root is not None and under(folder, root)) or host.album_policy(folder, artist).owner:
         return False

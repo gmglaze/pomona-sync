@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any
 from ... import config
 from ...core.albumcheck import first_artist
 from ...core.models import JSONObject, LyricsResult
+from .. import registry
 from . import lyricscheck
 
 if TYPE_CHECKING:
@@ -123,7 +124,7 @@ def songs_evidence(host: Host, songs: list[Mapping[str, Any]], lookup: bool) -> 
                 "labels": list(r.get("labels") or []) if r else [],
                 "strong": int(r.get("strong") or 0) if r else 0,
                 "folder": str(folder) if folder else None,
-                "archive": folder is not None and config.in_archive(folder),  # scanned there, cleaned only here
+                "archive": folder is not None and registry.kept(folder),  # scanned there, cleaned only here
                 "file": name,
                 **(scan or {"scan": "no_copy" if not name else None}),
             }

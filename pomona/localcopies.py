@@ -4,12 +4,12 @@ words can be asked for from any album or song in the window, and a scan reads th
 The folder is the one Pomona last sent the whole album from (imports.folders), else an album folder in the music
 folders (the incoming and done folders Auto-import's settings name, whether or not the plugin is on: they hold the
 owner's albums either way, and the library roots) whose first song's tags name the same album
-and album artist (albumfolders.summary, cached until the folder changes), else one in the archive folder (Settings: the
-NAS, say), found in a saved list of its albums (archive_albums.json in the cache) made on a thread of its own and made
-again when it is ARCHIVE_FRESH old, so a lookup never walks the network share. A copy on this PC comes first; one in
-the archive is read for a scan only, never written (config.in_archive). Within the folder, a song is the file with its
-disc and track number and its title (health.song_key: without an EXPLICIT or CLEAN marker or a featured artist), else
-the one file with its title.
+and album artist (albumfolders.summary, cached until the folder changes), else one in a kept folder (the Archive
+plugin's archive folder: the NAS, say), found in a saved list of its albums (archive_albums.json in the cache) made
+on a thread of its own and made again when it is ARCHIVE_FRESH old, so a lookup never walks the network share. A copy
+on this PC comes first; one in the archive is read for a scan only, never written (registry.kept). Within the
+folder, a song is the file with its disc and track number and its title (health.song_key: without an EXPLICIT or
+CLEAN marker or a featured artist), else the one file with its title.
 
 Folders are found by name and tags only: no audio is read here. What was found is kept for FRESH seconds, so the
 Songs list can ask for many albums as it scrolls."""
@@ -34,6 +34,15 @@ MAX_DEPTH = 3  # album folders this deep under a music folder (Genre\Series\Albu
 FRESH = 60.0  # seconds a found folder or file list is kept
 ARCHIVE_DEPTH = 4  # album folders this deep under the archive folder
 ARCHIVE_FRESH = 12 * 3600.0  # seconds the saved list of the archive's albums is used before it is made again
+
+
+def archive_root() -> Path | None:
+    """The folder a plugin switched on keeps (the Archive plugin's archive folder), or None: the first one when
+    several name one. Asked through the plugin registry, imported here, as the plugins import the jobs."""
+    from .plugins import registry
+
+    folders = registry.kept_folders()
+    return folders[0] if folders else None
 
 
 class Song(TypedDict, total=False):
@@ -113,7 +122,7 @@ class ArchiveIndex:
         return config.CACHE / "archive_albums.json"
 
     def find(self, want: tuple[str, str]) -> Path | None:
-        root = config.archive_folder()
+        root = archive_root()
         if root is None:
             return None
         self._fresh(str(root))
@@ -124,7 +133,7 @@ class ArchiveIndex:
     def state(self) -> dict[str, object]:
         """For the window: the archive folder, when its list was made, how many albums, and whether a list is being
         made now."""
-        root = config.archive_folder()
+        root = archive_root()
         if root is not None:
             self._fresh(str(root))
         with self._lock:

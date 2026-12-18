@@ -19,7 +19,6 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ... import config
 from ..base import Proposal
 from . import mirror, place, plan
 from .pairs import FIRST, SYNC, FileRec, Pair, Pairs
@@ -83,7 +82,9 @@ def start(host: Host) -> bool:
 
 def plans(host: Host) -> list[Proposal]:
     """The plans the albums need now (see the module's docstring)."""
-    root = config.archive_folder()
+    from . import folder_of
+
+    root = folder_of(host.settings)
     if root is None:
         return []
     if not root.is_dir():

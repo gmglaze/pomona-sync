@@ -479,6 +479,22 @@ def mmss(ms: float | None) -> str:
     return f"{s // 60}:{s % 60:02d}"
 
 
+KEPT_SAYS = "Its folder is in the archive: Pomona doesn't write there; the Archive plugin keeps it"
+
+
+def kept_skip(job: Job, src: Path) -> str:
+    """Why a source folder is not written to ("" when it may be): it is inside a kept folder (the Archive plugin's
+    archive folder, Plugin.kept_folders), which Pomona reads and never writes (17 Dec 2026: an album dropped from the
+    archive had its cleaned tags written straight into it). The skip is said in the job's log; it is no failure, and
+    the iPod is updated from the cleaned copies as ever."""
+    from ..plugins import registry  # not at the top: the plugins import the jobs
+
+    if not registry.kept(src):
+        return ""
+    job.say(f"tags not written back: {KEPT_SAYS}.")
+    return KEPT_SAYS
+
+
 def write_back(
     job: Job,
     work: Path,

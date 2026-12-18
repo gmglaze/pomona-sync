@@ -107,6 +107,10 @@ def blocker(
         return f"the tags couldn't be written back to {len(failed)} of its songs"
     if not folder.is_dir():
         return "the folder is no longer there"
+    from .. import registry
+
+    if registry.kept(folder):
+        return "its folder is in the archive, which Pomona never moves anything out of"
     if not done.is_dir():
         return f"the done folder ({done}) isn't there"
     busy = [j for j in others if j is not job and _key(str(j.params.get("folder") or "")) == _key(folder)]

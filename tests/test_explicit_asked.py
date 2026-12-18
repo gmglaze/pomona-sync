@@ -191,7 +191,7 @@ def test_a_song_in_the_archive_folder_is_scanned_there_but_never_cleaned_or_mark
     app, _port, req = api
     nas = tmp_path / "nas" / "Music"
     album_folder(nas / "Album Five", ["Echo"], album="Album Five", album_artist="Far Artist")
-    config.save_settings({"archive_folder": str(nas)})
+    config.save_settings({"archive_folder": str(nas), "plugins": {"archive": {"enabled": True}}})
     localcopies.forget()
     localcopies.ARCHIVE.find(("x", "y"))  # starts the list
     localcopies.ARCHIVE.wait()

@@ -84,10 +84,10 @@ def test_a_song_rated_explicit_in_the_store_is_never_planned(tmp_path):
 
 
 def test_an_album_only_on_the_nas_gets_a_row_and_no_plan(tmp_path, monkeypatch):
-    from pomona import config
+    from pomona.plugins import registry
 
     record(album(tmp_path))
-    monkeypatch.setattr(config, "in_archive", lambda p: True)
+    monkeypatch.setattr(registry, "kept", lambda p: True)
     dl = tmp_path / "dl"
     f = store_mp3(dl / "Rude Song [Clean].mp3", title="Rude Song [Clean]")
     assert plan(tmp_path, f, dl) is None and f.is_file()

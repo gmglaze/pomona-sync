@@ -65,6 +65,7 @@ class Send(DeviceJob):
     kinds: dict[str, int]  # operation -> how many sent
     problems: list[str]
     wb: list[WriteBackResult] | None  # the write-back's report
+    wb_skipped: str  # why the write-back was skipped (the folder is kept, album.kept_skip), "" when it wasn't
 
     def prepare(self) -> None:
         self.folder = Path(self.job.params["folder"])
@@ -138,6 +139,7 @@ class Send(DeviceJob):
                 "album": rep["album"],
                 "album_artist": rep["album_artist"],
                 "write_back": self.wb,
+                "write_back_skipped": self.wb_skipped,
                 "match": self._prepared().checks.get("match"),
             }
         for a in assets.values():
@@ -335,9 +337,11 @@ class Send(DeviceJob):
         return problems
 
     async def finish(self, ip: Ipod) -> None:
-        self.wb = None
+        self.wb, self.wb_skipped = None, ""
         prep = self._prepared()
         if self.job.verdict == "PASS" and prep.rules.get("write_back_to_source", True):
+            self.wb_skipped = album.kept_skip(self.job, self.folder)
+        if self.job.verdict == "PASS" and prep.rules.get("write_back_to_source", True) and not self.wb_skipped:
             self.wb = await asyncio.to_thread(  # the whole album's files: off the event loop
                 album.write_back,
                 self.job,
@@ -393,6 +397,7 @@ class Send(DeviceJob):
             "session": self.session,
             "problems": self.problems,
             "write_back": self.wb,
+            "write_back_skipped": self.wb_skipped,
             "tag_report": self._prepared().rep,
             "checks": {k: self._prepared().checks.get(k) for k in ("flags", "notes", "extra")},
             "match": self._prepared().checks.get("match"),  # who matched the album, when a plugin was asked
