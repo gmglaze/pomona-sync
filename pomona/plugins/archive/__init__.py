@@ -39,7 +39,8 @@ The archive in Albums and Songs (17 Dec 2026, the owner: "faded tiles for what t
 import button on each that lights up on hover"): the plugin keeps an index of the archive folder in its own data and
 fills the window's view scope (app.js viewScope), so Albums and Songs can show the archive beside the iPod's, or alone.
 With the plugin off or no archive folder set the views are exactly as they were. Albums that a plugin treats specially
-when they are imported are ordinary albums there, and so are the Pimsleur courses; the folders left out of the index are a setting.
+when they are imported are ordinary albums there, and so are the Pimsleur courses; the folders left out of the index
+are a setting.
 
   index.py   the index (SQLite in its folder): albums, songs' tags and lengths, covers; looked at again only where a
              folder changed, built in pieces and resumable
