@@ -106,6 +106,7 @@ def test_found_by_get_counts_words_and_never_keeps_the_lyrics(tmp_path, lrclib):
         "mild": 2,
         "labels": ["damn", "hell", "s-word"],
         "match": {"id": 9001, "track": "First Song", "album": "Album One", "duration": 200.0},
+        "v": lyricscheck.RESULT_VERSION,
     }
     assert http.queries() == [
         {"artist_name": "Example Artist", "track_name": "First Song", "album_name": "Album One", "duration": "200"}

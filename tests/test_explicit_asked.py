@@ -63,7 +63,7 @@ def test_the_song_lists_get_each_songs_lyrics_and_scan_status_and_an_opened_albu
     library, api, monkeypatch
 ):
     app, _port, req = api
-    hit = {**STRONG, "labels": ["f-word"]}
+    hit = {**STRONG, "labels": ["f-word"], "v": lyricscheck.RESULT_VERSION}
     (config.CACHE).mkdir(parents=True, exist_ok=True)
     entry = lyricscheck._entry("Other Artist", "Quiet Song", 1.5, config.CACHE)
     entry.write_text(json.dumps(hit), encoding="utf-8")

@@ -13,6 +13,8 @@ its time, the best probability, the models, and these flags:
   lyric_predicted the lyrics have a word of its class there (S4's predicted window, or matched in place)
   near_hook_word  the lyrics have a repeated hook word there instead (the accent / lookalike guard)
   sub_gate        its best probability is under asr.gate
+  lyric_name      the heard word is a name the lyrics have there (Dick, Cock), matched in place and nothing
+                  predicts a listed word there (18 Dec 2026)
 
 The rule table, first match wins (rule names are recorded with each candidate):
 
@@ -22,6 +24,7 @@ The rule table, first match wins (rule names are recorded with each candidate):
                    filters.tail_rereads re-reads heard nothing      dropped
   tail_unverified  tail, not predicted, too few re-reads             suspect
   predicted        the lyrics predict it (any probability >= sub-gate) confirmed
+  name             the lyrics have a name there, not the word        dropped
   sub_gate         under the gate and nothing predicts it            dropped
   hook_word        lyrics usable, a hook word there                  dropped
   unsupported      lyrics usable, heard once, and the lyrics have
@@ -134,12 +137,14 @@ def _flags(
     tails = {n for n in run if _is_tail_window(reads[n], pol, duration)}
     tail = bool(agreeing) and agreeing <= tails
     rereads = len([n for n in run if n not in agreeing and n not in tails])
-    predicted, hook = False, False
+    predicted, hook, name = False, False, False
     if al is not None and al.coverage >= pol.min_coverage:
         ctx = al.context(t)
         same = [lb for lb in ctx.labels if pol.cls_of(lb) == cls]
         predicted = al.predicted(t, cls) is not None or (ctx.op == "equal" and bool(same))
         hook = ctx.hook and not same and ctx.op == "replace"
+        label = _rep(cluster).word["label"]
+        name = not predicted and ctx.op == "equal" and label is not None and label in ctx.names
     p_max = max(h.word["p"] for h in cluster)
     flags: Flags = {
         "loop": all(h.loop for h in cluster),
@@ -147,6 +152,7 @@ def _flags(
         "lyric_predicted": predicted,
         "near_hook_word": hook and not predicted,
         "sub_gate": p_max < pol.gate,
+        "lyric_name": name,
     }
     return flags, len(agreeing), len(run), rereads
 
@@ -168,6 +174,8 @@ def _rule(
         if f["sub_gate"]:
             return "confirmed", "predicted", "heard under the gate, where the lyrics have it"
         return "confirmed", "predicted", "heard where the lyrics have it"
+    if f.get("lyric_name"):
+        return "dropped", "name", "the lyrics have a name here, not the word"
     if f["sub_gate"]:
         return "dropped", "sub_gate", "under the gate, and nothing predicts it"
     if lyrics_usable:

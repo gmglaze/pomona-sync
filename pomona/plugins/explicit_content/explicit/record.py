@@ -75,6 +75,7 @@ class Lyrics(TypedDict):
     dropped: NotRequired[list[int]]  # S4: stanzas not in this version
     coverage: NotRequired[float]  # S4: the share of the lyrics' words the transcript matched
     unplaced: NotRequired[list[LyricEntry]]  # S4: expected words alignment could not place
+    names: NotRequired[int]  # S2: listed words the lyrics write as a name (Dick, Cock), not counted (18 Dec 2026)
 
 
 class Hit(TypedDict):
@@ -95,6 +96,7 @@ class Flags(TypedDict):
     lyric_predicted: bool
     near_hook_word: bool
     sub_gate: bool
+    lyric_name: NotRequired[bool]  # the lyrics have a name there that the heard word is (18 Dec 2026)
 
 
 class Evidence(TypedDict):

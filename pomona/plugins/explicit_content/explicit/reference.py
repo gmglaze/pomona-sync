@@ -9,13 +9,19 @@ looked up (by its title and lead artist, any length). The lines are turned at on
   - the lyric tokens S4 aligns with the transcript: one key per word (policy.token_key, salted for this scan), with
     the label, class, mask, stanza and line of a listed word. They are held in memory for the one scan only.
 
+A listed word that is also a common name (Dick, Cock) written as a name (lyricscheck.is_name: capitalised, not the
+first word of its line, not after a sentence end) is not an entry, not in the totals and not an expected word: its
+token has no label or class, keeps the labelled key so a transcript word heard there still aligns with it, and
+carries `name: <label>`. The record counts them as "names" (18 Dec 2026: a spoken list of names ended a Christmas
+song and the song was listed for listening).
+
 The text itself is never stored, logged or shown. Stanzas are the blocks between blank lines; a line that is only a
 bracketed heading ("[Chorus]") is not a lyric line."""
 
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 from ....core.models import LyricLines
 from .. import lyricscheck
@@ -35,6 +41,7 @@ class LyricToken(TypedDict):
     m: str | None
     stanza: int
     line: int
+    name: NotRequired[str]  # the label of a listed word the lyrics write as a name here
 
 
 @dataclass
@@ -63,7 +70,7 @@ def from_lines(lines: list[str], pol: Policy, salt: str) -> Reference:
     lyr = _empty(None, found=True)
     tokens: list[LyricToken] = []
     entries: dict[tuple[str, int, int], LyricEntry] = {}
-    stanza, line, in_stanza = 0, 0, False
+    stanza, line, in_stanza, names = 0, 0, False, 0
     for raw in lines:
         if not raw.strip():
             in_stanza = False
@@ -73,23 +80,28 @@ def from_lines(lines: list[str], pol: Policy, salt: str) -> Reference:
         if not in_stanza:
             stanza, in_stanza = stanza + 1, True
         line += 1
+        before: list[str] = []  # the line's pieces so far, as written (the case is needed to tell a name)
         for piece in _SPLIT.split(raw):
             w = norm(piece)
             if not w or not any(c.isalnum() or c == "*" for c in w):
                 continue
             hit = pol.classify(w)
             label, cls = hit if hit else (None, None)
-            tokens.append(
-                {
-                    "k": token_key(w, label, salt),
-                    "label": label,
-                    "cls": cls,
-                    "m": mask(w) if label else None,
-                    "stanza": stanza,
-                    "line": line,
-                }
-            )
-            if label and cls:
+            name = bool(label) and lyricscheck.is_name(piece, " ".join(before))
+            before.append(piece)
+            tok: LyricToken = {
+                "k": token_key(w, label, salt),
+                "label": None if name else label,
+                "cls": None if name else cls,
+                "m": mask(w) if label and not name else None,
+                "stanza": stanza,
+                "line": line,
+            }
+            if name and label:
+                tok["name"] = label
+                names += 1
+            tokens.append(tok)
+            if label and cls and not name:
                 e = entries.setdefault(
                     (label, stanza, line),
                     {"label": label, "cls": cls, "masked": mask(w), "count": 0, "stanza": stanza, "line": line},
@@ -98,6 +110,7 @@ def from_lines(lines: list[str], pol: Policy, salt: str) -> Reference:
                 lyr["totals"][cls] += 1
     lyr["entries"] = list(entries.values())
     lyr["stanzas"] = stanza
+    lyr["names"] = names
     return Reference(lyr, tokens)
 
 

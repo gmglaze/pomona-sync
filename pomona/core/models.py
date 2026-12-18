@@ -456,6 +456,7 @@ class LyricsResult(LyricsCounts):
     instrumental: bool
     match: LyricsMatch | None
     error: NotRequired[str]
+    v: NotRequired[int]  # lyricscheck.RESULT_VERSION of the counts; an entry without it is looked up again
 
 
 class LyricLines(TypedDict):
