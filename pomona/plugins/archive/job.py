@@ -9,7 +9,10 @@ album again when it runs: what is there then is what it copies.
 
   archive.import  an album (or chosen songs) of the archive imported: copied to this PC's temporary folder (fetch.py),
                   recorded as a pair, and its send queued as a local album folder's would be (the rest follows the
-                  send: staging.py); the lane is free for the next album's copy while that one sends
+                  send: staging.py); the lane is free for the next album's copy while that one sends. An album that
+                  is still waiting on this PC from an earlier import (its copy there, every file this import wants in
+                  it) is not copied again (18 Dec 2026): its send is still queued, so nothing is queued; else the copy
+                  is sent again, and each older copy of the album that never sent is removed
 
 Both wait while a send or a replace of the album's folder runs (its write-back rewrites the same files). When the
 archive folder is out of reach (a NAS offline, away from home) a job copies nothing and fails nothing: it says so,
@@ -17,15 +20,20 @@ and the pair's tries are counted, so the look makes its plan again once the arch
 
 from __future__ import annotations
 
+import logging
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ... import jobs
+from ...devices import main
 from . import fetch, mirror, place, staging
 from .pairs import Pair, Pairs, key, under
 
 if TYPE_CHECKING:
     from ..runtime import JobContext
+
+log = logging.getLogger(__name__)
 
 HOLD_POLL = 2.0  # seconds between looks at a send of the same folder
 
@@ -154,6 +162,47 @@ def _bring(ctx: JobContext, store: Pairs, pair: Pair, pc: Path, archive: Path) -
     return {"archive": str(archive), "copied": done.copied, "moved": done.moved}
 
 
+def _reusable(store: Pairs, album: Path, wanted: dict[str, tuple[int, int]]) -> Pair | None:
+    """The newest pair of this archive album that is still a temporary copy holding every file this import wants
+    (recorded in the pair and on disk), or None."""
+    best: Pair | None = None
+    for p in store.all():
+        if not p.staged or key(p.archive) != key(album) or not Path(p.pc).is_dir():
+            continue
+        if not all(rel in p.files and (Path(p.pc) / rel).is_file() for rel in wanted):
+            continue
+        if best is None or p.added > best.added:
+            best = p
+    return best
+
+
+def _send_of(ctx: JobContext, pair: Pair) -> jobs.Job | None:
+    """The queued, waiting or running send of the pair's copy, if there is one."""
+    for j in ctx.runtime.manager.list_jobs():
+        if j.kind == "send" and j.state in jobs.ACTIVE and key(str(j.params.get("folder") or "")) == key(pair.pc):
+            return j
+    return None
+
+
+def _drop_older(ctx: JobContext, store: Pairs, keep: Pair) -> None:
+    """Every other copy of the same archive album that never sent and that nothing needs removed: nothing of it
+    reached the iPod or the archive, and the newer import carries the album on."""
+    for p in store.all():
+        if p.id == keep.id or not p.staged or key(p.archive) != key(keep.archive) or p.sent:
+            continue
+        if staging.pending(ctx.host, p):
+            continue
+        try:
+            staging.remove(ctx.host.state_dir, p.staged)
+        except OSError as e:
+            log.warning(
+                "%s: an older temporary copy couldn't be removed (%s: %s); it is kept", p.name, type(e).__name__, e
+            )
+            continue
+        store.remove(p.id)
+        log.info("%s: an older temporary copy of the album, never sent, was removed (%s)", p.name, p.staged)
+
+
 def import_(ctx: JobContext) -> dict[str, object]:
     """archive.import: an album of the archive (params "folder", and "files": songs of it, by name) copied to a
     temporary folder on this PC and sent to the iPod the plan names. The copy is the plugin's own (fetch.py); the send
@@ -170,8 +219,27 @@ def import_(ctx: JobContext) -> dict[str, object]:
         raise ValueError(f"{album} is not inside the archive folder: only the archive's albums are imported here")
     if not root.is_dir() or not album.is_dir():
         raise ValueError(f"the archive isn't reachable now ({album} can't be read): nothing was copied")
-    ctx.say(f"Importing {album.name} from the archive: copying it to this PC first")
     wanted = fetch.wanted(album, songs)
+    title = f"Import {album.name} from the archive"
+    have = _reusable(store, album, wanted)
+    if have is not None:
+        queued = _send_of(ctx, have)
+        if queued is not None:
+            now = "is sending now" if queued.state == "running" else f"its send waits for {main.label(queued.udid)}"
+            ctx.say(f"{album.name} is being imported already: {now}")
+            return {"copy": have.pc, "files": 0, "send": queued.id, "already": True}
+        ctx.say(f"{album.name}: using the copy already on this PC from the earlier import")
+        sent = ctx.send(have.pc, files=songs or None, title=title)
+        uid = getattr(ctx.runtime.manager.get_job(int(str(sent.get("id")))), "uid", "")
+        store.update(
+            have.id,
+            send_uid=uid,
+            note="",
+            line=f"Imported {have.name} from the archive: using the copy on this PC, now sending",
+        )
+        _drop_older(ctx, store, have)
+        return {"copy": have.pc, "files": 0, "send": sent.get("id"), "reused": True}
+    ctx.say(f"Importing {album.name} from the archive: copying it to this PC first")
     where = fetch.staging_dir(ctx.host.state_dir, ctx.job.uid)
     pc = where / album.name
     recs = fetch.copy_album(album, pc, wanted, ctx.check, ctx.say)
@@ -181,7 +249,7 @@ def import_(ctx: JobContext) -> dict[str, object]:
         staging.remove(ctx.host.state_dir, where)  # nothing is recorded: the copy is of no use
         raise
     try:
-        sent = ctx.send(pc, files=songs or None, title=f"Import {album.name} from the archive")
+        sent = ctx.send(pc, files=songs or None, title=title)
     except BaseException:
         store.remove(pair.id)
         staging.remove(ctx.host.state_dir, where)  # nothing was sent: the copy is of no use
