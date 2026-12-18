@@ -11,6 +11,8 @@ from, files = the archive's files as copied). This file follows the copy from th
                 nothing still needs it (no plan or job for it, no song flagged as maybe explicit that isn't settled:
                 asked of the plugins' gates, registry.holds_folder). A copy that can't be removed stays, with why. A
                 copy older than a week with nothing pending is removed whatever it holds.
+  (an import of an album whose copy still waits here reuses that copy instead of making another: job.py, 18 Dec 2026;
+   an older copy of it that never sent and that nothing needs is removed then)
   tidy          housekeeping: a folder in staging/ that no pair names (what a crash left), older than a week
   finished      what Activity says about an import once its copy is gone (imported.json, the last FINISHED_KEEP)
   notes         Activity's lines for the imports it follows (Plugin.activity)
@@ -127,6 +129,13 @@ def _pending(host: Host, pair: Pair, busy: set[object]) -> str:
         if j.state in jobs.ACTIVE and (j.params.get("pair") == pair.id or _mentions(j.params, Path(pair.pc))):
             return f"waiting for {j.title}"
     return ""
+
+
+def pending(host: Host, pair: Pair) -> str:
+    """What still needs a temporary copy ("" for nothing), as settle asks it: a plan of the plugin's for it, or a job
+    that names its folder (18 Dec 2026: an import of the same album again drops an older copy that nothing needs)."""
+    busy = {p.params.get("pair") for p in host.proposals() if p.state in ("waiting", "approved")}
+    return _pending(host, pair, busy)
 
 
 def settle(host: Host, store: Pairs, busy: set[object]) -> list[str]:

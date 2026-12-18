@@ -2,6 +2,12 @@
 mild words. Only the counts and word labels are returned or cached; the lyrics themselves are never stored,
 printed or logged.
 
+A word that is also a common name (the d-word "Dick", the cock word "Cock" as in Cock Robin) is not counted when the
+lyrics write it as a name: capitalised, not the first word of its line, and not right after a sentence end (18 Dec
+2026: a spoken list of names at the end of a Christmas song held "Dick" and stopped a whole album's import). The same
+rule, in is_name(), decides the explicit pipeline's lyric map (explicit/reference.py). Results cached before that
+change hold the old counts, so a cache entry carries a version (RESULT_VERSION) and one without it is looked up again.
+
 A hit is a reason to run the explicit-audio-cleaner detector, not proof: remixes and radio edits differ from the
 published lyrics, and published lyrics can be incomplete. Apple's flag and this screen are both signals.
 """
@@ -47,12 +53,39 @@ MILD = {
     "piss": r"\bpiss\w*",
     "ko-mild": r"존나|지랄",
 }
+NAME_LABELS = ("d-word", "cock")  # the counted labels whose words are also names
+_NAMES = {"dick", "dicks", "cock", "cocks"}  # the plain forms; "Dickhead" and the rest are never names
+RESULT_VERSION = 2  # 18 Dec 2026: names no longer counted; an entry written before that has no "v" and is a miss
+_QUOTES = "\"')]}([{" + chr(0x201C) + chr(0x201D) + chr(0x2018) + chr(0x2019) + chr(0xAB) + chr(0xBB)  # either side
 _RX = {k: re.compile(r"(?<![\w])(" + v + r")", re.I) for k, v in {**STRONG, **MILD}.items()}
 _spacing = Spacing(1.0)  # a second between requests to lrclib, shared by every thread that asks it
 
 
+def is_name(word: str, before: str) -> bool:
+    """Whether a listed word that is also a common name is one here: written capitalised (first letter upper case,
+    the rest lower case), not the first word of its line, and not right after a sentence end (quotes and brackets
+    either side of the end are ignored). `before` is the line's text before the word. Pure; nothing is kept."""
+    w = re.sub(r"^\W+|\W+$", "", word)
+    if not re.fullmatch(r"[A-Z][a-z]+", w) or w.lower() not in _NAMES:
+        return False
+    lead = before.strip()
+    if not re.search(r"\w", lead):
+        return False  # the first word of its line
+    return not lead.rstrip(_QUOTES + " ").endswith((".", "!", "?"))
+
+
+def _count(label: str, rx: re.Pattern[str], text: str) -> int:
+    """How many words of a label the text has; for the labels that are also names, names are not counted."""
+    if label not in NAME_LABELS:
+        return len(rx.findall(text))
+    n = 0
+    for line in text.splitlines():
+        n += sum(1 for m in rx.finditer(line) if not is_name(m.group(1), line[: m.start()]))
+    return n
+
+
 def scan(text: str) -> LyricsCounts:
-    counts = {k: len(rx.findall(text or "")) for k, rx in _RX.items()}
+    counts = {k: _count(k, rx, text or "") for k, rx in _RX.items()}
     return {
         "strong": sum(counts[k] for k in STRONG),
         "mild": sum(counts[k] for k in MILD),
@@ -93,6 +126,9 @@ def _cached(f: Path) -> LyricsResult | None:
     if not isinstance(cached, dict) or "found" not in cached:
         log.debug("lyrics cache entry %s is not a result; looking it up again", f.name)
         return None
+    if cached.get("v") != RESULT_VERSION:
+        log.debug("lyrics cache entry %s is from before names were left out; looking it up again", f.name)
+        return None
     return cast(LyricsResult, cached)  # a result this module wrote (checked above)
 
 
@@ -118,7 +154,15 @@ def check(artist: str, title: str, album: str | None, duration: float, cache_dir
     cached = _cached(f)
     if cached is not None:
         return cached
-    out: LyricsResult = {"found": False, "instrumental": False, "strong": 0, "mild": 0, "labels": [], "match": None}
+    out: LyricsResult = {
+        "found": False,
+        "instrumental": False,
+        "strong": 0,
+        "mild": 0,
+        "labels": [],
+        "match": None,
+        "v": RESULT_VERSION,
+    }
     try:
         hit = _find(artist, title, album, duration)
         if hit:

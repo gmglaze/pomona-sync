@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from helpers_plugins import wait
-from pomona import config
+from pomona import config, jobs
 from pomona.plugins import REGISTRY, registry
 from pomona.plugins.archive import fetch, mirror, staging
 from pomona.plugins.archive.pairs import FileRec, Pairs
@@ -590,3 +590,128 @@ def test_a_send_of_chosen_songs_counts_for_a_copy_only_when_asked():
         "send", "done", "PASS", {"folder": "/s/Album", "files": ["01 a.mp3"]}, {"tag_report": {"album_artist": "A"}}
     )
     assert events.sent(ended) is None and events.sent(ended, songs=True) == (Path("/s/Album"), "A")
+
+
+# ---- importing the same album again (18 Dec 2026) ---------------------------------------------------------------
+def _hold_the_ipod(monkeypatch, app, held):
+    """The iPod "not connected" while held[0] is set: a send then waits in the queue."""
+    real = type(app.jobs)._device_ready
+
+    def ready(self, job, poll=True):
+        return (False, "the iPod isn't connected") if held[0] else real(self, job, poll)
+
+    monkeypatch.setattr(type(app.jobs), "_device_ready", ready)
+    monkeypatch.setattr(app.jobs, "wait_for_device", True)
+
+
+def _import(app, album, files=None):
+    p, r = _plugin(), _plugin().routes[0]
+    body = {"folder": str(album)}
+    if files:
+        body["files"] = files
+    [job] = app.plugins.run_route(p, r, body)["jobs"]
+    return wait(app.jobs.get_job(job["id"]))
+
+
+def _loud(monkeypatch, title):
+    """The lyrics screen on, and strong words found in the song of this title (no network)."""
+    import json
+
+    from pomona.plugins.explicit_content import lyricscheck
+
+    config.RULES.write_text(
+        json.dumps({"catalog": {"enabled": False}, "lyrics_check": {"enabled": True}}), encoding="utf-8"
+    )
+    found = {"found": True, "instrumental": False, "strong": 2, "mild": 0, "labels": ["s-word"], "match": {"id": 1}}
+    quiet = {"found": False, "instrumental": False, "strong": 0, "mild": 0, "labels": [], "match": None}
+    monkeypatch.setattr(lyricscheck, "check", lambda artist, t, *a: dict(found if t == title else quiet))
+
+
+def test_a_second_import_while_the_first_send_waits_for_the_ipod_queues_no_second_send(arch, album, monkeypatch):
+    _hands_off()
+    app = _new_app()
+    held = [True]
+    _hold_the_ipod(monkeypatch, app, held)
+    first = _import(app, album)
+    [send] = [j for j in app.jobs.list_jobs() if j.kind == "send"]
+    assert first.state == "done" and send.state == "waiting"
+    again = _import(app, album)
+    assert again.state == "done" and again.result["already"] is True and again.result["send"] == send.id
+    assert again.result["files"] == 0 and again.result["copy"] == first.result["copy"]
+    assert any("Fresh One is being imported already: its send waits for " in line for line in again.log)
+    assert [j.kind for j in app.jobs.list_jobs()].count("send") == 1  # nothing queued twice
+    assert len(_pairs()) == 1 and len(_tree(STATE() / "staging")) == len(_tree(Path(first.result["copy"]).parent))
+    held[0] = False
+    _idle(app)
+    assert _on_ipod(app) == [("Fresh One", 2)] and _pairs() == []
+
+
+def test_importing_again_after_a_stop_for_review_reuses_the_copy_and_needs_you_once(arch, album, monkeypatch):
+    from pomona import imports
+
+    _loud(monkeypatch, "Fresh One Second")
+    config.save_settings({"plugins": {"explicit": {"enabled": True}}})  # its lyrics screen stops the send
+    _hands_off()
+    app = _new_app()
+    first = _import(app, album)
+    send1 = wait(next(j for j in app.jobs.list_jobs() if j.kind == "send"))
+    assert (send1.state, send1.verdict) == ("done", "REVIEW")
+    assert imports.attention(app.jobs) == 1
+    [pair1] = _pairs()
+    second = _import(app, album)
+    assert (
+        second.result["copy"] == first.result["copy"] and second.result["files"] == 0 and "already" not in second.result
+    )
+    assert any(
+        line.endswith("Fresh One: using the copy already on this PC from the earlier import") for line in second.log
+    )
+    send2 = wait([j for j in app.jobs.list_jobs() if j.kind == "send"][1])
+    assert send2.params["folder"] == send1.params["folder"] and send2.verdict == "REVIEW"
+    [pair2] = _pairs()
+    assert pair2.id == pair1.id and pair2.send_uid == send2.uid  # one pair, one copy, the newer send
+    assert len(_tree(STATE() / "staging")) == len(_tree(Path(pair1.pc).parent))
+    rows = [e for e in imports.entries(app.jobs) if e["attention"]]
+    assert [e["uid"] for e in rows] == [send2.uid] and imports.attention(app.jobs) == 1  # needs you: once
+
+
+def test_an_import_wanting_a_song_the_waiting_copy_lacks_makes_a_fresh_copy(arch, album, monkeypatch):
+    _hands_off()
+    app = _new_app()
+    held = [True]
+    _hold_the_ipod(monkeypatch, app, held)
+    first = _import(app, album, ["02 Fresh One Second.mp3"])
+    assert sorted(_pairs()[0].files) == ["02 Fresh One Second.mp3", "folder.jpg"]
+    whole = _import(app, album)  # the whole album: the first copy has no first song
+    assert whole.result["copy"] != first.result["copy"] and whole.result["files"] == 3 and "already" not in whole.result
+    assert len(_pairs()) == 2
+    # the other way round: a selection of what a waiting copy holds takes that copy
+    part = _import(app, album, ["01 Fresh One First.mp3"])
+    assert part.result["copy"] == whole.result["copy"] and part.result["files"] == 0
+    held[0] = False
+
+
+def test_a_never_sent_older_copy_is_removed_when_a_newer_one_is_reused(arch, album, monkeypatch):
+    _hands_off()
+    app = _new_app()
+    held = [True]
+    _hold_the_ipod(monkeypatch, app, held)
+
+    def cancel_sends():
+        for j in app.jobs.list_jobs():
+            if j.kind == "send" and j.state in jobs.ACTIVE:
+                app.jobs.cancel(j.id)
+                wait(j)
+
+    part = _import(app, album, ["02 Fresh One Second.mp3"])
+    cancel_sends()  # its send never passed: the copy stays, never sent
+    whole = _import(app, album)  # the first copy lacks a song: a copy of its own
+    cancel_sends()
+    assert whole.result["copy"] != part.result["copy"] and len(_pairs()) == 2
+    older = Path(part.result["copy"]).parent
+    again = _import(app, album)
+    assert again.result["copy"] == whole.result["copy"] and again.result["files"] == 0
+    assert not older.exists() and Path(whole.result["copy"]).is_dir()  # the older, never-sent copy is gone
+    assert [Path(p.pc) for p in _pairs()] == [Path(whole.result["copy"])]
+    held[0] = False
+    _idle(app)
+    assert _on_ipod(app) == [("Fresh One", 2)]

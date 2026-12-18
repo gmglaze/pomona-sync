@@ -49,6 +49,7 @@ class Context:
     op: str | None  # equal, replace or insert; None when no word of the primary pass is at that time
     labels: list[str] = field(default_factory=list)  # listed words the lyrics have there
     hook: bool = False
+    names: list[str] = field(default_factory=list)  # listed words the lyrics have there as a name (Dick, Cock)
 
 
 @dataclass
@@ -91,7 +92,12 @@ class Alignment:
             li = i1 + (j - j1) if tag == "equal" else i1 + round((j - j1) / max(1, j2 - j1) * (i2 - i1))
             span = range(max(i1, li - 1), min(i2, li + 2)) if tag == "replace" else range(li, li + 1)
             toks = [self.tokens[i] for i in span if 0 <= i < len(self.tokens)]
-            return Context(tag, [x["label"] for x in toks if x["label"]], any(x["k"] in self.hooks for x in toks))
+            return Context(
+                tag,
+                [x["label"] for x in toks if x["label"]],
+                any(x["k"] in self.hooks for x in toks),
+                [x["name"] for x in toks if x.get("name")],
+            )
         return Context(None)
 
     def predicted(self, t: float, cls: Cls) -> Expected | None:
@@ -188,7 +194,7 @@ def align(tokens: list[LyricToken], reads: list[Read], pol: Policy, salt: str) -
         for i, t in enumerate(tokens)
         if t["label"] and t["cls"]
     ]
-    counts = Counter(t["k"] for t in tokens if not t["label"])
+    counts = Counter(t["k"] for t in tokens if not t["label"] and not t.get("name"))
     stops = pol.stop_keys(salt)
     hooks = {k for k, n in counts.items() if n >= pol.hook_min and k not in stops}
     aligned = [_align_pass(tokens, pass_words(reads, name), name, pol) for name in full_passes(reads)]
