@@ -81,5 +81,5 @@ def _work(host: Host, root: Path) -> None:
         if not idx.due(str(root)) and idx.state(str(root))["reachable"] == reachable:
             return  # nothing to do, and the archive is as the index last found it
         idx.run(root, out_of(host.settings), _stopper(host, root))
-    except Exception:  # noqa: BLE001 - a thread must never die silently; logged, and the next look retries
+    except Exception:  # broad on purpose: a thread must never die silently; logged, and the next look retries
         log.exception("the archive's index failed")
