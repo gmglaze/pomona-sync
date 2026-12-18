@@ -36,7 +36,7 @@ Features only some people want are plugins, each off until switched on in Settin
 |---|---|
 | **Explicit content** | Finds explicit words in songs and makes clean versions: published lyrics, speech recognition and stem separation, with every edit approved by ear. Scans can run on a home server, set up from Pomona. *One of the two places Pomona uses AI* (below). |
 | **Tag cleanup** | Titles a new import leaves with an underscore Pomona can't settle, with the likely characters to pick from. |
-| **Archive** | Copies every finished album to a NAS, into artist or genre folders, checked file by file. |
+| **Archive** | Copies every finished album to a NAS, into artist or genre folders, checked file by file, and shows what only the archive has in Albums and Songs, with a button to import it. |
 | **Convert to MP3** | FLAC, WAV, M4A and other formats converted to 320 kbps MP3 albums, then imported. |
 | **Phone sync** | Chosen folders kept on Android phones over USB. |
 | **AI album matching** | Claude decides which Apple Music album each album you import is, edition included, where the rules might miss it or pick the wrong one (off until switched on; your own API key and your agreement to what is sent). *The second place Pomona uses AI* (below). |
