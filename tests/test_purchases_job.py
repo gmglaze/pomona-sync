@@ -246,3 +246,16 @@ def test_an_itunes_purchase_is_made_a_320_kbps_mp3_and_joins_by_its_apple_id(tmp
     assert "apID" not in str(t) and "A Buyer" not in str(t) and "buyer-account-id" not in str(t)
     assert (root / "_to_delete" / "Music" / "Example Artist" / "Single Version" / "01 Rude Song.m4a").is_file()
     assert out["failed"] == []
+
+
+def test_the_bought_line_says_to_hide_an_itunes_purchase_and_only_an_itunes_one():
+    """An iTunes purchase also shows up on the iPods by itself, as a store song no sync can remove, so its line says
+    to hide it in iTunes (owner, 17 Dec 2026); an Amazon one doesn't."""
+    from types import SimpleNamespace
+
+    use = SimpleNamespace(title="Rude Song", album="Example Album")
+    got = {"track": "04", "original": "moved"}
+    line = job.sentence(SimpleNamespace(store="itunes"), use, got)
+    assert line.startswith("Bought: Rude Song (clean, iTunes) joined Example Album as track 04; the explicit version")
+    assert line.endswith("hide it in iTunes (Account > Purchased)")
+    assert "hide" not in job.sentence(SimpleNamespace(store="amazon"), use, got)
