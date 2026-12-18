@@ -33,6 +33,8 @@ const ICONS = {
   gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
   device: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>',
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  archive: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/></svg>',
+  import: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10M8 10.5l4 4 4-4M5 16.5V19h14v-2.5"/></svg>',
 };
 function icons(root = document) { $$("i[data-i]", root).forEach(i => { if (!i.innerHTML) i.innerHTML = ICONS[i.dataset.i] || ""; }); }
 /* A cover marked data-optional that can't load is hidden, so the placeholder under it shows. (An error event
@@ -71,7 +73,7 @@ async function api(path, body) {
 
 const S = {view: "albums", album: null, lib: {songs: [], albums: []}, byAlbum: new Map(), status: null, jobs: [],
            q: "", sort: "artist", songSort: {k: "album", dir: 1}, sel: new Set(), previews: [], watching: new Set(),
-           lastDropTarget: null, seenDone: new Set(), libTaken: null, settings: {}};
+           lastDropTarget: null, seenDone: new Set(), libTaken: null, settings: {}, scope: {}};
 
 /* ---------- data ---------- */
 async function loadLibrary() {
@@ -81,9 +83,10 @@ async function loadLibrary() {
   for (const v of S.byAlbum.values()) v.sort((a, b) => (a.disc - b.disc) || (a.track - b.track));
   $("#c-albums").textContent = lib.albums.length || ""; $("#c-songs").textContent = lib.songs.length ? lib.songs.length.toLocaleString() : "";
   if (typeof cleanupRefresh === "function") cleanupRefresh();  // Cleanup's badges count covers, duplicates and flags
+  for (const [, sc] of shownOf(PLUGIN_UI.scopes)) if (sc.libraryChanged) try { sc.libraryChanged(); } catch (e) { console.warn(e); }   // what is on the iPod changed
   render();
 }
-const artUrl = tok => tok ? `/api/art/${encodeURIComponent(tok)}?t=${encodeURIComponent(T)}&d=${encodeURIComponent(S.shown || "")}` : "";  // d: each iPod's covers apart
+const artUrl = tok => String(tok || "").startsWith("/") ? tok : tok ? `/api/art/${encodeURIComponent(tok)}?t=${encodeURIComponent(T)}&d=${encodeURIComponent(S.shown || "")}` : "";  // d: each iPod's covers apart
 const badge = s => s.explicit ? '<span class="e" title="Explicit">E</span>' : s.clean ? '<span class="cl" title="Clean version">C</span>' : "";
 function coverHtml(tok, label, extra = "") {
   const ph = `<div class="ph">${esc((label || "?").trim().charAt(0).toUpperCase())}</div>`;
@@ -125,8 +128,37 @@ function coverHtml(tok, label, extra = "") {
                                                  folder's path), each HTML; importNote(d) HTML in an import's changes;
                                                  note(row) HTML under a group's note row; bind(el, rows, kept) after
                                                  Activity is drawn; act(row, action, say) when a button of the row's
-                                                 own actions is pressed, returning true when it handled it */
-const PLUGIN_UI = {blocks: new Map(), finished: [], files: new Set(), cols: new Map(), albums: new Map(), acts: new Map(), newActs: new Map(), panels: new Map(), rows: new Map()};
+                                                 own actions is pressed, returning true when it handled it
+     viewScope(id, {title, icon, choices, shown, items, find, tile, row, hero, text, note, open, act, changed,
+                    libraryChanged})
+                                                 (Pomona's own plugins, 17 Dec 2026) more albums and songs in the Albums
+                                                 and Songs views, shown by a switch in their header (the Archive plugin's
+                                                 archive: faded tiles and rows, each with a button to import it). The
+                                                 switch has three choices, in this order: the library's own (the
+                                                 default), the library and the plugin's, only the plugin's; the choice is
+                                                 kept for the window (localStorage, tried and caught). title and icon
+                                                 (a name in ICONS) label the switch; choices is three [label, tooltip];
+                                                 shown() whether the switch shows at all (the plugin on and set up:
+                                                 with it false the views are exactly the library's). items("albums" |
+                                                 "songs") are its rows now, plain objects like the library's own (album:
+                                                 id, album, album_artist, genre, year, tracks, ms, art; song: id, title,
+                                                 artist, album, album_id, track, ms, genre, year, explicit, clean, art;
+                                                 an art that starts with "/" is an address), each with x set to the
+                                                 plugin's id; it asks for more of them itself and calls redrawScope()
+                                                 when it has them. They sort after the library's for Recently added and
+                                                 Most played, and search covers them (text(album): more words an album
+                                                 answers to, its songs' titles). tile(album) and row(song) return
+                                                 {cls, bits}: a class for the tile or the row, and HTML for the corner of
+                                                 the tile's cover or the row's last cell, usually a button with
+                                                 data-xact="<plugin id>" (and any data-* it needs): a click on any
+                                                 element with data-xact calls act(dataset, button) and goes no further.
+                                                 kick is the line over its album page's title; find(id) is an album it has by id; open(album) is awaited before the
+                                                 album's page opens (it fetches its songs, album.songs: id, title,
+                                                 artist, track, ms, explicit, clean, on); hero(album) is HTML for the
+                                                 page's actions. note() is HTML above the view (progress, a warning);
+                                                 changed(mode) is told when the switch moves; libraryChanged() when the
+                                                 iPod's library was read again. */
+const PLUGIN_UI = {blocks: new Map(), finished: [], files: new Set(), cols: new Map(), albums: new Map(), acts: new Map(), newActs: new Map(), panels: new Map(), rows: new Map(), scopes: new Map()};
 const scriptPlugin = () => (document.currentScript && document.currentScript.dataset.plugin) || "";   // "" for Pomona's own
 const pluginOn = id => !id || !!(S.status && (S.status.plugins || []).some(p => p.id === id));
 function reviewBlock(id, b) { PLUGIN_UI.blocks.set(id, {...b, plugin: scriptPlugin()}); }
@@ -140,6 +172,7 @@ function newAlbumAction(id, a) { PLUGIN_UI.newActs.set(id, {...a, plugin: script
    html(row) draws it inside the opened row, mount(el, row) binds it. id is the plugin's id. */
 function activityPanel(id, p) { PLUGIN_UI.panels.set(id, {...p, plugin: scriptPlugin()}); }
 function activityRow(id, h) { PLUGIN_UI.rows.set(id, {...h, plugin: scriptPlugin()}); }
+function viewScope(id, v) { PLUGIN_UI.scopes.set(id, {...v, plugin: scriptPlugin()}); }
 const shownOf = m => [...m.entries()].filter(([, x]) => pluginOn(x.plugin));
 function songCells(s) { return shownOf(PLUGIN_UI.cols).map(([, c]) => { try { return c.cell(s) || ""; } catch (e) { console.warn(e); return ""; } }); }
 function songActs(cls) {   // the plugins' buttons over a list of songs
@@ -207,7 +240,7 @@ async function poll() {
     const st = await api("status"); S.status = st; renderDevice(); renderItunesBar(st); renderUpdate(st.update);
     artPoll(st);
     if (typeof renderDevices === "function") renderDevices();
-    pluginFiles(st.plugins);
+    pluginFiles(st.plugins); scopeBar();
     actStatus(st);   // activity.js: Activity's badge and the quiet line under the sidebar
     const ver = $("#ver"); if (ver && st.version && ver.textContent !== "v" + st.version) ver.textContent = "v" + st.version;
     if (st.pending_paths && st.pending_paths.length) handlePaths(st.pending_paths);
@@ -298,6 +331,8 @@ function setView(v, album) {
 }
 function render() {
   const v = S.view, el = $("#view");
+  el.onscroll = null; if (VG.ro) { VG.ro.disconnect(); VG.ro = null; }   // the Albums grid's own, from the last drawing
+  scopeBar();
   const titles = {albums: "Albums", songs: "Songs", recent: "Recently Added", activity: "Activity", cleanup: "Cleanup", settings: "Settings"};
   $("#title").textContent = v === "album" ? "" : titles[v];
   if (!T) {      // a bare address or a reload: the token was only ever in the address the app opened
@@ -319,28 +354,148 @@ function noLibrary(el) {
     <span>Plug in the iPod (iTunes closed). The app reads its library automatically, or press "Read iPod again".</span></div>`;
   icons(el);
 }
+/* ---------- the scopes: more albums and songs a plugin adds (viewScope, above) ---------- */
+const scopeList = () => shownOf(PLUGIN_UI.scopes).filter(([, v]) => { try { return !!v.shown(); } catch (e) { console.warn(e); return false; } });
+function scopeMode(id) {   // 0 the library's own, 1 both, 2 only the plugin's; kept for the window
+  if (S.scope[id] !== undefined) return S.scope[id];
+  let n = 0;
+  try { n = +localStorage.getItem("pomona.scope." + id) || 0; } catch (e) { /* storage may be refused */ }
+  return S.scope[id] = n >= 0 && n <= 2 ? n : 0;
+}
+function setScopeMode(id, n) {
+  S.scope[id] = n;
+  try { localStorage.setItem("pomona.scope." + id, String(n)); } catch (e) { /* storage may be refused */ }
+}
+function scopeExtras(kind) {   // the plugins' albums or songs for the views as switched now
+  const out = [];
+  for (const [id, v] of scopeList()) if (scopeMode(id) > 0) try { out.push(...(v.items(kind) || [])); } catch (e) { console.warn(e); }
+  return out;
+}
+const scopeOnly = () => scopeList().some(([id]) => scopeMode(id) === 2);   // the library's own are left out
+const scopeNotes = () => scopeList().filter(([id]) => scopeMode(id) > 0).map(([, v]) => { try { return v.note ? v.note() || "" : ""; } catch (e) { return ""; } }).join("");
+function scopeOf(x) { return x ? PLUGIN_UI.scopes.get(x.x) || null : null; }
+function scopeBar() {   // the switch in the header of Albums and Songs
+  const bar = $("#scope"); if (!bar) return;
+  const list = ["albums", "songs"].includes(S.view) ? scopeList() : [];
+  bar.classList.toggle("hidden", !list.length);
+  const key = list.map(([id]) => id + ":" + scopeMode(id)).join();
+  if (bar.dataset.key === key) return;
+  bar.dataset.key = key;
+  bar.innerHTML = list.map(([id, v]) => `<span class="scope-box" role="group" aria-label="${esc(v.title || "")}" title="${esc(v.title || "")}"><i data-i="${esc(v.icon || "")}"></i>${
+    (v.choices || []).map((c, n) => `<button data-scope="${esc(id)}" data-mode="${n}" title="${esc(c[1] || "")}" aria-pressed="${scopeMode(id) === n}">${esc(c[0])}</button>`).join("")}</span>`).join("");
+  icons(bar);
+}
+function redrawScope() {   // what a scope shows changed: the view drawn again in place (scroll kept)
+  if (!["albums", "songs"].includes(S.view)) return;
+  const el = $("#view"), y = el.scrollTop, body = $(".vt-body", el), y2 = body ? body.scrollTop : 0;
+  render(); el.scrollTop = y;
+  const b2 = $(".vt-body", el); if (b2) b2.scrollTop = y2;
+}
+$("#scope").addEventListener("click", e => {
+  const b = e.target.closest("button[data-scope]"); if (!b) return;
+  const v = PLUGIN_UI.scopes.get(b.dataset.scope), n = +b.dataset.mode;
+  setScopeMode(b.dataset.scope, n); S.sel.clear();
+  if (v && v.changed) try { v.changed(n); } catch (err) { console.warn(err); }
+  render();
+});
+/* A button a scope drew (data-xact: its plugin's id): its plugin's act runs, and the click goes no further, so the tile
+   or the row under it isn't opened. Seen first (capture), as the views' own handlers sit on what they draw. */
+$("#view").addEventListener("click", e => {
+  const b = e.target.closest("[data-xact]"); if (!b) return;
+  e.stopPropagation(); e.preventDefault();
+  const v = PLUGIN_UI.scopes.get(b.dataset.xact);
+  if (!v || !pluginOn(v.plugin) || b.getAttribute("aria-disabled") === "true") return;
+  Promise.resolve().then(() => v.act(b.dataset, b)).catch(err => toast(err.message, "bad"));
+}, true);
+
 function matches(a) {
   if (!S.q) return true;
   const q = S.q.toLowerCase();
   if ((a.album + " " + a.album_artist + " " + a.genre).toLowerCase().includes(q)) return true;
+  if (a.x) { const v = scopeOf(a); return !!(v && v.text && String(v.text(a) || "").toLowerCase().includes(q)); }
   return (S.byAlbum.get(a.id) || []).some(s => (s.title + " " + s.artist).toLowerCase().includes(q));
 }
-function renderAlbums(el, recent) {
-  let rows = S.lib.albums.filter(matches);
+function albumRows(recent) {   // the albums the Albums view lists now: filtered, sorted (the scopes' after the library's for added and plays)
   const k = recent ? "added" : S.sort;
+  const own = !recent && scopeOnly() ? [] : S.lib.albums;
+  let rows = (recent ? own : own.concat(scopeExtras("albums"))).filter(matches);
   const cmp = {artist: (a, b) => a.album_artist.localeCompare(b.album_artist) || a.album.localeCompare(b.album),
                album: (a, b) => a.album.localeCompare(b.album), added: (a, b) => (b.added || "").localeCompare(a.added || ""),
                plays: (a, b) => b.plays - a.plays}[k];
-  rows = rows.slice().sort(cmp);
-  if (recent) rows = rows.slice(0, 60);
-  el.innerHTML = rows.length ? `<div class="grid">${rows.map(a => `
-    <div class="alb" data-id="${esc(a.id)}">${coverHtml(a.art, a.album, a.missing_art ? `<span class="badge">${a.missing_art} without cover</span>` : "")}
-      <div class="t" title="${esc(a.album)}"><span>${esc(a.album)}</span>${a.explicit ? '<span class="e" title="Has explicit songs">E</span>' : ""}</div><div class="a">${esc(a.album_artist)}${recent && a.added ? " · " + day(a.added) : ""}</div></div>`).join("")}</div>`
-    : `<div class="empty"><b>Nothing matches "${esc(S.q)}"</b></div>`;
-  $$(".alb", el).forEach(n => n.onclick = () => setView("album", n.dataset.id));
+  const after = k === "added" || k === "plays";
+  rows = rows.slice().sort((a, b) => after && !!a.x !== !!b.x ? (a.x ? 1 : -1) : cmp(a, b));
+  return recent ? rows.slice(0, 60) : rows;
+}
+function tileHtml(a, recent) {
+  const v = scopeOf(a), t = (v && v.tile && v.tile(a)) || {};
+  const extra = a.missing_art ? `<span class="badge">${a.missing_art} without cover</span>` : t.bits || "";
+  return `<div class="alb${a.x ? " xtra" : ""}${t.cls ? " " + esc(t.cls) : ""}" data-id="${esc(a.id)}">${coverHtml(a.art, a.album, extra)}
+      <div class="t" title="${esc(a.album)}"><span>${esc(a.album)}</span>${a.explicit ? '<span class="e" title="Has explicit songs">E</span>' : ""}</div><div class="a">${esc(a.album_artist)}${recent && a.added ? " · " + day(a.added) : ""}</div></div>`;
+}
+/* The Albums grid draws only the rows of tiles on screen (with the archive, about 4,000 tiles): the grid keeps its
+   own columns (CSS auto-fill), the columns are counted the same way here, a row's height is the tile's (the cover is
+   square) plus its text, measured from the first tile drawn, and the rows around the view are put in place with a
+   translate. Drawn again on scroll and when the window's width changes. */
+const VG = {ro: null, GAP_X: 18, GAP_Y: 22, MIN: 168, TEXT: 46};
+function renderAlbums(el, recent) {
+  const rows = albumRows(recent), note = recent ? "" : scopeNotes();
+  if (!rows.length) {
+    el.innerHTML = note + `<div class="empty"><b>${S.q ? `Nothing matches "${esc(S.q)}"` : "Nothing to show"}</b></div>`;
+    return;
+  }
+  el.innerHTML = `${note}<div class="vgrid"><div class="grid"></div></div>`;
+  const wrap = $(".vgrid", el), grid = $(".grid", wrap);
+  let cols = 1, stride = 1, from = -1, to = -1;
+  const layout = () => {
+    const w = wrap.clientWidth;
+    cols = Math.max(1, Math.floor((w + VG.GAP_X) / (VG.MIN + VG.GAP_X)));
+    stride = (w - (cols - 1) * VG.GAP_X) / cols + VG.TEXT + VG.GAP_Y;
+    wrap.style.height = Math.max(0, Math.ceil(rows.length / cols) * stride - VG.GAP_Y) + "px";
+  };
+  const draw = (force) => {
+    const top = el.getBoundingClientRect().top - wrap.getBoundingClientRect().top;   // how far the grid is scrolled up
+    const nrows = Math.ceil(rows.length / cols);
+    const r0 = Math.max(0, Math.floor(top / stride) - 2), r1 = Math.min(nrows, Math.ceil((top + el.clientHeight) / stride) + 2);
+    if (!force && r0 === from && r1 === to) return;
+    from = r0; to = r1;
+    grid.style.transform = `translateY(${r0 * stride}px)`;
+    grid.innerHTML = rows.slice(r0 * cols, r1 * cols).map(a => tileHtml(a, recent)).join("");
+    icons(grid);
+    const t = grid.firstElementChild, c = t && $(".cover", t);   // the text under a cover, as drawn
+    if (c && Math.abs(t.offsetHeight - c.offsetHeight - VG.TEXT) > 1 && t.offsetHeight) { VG.TEXT = t.offsetHeight - c.offsetHeight; layout(); draw(true); }
+  };
+  let queued = false;
+  el.onscroll = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; draw(); }); } };
+  if (window.ResizeObserver) { VG.ro = new ResizeObserver(() => { layout(); draw(true); }); VG.ro.observe(wrap); }
+  layout(); draw(true);
+  grid.onclick = async e => {
+    const n = e.target.closest(".alb"); if (!n) return;
+    const a = rows.find(x => x.id === n.dataset.id), v = scopeOf(a);
+    if (v && v.open) { try { await v.open(a); } catch (err) { return toast(err.message, "bad"); } }
+    setView("album", n.dataset.id);
+  };
+}
+/* An album a scope adds: its page, its songs faded each with its own button (the scope's row), nothing that changes
+   the iPod's own album */
+function renderScopeAlbum(el, a, v) {
+  const ts = a.songs || [];
+  el.innerHTML = `
+    <button class="ghost" id="back" style="margin:-8px 0 12px -8px"><i data-i="back"></i>Albums</button>
+    <div class="hero xtra">${coverHtml(a.art, a.album)}
+      <div><div class="kick">${esc(v.kick || "Album")}</div><h2>${esc(a.album)}${a.explicit ? ' <span class="e" title="Has explicit songs">E</span>' : ""}</h2><div class="by">${esc(a.album_artist)}</div>
+        <div class="facts">${[a.genre, a.year || "", a.tracks ? `${a.tracks} songs` : "", a.ms ? hrs(a.ms) : "", a.size ? size(a.size) : ""].filter(Boolean).map(esc).join(" · ")}</div>
+        <div class="actions">${v.hero ? v.hero(a) || "" : ""}</div></div></div>
+    <table class="tracks"><thead><tr><th>#</th><th>Title</th><th>Artist</th><th style="text-align:right">Time</th><th></th></tr></thead>
+    <tbody>${ts.map(s => { const t = (!s.on && v.row && v.row({...s, album_id: a.id, folder: a.folder, x: a.x})) || {};
+      return `<tr class="${s.on ? "" : "xtra "}${esc(t.cls || "")}" data-id="${esc(s.id)}"><td class="n">${s.track || ""}</td>
+      <td><span class="tcell"><span class="tt">${esc(s.title)}</span>${badge(s)}</span></td><td class="muted">${esc(s.artist)}</td>
+      <td class="time">${mmss(s.ms)}</td><td style="text-align:right;white-space:nowrap">${s.on ? '<span class="chip">on the iPod</span>' : t.bits || ""}</td></tr>`; }).join("")}</tbody></table>`;
+  icons(el);
+  $("#back").onclick = () => setView("albums");
 }
 function renderAlbum(el, again) {
-  const a = S.lib.albums.find(x => x.id === S.album);
+  const a = S.lib.albums.find(x => x.id === S.album) || scopeList().map(([, v]) => v.find && v.find(S.album)).find(Boolean);
+  if (a && a.x && scopeOf(a)) return renderScopeAlbum(el, a, scopeOf(a));
   if (!a) return setView("albums");
   const ts = S.byAlbum.get(a.id) || [];
   const heads = shownOf(PLUGIN_UI.cols).map(([, c]) => `<th>${esc(c.head)}</th>`).join("");
@@ -391,16 +546,18 @@ function renderSongs(el) {
     ["genre", "Genre", "1fr"], ["year", "Year", "52px"], ...(showPlays() ? [["plays", "Plays", "52px"]] : []), ["added", "Added", "96px"]];
   const grid = cols.map(c => c[2]).join(" ");
   const q = S.q.toLowerCase();
-  let rows = q ? S.lib.songs.filter(s => (s.title + " " + s.artist + " " + s.album).toLowerCase().includes(q)) : S.lib.songs.slice();
+  const own = scopeOnly() ? [] : S.lib.songs, more = scopeExtras("songs");
+  let rows = q ? own.concat(more).filter(s => (s.title + " " + s.artist + " " + s.album).toLowerCase().includes(q)) : own.concat(more);
   const {k, dir} = S.songSort;
   rows.sort((a, b) => {
+    if ((k === "added" || k === "plays") && !!a.x !== !!b.x) return a.x ? 1 : -1;   // a scope's have neither: after the library's
     let x = a[k], y = b[k];
     if (k === "album") return dir * (a.album.localeCompare(b.album) || a.track - b.track);
     if (k === "track") return dir * ((a.track || 0) - (b.track || 0)) || a.album.localeCompare(b.album);
     if (typeof x === "number" || typeof y === "number") return dir * ((x || 0) - (y || 0));
     return dir * String(x || "").localeCompare(String(y || ""));
   });
-  el.innerHTML = `<div class="selbar"><span class="muted" id="nsongs">${rows.length.toLocaleString()} songs</span>
+  el.innerHTML = `<div class="selbar"><span class="muted" id="nsongs">${rows.length.toLocaleString()} songs</span>${scopeNotes()}
       <span class="song-acts" hidden>${songActs("")}</span><button class="danger" id="sdel" disabled><i data-i="trash"></i>Remove selected</button></div>
     <div id="songs-wrap"><div class="vt" style="--vt-cols:${grid}"><div class="vt-head">${cols.map(([c, l]) => `<span data-k="${c}" class="${c === k ? "on" : ""}">${l}${c === k ? (dir > 0 ? " ▲" : " ▼") : ""}</span>`).join("")}</div>
     <div class="vt-body"><div class="vt-pad"></div></div></div></div>`;
@@ -409,16 +566,17 @@ function renderSongs(el) {
   pad.style.height = rows.length * H + "px"; pad.style.position = "relative";
   const draw = () => {
     const top = body.scrollTop, n0 = Math.max(0, Math.floor(top / H) - 8), n1 = Math.min(rows.length, Math.ceil((top + body.clientHeight) / H) + 8);
-    pad.innerHTML = rows.slice(n0, n1).map((s, i) => `<div class="vt-row${S.sel.has(s.id) ? " sel" : ""}" data-id="${esc(s.id)}" style="top:${(n0 + i) * H}px">
+    pad.innerHTML = rows.slice(n0, n1).map((s, i) => { const t = s.x ? (scopeOf(s)?.row?.(s) || {}) : {}; return `<div class="vt-row${S.sel.has(s.id) ? " sel" : ""}${s.x ? " xtra " + esc(t.cls || "") : ""}" data-id="${esc(s.id)}" style="top:${(n0 + i) * H}px">
       <span class="sc">${s.art ? `<img src="${artUrl(s.art)}&s=64" loading="lazy" decoding="async" alt="" data-optional>` : '<b class="noart" title="No cover">!</b>'}</span><span class="tcell"><span class="tt">${esc(s.title)}</span>${badge(s)}</span><span class="dim num">${s.track || ""}</span><span class="muted">${esc(s.artist)}</span><span class="muted">${esc(s.album)}</span>${songCells(s).map(c => `<span class="plug">${c}</span>`).join("")}
       <span class="dim">${mmss(s.ms)}</span><span class="dim">${esc(s.genre)}</span><span class="dim">${s.year || ""}</span>${showPlays() ? `<span class="dim">${s.plays || ""}</span>` : ""}
-      <span class="dim">${day(s.added)}</span></div>`).join("");
+      ${s.x ? `<span class="xcell">${t.bits || ""}</span>` : `<span class="dim">${day(s.added)}</span>`}</div>`; }).join("");
+    icons(pad);
     clearTimeout(SONGS.want); SONGS.want = setTimeout(() => wantSongs(rows.slice(n0, n1), false), 250);   // once scrolling rests
   };
   SONGS.draw = draw;
   let last = null;
   pad.onclick = e => {
-    const r = e.target.closest(".vt-row"); if (!r) return;
+    const r = e.target.closest(".vt-row"); if (!r || r.classList.contains("xtra")) return;   // a scope's rows aren't selected
     const id = r.dataset.id, idx = rows.findIndex(s => s.id === id);
     if (e.shiftKey && last !== null) { const [a, b] = [Math.min(last, idx), Math.max(last, idx)]; for (let i = a; i <= b; i++) S.sel.add(rows[i].id); }
     else if (e.ctrlKey || e.metaKey) { S.sel.has(id) ? S.sel.delete(id) : S.sel.add(id); last = idx; }
@@ -427,7 +585,14 @@ function renderSongs(el) {
     $("#nsongs").textContent = S.sel.size > 1 ? `${S.sel.size} selected` : `${rows.length.toLocaleString()} songs`; draw();
   };
   bindSongActs(el, () => rows.filter(s => S.sel.has(s.id)), null);
-  pad.ondblclick = e => { const r = e.target.closest(".vt-row"); if (r) { const s = rows.find(x => x.id === r.dataset.id); if (s) setView("album", s.album_id); } };
+  pad.ondblclick = async e => {
+    const r = e.target.closest(".vt-row"); if (!r) return;
+    const s = rows.find(x => x.id === r.dataset.id); if (!s) return;
+    const v = scopeOf(s), a = v && v.find && v.find(s.album_id);   // a scope's song opens its album's page, if it has one
+    if (v && !a) return;
+    if (a && v.open) { try { await v.open(a); } catch (err) { return toast(err.message, "bad"); } }
+    setView("album", s.album_id);
+  };
   const head = $(".vt-head", el);
   const gutter = () => { head.style.paddingRight = (12 + body.offsetWidth - body.clientWidth) + "px"; };
   body.onscroll = () => requestAnimationFrame(draw); draw(); gutter();

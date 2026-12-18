@@ -33,7 +33,22 @@ and albums from before it was switched on are not copied (no backfill).
   job.py     its jobs, archive.copy, archive.sync and archive.import, on its own lane
   imports.py what asks for an import from the archive (a drop's claim, the window's route) and its plan
   fetch.py   the checked copy of an archive album to this PC's temporary folder, with its speed
-  staging.py the temporary copies: followed after their send, removed once nothing needs them, Activity's lines"""
+  staging.py the temporary copies: followed after their send, removed once nothing needs them, Activity's lines
+
+The archive in Albums and Songs (17 Dec 2026, the owner: "faded tiles for what the iPod shown doesn't have, a muted
+import button on each that lights up on hover"): the plugin keeps an index of the archive folder in its own data and
+fills the window's view scope (app.js viewScope), so Albums and Songs can show the archive beside the iPod's, or alone.
+With the plugin off or no archive folder set the views are exactly as they were. Albums that a plugin treats specially
+when they are imported are ordinary albums there, and so are the Pimsleur courses; the folders left out of the index
+are a setting.
+
+  index.py   the index (SQLite in its folder): albums, songs' tags and lengths, covers; looked at again only where a
+             folder changed, built in pieces and resumable
+  tags.py    a song's tags, length and cover read from the start of the file alone, never the audio
+  worker.py  the short-lived thread that builds and keeps the index (started by the watch and after a copy)
+  onipod.py  which indexed albums and songs the iPod shown has, from the index and its library, never the archive
+  api.py     the routes: state, items, album and cover, for the window
+  ui/        the window's script and style: the switch, the faded tiles and rows, the import button"""
 
 from __future__ import annotations
 
@@ -42,8 +57,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ... import config
-from ..base import ActivityNote, Drop, DropItem, JobEnded, JobKind, Plugin, Proposal, SentAlbum, Setting, Status
-from . import events, imports, look, place, staging
+from ..base import ActivityNote, Drop, DropItem, JobEnded, JobKind, Plugin, Proposal, Route, SentAlbum, Setting, Status
+from . import api, events, imports, index, look, place, staging, worker
 from .pairs import SYNC, Pairs, under
 
 if TYPE_CHECKING:
@@ -55,13 +70,19 @@ LANE = "archive"
 def _copy(ctx: JobContext) -> dict[str, object]:
     from . import job
 
-    return job.first(ctx)
+    return _indexed(ctx, job.first(ctx))
 
 
 def _sync(ctx: JobContext) -> dict[str, object]:
     from . import job
 
-    return job.sync(ctx)
+    return _indexed(ctx, job.sync(ctx))
+
+
+def _indexed(ctx: JobContext, out: dict[str, object]) -> dict[str, object]:
+    """A copy or sync that ended: the album's folder in the archive is looked at again in the index, that album only."""
+    worker.touch(ctx.host, out.get("archive"))
+    return out
 
 
 def _import(ctx: JobContext) -> dict[str, object]:
@@ -75,12 +96,10 @@ class Archive(Plugin):
     name = "Archive"
     description = (
         "Copies each album Pomona imports into your archive folder (your NAS, say), by category and artist, and keeps "
-        "that copy in line with this PC's: clean versions, tag fixes, covers. Nothing on this PC changes, and nothing "
-        "in the archive is deleted: what it replaces moves to _to_delete."
+        "that copy in line with this PC's. Its index lets Albums and Songs show what only the archive has, to import."
     )
     part_of_pomona = True
     claims_drops = True  # a drop from the archive folder is its own (imports.claim); hands-off decides whether it goes
-    routes = (imports.ROUTE,)
     settings = (
         Setting(
             "folder",
@@ -135,6 +154,15 @@ class Archive(Plugin):
             place.DEFAULT_CHARTS,
             validate=place.check_charts,
         ),
+        Setting(
+            "left_out",
+            "Archive folders left out of the index",
+            "One folder name a line: folders directly in the archive folder that Albums and Songs don't show (_new, "
+            "which you review later, and e-Books). Everything else in the archive is indexed as ordinary albums.",
+            "lines",
+            index.DEFAULT_LEFT_OUT,
+            validate=index.check_left_out,
+        ),
     )
     jobs = (
         JobKind("copy", "Copy to the archive", _copy, lane=LANE),
@@ -142,6 +170,15 @@ class Archive(Plugin):
         JobKind("import", "Import from the archive", _import, lane=LANE),
     )
     watch_every = look.WATCH_EVERY
+    routes = (
+        imports.ROUTE,  # POST import: an album or songs from the archive, for the window's button (imports.py)
+        Route("state", "GET", api.state),
+        Route("items", "GET", api.items),
+        Route("album", "GET", api.album),
+        Route("cover", "GET", api.cover, file=True, parts=(r"[0-9]{1,9}\.jpg",)),
+    )
+    ui_scripts = ("ui/archive.js",)
+    ui_styles = ("ui/archive.css",)
 
     def job_ended(self, host: Host, job: JobEnded) -> list[Proposal]:
         """A send that ended well, or a clean job, noted in the record; the look that makes their plans is started
@@ -183,9 +220,11 @@ class Archive(Plugin):
         return staging.notes(host.state_dir)
 
     def watch(self, host: Host) -> list[Proposal]:
-        """Its look at the albums it keeps (look.py): a plan for each that needs one, from the runtime's own thread."""
+        """Its look at the albums it keeps (look.py): a plan for each that needs one, from the runtime's own thread; and
+        the index's (worker.py), on a thread of its own, which does nothing when nothing is due."""
         if look.due(host):
             look.start(host)
+        worker.start(host)
         return []
 
     def kept_folders(self, settings: Mapping[str, object]) -> Sequence[Path]:
@@ -225,13 +264,26 @@ class Archive(Plugin):
         line = f"Copies each album Pomona imports {where}: {_albums(copied)} copied so far"
         line += f", {waiting} waiting" if waiting else ""
         line += f"; {_albums(len(staged))} being imported from it" if staged else ""
-        return Status(line=line, needs=tuple(needs))
+        return Status(line=line, doing=_indexing(host, root), needs=tuple(needs))
 
 
 def folder_of(settings: Mapping[str, object]) -> Path | None:
     """The archive folder in a plugin's checked settings, or None when none is set."""
     v = settings.get("folder")
     return Path(v) if isinstance(v, str) and v.strip() else None
+
+
+def _indexing(host: Host, root: Path | None) -> str:
+    """The index's progress as the status says it ("Archive index: 1,240 of 2,970 albums" while it builds), else what it
+    holds; "" when there is no archive folder or nothing has been indexed. Reads the index only."""
+    if root is None:
+        return ""
+    s = worker.index_of(host).state(str(root))
+    if s["listing"]:
+        return f"Archive index: listing the archive ({s['albums']:,} albums found so far)"
+    if s["building"] and s["albums"]:
+        return f"Archive index: {s['done']:,} of {s['albums']:,} albums"
+    return f"Archive index: {s['albums']:,} albums, {s['songs']:,} songs" if s["albums"] else ""
 
 
 def _albums(n: int) -> str:

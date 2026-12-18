@@ -5,6 +5,7 @@
   --teal:#2BB3A8; --green:#3FB57F; --red:#E5534B; --slate:#627D98; --cov1:#1B4066; --cov2:#0F2740; --ph:#5D7FA3;
   --dev1:#143656; --dev2:#102A43; --logo1:#1E4A73; --logo2:#0F2B47; --overlay:rgba(8,18,29,.86); --scrim:rgba(5,12,20,.6);
   --notebg:#0F2529; --notetext:#CDE9E6; --warnbg:#241C10; --badbg:#2A1416; --badtext:#FFC9C4; --goodbg:#10291D; --goodtext:#A9E8C7;
+  --archive:#7FA6D6;
 }
 [data-theme="graphite"]{
   --bg:#161618; --side:#1B1B1E; --panel:#222226; --card:#29292E; --card2:#323238; --line:#2E2E33; --line2:#3A3A42;
@@ -13,6 +14,7 @@
   --teal:#40C8B8; --green:#32D17C; --red:#FF5A52; --slate:#8E8E93; --cov1:#3A3A42; --cov2:#232327; --ph:#6E6E78;
   --dev1:#26262B; --dev2:#202024; --logo1:#3A3A42; --logo2:#1E1E22; --overlay:rgba(16,16,18,.88); --scrim:rgba(0,0,0,.55);
   --notebg:#16292A; --notetext:#CFEAE7; --warnbg:#2A2414; --badbg:#2E1818; --badtext:#FFC9C4; --goodbg:#142A1E; --goodtext:#B3EBCB;
+  --archive:#C3A6F0;
 }
 [data-theme="daylight"]{
   --bg:#F5F5F7; --side:#ECECF0; --panel:#FFFFFF; --card:#FFFFFF; --card2:#F1F1F4; --line:#E2E2E8; --line2:#D1D1D9;
@@ -21,6 +23,7 @@
   --teal:#0E8A7F; --green:#1E8E4E; --red:#D93025; --slate:#6B7280; --cov1:#E3E5EA; --cov2:#CFD3DB; --ph:#9AA0AA;
   --dev1:#FFFFFF; --dev2:#F6F6F8; --logo1:#2A2A2E; --logo2:#111113; --overlay:rgba(245,245,247,.9); --scrim:rgba(20,20,25,.28);
   --notebg:#E8F5F3; --notetext:#0B4F49; --warnbg:#FFF4E0; --badbg:#FDECEA; --badtext:#8C1D18; --goodbg:#E7F6EC; --goodtext:#14532D;
+  --archive:#2F6DB5;
 }
 [data-theme="aurora"]{
   --bg:#120E1F; --side:#171128; --panel:#1E1633; --card:#251B3E; --card2:#2E224B; --line:#2E2547; --line2:#3B305A;
@@ -29,6 +32,7 @@
   --teal:#5EEAD4; --green:#4ADE80; --red:#FB7185; --slate:#8B80A8; --cov1:#3A2B62; --cov2:#1E1636; --ph:#7E6FA8;
   --dev1:#2A1F48; --dev2:#1E1633; --logo1:#4C2F86; --logo2:#22154A; --overlay:rgba(14,10,26,.88); --scrim:rgba(6,4,12,.6);
   --notebg:#13262A; --notetext:#CCF2EC; --warnbg:#2A1F33; --badbg:#2E1520; --badtext:#FFC7D2; --goodbg:#122A1D; --goodtext:#BBF7D0;
+  --archive:#7DB3EA;
 }
 [data-theme="forest"]{
   --bg:#0E1714; --side:#111D19; --panel:#15241F; --card:#1A2D27; --card2:#213830; --line:#22372F; --line2:#2D473D;
@@ -37,6 +41,7 @@
   --teal:#2DD4BF; --green:#4ADE80; --red:#F87171; --slate:#6B8F82; --cov1:#244A3D; --cov2:#132A22; --ph:#5F8E7D;
   --dev1:#1A3329; --dev2:#15241F; --logo1:#1F5A45; --logo2:#0F2E23; --overlay:rgba(10,18,15,.88); --scrim:rgba(4,10,8,.6);
   --notebg:#102A26; --notetext:#CCEDE6; --warnbg:#262414; --badbg:#2A1616; --badtext:#FFCACA; --goodbg:#12301F; --goodtext:#BBF7D0;
+  --archive:#7FA6D6;
 }
 :root{--r:12px; --font:"Segoe UI Variable Text","Segoe UI",Calibri,system-ui,sans-serif; --head:"Segoe UI Variable Display","Segoe UI",Calibri,system-ui,sans-serif;}
 *{box-sizing:border-box}
@@ -79,7 +84,8 @@ select{background:var(--panel);border:1px solid var(--line);border-radius:9px;pa
 #view{flex:1;overflow:auto;padding:22px 24px 40px;min-height:0}
 /* albums */
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:22px 18px}
-.alb{cursor:pointer;content-visibility:auto;contain-intrinsic-size:168px 230px}
+.vgrid{position:relative} .vgrid>.grid{position:absolute;left:0;right:0;top:0}   /* only the rows on screen are drawn (renderAlbums) */
+.alb{cursor:pointer}
 .cover{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;background:linear-gradient(150deg,var(--cov1),var(--cov2));box-shadow:0 6px 18px rgba(0,0,0,.22)}
 .cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;z-index:1}
 img.art-wait{display:none !important}  /* a cover that failed while the iPod was busy, until it is asked for again */
@@ -340,3 +346,12 @@ label.opt{display:flex;gap:9px;align-items:flex-start;padding:9px 0;color:var(--
 .itunes-bar i{flex:0 0 auto;width:18px;height:18px;margin-top:1px}
 @keyframes itunes-pulse{0%{box-shadow:0 0 0 0 rgba(242,140,40,.55)}70%{box-shadow:0 0 0 9px rgba(242,140,40,0)}100%{box-shadow:0 0 0 0 rgba(242,140,40,0)}}
 @media (prefers-reduced-motion: reduce){.itunes-bar{animation:none}}
+
+/* The switch a plugin adds to the header of Albums and Songs (viewScope): its icon, then one button for each choice */
+.scope{display:flex;gap:8px;flex:none} .scope-box{display:inline-flex;align-items:center;gap:2px;padding:3px;border:1px solid var(--line2);border-radius:10px;background:var(--input)}
+.scope-box>i[data-i]{width:16px;height:16px;margin:0 6px 0 7px;color:var(--dim)}
+.scope-box button{border:0;background:none;color:var(--muted);padding:5px 10px;border-radius:7px;cursor:pointer;white-space:nowrap;font-size:12.5px}
+.scope-box button:hover{color:var(--text)} .scope-box button[aria-pressed="true"]{background:var(--accent);color:var(--onaccent);font-weight:600}
+.scope-box button:focus-visible{outline:2px solid var(--accent2);outline-offset:1px}
+.vt-row .xcell{display:flex;align-items:center;justify-content:flex-end}
+.scope-note{color:var(--muted);font-size:12.5px;margin:0 0 12px}
