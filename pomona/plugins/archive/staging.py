@@ -76,14 +76,17 @@ def send_ended(host: Host, store: Pairs, job: JobEnded) -> bool | None:
     if pair is None or not pair.staged:
         return None
     if events.sent(job, songs=True) is not None:
-        want = host.settings.get("later_changes") is True
+        # an import from the archive always brings the archive's album in line with what the import made of it,
+        # whatever Copy later changes says (that setting is about albums kept on this PC): it is what the owner asked
+        # for (owner, 17 Dec 2026: "if needed, write back to archive folder and overwrite"); hands-off still decides
+        # whether the sync waits for Go
         store.update(
             pair.id,
             sent=time.time(),
             send_uid=job.uid or pair.send_uid,
-            want=SYNC if want else pair.want,
+            want=SYNC,
             note="",
-            line=_line(pair, "on the iPod; its changes are being written to the archive" if want else "on the iPod"),
+            line=_line(pair, "on the iPod; its changes are being written to the archive"),
         )
         return True
     if job.state in ("failed", "cancelled"):
@@ -154,12 +157,10 @@ def settle(host: Host, store: Pairs, busy: set[object]) -> list[str]:
 
 
 def _behind(host: Host, store: Pairs, pair: Pair) -> bool:
-    """Whether the archive's album lacks a change the copy has (a file new or changed, or one it replaced), as the
-    plugin's settings would copy it: with Copy later changes off, only a change a clean version made is asked for."""
+    """Whether the archive's album lacks a change the copy has (a file new or changed, or one it replaced): an import
+    from the archive always brings the archive in line, whatever Copy later changes says (send_ended)."""
     from . import look  # not at the top: the look asks this file to settle each look
 
-    if host.settings.get("later_changes") is not True and pair.want != SYNC:
-        return False
     todo, gone = look.differences(store, pair, mirror.listing(Path(pair.pc)))
     return bool(todo or gone)
 

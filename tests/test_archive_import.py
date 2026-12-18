@@ -207,6 +207,19 @@ def test_an_album_is_copied_checked_imported_and_what_the_import_changed_goes_ba
     assert _notes(app)[send.uid].line == "Imported Fresh One from the archive: 2 files updated in the archive"
 
 
+def test_an_import_from_the_archive_writes_back_even_with_copy_later_changes_off(arch, album):
+    """Copy later changes is about albums kept on this PC: an import from the archive always brings the archive's album
+    in line with what the import made of it (owner, 17 Dec 2026)."""
+    config.save_settings({"plugins": {"archive": {"hands_off": True, "settings": {"later_changes": False}}}})
+    app = _new_app()
+    original = {rel: (album / rel).read_bytes() for rel in _tree(album)}
+    _drop(app, album)
+    _idle(app)
+    assert [rel for rel in SONGS if (album / rel).read_bytes() != original[rel]] == SONGS  # cleaned tags written back
+    away = arch / "Club" / "Some Artist" / "_to_delete" / "Fresh One"
+    assert sorted(_tree(away)) == SONGS and _pairs() == []
+
+
 def test_importing_again_changes_nothing_in_the_archive_and_the_album_on_the_ipod_is_updated_in_place(arch, album):
     _hands_off()
     app = _new_app()

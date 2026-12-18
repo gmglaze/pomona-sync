@@ -69,7 +69,8 @@ def _wanted(host: Host, pair: Pair, s: dict[str, object], busy: set[object]) -> 
         waits = bool(pair.note) and _waits(pair, (s.get("genres"), s.get("charts")))
         return FIRST if s.get("after_import") is True and not waits and not host.known(plan.first_key(pair)) else ""
     now = mirror.listing(pc)
-    asked = pair.want == SYNC or (s.get("later_changes") is True and bool(mirror.changed(now, pair.files)))
+    later = s.get("later_changes") is True or pair.staged  # an import from the archive is always brought in line
+    asked = pair.want == SYNC or (later and bool(mirror.changed(now, pair.files)))
     return SYNC if asked and not host.known(plan.sync_key(pair, now)) else ""
 
 
