@@ -9,7 +9,10 @@ second model too; the second model's own unreadable answer leaves the rules' ans
 
 An album it can't answer for (the owner hasn't agreed to what is sent, no key, the monthly limit reached, Apple or
 Anthropic out of reach, nothing readable) is an undecided MatchAnswer that says why, and the rules' answer stands. Only
-decided answers are kept, so the others are asked again later. Nothing leaves the computer before the owner has agreed
+decided answers are kept, so the others are asked again later. Three of them are lasting (18 Dec 2026): no agreement,
+no key and the monthly limit won't change until the owner acts or the month turns, so Ready to import asks about one
+album at a time while they stand instead of every album again; the others (Apple or Anthropic out of reach, nothing
+readable) may pass, and are asked again as ever. Nothing leaves the computer before the owner has agreed
 (consent.py): that is checked first, before a kept answer is looked at, so withdrawing the agreement stops it all."""
 
 from __future__ import annotations
@@ -96,15 +99,15 @@ class Judge:
     # ---- one album ----
     def judge(self, ask: MatchAsk) -> MatchAnswer:
         if not consent.agreed(self.state):
-            return MatchAnswer(False, why="you haven't agreed yet to what is sent to Anthropic")
+            return MatchAnswer(False, why="you haven't agreed yet to what is sent to Anthropic", lasting=True)
         kept = self.store.get(ask.folder, ask.signature)
         if kept is not None:
             return kept  # never asked twice for an album that hasn't changed
         key = keystore.load(self.state)
         if not key:
-            return MatchAnswer(False, why="no Anthropic API key is set")
+            return MatchAnswer(False, why="no Anthropic API key is set", lasting=True)
         if why := self.stopped():
-            return MatchAnswer(False, why=why)
+            return MatchAnswer(False, why=why, lasting=True)
         try:
             cands = candidates.gather(ask)
         except catalog.FETCH_ERRORS as e:
@@ -127,7 +130,7 @@ class Judge:
         if first[0]["verdict"] != "unreadable" and isinstance(conf, int) and conf >= self.threshold:
             return self._judgement(first[0], model, cands)
         if why := self.stopped():  # the first model's answer wasn't sure enough, and the second can't be asked
-            return MatchAnswer(False, why=why)
+            return MatchAnswer(False, why=why, lasting=True)
         model = self.second
         second = self._once(backend, model, user, cands)
         if isinstance(second, MatchAnswer):

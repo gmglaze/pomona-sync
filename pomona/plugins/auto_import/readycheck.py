@@ -9,6 +9,12 @@ before. While Apple can't be asked (no network), the albums it hasn't answered f
 after RETRY seconds; an import running meanwhile goes first (the check waits while busy() says so), since both share
 Apple's request spacing.
 
+When the matching plugin can't decide for a reason only the owner can change (no agreement to what is sent, no key, the
+monthly limit: MatchAnswer.lasting), asking again changes nothing, so (18 Dec 2026) the albums it couldn't decide for
+are asked again one at a time, one album every RETRY seconds (a probe) instead of every album each RETRY; once the
+probe is decided, or undecided for a reason that may pass, the rest are asked again as ever. A kept answer from before
+this has no lasting and counts as not lasting.
+
 Whether an album is explicit (the "E" on its row, so the owner knows whether Explicit cleanup is worth opening): a
 CLEAN or EXPLICIT marker in the folder's name, the album's name or a song's title decides it, as the owner marks his
 files (EXPLICIT at the end of a title; "(Clean)" on an album); else Apple's match: the songs explicit in the
@@ -324,6 +330,11 @@ class ReadyCheck:
         self._known: dict[str, dict[str, Any]] = self._load()
         self._queue: dict[str, tuple[Path, list[object]]] = {}  # in the order asked: the newest album first
         self._thread: threading.Thread | None = None
+        # whether the matching plugin's latest answer seen was undecided and lasting (true until one is seen), and when
+        # the last probe (the one album asked while it is) was queued
+        self._blocked = True
+        self._probe_at = 0.0
+        self._probe: str | None = None  # the probe's key while it is queued or being looked up
         INSTANCES.add(self)
 
     def _load(self) -> dict[str, dict[str, Any]]:
@@ -372,6 +383,10 @@ class ReadyCheck:
                     self._match_of(a, k, out)
                     out["not_offered"] += k.get("state") != FOUND
                     if self._match_unable(k) and now >= float(k.get("at") or 0) + RETRY and key not in self._queue:
+                        if self._lasting(k) and self._blocked:  # asking again changes nothing: one probe per RETRY
+                            if self._probe is not None or now < self._probe_at + RETRY:
+                                continue
+                            self._probe, self._probe_at = key, now
                         self._queue[key] = (
                             Path(str(a["path"])),
                             sig,
@@ -389,6 +404,12 @@ class ReadyCheck:
                 self._thread = threading.Thread(target=self._run, name="ready-check", daemon=True)
                 self._thread.start()
         return out
+
+    @staticmethod
+    def _lasting(k: Mapping[str, Any]) -> bool:
+        """Whether the kept match is undecided for a lasting reason (none kept before 18 Dec 2026 says so)."""
+        m = k.get("match")
+        return isinstance(m, dict) and bool(m.get("lasting"))
 
     @staticmethod
     def _match_unable(k: Mapping[str, Any]) -> bool:
@@ -456,6 +477,7 @@ class ReadyCheck:
             with self._lock:
                 if not self._queue or not self._enabled():
                     self._queue.clear()
+                    self._probe = None
                     self._thread = None
                     return
                 key = next(iter(self._queue))
@@ -469,7 +491,28 @@ class ReadyCheck:
             )
             with self._lock:
                 self._known[key] = {**ans, "sig": sig, "at": time.time(), "v": VERSION}
+                if key == self._probe:
+                    self._probe = None
+                if isinstance(match := ans.get("match"), dict):
+                    self._seen_match(match)
                 self._save()
+
+    def _seen_match(self, match: Mapping[str, Any]) -> None:
+        """Notes whether the matching plugin's latest answer is undecided and lasting (called with the lock held), and
+        says so once in the log when that changes."""
+        blocked = match.get("decided") is False and bool(match.get("lasting"))
+        if blocked == self._blocked:
+            return
+        self._blocked = blocked
+        by = match.get("by") or "the matching plugin"
+        if blocked:
+            log.info(
+                "ready check: %s can't decide (%s): asking again with one album every 10 minutes, not all of them",
+                by,
+                match.get("why"),
+            )
+        else:
+            log.info("ready check: %s decides again: asking again the albums it couldn't decide", by)
 
     def settle(self, timeout: float = 10.0) -> bool:
         """For tests: wait until nothing is queued (True) or timeout passes (False)."""
