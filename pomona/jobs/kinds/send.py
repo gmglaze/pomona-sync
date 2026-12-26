@@ -141,6 +141,8 @@ class Send(DeviceJob):
                 "write_back": self.wb,
                 "write_back_skipped": self.wb_skipped,
                 "match": self._prepared().checks.get("match"),
+                # what each plugin's checks kept (no flags: nothing is sent, so nothing waits on this send)
+                "checks": {"extra": self._prepared().checks.get("extra")},
             }
         for a in assets.values():
             if (audio := a.get("audio")) and await ip.afc.exists(audio[1]):

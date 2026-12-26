@@ -126,7 +126,7 @@ def copy_in(src: Path, dest: Path, first: Callable[[], object] | None = None) ->
             first()
         if os.path.lexists(dest):
             raise NotCopied(f"{dest.name} is in the archive already: nothing was put over it")
-        os.rename(tmp, dest)
+        fsutil.rename_free(tmp, dest)
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise

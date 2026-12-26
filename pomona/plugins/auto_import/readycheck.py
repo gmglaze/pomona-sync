@@ -146,7 +146,7 @@ def _by_rules(folder: Path) -> tuple[Answer, _Seen | None]:
     cr = config.rules().get("catalog")
     country = str(cr.get("country") or "us") if isinstance(cr, Mapping) else "us"
     more = {"hints": ask["hints"]} if ask["hints"] else {}  # said only when there are some
-    cat = catalog.lookup_album(ask["artist"], ask["album"], ask["queries"], config.CACHE, country, **more)
+    cat = catalog.lookup_album(ask["artist"], ask["album"], ask["queries"], config.CACHE, country, **more)  # type: ignore[arg-type]
     if cat["ok"] and "collection" in cat:
         said = [bool(t.get("explicit_original")) for t in (cat.get("tracks") or {}).values()]
         explicit_edition = "editions" in cat and cat["editions"]["explicit"]

@@ -15,6 +15,11 @@ lookup_album_tracks looks up each track on its own and keeps only the confident 
 Last of all (14 Dec 2026), for an album sold under other artists than its files name (a classical recording tagged with
 its composer, a soundtrack of many artists): the album's name alone, the performers the folder names, "Various
 Artists", and a candidate counts only when its songs match strongly, by title and length (found_by says so).
+
+Joint albums (26 Dec 2026: a French rap album released the day before wasn't found): two credits name the same artists
+when they have the same parts, however they are joined ("A Et B", "A & B"; same_artists), and when the artist routes
+find nothing for a joint credit, the album list of each of its first artists is read, since Apple's search has a new
+album later than its artists' lists do (found_by "joint artists").
 """
 
 import hashlib
@@ -99,6 +104,12 @@ FRESH_AFTER_DAYS = 7  # a lookup that failed on kept answers is asked again with
 SURE_SECONDS = 4.0  # a track looked up on its own: Apple's length within this many seconds of the file's
 # The ways several artists are named in one artist field ("A & B", "A, B", "A x B", "A vs. B", "A feat. B")
 ARTIST_SEPARATORS = re.compile(r"\s*(?:&|,|;|\band\b|\bx\b|\bvs\.?|\bfeat\.?|\bft\.?|\bfeaturing\b|\bwith\b)\s*", re.I)
+
+# The same in other languages ("A Et B", "A y B", "A e B", "A und B"), only as words of their own, so "E-40" and
+# "Et Cetera" stay whole (artists_of; not part of ARTIST_SEPARATORS, which names in one field are split by everywhere)
+_AND_WORDS = re.compile(r"\s+(?:et|y|e|und)\s+", re.I)
+_TIGHT_AMP = re.compile(r"(?<=[^\W_])&(?=[^\W_])")  # "Y&T" is one name
+JOINT_TRIED = 3  # how many artists of a joint credit have their album lists read
 
 AppleItem = JSONObject  # one result of Apple's Search API (an album or a song): Apple's own keys, read with .get()
 
@@ -227,6 +238,28 @@ def artist_ok(local: str, apple: str) -> bool:
     return bool(a and b) and (a == b or a in b or b in a)
 
 
+def artists_of(credit: str | None) -> list[str]:
+    """The artists of a joint credit, in order: split on ARTIST_SEPARATORS and on the words et, y, e and und with
+    space on both sides. An "&" with no space around it is part of a name ("Y&T"). Empty parts are dropped."""
+    held = _TIGHT_AMP.sub("\x00", credit or "")
+    parts = (p for whole in _AND_WORDS.split(held) for p in ARTIST_SEPARATORS.split(whole))
+    return [p.replace("\x00", "&").strip() for p in parts if p.strip()]
+
+
+def _parts(credit: str) -> set[str]:
+    return {k for a in artists_of(credit) if (k := _key(a))}
+
+
+def same_artists(local: str, apple: str) -> bool:
+    """Whether two credits name the same artists: artist_ok, or the same parts however they are joined."""
+    return artist_ok(local, apple) or (bool(_parts(local)) and _parts(local) == _parts(apple))
+
+
+def _some_of(credit: str, apple: str) -> bool:
+    """Whether apple credits only some of a joint credit's artists (one of them alone, say)."""
+    return _parts(apple) < _parts(credit)
+
+
 def _guests(title: str | None) -> set[str]:
     m = re.search(r"[\(\[]\s*(?:feat\.?|ft\.?|featuring|with)\s+([^\)\]]*)[\)\]]", straight(title or ""), re.I)
     return {_key(x) for x in re.split(r"\s*(?:&|,| and | x )\s*", m.group(1))} if m else set()
@@ -303,6 +336,7 @@ def lookup_album(
     cache_dir: Path,
     country: str = "us",
     hints: CatalogHints | None = None,
+    fresh: bool = False,
 ) -> CatalogResult:
     """-> {"ok": bool, "reason", "collection": {...}, "editions": {...}, "tracks": {n: {...}},
     "unmatched": [...], "missing": [...], "found_by"}. hints: what else says who made the album (the performers its
@@ -310,18 +344,25 @@ def lookup_album(
     for again with fresh answers, at most once a week for the album and only when some answer was a kept one, so
     an album Apple has listed since is found without waiting out the 30 days (14 Dec 2026: Tori Amos's Embers
     Edition was listed after the answers on the owner's PC were kept); an album that is found, or whose answers are
-    all fresh, costs no more requests than before."""
+    all fresh, costs no more requests than before. fresh: fresh answers from the start (a later look at an album
+    nothing could check: the Explicit content plugin, 26 Dec 2026)."""
+    if fresh:
+        asked_fresh = _fresh.set(True)
+        try:
+            return _lookup_album(album_artist, album, local, cache_dir, country, hints or {})
+        finally:
+            _fresh.reset(asked_fresh)
     hits: list[float] = [time.time()]  # when the lookup began, then the times the answers it was given were kept
     token = _kept_answers.set(hits)
     try:
         res = _lookup_album(album_artist, album, local, cache_dir, country, hints or {})
         if res["ok"] or unavailable(res) or len(hits) < 2 or not _fresh_due(cache_dir, album_artist, album):
             return res
-        fresh = _fresh.set(True)
+        retry = _fresh.set(True)
         try:
             again = _lookup_album(album_artist, album, local, cache_dir, country, hints or {})
         finally:
-            _fresh.reset(fresh)
+            _fresh.reset(retry)
         return again if again["ok"] or unavailable(again) else res
     finally:
         _kept_answers.reset(token)
@@ -461,7 +502,8 @@ def _find_album(
 ) -> tuple[dict[int, AppleItem], list[tuple[float, AppleItem]], str]:
     """(every candidate album, those close enough by name scored best first, how they were found). The album
     search with the artist's album lists first, as always; only when that finds nothing close, a song search, then
-    the artist found by name. An album found by the first route costs no more requests than before."""
+    the artist found by name, then for a joint credit its artists one by one. An album found by an earlier route costs
+    no more requests than before."""
     looked: set[object] = set()  # the artists whose album lists are in already
     cands = _search_albums(album_artist, album, cache_dir, country)
     _add_artist_albums(cands, album_artist, cache_dir, country, looked)
@@ -475,13 +517,20 @@ def _find_album(
         scored = _score_albums(cands, album, n_local)
         if scored:
             return cands, scored, found_by
+    joint = _albums_of_joint_artists(album_artist, cache_dir, country, looked)
+    for cid, c in joint.items():
+        cands.setdefault(cid, c)
+    if scored := _score_albums(joint, album, n_local):
+        return cands, scored, "joint artists"
     return cands, [], ""
 
 
 def _albums_of(results: list[AppleItem], album_artist: str) -> list[AppleItem]:
     """The albums (collections) in an answer that are by this artist."""
     return [
-        c for c in results if c.get("wrapperType") == "collection" and artist_ok(album_artist, c.get("artistName", ""))
+        c
+        for c in results
+        if c.get("wrapperType") == "collection" and same_artists(album_artist, c.get("artistName", ""))
     ]
 
 
@@ -552,24 +601,44 @@ def _albums_from_songs(
             continue
         c = _collection_of(s)
         close = SequenceMatcher(None, ak, match_key(c.get("collectionName", ""))).ratio() >= NAME_CLOSE
-        if close and artist_ok(album_artist, c.get("artistName") or ""):
+        if close and same_artists(album_artist, c.get("artistName") or ""):
             cands[s["collectionId"]] = c
     return cands
+
+
+def _ids_named(name: str, cache_dir: Path, country: str) -> list[object]:
+    """The ids of the artists (at most two) Apple names exactly like this."""
+    q = urllib.parse.urlencode({"term": name, "entity": "musicArtist", "country": country, "limit": 10})
+    return [
+        a["artistId"]
+        for a in _get(f"{API}/search?{q}", cache_dir).get("results", [])
+        if a.get("artistId") and _key(a.get("artistName")) == _key(name)
+    ][:2]
 
 
 def _albums_of_named_artist(
     album_artist: str, album: str, cache_dir: Path, country: str, looked: set[object]
 ) -> dict[int, AppleItem]:
     """collectionId -> album: the album list of the artist (at most two) named exactly like the album artist."""
-    q = urllib.parse.urlencode({"term": album_artist, "entity": "musicArtist", "country": country, "limit": 10})
-    ids = [
-        a["artistId"]
-        for a in _get(f"{API}/search?{q}", cache_dir).get("results", [])
-        if a.get("artistId") and _key(a.get("artistName")) == _key(album_artist)
-    ][:2]
+    ids = _ids_named(album_artist, cache_dir, country)
     cands: dict[int, AppleItem] = {}
     _add_artist_albums(cands, album_artist, cache_dir, country, looked, ids)
     return cands
+
+
+def _albums_of_joint_artists(
+    album_artist: str, cache_dir: Path, country: str, looked: set[object]
+) -> dict[int, AppleItem]:
+    """collectionId -> album: for a joint credit, the albums under the whole credit on the album lists of its first
+    JOINT_TRIED artists (26 Dec 2026). A list read already isn't read again. An album of only some of the artists (a
+    solo album of the same name) is left out."""
+    names = artists_of(album_artist)
+    cands: dict[int, AppleItem] = {}
+    if len(names) < 2:
+        return cands
+    for name in names[:JOINT_TRIED]:
+        _add_artist_albums(cands, album_artist, cache_dir, country, looked, _ids_named(name, cache_dir, country))
+    return {k: c for k, c in cands.items() if not _some_of(album_artist, c.get("artistName") or "")}
 
 
 def _first_artist(name: str | None) -> str:

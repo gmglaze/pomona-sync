@@ -184,6 +184,7 @@ ul.entries>li{margin:7px 0}
 <li><a href="#questions">8. Open questions and the owner's answers</a></li>
 <li><a href="#clean-offers">9. Clean versions for sale (17 Dec 2026)</a></li>
 <li><a href="#store-purchases">10. Store purchases: a bought clean version takes its place (17 Dec 2026)</a></li>
+<li><a href="#not-checked">11. Not checked: songs nothing could check (26 Dec 2026)</a></li>
 </ol>
 </nav>
 <p>Written 2 Dec 2026 against <code>session/20261201-explicit-plugin</code>, which is <code>stage</code> at 691683b (1.8.0-rc.2) plus the handover file. It was written as a proposal to weigh; the owner said Go the same day, and it was built in 1.9.0 (4 Dec 2026). For the plugin framework as it is today see <a href="architecture.html#plugins">Architecture, Plugins</a>; for the explicit-content pipeline, <a href="architecture.html#explicit">Architecture, Explicit content</a>.</p>
@@ -596,6 +597,16 @@ ul.entries>li{margin:7px 0}
 <li>It buys nothing and logs in to nothing; no store is contacted. Nothing leaves the computer.</li>
 <li>It does not read an Apple Music (.m4p) file, and a store that rates a song explicit is never joined.</li>
 <li>It does not change an album that is only on the NAS.</li>
+</ul>
+<h2 id="not-checked">11. Not checked: songs nothing could check (26 Dec 2026)</h2>
+<p>An album released the day before has no listing Pomona can match and no published lyrics yet. It went onto the iPod looking the same as an album that had been checked and found clean. It now says so, and Pomona looks again.</p>
+<p><strong>When a song counts as checked.</strong> Apple's match covers it; or its lyrics were found, or it is instrumental; or it is marked EXPLICIT or CLEAN (title, file name or ITUNESADVISORY 1 or 2); or its album policy switches the lyrics check off; or a scan found an explicit word and it is settled (kept or cleaned). A lookup that failed leaves a song not checked. A scan that heard nothing does not count, because the scan listens for English words only. That changes once other languages are added.</p>
+<ul>
+<li><strong>At import</strong> the songs not checked go into the report (<code>unchecked</code>) and into one note. They are not a flag and hold nothing up.</li>
+<li><strong>The record.</strong> <code>explicit/unchecked.json</code> in the data folder keeps one record an album (<code>unchecked.py</code>). An import of the whole album with every song checked removes it; an import of some songs changes only what it says about those.</li>
+<li><strong>The looks</strong> are 1, 3, 7, 14, 21, 28, 42 and 56 days after the import, only while the catalogue switch is on, asking Apple and the lyrics afresh. A look that could not get an answer is tried again a day later and uses up none.</li>
+<li><strong>What a look finds.</strong> A song Apple marks explicit, or with strong words in its lyrics, becomes one plan: "Check <i>album</i> again". Go imports the folder again, to the iPod the first import went to, and that import marks or flags it as usual. Hands-off runs it without asking; a skipped plan is not proposed again.</li>
+<li><strong>The window.</strong> "Not checked" beside the album's name and in the Explicit column, a "Not checked" toggle in Albums and Songs (the general extension point <code>viewFilter</code>), a section in Cleanup, Explicit content with Check now and Scan, and a line on the import's row in Activity.</li>
 </ul>
 </main>
 <footer class="foot wrap">

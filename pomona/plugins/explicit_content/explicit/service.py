@@ -399,6 +399,21 @@ def _identity(path: Path) -> tuple[str, str | None]:
     return got[2], got[3]
 
 
+def settled_with_words(path: Path) -> bool:
+    """Whether a scan's record of this song says explicit words were found and settled: kept explicit, or cleaned.
+    Reads only; nothing is repointed. The file is read only when such a record has its name."""
+    from mutagen import MutagenError
+
+    st = store()
+    if not any(r["state"] in ("kept", "installed") and r["name"] == path.name for r in st.all()):
+        return False
+    try:
+        rec = st.load(_identity(path)[0])
+    except OSError, ValueError, NotImplementedError, MutagenError:
+        return False
+    return rec is not None and rec["state"] in ("kept", "installed")
+
+
 def _now_at(path: Path) -> Path | None:
     """Where a song is now: where it was, or beside it under the name Keep explicit or a clean version gives it."""
     if path.is_file():

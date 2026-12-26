@@ -291,7 +291,8 @@ def test_an_unknown_album_carries_on_with_local_rules(tmp_path, stubs):
     ]
     assert s["notes"] == [
         "Apple's catalogue: neither the album nor its songs were found; titles and explicit flags follow the local "
-        "rules"
+        "rules",
+        "explicit: 1 of 1 song not checked (not at Apple, no published lyrics)",
     ]
     assert "genre" not in opts  # the files' own genre stays
     assert "cover_jpeg" not in opts and opts["share_cover"] is True
@@ -344,7 +345,8 @@ def test_an_album_not_found_takes_titles_and_flags_from_its_tracks_one_by_one(tm
     ]
     assert s["notes"] == [
         "Apple's catalogue: album not found; 2 of 3 songs found one by one (their official titles and explicit flags "
-        "are used)"
+        "are used)",
+        "explicit: 1 of 3 songs not checked (not at Apple, no published lyrics)",
     ]
     assert s["catalog"]["album_reason"] == "album not found in Apple's catalogue"
     assert log.splitlines()[:2] == [
@@ -399,7 +401,10 @@ def test_with_the_fallback_off_an_album_not_found_says_so(tmp_path, stubs):
     calls = stubs({"ok": False, "reason": "no catalogue album close enough to the album name"})
     _, s, log = run(src, rules(catalog__track_fallback=False))
     assert calls["album_tracks"] == [] and s["catalog"]["ok"] is False
-    assert s["notes"] == ["Apple's catalogue: album not found; titles and explicit flags follow the local rules"]
+    assert s["notes"] == [
+        "Apple's catalogue: album not found; titles and explicit flags follow the local rules",
+        "explicit: 1 of 1 song not checked (not at Apple, no published lyrics)",
+    ]
     assert "no catalogue album close enough to the album name; carrying on with the local rules" in log
 
 
@@ -425,7 +430,10 @@ def test_network_down_leaves_every_decision_to_the_local_rules(tmp_path, offline
     assert opts["explicit"] == [] and s["flags"] == [] and opts["titles"] == {}
     assert not list((tmp_path / "cache").glob("lyr_*.json"))  # failures are not cached
     assert "looking up its tracks one by one" not in log  # no track-by-track lookup when Apple can't be reached
-    assert s["notes"] == ["Apple's catalogue: unavailable; titles and explicit flags follow the local rules"]
+    assert s["notes"] == [  # the second is marked EXPLICIT, so it says for itself
+        "Apple's catalogue: unavailable; titles and explicit flags follow the local rules",
+        "explicit: 1 of 2 songs not checked (not at Apple, no published lyrics)",
+    ]
 
 
 def test_some_lyrics_lookups_failing_is_counted(tmp_path, stubs):
@@ -523,7 +531,7 @@ def test_country_and_switches_come_from_the_rules(tmp_path, stubs):
     stubs(apple_album({1: ("First Song!", "notExplicit")}), lyrics=check)
     _, s, log = run(src, rules(lyrics_check__enabled=False))
     assert (
-        "explicit" not in s["extra"]
+        s["extra"]["explicit"] == {"unchecked": []}  # Apple covers it
         and check.calls == []
         and not any(line.startswith("lyrics") for line in log.splitlines())
     )

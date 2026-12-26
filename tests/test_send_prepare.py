@@ -97,4 +97,4 @@ def test_a_genre_the_ipods_library_now_answers_differently_prepares_the_album_ag
     assert sim_ipod.tracks("Album One")[0]["genre"] == "Synthpop"
     genre = said(j, "genre missing in the files")
     assert len(genre) == 1 and "Synthpop" in genre[0]  # the first answer's line is never said
-    assert len(said(j, "explicit:")) == 1  # nor are the checks' other lines said twice
+    assert len(said(j, "explicit: EXPLICIT added")) == 1  # nor are the checks' other lines said twice

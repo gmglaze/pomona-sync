@@ -29,6 +29,10 @@ function xeCell(s) {
 }
 function xeStatus(s) {
   const e = XE.got.get(s.id);
+  /* a song nothing could check says so where it said no lyrics were found (unchecked.js, 26 Dec 2026) */
+  const rec = typeof xuSong === "function" ? xuSong(s) : null;
+  if (rec && !(e && XE_SCAN[e.scan]) && (!e || e.lyrics === "not_found" || !XE_LYR[e.lyrics]))
+    return `<span class="chip xe amber" title="${esc(xuTip(rec))}">not checked</span>`;
   if (!e) return "";
   const [label, col] = XE_SCAN[e.scan] || XE_LYR[e.lyrics] || ["", ""];
   if (!label) return "";

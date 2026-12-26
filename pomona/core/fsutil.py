@@ -140,6 +140,21 @@ def free_name(parent: Path, name: str) -> Path:
     raise ValueError(f"{parent} already has {name} and 998 more of that name")
 
 
+def rename_free(src: StrPath, dst: StrPath, retries: int = RETRIES, delay: float = RETRY_DELAY) -> None:
+    """os.rename(src, dst), retried on PermissionError (Windows: a file something else is reading for a moment, such as
+    an antivirus scan or an indexer, can't be renamed). Never retried onto a name that is taken by then."""
+    for i in range(retries):
+        if i and os.path.lexists(dst):
+            raise FileExistsError(f"{os.fspath(dst)} is there already")
+        try:
+            os.rename(src, dst)
+            return
+        except PermissionError:
+            if i == retries - 1 or os.path.lexists(dst):
+                raise
+            time.sleep(delay)
+
+
 def rename_new(src: StrPath, parent: Path, name: str) -> Path:
     """Rename src (a folder, or a file) into parent under name, or the next free "name (2)" when that is taken: in one
     step, and never over anything (os.rename, never os.replace). Returns where it went. ValueError when no free name
@@ -147,7 +162,7 @@ def rename_new(src: StrPath, parent: Path, name: str) -> Path:
     for _ in range(5):
         final = free_name(parent, name)
         try:
-            os.rename(src, final)
+            rename_free(src, final)
             return final
         except FileExistsError:
             continue  # taken meanwhile: the next free name

@@ -73,3 +73,11 @@ td.plug{white-space:nowrap} .vt-row .plug{min-width:0;overflow:hidden}
 .xo-pop{position:fixed;z-index:60;min-width:170px;background:var(--panel);border:1px solid var(--line2);border-radius:10px;padding:6px;box-shadow:0 6px 24px rgba(0,0,0,.35)}
 .xo-pop-h{font-size:11.5px;color:var(--muted);padding:2px 8px 4px} .xo-pop button{display:block;width:100%;text-align:left;border:0;background:none;padding:6px 8px;border-radius:6px;cursor:pointer;color:inherit}
 .xo-pop button:hover{background:var(--card)}
+
+/* songs nothing could check (unchecked.js): the header's chip and the Cleanup section */
+.xu-chip{vertical-align:middle;margin-left:8px;font:500 12px var(--font);letter-spacing:0;white-space:nowrap}
+.xu{margin:0 0 14px} .xu-row{display:flex;gap:14px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:10px 14px;margin-bottom:8px}
+.xu-cover{width:48px;flex:none;border-radius:6px} .xu-cover .ph{font-size:18px}
+.xu-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px} .xu-main b{font-weight:600} .xu-main small{color:var(--muted)}
+.xu-main small.amber{color:var(--accentl)}
+.xu-acts{display:flex;gap:8px;flex:none} .xu-acts button{padding:4px 11px;font-size:12.5px}

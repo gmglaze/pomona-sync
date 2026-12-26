@@ -336,6 +336,8 @@ def test_the_explicit_routes_are_the_plugins_now():
         ("offer_open", "POST"),
         ("offer_hide", "POST"),
         ("offer_check", "POST"),
+        ("unchecked", "GET"),
+        ("unchecked_check", "POST"),
         ("ping", "POST"),
         ("server_token", "POST"),
         ("server_kit", "POST"),
