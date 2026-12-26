@@ -73,7 +73,7 @@ async function api(path, body) {
 
 const S = {view: "albums", album: null, lib: {songs: [], albums: []}, byAlbum: new Map(), status: null, jobs: [],
            q: "", sort: "artist", songSort: {k: "album", dir: 1}, sel: new Set(), previews: [], watching: new Set(),
-           lastDropTarget: null, seenDone: new Set(), libTaken: null, settings: {}, scope: {}};
+           lastDropTarget: null, seenDone: new Set(), libTaken: null, settings: {}, scope: {}, filters: {}};
 
 /* ---------- data ---------- */
 async function loadLibrary() {
@@ -157,8 +157,15 @@ function coverHtml(tok, label, extra = "") {
                                                  artist, track, ms, explicit, clean, on); hero(album) is HTML for the
                                                  page's actions. note() is HTML above the view (progress, a warning);
                                                  changed(mode) is told when the switch moves; libraryChanged() when the
-                                                 iPod's library was read again. */
-const PLUGIN_UI = {blocks: new Map(), finished: [], files: new Set(), cols: new Map(), albums: new Map(), acts: new Map(), newActs: new Map(), panels: new Map(), rows: new Map(), scopes: new Map()};
+                                                 iPod's library was read again.
+     viewFilter(id, {title, tip, shown, album(a), song(s)})
+                                                 (Pomona's own plugins, 26 Dec 2026) a toggle in the header of Albums and
+                                                 Songs, "<title> (N)", that shows only the library's albums or songs it
+                                                 says true for (N: how many there are; no toggle while N is 0). It works
+                                                 with the search box and a scope's switch (a scope's own albums and
+                                                 songs are left out while it is on) and is off again after a restart.
+                                                 Call redrawFilters() when what it says true for has changed. */
+const PLUGIN_UI = {blocks: new Map(), finished: [], files: new Set(), cols: new Map(), albums: new Map(), acts: new Map(), newActs: new Map(), panels: new Map(), rows: new Map(), scopes: new Map(), filters: new Map()};
 const scriptPlugin = () => (document.currentScript && document.currentScript.dataset.plugin) || "";   // "" for Pomona's own
 const pluginOn = id => !id || !!(S.status && (S.status.plugins || []).some(p => p.id === id));
 function reviewBlock(id, b) { PLUGIN_UI.blocks.set(id, {...b, plugin: scriptPlugin()}); }
@@ -173,6 +180,7 @@ function newAlbumAction(id, a) { PLUGIN_UI.newActs.set(id, {...a, plugin: script
 function activityPanel(id, p) { PLUGIN_UI.panels.set(id, {...p, plugin: scriptPlugin()}); }
 function activityRow(id, h) { PLUGIN_UI.rows.set(id, {...h, plugin: scriptPlugin()}); }
 function viewScope(id, v) { PLUGIN_UI.scopes.set(id, {...v, plugin: scriptPlugin()}); }
+function viewFilter(id, f) { PLUGIN_UI.filters.set(id, {...f, plugin: scriptPlugin()}); }
 const shownOf = m => [...m.entries()].filter(([, x]) => pluginOn(x.plugin));
 function songCells(s) { return shownOf(PLUGIN_UI.cols).map(([, c]) => { try { return c.cell(s) || ""; } catch (e) { console.warn(e); return ""; } }); }
 function songActs(cls) {   // the plugins' buttons over a list of songs
@@ -332,7 +340,7 @@ function setView(v, album) {
 function render() {
   const v = S.view, el = $("#view");
   el.onscroll = null; if (VG.ro) { VG.ro.disconnect(); VG.ro = null; }   // the Albums grid's own, from the last drawing
-  scopeBar();
+  scopeBar(); filterBar();
   const titles = {albums: "Albums", songs: "Songs", recent: "Recently Added", activity: "Activity", cleanup: "Cleanup", settings: "Settings"};
   $("#title").textContent = v === "album" ? "" : titles[v];
   if (!T) {      // a bare address or a reload: the token was only ever in the address the app opened
@@ -398,6 +406,30 @@ $("#scope").addEventListener("click", e => {
   if (v && v.changed) try { v.changed(n); } catch (err) { console.warn(err); }
   render();
 });
+/* ---------- the views' filters (viewFilter, above) ---------- */
+const filterCount = (f, kind) => (kind === "albums" ? S.lib.albums.filter(f.album) : S.lib.songs.filter(f.song)).length;
+const filterList = kind => shownOf(PLUGIN_UI.filters).map(([id, f]) => {
+  try { return !f.shown || f.shown() ? {id, f, n: filterCount(f, kind)} : null; } catch (e) { console.warn(e); return null; }
+}).filter(x => x && x.n > 0);
+function filtered(rows, kind) {   // the rows the filters switched on leave
+  const on = filterList(kind).filter(x => S.filters[x.id]);
+  return on.length ? rows.filter(r => !r.x && on.every(x => kind === "albums" ? x.f.album(r) : x.f.song(r))) : rows;
+}
+function filterBar() {
+  const bar = $("#vfilter"); if (!bar) return;
+  const list = ["albums", "songs"].includes(S.view) ? filterList(S.view) : [];
+  bar.classList.toggle("hidden", !list.length);
+  const key = list.map(x => `${x.id}:${x.n}:${!!S.filters[x.id]}`).join();
+  if (bar.dataset.key === key) return;
+  bar.dataset.key = key;
+  bar.innerHTML = list.map(x => `<span class="scope-box" title="${esc(x.f.tip || "")}"><button data-vfilter="${esc(x.id)}" aria-pressed="${!!S.filters[x.id]}">${esc(x.f.title)} (${x.n.toLocaleString()})</button></span>`).join("");
+}
+function redrawFilters() { if (["albums", "songs"].includes(S.view)) redrawScope(); else filterBar(); }
+$("#vfilter").addEventListener("click", e => {
+  const b = e.target.closest("button[data-vfilter]"); if (!b) return;
+  S.filters[b.dataset.vfilter] = !S.filters[b.dataset.vfilter]; S.sel.clear();
+  render();
+});
 /* A button a scope drew (data-xact: its plugin's id): its plugin's act runs, and the click goes no further, so the tile
    or the row under it isn't opened. Seen first (capture), as the views' own handlers sit on what they draw. */
 $("#view").addEventListener("click", e => {
@@ -419,6 +451,7 @@ function albumRows(recent) {   // the albums the Albums view lists now: filtered
   const k = recent ? "added" : S.sort;
   const own = !recent && scopeOnly() ? [] : S.lib.albums;
   let rows = (recent ? own : own.concat(scopeExtras("albums"))).filter(matches);
+  if (!recent) rows = filtered(rows, "albums");
   const cmp = {artist: (a, b) => a.album_artist.localeCompare(b.album_artist) || a.album.localeCompare(b.album),
                album: (a, b) => a.album.localeCompare(b.album), added: (a, b) => (b.added || "").localeCompare(a.added || ""),
                plays: (a, b) => b.plays - a.plays}[k];
@@ -548,6 +581,7 @@ function renderSongs(el) {
   const q = S.q.toLowerCase();
   const own = scopeOnly() ? [] : S.lib.songs, more = scopeExtras("songs");
   let rows = q ? own.concat(more).filter(s => (s.title + " " + s.artist + " " + s.album).toLowerCase().includes(q)) : own.concat(more);
+  rows = filtered(rows, "songs");
   const {k, dir} = S.songSort;
   rows.sort((a, b) => {
     if ((k === "added" || k === "plays") && !!a.x !== !!b.x) return a.x ? 1 : -1;   // a scope's have neither: after the library's

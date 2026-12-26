@@ -16,6 +16,8 @@ route has (host, origin, token, size, JSON, and every path a request names check
                       app (by the offer's id, or by a search-link store and the words; never a URL from the window)
   POST offer_hide     "Not interested": the offer is not shown again
   POST offer_check    Check again, for one album: the look for clean versions for sale, queued
+  GET  unchecked      the albums with songs nothing could check for explicit words (unchecked.py)
+  POST unchecked_check  Check now, for one of them (by its id): the look, queued
   POST ping           Settings' Test worker (the home server's worker when Settings send scans there)
   POST server_token   the home server's token saved (or removed, for ""); never sent back (GET setup says only
                       whether one is saved)
@@ -426,6 +428,24 @@ def offer_check(host: Host, body: dict[str, Any]) -> JSONObject:
     return {"queued": cleancheck.check_again(host, folder)}
 
 
+# ---- songs nothing could check (unchecked.py; 26 Dec 2026) --------------------------------------------------------
+def unchecked_list(host: Host, body: dict[str, Any]) -> JSONObject:
+    from . import unchecked
+
+    return {"albums": unchecked.views()}
+
+
+def unchecked_check(host: Host, body: dict[str, Any]) -> JSONObject:
+    from . import unchecked
+
+    rid = body.get("id")
+    if not isinstance(rid, str) or rid not in unchecked.load():
+        raise ValueError("which album?")
+    if not unchecked.switched_on():
+        raise ValueError("Apple's catalogue is switched off in Settings")
+    return {"queued": unchecked.check_now(host, rid)}
+
+
 def ping(host: Host, body: dict[str, Any]) -> JSONObject:
     from .explicit import service
 
@@ -530,6 +550,8 @@ ROUTES = (
     Route("offer_open", "POST", offer_open),
     Route("offer_hide", "POST", offer_hide),
     Route("offer_check", "POST", offer_check, paths=ask_paths),
+    Route("unchecked", "GET", unchecked_list),
+    Route("unchecked_check", "POST", unchecked_check),
     Route("ping", "POST", ping),
     Route("server_token", "POST", server_token),
     Route("server_kit", "POST", server_kit, paths=kit_paths),

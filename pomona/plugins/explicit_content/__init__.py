@@ -7,6 +7,9 @@ and acts on it, reached by the base app only through the plugin API (docs/explic
   cleanup.py   its Cleanup tool
   cleancheck.py  the look for clean versions for sale: after an import, on request, and a quiet look each week for eight
                weeks (17 Dec 2026)
+  unchecked.py songs neither Apple nor the lyrics could check: the store, the later looks and the plan to send the
+               album again when one finds something (26 Dec 2026)
+  recordstore.py  the file of records offers.py and unchecked.py keep
   offers.py    the offers found (<data>/explicit/clean_offers.json), what the window shows, and the link a click opens
   bought.py    the clean versions the owner buys (Store purchases asks it through bought_song and join_bought): which
                album song a bought song is, and placing it, by the setting "When a clean version arrives"
@@ -37,7 +40,7 @@ from typing import TYPE_CHECKING
 
 from ...core.boughtsong import BoughtSong, BoughtUse
 from ..base import ActivityNote, JobEnded, JobKind, Params, Plugin, Proposal, Setting
-from . import cleancheck, cleanup, offers, stores
+from . import cleancheck, cleanup, offers, stores, unchecked
 from . import flagged as _flagged
 from . import routes as _routes
 
@@ -77,6 +80,13 @@ def _mark(ctx: JobContext) -> dict[str, object]:
     from . import jobs
 
     return jobs.mark(ctx.runtime.manager, ctx.job)
+
+
+def _recheck(ctx: JobContext) -> dict[str, object]:
+    folder = Path(str(ctx.params.get("folder") or ""))
+    if not folder.is_dir():
+        raise ValueError(f"{folder.name} isn't there any more")
+    return {"queued": ctx.send(folder)}
 
 
 def _setup(ctx: JobContext) -> dict[str, object]:
@@ -306,6 +316,7 @@ class ExplicitContent(Plugin):
             aliases=("explicit_clean",),
         ),
         JobKind("mark", "Mark EXPLICIT", _mark, lane=LANE, songs=_tracks, aliases=("explicit_mark",)),
+        JobKind("recheck", "Check an album again", _recheck),
         JobKind(
             "setup",
             "Set up the audio scan",
@@ -328,7 +339,7 @@ class ExplicitContent(Plugin):
     cleanup_tools = (cleanup.TOOL,)
     place = "cleanup"  # its home is its Cleanup tab, not a page in the sidebar (3 Dec 2026)
     watch_every = _flagged.WATCH_EVERY  # its look: imports with flagged songs not scanned yet (flagged.py)
-    ui_scripts = ("ui/explicit.js", "ui/flagged.js", "ui/offers.js", "ui/songs.js")
+    ui_scripts = ("ui/explicit.js", "ui/flagged.js", "ui/offers.js", "ui/unchecked.js", "ui/songs.js")
     ui_styles = ("ui/explicit.css",)
     shipped = (
         ("pomona/plugins/explicit_content/workersetup/worker-lock.txt", "pomona/plugins/explicit_content/workersetup"),
@@ -352,20 +363,32 @@ class ExplicitContent(Plugin):
     def watch(self, host: Host) -> list[Proposal]:
         """A plan to scan the songs an import flagged that wait unscanned (flagged.py): Go in its Cleanup tab, or
         straight through with hands-off on. Also the quiet look at an album's clean versions for sale that is due
-        (cleancheck.recheck)."""
+        (cleancheck.recheck), the later looks at songs nothing could check, and a plan for what one found
+        (unchecked.py)."""
         cleancheck.recheck(host)
-        return _flagged.plans(host)
+        unchecked.recheck(host)
+        return _flagged.plans(host) + unchecked.plans(host)
 
     def job_ended(self, host: Host, job: JobEnded) -> list[Proposal]:
         """An import that ended well: the look for clean versions for sale of its album, in the background
-        (cleancheck.after_import, 17 Dec 2026)."""
+        (cleancheck.after_import, 17 Dec 2026), and its record of songs nothing could check (unchecked.py)."""
         cleancheck.after_import(host, job)
+        unchecked.job_ended(host, job)
         return []
 
     def activity(self, host: Host) -> list[ActivityNote]:
         """Each import whose flagged songs still wait in its folder: where they stand, for its row in Activity, which
-        opens on this plugin's panel (the songs, Listen, Keep, Clean): flagged.py, 14 Dec 2026."""
-        return _flagged.activity(host)
+        opens on this plugin's panel (the songs, Listen, Keep, Clean): flagged.py, 14 Dec 2026. An import with songs
+        nothing could check says so on its row (unchecked.py; nothing the owner must do)."""
+        notes = {n.uid: n for n in _flagged.activity(host)}
+        for n in unchecked.activity(host):
+            have = notes.get(n.uid)
+            if have is None:
+                notes[n.uid] = n
+            else:  # one note a row: the flagged songs' first
+                line = f"{have.line}; {n.line}" if have.line else n.line
+                notes[n.uid] = ActivityNote(n.uid, line, have.need, have.busy, have.panel)
+        return list(notes.values())
 
     def album_checks(self, album: AlbumData, settings: Mapping[str, object]) -> AlbumFindings | None:
         """Apple's flags it doesn't mark and the lyrics screen (explicit/albumchecks.py)."""
@@ -386,6 +409,7 @@ class ExplicitContent(Plugin):
 
         gate.moved(old, new)
         offers.moved(old, new)
+        unchecked.moved(old, new)
 
     def bought_song(self, song: BoughtSong, settings: Mapping[str, object]) -> BoughtUse | None:
         """A song bought from a store that is a clean version of an explicit song of an album the records know

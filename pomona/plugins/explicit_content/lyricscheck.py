@@ -10,6 +10,9 @@ change hold the old counts, so a cache entry carries a version (RESULT_VERSION) 
 
 A hit is a reason to run the explicit-audio-cleaner detector, not proof: remixes and radio edits differ from the
 published lyrics, and published lyrics can be incomplete. Apple's flag and this screen are both signals.
+
+Lyrics of new songs are posted in the days after a release, so "nothing found" is kept for NOT_FOUND_DAYS only; and a
+song under a joint credit ("A Et B") is often posted under one of the artists, so those are tried too (26 Dec 2026).
 """
 
 import hashlib
@@ -23,7 +26,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, cast
 
-from ...core import fsutil
+from ...core import catalog, fsutil
 from ...core.models import JSONObject, LyricLines, LyricsCounts, LyricsResult
 from ...core.pacing import Spacing
 
@@ -31,6 +34,8 @@ log = logging.getLogger(__name__)  # what went wrong, never the lyrics
 
 API = "https://lrclib.net/api"
 CACHE_DAYS = 30  # an entry older than this is fetched again (and housekeeping deletes it)
+NOT_FOUND_DAYS = 3  # an entry that found nothing is fetched again this soon (26 Dec 2026)
+JOINT_TRIED = 2  # how many artists of a joint credit are tried one at a time when the credit finds nothing
 UA = "Pomona/1.0 (+https://github.com/gmglaze/pomona-sync)"
 
 STRONG = {
@@ -111,11 +116,12 @@ def _short(title: str) -> str:
 
 
 def _cached(f: Path) -> LyricsResult | None:
-    """The cache entry f if it is younger than 30 days. None for no entry, an old one, or a damaged one (a write cut
-    off part-way, from before entries were written crash-safe): the song is looked up again and the entry written
-    whole, instead of the check failing until the entry expired."""
+    """The cache entry f if it is younger than CACHE_DAYS, or NOT_FOUND_DAYS for one that found nothing. None for no
+    entry, an old one, or a damaged one (a write cut off part-way, from before entries were written crash-safe): the
+    song is looked up again and the entry written whole, instead of the check failing until the entry expired."""
     try:
-        if time.time() - f.stat().st_mtime >= CACHE_DAYS * 86400:
+        age = time.time() - f.stat().st_mtime
+        if age >= CACHE_DAYS * 86400:
             return None
         cached = json.loads(f.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -125,6 +131,8 @@ def _cached(f: Path) -> LyricsResult | None:
         return None
     if not isinstance(cached, dict) or "found" not in cached:
         log.debug("lyrics cache entry %s is not a result; looking it up again", f.name)
+        return None
+    if not cached["found"] and age >= NOT_FOUND_DAYS * 86400:
         return None
     if cached.get("v") != RESULT_VERSION:
         log.debug("lyrics cache entry %s is from before names were left out; looking it up again", f.name)
@@ -142,16 +150,21 @@ def _entry(artist: str, title: str, duration: float, cache_dir: Path) -> Path:
 
 def cached(artist: str, title: str, duration: float, cache_dir: Path) -> LyricsResult | None:
     """A song's result as check() last found it, without asking lrclib: None when it hasn't been looked up (or the
-    entry is older than CACHE_DAYS). For the window's song lists, which show what is known at once (5 Dec 2026)."""
+    entry is too old: CACHE_DAYS, or NOT_FOUND_DAYS for one that found nothing).
+    For the window's song lists, which show what is known at once (5 Dec 2026)."""
     return _cached(_entry(artist, title, duration, cache_dir))
 
 
-def check(artist: str, title: str, album: str | None, duration: float, cache_dir: Path) -> LyricsResult:
-    """-> {"found", "instrumental", "strong", "mild", "labels", "match"}; never the lyrics."""
+def check(
+    artist: str, title: str, album: str | None, duration: float, cache_dir: Path, fresh: bool = False
+) -> LyricsResult:
+    """-> {"found", "instrumental", "strong", "mild", "labels", "match"}; never the lyrics. A kept result is given
+    without asking again (fresh: ask anyway; the answer is kept as always). A joint credit that finds nothing is tried
+    under its first artists (_find_credit)."""
     cache_dir = Path(cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
     f = _entry(artist, title, duration, cache_dir)
-    cached = _cached(f)
+    cached = None if fresh else _cached(f)
     if cached is not None:
         return cached
     out: LyricsResult = {
@@ -164,7 +177,7 @@ def check(artist: str, title: str, album: str | None, duration: float, cache_dir
         "v": RESULT_VERSION,
     }
     try:
-        hit = _find(artist, title, album, duration)
+        hit = _find_credit(artist, title, album, duration)
         if hit:
             counts = scan(hit.get("plainLyrics") or "")
             out.update(
@@ -187,6 +200,24 @@ def check(artist: str, title: str, album: str | None, duration: float, cache_dir
         out["error"] = f"{type(e).__name__}: {e}"  # not cached, so it is retried next time
         log.debug("lyrics lookup for %r: %s", title, out["error"])
     return out
+
+
+def _has_words(hit: JSONObject | None) -> bool:
+    return bool(hit and (hit.get("plainLyrics") or hit.get("instrumental")))
+
+
+def _find_credit(artist: str, title: str, album: str | None, duration: float | None) -> JSONObject | None:
+    """_find under the credit as it is; when that finds no lyrics and it names several artists, under the first
+    JOINT_TRIED of them one at a time (lrclib has a new joint album's song under one artist)."""
+    hit = _find(artist, title, album, duration)
+    names = catalog.artists_of(artist)
+    if _has_words(hit) or len(names) < 2:
+        return hit
+    for name in names[:JOINT_TRIED]:
+        other = _find(name, title, album, duration)
+        if _has_words(other):
+            return other
+    return hit
 
 
 def _find(artist: str, title: str, album: str | None, duration: float | None) -> JSONObject | None:
@@ -222,7 +253,7 @@ def lines(artist: str, title: str, album: str | None = None, duration: float | N
     caller either. A failure is an error, as in check()."""
     out: LyricLines = {"found": False, "instrumental": False, "lines": []}
     try:
-        hit = _find(artist, title, album, duration)
+        hit = _find_credit(artist, title, album, duration)
         if hit:
             text = hit.get("plainLyrics") or ""
             out["found"] = bool(text) or bool(hit.get("instrumental"))

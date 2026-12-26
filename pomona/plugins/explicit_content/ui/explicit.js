@@ -53,11 +53,13 @@ function renderExplicit(el) {
       <button id="xp-scan"><i data-i="folder"></i>Scan a folder...</button>
       <button class="primary" id="xp-clean" ${approved && setup.ready ? "" : "disabled"}><i data-i="check"></i>Make clean versions${approved ? ` (${approved})` : ""}</button>
     </div>
+    <div id="xu-sec"></div>
     ${setup.ready ? "" : `<div class="note amber xp-setup">${esc(xpSentence(setup.note || "the audio scan isn't set up"))} Without it a scan checks Apple's flag and the lyrics only. <a href="#" id="xp-setup">Open Settings</a></div>`}
     ${d.tracks.length ? groups.map(([title, f]) => { const ts = d.tracks.filter(f); return ts.length ? `<h3 class="xp-group">${esc(title)} <span class="dim small">${ts.length}</span></h3>${ts.map(xpTrack).join("")}` : ""; }).join("")
       : `<div class="empty"><i data-i="ear" style="width:44px;height:44px"></i><b>Nothing scanned yet</b><span>Songs an import flags as maybe explicit show up here to scan. Or scan an album folder yourself.</span></div>`}`;
   icons(el);
   xpMarkPlaying(el);
+  if (typeof xuPaint === "function") { xuPaint(); xuLoad(); }   // the albums not checked (unchecked.js)
 }
 /* A song a running scan is on now: how far through it, " 42%" (8 Dec 2026), or nothing; xpPcts says when they moved */
 const xpKey = x => String(x || "").replace(/[\\/]+$/, "").toLowerCase();
