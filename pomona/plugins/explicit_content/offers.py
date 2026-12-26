@@ -1,7 +1,7 @@
 """The clean versions for sale found for the owner's albums, and what the window shows of them (17 Dec 2026, owner: "a
 small dollar sign icon/button (with tooltip describing what is being offered) when there is an available clean
 download, next to the track/album"). Kept in <data>/explicit/clean_offers.json, written crash-safe, never over a file
-that couldn't be read (fsutil.read_json).
+that couldn't be read (recordstore.py).
 
 A record is one album, named by its tags (record_id: the album's match_key and its artist, so a folder filed away
 or imported again is the same record): its folder now, its explicit songs (title and length), when it was imported and
@@ -29,8 +29,8 @@ from pathlib import Path
 from typing import Any
 
 from ... import config
-from ...core import catalog, fsutil, tagclean
-from . import stores
+from ...core import catalog, tagclean
+from . import recordstore, stores
 from .stores import JSONObject, matching
 
 log = logging.getLogger(__name__)
@@ -71,35 +71,14 @@ def load() -> dict[str, JSONObject]:
 
 
 def _read() -> dict[str, JSONObject] | None:
-    try:
-        data = fsutil.read_json(file())
-    except FileNotFoundError:
-        return {}
-    except (OSError, ValueError) as e:
-        log.warning("clean_offers.json can't be read now (%s: %s): left as it is", type(e).__name__, e)
-        return None
-    recs = data.get("albums") if isinstance(data, dict) else None
-    return {k: v for k, v in recs.items() if isinstance(v, dict)} if isinstance(recs, dict) else {}
+    return recordstore.read(file())
 
 
 def update(change: Any) -> Any:
-    """Read the records, let change(records) edit them in place, and save them: under one lock, crash-safe, the
-    oldest let go past MAX_ALBUMS. Returns what change returns; nothing is saved when the file can't be read."""
-    import json
-
-    with _lock:
-        recs = _read()
-        if recs is None:
-            return None
-        out = change(recs)
-        if len(recs) > MAX_ALBUMS:
-            old = recs
-            keep = sorted(old, key=lambda k: float(old[k].get("imported") or 0.0), reverse=True)[:MAX_ALBUMS]
-            recs = {k: old[k] for k in keep}
-        f = file()
-        f.parent.mkdir(parents=True, exist_ok=True)
-        fsutil.atomic_write_text(f, json.dumps({"version": 1, "albums": recs}, indent=1))
-        return out
+    """Read the records, let change(records) edit them in place, and save them (recordstore.update): under one lock,
+    crash-safe, the oldest let go past MAX_ALBUMS. Returns what change returns; nothing is saved when the file can't
+    be read."""
+    return recordstore.update(file(), _lock, MAX_ALBUMS, change)
 
 
 # ---- records -------------------------------------------------------------------------------------------------------

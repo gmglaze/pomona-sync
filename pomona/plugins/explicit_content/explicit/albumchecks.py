@@ -8,13 +8,20 @@ sells only as explicit.
   when the rules' lyrics_check is on and the album's policy allows it); a copy marked CLEAN gets a note instead
 A title or filename already carrying EXPLICIT or CLEAN is never flagged for Apple's flag.
 
-The lyrics counts per track are kept in the report (extra "lyrics"). No lyric text is ever stored, logged or shown."""
+The lyrics counts per track are kept in the report (extra "lyrics"). No lyric text is ever stored, logged or shown.
+
+The songs nothing could check are kept too (extra "unchecked", unchecked.py; 26 Dec 2026). A song is checked when
+Apple's match covers it, its lyrics were found (or it is instrumental), it is marked EXPLICIT or CLEAN, its album
+policy switches the lyrics check off, or a scan found an explicit word in it and it is settled. A scan that heard
+nothing doesn't count, as the scan listens for English words only; that changes once other languages are added. A
+lookup that failed (no network) counts as not checked. Not a flag or a concern: the import goes through."""
 
 import re
+from pathlib import Path
 
 from ....core.albumcheck import first_artist, matched_album, nn
 from ....core.models import AlbumData, AlbumFindings, LocalTrack, LyricsResult
-from .. import lyricscheck
+from .. import lyricscheck, unchecked
 
 
 def check(album: AlbumData) -> AlbumFindings:
@@ -24,7 +31,33 @@ def check(album: AlbumData) -> AlbumFindings:
     lr = album["rules"].get("lyrics_check", {})
     if lr.get("enabled", True) and album["policy"].lyrics:
         out["extra"] = {"lyrics": _lyrics_screen(album, out)}
+    if album["policy"].lyrics:  # an album whose lyrics check is off is never listed
+        out.setdefault("extra", {})["unchecked"] = _unchecked(album, out)
     return out
+
+
+def _unchecked(album: AlbumData, out: AlbumFindings) -> list[dict[str, object]]:
+    """[{"n", "title", "file"}] of the songs nothing could check, said in the log and in a note when there are any."""
+    cat = album["catalog"]
+    covered = cat["tracks"] if cat and cat["ok"] else {}
+    lyrics = out.get("extra", {}).get("lyrics")
+    found = lyrics if isinstance(lyrics, dict) else {}
+    songs: list[dict[str, object]] = []
+    for t in album["tracks"]:
+        if (t["n"] is not None and t["n"] in covered) or (found.get(t["n"]) or {}).get("found"):
+            continue
+        if unchecked.marked(t) or unchecked.settled(album["folder"] / t["file"]):
+            continue
+        songs.append({"n": t["n"], "title": t["title"], "file": Path(t["file"]).name})
+    if songs:
+        total = len(album["tracks"])
+        said = (
+            f"explicit: {len(songs)} of {total} song{'s' if total != 1 else ''} not checked "
+            "(not at Apple, no published lyrics)"
+        )
+        album["log"](said)
+        out["notes"].append(said)
+    return songs
 
 
 def _apple_flags(album: AlbumData, out: AlbumFindings) -> None:

@@ -347,6 +347,7 @@ class LocalTrack(TypedDict):
     artist: str
     duration: float
     has_cover: bool
+    advisory: NotRequired[int | None]  # ITUNESADVISORY: 1 explicit, 2 clean
 
 
 class CatalogCollection(TypedDict):

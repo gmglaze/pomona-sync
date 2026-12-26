@@ -79,6 +79,7 @@ def local_tracks(
         trk = tagclean._txt(t, "TRCK") or ""
         m = re.match(r"\d+", trk)
         tpos = re.match(r"\d+", tagclean._txt(t, "TPOS") or "")
+        advisory = tagclean.advisory(t)
         name = f.name if f.parent == folder else f.relative_to(folder).as_posix()
         out.append(
             {
@@ -93,6 +94,7 @@ def local_tracks(
                 "artist": tagclean._txt(t, "TPE1") or "",
                 "duration": store.info(f)["total_time_ms"] / 1000,
                 "has_cover": bool(t.getall("APIC")),
+                "advisory": advisory,
             }
         )
     return out
