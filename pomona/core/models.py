@@ -399,7 +399,7 @@ class CatalogResult(TypedDict):
     mode: NotRequired[Literal["tracks", "album_tracks"]]
     found_by: NotRequired[
         str
-    ]  # how the album was found: "album search", "song search", "artist search", "name search" or "album id"
+    ]  # how found: "album search", "song search", "artist search", "joint artists", "name search" or "album id"
     album_reason: NotRequired[str | None]
     collection: NotRequired[CatalogCollection]
     editions: NotRequired[CatalogEditions]

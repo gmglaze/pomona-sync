@@ -368,6 +368,7 @@ def matched_album(cat: CatalogResult | None) -> CatalogCollection | None:
 
 
 FOUND_BY = {
+    "joint artists": "found in the album list of one of its artists (Apple's searches missed it)",
     "name search": "found by its name and its songs (Apple sells it under other artists than the files name)",
     "song search": "found through a song search (Apple's album search missed it)",
     "artist search": "found in the artist's album list (Apple's album and song searches missed it)",
