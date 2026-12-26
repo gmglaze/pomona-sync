@@ -63,6 +63,17 @@ def private_data(tmp_path, monkeypatch, request):
 
 
 @pytest.fixture(autouse=True)
+def archive_index_done(private_data):
+    """The Archive plugin's index thread is let finish when a test ends, so it never runs on into the next test (seen
+    in CI on 26 Dec 2026: the next test's run answered "busy", and on Windows a file it was still reading couldn't be
+    renamed over)."""
+    yield
+    from pomona.plugins.archive import worker
+
+    worker.wait()
+
+
+@pytest.fixture(autouse=True)
 def no_background_watch(monkeypatch):
     """Manager.watch() starts a thread that never stops. Left behind by one test (the window start-up test starts the
     full app), it would go on queuing iPod reads into whichever test runs next, writing into that test's data folder
