@@ -303,7 +303,7 @@ ul.entries>li{margin:7px 0}
 <dl class="defs">
 <dt>A worker of its own</dt><dd>The models run in a separate Python process, <code>tools/explicit_worker.py</code>, one request at a time over a small JSON protocol. Pomona never imports torch, Whisper or Demucs, so its installer doesn't grow and a model problem can't take the app down.</dd>
 <dt>Set up with one button</dt><dd>Settings, Explicit content, Set up audio scan installs the worker from a hash-pinned lock file (checked by pip-audit in CI), copies the script and downloads the models from their authors' Hugging Face pages, each file checked against its pinned size and SHA-256. Pomona never ships or hosts model weights.</dd>
-<dt>How Whisper is run</dt><dd>CPU, 8-bit weights (<code>int8</code>), English forced, beam size 5, word timestamps on and conditioning on the previous window off. Each setting is there because a measured failure needed it (next section).</dd>
+<dt>How Whisper is run</dt><dd>CPU, 8-bit weights (<code>int8</code>), the song's language forced (English, or French for a French song; <a href="explicit-plugin-design.html#languages">Languages</a>), beam size 5, word timestamps on and conditioning on the previous window off. Each setting is there because a measured failure needed it (next section).</dd>
 <dt>Where</dt><dd>On the PC, below normal priority, or on a home server that runs the same worker script behind a small scan service; when the server can't be reached, the step runs on the PC. See <a href="architecture.html#explicit">Architecture</a>.</dd>
 </dl>
 
@@ -316,7 +316,7 @@ ul.entries>li{margin:7px 0}
 <thead><tr><th>What went wrong</th><th>What guards it now</th></tr></thead>
 <tbody>
 <tr><td>Whisper skipped most of a long song and returned "clean" in seconds</td><td>20 s windows, 16 s apart, each read on its own</td></tr>
-<tr><td>Language detection picked the wrong language for a pop song</td><td>English forced</td></tr>
+<tr><td>Language detection picked the wrong language for a pop song</td><td>the language forced: the published lyrics' first, the audio's only without them and only when sure, else English</td></tr>
 <tr><td>Text from one window repeated into the next</td><td>conditioning on the previous text off</td></tr>
 <tr><td>Low-confidence words invented out of noise</td><td>a confidence gate of 0.35; under it a word counts only where the lyrics support it</td></tr>
 <tr><td>The same window heard a word on one pass and missed it on the next</td><td>a second full pass 8 s later, then the larger model's re-reads</td></tr>

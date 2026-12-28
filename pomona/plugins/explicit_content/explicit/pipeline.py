@@ -1,10 +1,13 @@
 """The explicit-content pipeline (design section 3) as a deterministic state machine over one track's record:
 
   S1 identify    the song and its original in Apple's catalogue (identify.py)
-  S2 reference   Apple's flag and the masked lyric map (reference.py)
+  S2 reference   Apple's flag and the masked lyric map (reference.py), and the song's language: its lyrics', else
+                 the worker's word from the audio, else English (one the user's rules.json names wins). The policy from
+                 here on is that language's (Policy.for_language)
                  -> without the audio worker, the track stops here: "audio scan not set up"
   S3 ASR         the worker: two full passes of the base model (20 s windows, 16 s apart, the second 8 s later),
-                 then the small model's targeted re-reads (reconcile.targets)
+                 then the small model's targeted re-reads (reconcile.targets). In a language other than English the two
+                 full passes are one of the small model and one of the base model
   S4 align       the lyrics against the transcript (align.py)
   S5 reconcile   the rule table: confirmed, suspect, expected-unlocated or dropped (reconcile.py)
   S6 locate      the worker: stems around each word to clean, its vocal share and refined start; then the repeat
@@ -25,13 +28,13 @@ import os
 import secrets
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 from ....core import tagwriteback
 from ....core.models import JSONObject
-from .. import lyricscheck
+from .. import languages, lyricscheck
 from . import align, identify, install, progress, reconcile, reference, worker
 from .policy import CLASSES, TECHNIQUES, Cls, Policy
 from .protocol import Edit, LocateItem, Op, ProbeItem, Read
@@ -41,6 +44,8 @@ from .worker import Worker, WorkerCancelled, WorkerError
 
 DONE = ("review", "approved", "clean", "installed", "kept")  # a scan leaves these as they are (unless rescanned)
 NEW_WITHIN_S = 1.0  # a hit this close to one the last scan had, of the same word, is the same one (nothing_new)
+HEARD_P = 0.6  # a language heard at this average probability or more counts
+SMALL_FULL = "small-full"  # the small model's full pass in a language other than English: "small" is the re-reads
 
 
 @dataclass
@@ -61,6 +66,7 @@ class Context:
     fetch_lyrics: reference.Fetch = field(default=lyricscheck.lines)
     salt: Callable[[], str] = field(default=lambda: secrets.token_hex(8))  # a new one for every scan
     progress: Callable[[str, float], object] = lambda stage, fraction: None  # a stage this far along (progress.py)
+    said: set[str] = field(default_factory=set)  # what the job says once
 
 
 def _call(ctx: Context, op: Op, payload: Mapping[str, object], sha: str) -> JSONObject:
@@ -201,7 +207,19 @@ def _scan(ctx: Context, old: TrackRecord | None, path: Path, data: bytes, sha: s
     song = identify.identify(path, data, ctx.cache_dir, ctx.catalog_on, ctx.country)
     rec["song"], rec["stage"] = song, "S1"
     salt = ctx.salt()
-    ref = reference.check(song, ctx.pol, ctx.lyrics_on, salt, ctx.fetch_lyrics)
+    chosen: list[Policy] = []  # the song's policy, once its language is known
+
+    def choose(from_lyrics: str | None) -> Policy:
+        chosen.append(_language(ctx, rec, path, from_lyrics))
+        return chosen[-1]
+
+    try:
+        ref = reference.check(song, ctx.pol, ctx.lyrics_on, salt, ctx.fetch_lyrics, choose)
+    except WorkerCancelled:
+        rec["note"] = f"cancelled after {rec['stage']}"
+        ctx.store.save(rec)
+        raise
+    ctx = replace(ctx, pol=chosen[-1])
     rec["lyrics"], rec["stage"] = ref.lyrics, "S2"
     ctx.store.save(rec)
     if ctx.worker is None:
@@ -221,6 +239,53 @@ def _scan(ctx: Context, old: TrackRecord | None, path: Path, data: bytes, sha: s
     settle(rec)
     ctx.store.save(rec)
     return rec
+
+
+def _language(ctx: Context, rec: TrackRecord, path: Path, from_lyrics: str | None) -> Policy:
+    """The policy for this song's language: the one the user's rules.json names, else its lyrics', else the one heard
+    in the audio, else English. The record keeps the language (lang), and why it isn't listened to when it isn't
+    (lang_note); the job's log says it for any language but English."""
+    rec.pop("lang", None)
+    rec.pop("lang_note", None)
+    code = ctx.pol.forced or from_lyrics or _heard_language(ctx, path, rec["sha"])
+    if code is None:
+        return ctx.pol
+    rec["lang"] = code
+    if code == languages.BASE:
+        return ctx.pol
+    pol, name = ctx.pol.for_language(code), languages.name_of(code)
+    if pol.language == code:
+        ctx.say(f"{path.name}: {name}, listening in {name}")
+    else:
+        rec["lang_note"] = f"it is in {name}, which Pomona doesn't check yet: listened to in English"
+        ctx.say(f"{path.name}: {name}, listening in English (Pomona doesn't check {name} yet)")
+    return pol
+
+
+def _heard_language(ctx: Context, path: Path, sha: str) -> str | None:
+    """The language the worker hears in the song, when it is sure enough (HEARD_P); None when there is no worker, it
+    is too old to tell, or it can't say."""
+    w = ctx.worker
+    if w is None:
+        return None
+    have = worker.version(w)
+    if have is not None and worker.older(have, worker.TELLS_LANGUAGE):
+        said = (
+            f"the worker script is version {have}: songs without published lyrics are listened to in English until "
+            "it is updated"
+        )
+        if said not in ctx.said:
+            ctx.said.add(said)
+            ctx.say(said)
+        return None
+    try:
+        heard = worker.heard_languages(_call(ctx, "language", {"file": str(path)}, sha))
+    except WorkerCancelled:
+        raise
+    except WorkerError as e:  # the scan goes on in English; what is wrong with the worker the scan itself will say
+        ctx.say(f"{path.name}: the language couldn't be told ({e}); listening in English")
+        return None
+    return heard[0][0] if heard and heard[0][1] >= HEARD_P else None
 
 
 def listed(pol: Policy) -> dict[str, list[str]]:
@@ -247,6 +312,9 @@ def nothing_new(
     a second). Then what it found is kept as it was, decisions, edits and excerpts included, and the small model,
     the stems and the excerpts are skipped. Any doubt: the whole scan runs, as before.
 
+    A scan that listened in another language than this one would (a song scanned in English before and now known
+    to be in French, 28 Dec 2026) is scanned whole.
+
     rereads: this scan would have the small model re-read somewhere (reconcile.targets). When the last scan re-read
     nothing, its result is not kept: it was made without the look this scan wants (8 Dec 2026: As Your Friend's last
     scan heard the same two sub-gate words, so a Scan again kept "clean" without ever re-reading them)."""
@@ -254,6 +322,8 @@ def nothing_new(
         return False
     asr: Mapping[str, Any] = prev.get("asr") or {}
     passes = asr.get("passes")
+    if str(asr.get("language") or languages.BASE) != pol.language:
+        return False
     if rereads and not (isinstance(passes, dict) and passes.get("small")):
         return False
     then = asr.get("listed")
@@ -303,16 +373,14 @@ def _audio(
         "salt": salt,
         "words": pol.worker_words(),
     }
-    full = [
-        {"name": "base0", "model": "base", "win": pol.base_win, "step": pol.base_step, "start": 0},
-        {
-            "name": f"base{pol.offset_pass:g}",
-            "model": "base",
-            "win": pol.base_win,
-            "step": pol.base_step,
-            "start": pol.offset_pass,
-        },
-    ]
+    english = pol.language == languages.BASE
+    if pol.elision:
+        asr["elision"] = pol.elision
+    first = {"name": "base0", "model": "base", "win": pol.base_win, "step": pol.base_step, "start": 0}
+    if english:
+        full = [first, {**first, "name": f"base{pol.offset_pass:g}", "start": pol.offset_pass}]
+    else:  # the small model hears far more of another language's words than the base one (the test of 26 Dec 2026)
+        full = [{**first, "name": SMALL_FULL, "model": "small"}, first]
     ctx.say(f"{path.name}: listening (two full passes)")
     ans = _call(ctx, "asr", {**asr, "passes": full}, sha)
     reads = worker.reads(ans, labels)
@@ -343,6 +411,8 @@ def _audio(
         "hits": reconcile.all_hits(reads, pol),
         "listed": words_now,
     }
+    if pol.language != languages.BASE:
+        rec["asr"]["language"] = pol.language
     if al is not None:
         rec["lyrics"].update({"kept": al.kept, "dropped": al.dropped, "coverage": al.coverage, "unplaced": unplaced})
     rec["candidates"], rec["stage"] = cands, "S5"

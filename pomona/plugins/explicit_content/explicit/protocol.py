@@ -12,9 +12,12 @@ Every response: {"protocol": 1, "op": <the same>, "ok": true, ...} or {"protocol
   ping     {}                                   -> {"worker", "python", "packages": {name: version|null},
                                                     "ffmpeg": bool, "models": {name: bool}, "ready": bool,
                                                     "missing": [...]}
+  language {"file"}                             -> {"languages": [[code, probability], ...]}, the likeliest first
+                                                   (worker 1.2; an older one is not asked)
   asr      {"file", "language", "beam_size",    -> {"duration", "reads": [Read, ...]}
             "salt", "words": [WorkerWord],
-            "passes": [{"name", "model", "win", "step", "start"} | {"name", "model", "windows": [[a, b], ...]}]}
+            "passes": [{"name", "model", "win", "step", "start"} | {"name", "model", "windows": [[a, b], ...]}],
+            "elision"?: <the language's elided articles>}
   locate   {"file", "items": [{"id", "t0", "t1", -> {"ceiling", "items": [{"id", "vocal_share", "shares",
             "seg", "prev_end", "next_onset"}],      "onset_found", "t0", "t1", "onset_shift_ms", "local_peak",
             "onset": {"search_ms", "margin_ms"},     "donors"?: [{"lag", "score"}]}]}
@@ -47,8 +50,8 @@ script is refreshed before each run (the plugin's workersetup/script.py)."""
 from typing import Literal, NotRequired, TypedDict
 
 PROTOCOL = 1
-OPS = ("ping", "asr", "locate", "probes", "render")
-Op = Literal["ping", "asr", "locate", "probes", "render"]
+OPS = ("ping", "language", "asr", "locate", "probes", "render")
+Op = Literal["ping", "language", "asr", "locate", "probes", "render"]
 
 
 class Word(TypedDict):

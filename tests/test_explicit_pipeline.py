@@ -66,8 +66,10 @@ def fake(tmp_path, monkeypatch, lines=LINES, heard=None, **k):
     return w, log
 
 
-def requests(log):
-    return [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
+def requests(log, language=False):
+    """What the worker was asked; the question of a song's language (test_explicit_languages.py) only when wanted."""
+    got = [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
+    return [r for r in got if language or r["op"] != "language"]
 
 
 # ---- the scan ------------------------------------------------------------------------------------------------------
@@ -135,7 +137,7 @@ def test_a_cancelled_scan_stops_its_worker_and_says_where(tmp_path, monkeypatch,
     with pytest.raises(worker.WorkerCancelled):
         pipeline.scan_track(ctx, album)
     rec = ctx.store.all()[0]
-    assert rec["note"] == "cancelled after S2"
+    assert rec["note"] == "cancelled after S1"  # stopped while the worker told the song's language
 
 
 def test_nothing_to_clean_means_no_stems_and_no_probes(tmp_path, monkeypatch, album):

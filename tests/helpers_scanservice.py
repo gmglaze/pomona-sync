@@ -122,7 +122,8 @@ def start(tmp_path: Path, monkeypatch, data=None, mode="ok", worker_line="", **c
     return Running(httpd, t, token, folder, nas, laptop)
 
 
-def requests_seen(svc: Running) -> list[dict]:
-    """What the fake worker was asked, as it logged it."""
+def requests_seen(svc: Running, language: bool = False) -> list[dict]:
+    """What the fake worker was asked, as it logged it; the question of a song's language only when wanted."""
     log = svc.folder / "worker" / "requests.jsonl"
-    return [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
+    got = [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
+    return [r for r in got if language or r["op"] != "language"]

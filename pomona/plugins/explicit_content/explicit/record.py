@@ -187,6 +187,7 @@ class AsrSummary(TypedDict):
     words: int  # words heard in all (counted, never kept)
     hits: list[Hit]  # every masked hit at or above the sub-gate
     listed: NotRequired[dict[str, list[str]]]  # the words the scan listened for: label -> [class, action]
+    language: NotRequired[str]  # what the scan listened in, when not English
 
 
 class Output(TypedDict):
@@ -224,6 +225,8 @@ class TrackRecord(TypedDict):
     state: State
     stage: str  # the last stage done, S1 to S9
     note: str | None
+    lang: NotRequired[str]  # the song's language, when its lyrics or the audio say (28 Dec 2026)
+    lang_note: NotRequired[str]  # why it was listened to in English though it is in another language
     song: NotRequired[Song]
     lyrics: NotRequired[Lyrics]
     asr: NotRequired[AsrSummary]

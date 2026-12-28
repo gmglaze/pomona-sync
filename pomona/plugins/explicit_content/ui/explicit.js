@@ -75,12 +75,13 @@ function xpTrack(t) {
   const s = t.song || {}, l = t.lyrics || {};
   const live = t.candidates.filter(c => c.action === "clean" && (c.status !== "dropped" || c.decision));
   const quiet = t.candidates.filter(c => !live.includes(c));
-  const facts = [s.artist, s.version, s.apple ? `Apple: ${s.apple}` : (s.apple_note ? "no Apple match" : ""),
+  const facts = [s.artist, s.version, t.language, s.apple ? `Apple: ${s.apple}` : (s.apple_note ? "no Apple match" : ""),
     l.found ? `lyrics: ${l.totals.strong} strong, ${l.totals.mild_clean} to clean, ${l.totals.mild_keep} kept` : (l.note || "")].filter(Boolean);
   return `<div class="xp-track" data-sha="${esc(t.sha)}">
     <div class="xp-hd"><b title="${esc(t.file)}">${esc(t.name)}</b><span class="chip ${col}">${esc(st)}${t.state === "referenced" ? xpPct(t) : ""}</span>${t.pending ? `<span class="chip amber">${t.pending} to listen to</span>` : ""}${xpCanKeep(t) ? (t.state === "clean" ? '<button class="xp-keep" data-act="keep" title="The scan heard nothing, but you did: no clean version; the song is marked EXPLICIT">Mark explicit</button>' : '<button class="xp-keep" data-act="keep" title="No clean version: the song stays as it is, marked EXPLICIT">Keep explicit</button>') : ""}</div>
     <div class="dim small">${facts.map(esc).join(" · ")}</div>
     ${t.note ? `<div class="note ${t.state === "failed" ? "red" : ""}">${esc(xpSentence(t.note))}</div>` : ""}
+    ${t.language_note ? `<div class="dim small">${esc(xpSentence(t.language_note))}</div>` : ""}
     ${t.archive ? '<div class="note">In the archive folder: scanned there, never changed there. To clean it, copy its album to this PC and scan that copy.</div>' : ""}
     ${(l.unplaced || []).length ? `<div class="note amber">The lyrics have ${l.unplaced.map(u => `${esc(u.masked)} (stanza ${u.stanza})`).join(", ")} that the scan couldn't place in time.</div>` : ""}
     ${t.output ? `<div class="note">Clean copy: ${esc(t.output.file)}<br>Original moved to: ${esc(t.output.moved_to)}, marked EXPLICIT</div>` : ""}
@@ -335,6 +336,8 @@ function xfCover(a) {
 }
 const XF_LYR = {strong: "Lyrics: strong words", clean: "Lyrics: clean", instrumental: "Lyrics: instrumental", not_found: "No published lyrics found"};
 function xfLyrics(s) {   // what the published lyrics say, when it is known
+  if (s.lyrics === "other_language")
+    return `<small class="dim" title="${esc(`The lyrics are in ${s.language}; Pomona doesn't know ${s.language} words yet.`)}">Lyrics: not checked (${esc(s.language)})</small>`;
   const t = XF_LYR[s.lyrics];
   return t ? `<small class="${s.lyrics === "strong" ? "amber" : "dim"}">${esc(t)}${s.lyrics === "strong" && (s.labels || []).length ? ` (${s.labels.map(esc).join(", ")})` : ""}</small>` : "";
 }
@@ -346,7 +349,7 @@ function xfSong(s, why, uid, marks, pct) {
   const sure = s.p !== null && s.p !== undefined ? `<b class="xf-p" title="The scan's highest word probability${reads}">${Math.round(s.p * 100)}% sure</b>` : "";
   const stop = s.status === "failed" && s.note ? `<small class="red">${esc(xpSentence(s.note))}</small>` : "";
   return `<div class="xf-song"><span class="num dim">${s.n ? String(s.n).padStart(2, "0") : ""}</span>
-    <span class="xf-t">${esc(s.title)}${why && s.why ? `<small class="dim">${esc(xfCap(s.why))}</small>` : ""}${xfLyrics(s)}${stop}</span>
+    <span class="xf-t">${esc(s.title)}${why && s.why ? `<small class="dim">${esc(xfCap(s.why))}</small>` : ""}${xfLyrics(s)}${s.language && s.lyrics !== "other_language" ? `<small class="dim">${esc(s.language)}</small>` : ""}${stop}</span>
     <span class="xf-heard dim">${heard}${heard && sure ? " &middot; " : ""}${sure}</span>
     <span class="xf-one">${marks && s.sha && ["nothing", "not_explicit"].includes(s.status) ? `<button class="lnk" data-xf="mark" data-sha="${esc(s.sha)}" data-name="${esc(s.title)}" title="The scan heard nothing, but you did: no clean version; the song is marked EXPLICIT">Mark explicit</button>` : ""}${uid && (XF_SCAN.has(s.status) || XF_AGAIN.has(s.status)) ? `<button class="lnk" data-xf="scan1" data-uid="${esc(uid)}" data-file="${esc(s.now || s.file)}" title="Scans this song${XF_AGAIN.has(s.status) ? " again" : ""}">${XF_AGAIN.has(s.status) ? "Scan again" : "Scan"}</button>` : ""}
     <span class="chip ${col}">${s.status === "scanning" ? '<span class="spin sm"></span>' : ""}${esc(label)}${s.status === "scanning" ? pct || "" : ""}${s.status === "listen" && s.pending ? ` (${s.pending})` : ""}</span></span></div>`;

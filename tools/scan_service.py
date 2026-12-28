@@ -67,7 +67,7 @@ from urllib.parse import parse_qs, urlsplit
 
 VERSION = "1.1"  # 1.1: health lists this computer's addresses, for Find the server
 PROTOCOL = 1
-OPS = ("ping", "asr", "locate", "probes", "render")
+OPS = ("ping", "language", "asr", "locate", "probes", "render")
 # What a request may not set: the paths the worker writes or runs, and what the service decides
 RESERVED = ("protocol", "op", "file", "cache", "out_dir", "out", "models", "ffmpeg", "ffprobe", "threads")
 PORT = 47811

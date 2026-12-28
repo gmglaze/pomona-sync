@@ -412,6 +412,12 @@ def run(
         c.release(jid)
 
 
+def worker_version(srv: Server) -> str | None:
+    """The version of the server's worker script, as its health says; None when it doesn't say."""
+    v = Client(srv).health().get("worker")
+    return v if isinstance(v, str) and _VERSION.fullmatch(v) else None
+
+
 def ping(srv: Server) -> tuple[bytes, int, list[str], str, str]:
     """The server's worker's ping (as run gives an answer), the service's version, and the address that answered
     when Settings list more than one (else "")."""

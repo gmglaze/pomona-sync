@@ -433,11 +433,13 @@ class CatalogSongResult(TypedDict):
 
 # ---- the lyrics screen ---------------------------------------------------------------------------------------------
 class LyricsCounts(TypedDict):
-    """lyricscheck.scan: counts of strong and mild words and their labels. Never the words or the lyrics."""
+    """lyricscheck.scan: counts of strong and mild words, their labels, and the language the lyrics are in (its code,
+    None when unsure). Never the words or the lyrics."""
 
     strong: int
     mild: int
     labels: list[str]
+    lang: NotRequired[str | None]
 
 
 class LyricsMatch(TypedDict):

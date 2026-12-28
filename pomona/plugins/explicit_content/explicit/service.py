@@ -17,6 +17,7 @@ from .... import config
 from ....core import fsutil, tagclean, tagwriteback
 from ....core.models import JSONObject
 from ... import registry
+from .. import languages
 from ..workersetup import script as worker_script
 from . import install, mark, pipeline, worker
 from . import policy as policy_mod
@@ -170,7 +171,17 @@ def track_view(rec: TrackRecord) -> JSONObject:
         "pending": waiting(rec),
         "output": {"file": out["file"], "moved_to": out["original_moved_to"]} if out else None,
         "kept": rec.get("kept"),
+        **_language_view(rec),
     }
+
+
+def _language_view(rec: TrackRecord) -> JSONObject:
+    """A record's language when it isn't English: its name (language), and why it wasn't listened in (language_note)."""
+    code = rec.get("lang")
+    if not code or code == languages.BASE:
+        return {}
+    note = rec.get("lang_note")
+    return {"language": languages.name_of(code), **({"language_note": note} if note else {})}
 
 
 def queue() -> JSONObject:
@@ -497,6 +508,8 @@ def song(path: Path, st: Store | None = None, scanning: Scanning | None = None, 
         pending=waiting(rec) if rec else 0,
         note=rec["note"] if rec and status == "failed" else None,
     )
+    if rec:  # the language the song was scanned as, when it isn't English
+        out.update({k: v for k, v in _language_view(rec).items() if k == "language"})
     return out
 
 

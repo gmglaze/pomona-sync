@@ -185,6 +185,7 @@ ul.entries>li{margin:7px 0}
 <li><a href="#clean-offers">9. Clean versions for sale (17 Dec 2026)</a></li>
 <li><a href="#store-purchases">10. Store purchases: a bought clean version takes its place (17 Dec 2026)</a></li>
 <li><a href="#not-checked">11. Not checked: songs nothing could check (26 Dec 2026)</a></li>
+<li><a href="#languages">12. Languages (28 Dec 2026)</a></li>
 </ol>
 </nav>
 <p>Written 2 Dec 2026 against <code>session/20261201-explicit-plugin</code>, which is <code>stage</code> at 691683b (1.8.0-rc.2) plus the handover file. It was written as a proposal to weigh; the owner said Go the same day, and it was built in 1.9.0 (4 Dec 2026). For the plugin framework as it is today see <a href="architecture.html#plugins">Architecture, Plugins</a>; for the explicit-content pipeline, <a href="architecture.html#explicit">Architecture, Explicit content</a>.</p>
@@ -600,7 +601,7 @@ ul.entries>li{margin:7px 0}
 </ul>
 <h2 id="not-checked">11. Not checked: songs nothing could check (26 Dec 2026)</h2>
 <p>An album released the day before has no listing Pomona can match and no published lyrics yet. It went onto the iPod looking the same as an album that had been checked and found clean. It now says so, and Pomona looks again.</p>
-<p><strong>When a song counts as checked.</strong> Apple's match covers it; or its lyrics were found, or it is instrumental; or it is marked EXPLICIT or CLEAN (title, file name or ITUNESADVISORY 1 or 2); or its album policy switches the lyrics check off; or a scan found an explicit word and it is settled (kept or cleaned). A lookup that failed leaves a song not checked. A scan that heard nothing does not count, because the scan listens for English words only. That changes once other languages are added.</p>
+<p><strong>When a song counts as checked.</strong> Apple's match covers it; or its lyrics were found, or it is instrumental; or it is marked EXPLICIT or CLEAN (title, file name or ITUNESADVISORY 1 or 2); or its album policy switches the lyrics check off; or a scan found an explicit word and it is settled (kept or cleaned). A lookup that failed leaves a song not checked. A scan that heard nothing does not count, in any language: it misses words (<a href="#languages">section 12</a>). Lyrics in a language Pomona has no words for do not count either, unless Apple's match covers the song.</p>
 <ul>
 <li><strong>At import</strong> the songs not checked go into the report (<code>unchecked</code>) and into one note. They are not a flag and hold nothing up.</li>
 <li><strong>The record.</strong> <code>explicit/unchecked.json</code> in the data folder keeps one record an album (<code>unchecked.py</code>). An import of the whole album with every song checked removes it; an import of some songs changes only what it says about those.</li>
@@ -608,6 +609,33 @@ ul.entries>li{margin:7px 0}
 <li><strong>What a look finds.</strong> A song Apple marks explicit, or with strong words in its lyrics, becomes one plan: "Check <i>album</i> again". Go imports the folder again, to the iPod the first import went to, and that import marks or flags it as usual. Hands-off runs it without asking; a skipped plan is not proposed again.</li>
 <li><strong>The window.</strong> "Not checked" beside the album's name and in the Explicit column, a "Not checked" toggle in Albums and Songs (the general extension point <code>viewFilter</code>), a section in Cleanup, Explicit content with Check now and Scan, and a line on the import's row in Activity.</li>
 </ul>
+<h2 id="languages">12. Languages (28 Dec 2026)</h2>
+<p>A French rap album, every song explicit at Apple, went through as if nothing were wrong: the lyrics check had English words (and a few Korean) and the scan listened in English. French is now checked in French. Spanish and Italian come after the same test.</p>
+<h3 id="lang-test">The test (26 Dec 2026)</h3>
+<p>55 French songs against their published lyrics: 35 with strong French words, 10 with none, and a new album.</p>
+<div class="tablewrap"><table>
+<thead><tr><th>Check</th><th>Songs of the 35 with strong words found</th><th>Words found</th></tr></thead>
+<tbody>
+<tr><td>The word list of before (its English swear words only)</td><td>15</td><td></td></tr>
+<tr><td>Scan in French, <code>small</code> model, one full pass, 20 s windows every 16 s, gate 0.35</td><td>24</td><td>55 of 102</td></tr>
+<tr><td>Scan in French, <code>base</code> model</td><td>14</td><td>26 of 102</td></tr>
+<tr><td>Both together</td><td>26</td><td></td></tr>
+<tr><td>Scan in English, as before (6 songs tried)</td><td>1 of 6</td><td></td></tr>
+</tbody>
+</table></div>
+<p>No word was heard in the 10 clean songs. Whisper's own language detection said French for 54 of the 55 (both models, three 30 s stretches a song). The scan misses words in about 1 song of 3, so hearing nothing still never makes a song checked.</p>
+<h3 id="lang-how">How it works</h3>
+<ul>
+<li><strong>English is the base</strong> every song is checked for. A song in another language is checked for the English words and that language's. A language's words are never used for a song in another one.</li>
+<li><strong>A song's language</strong> is its published lyrics' (the share of the words that are each language's stop words), else what the worker hears (operation <code>language</code>, worker 1.2, at an average probability of 0.6 or more), else English. An <code>asr.language</code> other than <code>en</code> in rules.json forces it. With a worker 1.1 a song without lyrics is listened to in English and the job says so once.</li>
+<li><strong>The passes</strong> in another language are one full pass of the <code>small</code> model and one of the <code>base</code> model, then the targeted re-reads. English passes are unchanged.</li>
+<li><strong>Elided articles</strong> (d', l', qu') are taken off a word, both in the lyrics and in what the worker hears, so the two align. A word heard with its article still matches.</li>
+<li><strong>Recognised, no words yet:</strong> Spanish, Italian, Portuguese and German. Their lyrics show <i>not checked</i>.</li>
+</ul>
+<h3 id="lang-labels">Labels</h3>
+<p>Records, logs and the window name a word by a label that does not spell it: the language's code, the class (<code>s</code> strong, <code>c</code> mild and cleaned, <code>k</code> mild and kept) and a number in the order the words are listed, as in <code>fr-s1</code>. A word English already labels keeps that label (the n-word, always strong). rules.json can give a label other spellings or another class, as for English.</p>
+<h3 id="lang-add">Adding a language</h3>
+<p>One entry in <code>explicit_content/languages.py</code>: the code and name, its words in the compact pattern form with their classes, its stop words, its elided articles if it has them, and <code>scan=True</code> only once the scan has been tested on its songs as above.</p>
 </main>
 <footer class="foot wrap">
 <p>Written 2 Dec 2026 for phase 1 of the explicit-content plugin, describing the code on <code>session/20261201-explicit-plugin</code> (stage at 691683b). These pages are plain HTML: open them in a browser (github.com shows .html files as source).</p>

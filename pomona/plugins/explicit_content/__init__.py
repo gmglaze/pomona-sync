@@ -447,6 +447,7 @@ class ExplicitContent(Plugin):
         out = []
         for m in (
             "pomona.plugins.explicit_content.workersetup",
+            "pomona.plugins.explicit_content.languages",
             "pomona.plugins.explicit_content.lyricscheck",
             "pomona.plugins.explicit_content.bought",
             "pomona.plugins.explicit_content.explicit.service",

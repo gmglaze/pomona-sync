@@ -22,7 +22,10 @@ const xuDate = t => new Date(t * 1000).toLocaleDateString(undefined, {day: "nume
 const xuNext = r => (r.next_check ? `Pomona looks again on ${xuDate(r.next_check)}.` : "Pomona has stopped looking.");
 function xuTip(r) {
   const found = r.found.length ? " A later look has found something: see its plan in Activity." : "";
-  return `Apple doesn't list it and no lyrics are published yet, so nothing says whether it is explicit. ${xuNext(r)}${found}`;
+  const names = [...new Set(r.songs.map(u => u.language).filter(Boolean))].join(" and ");
+  const why = names && r.songs.every(u => u.language) ? `The lyrics are in ${names}; Pomona doesn't know ${names} words yet.`
+    : "Apple doesn't list it and no lyrics are published yet, so nothing says whether it is explicit.";
+  return `${why} ${xuNext(r)}${found}`;
 }
 const xuCount = r => (r.songs.length >= r.total ? "Not checked" : `${r.songs.length} song${r.songs.length === 1 ? "" : "s"} not checked`);
 

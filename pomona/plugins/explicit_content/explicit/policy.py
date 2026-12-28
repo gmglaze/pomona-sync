@@ -33,6 +33,9 @@ the first letter, and stars or the pattern's own letters for the rest). Each lab
   mild_clean   cleaned (the user's choice)
   mild_keep    left in (the user's choice)
 
+Languages (languages.py, 28 Dec 2026). The words above are English, checked for every song. Policy.for_language adds a
+song's own language's words after them; a language's elided article may be written onto a word ("d'" and the like).
+
 Tokens. A word is compared, aligned and classified as norm(word): case folded, punctuation other than ' and * removed.
 The audio worker applies the same norm and the same patterns, and returns each word as a key, never as text: a
 profanity's key is "#<label>", any other word's is a salted hash (token_key) that means nothing outside one scan. So
@@ -41,15 +44,15 @@ neither the ASR's words nor the lyrics' are ever stored, logged or sent anywhere
 import copy
 import hashlib
 import re
-import unicodedata
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal, TypedDict, cast
 
 from ....core.models import JSONObject
+from .. import languages
 from .protocol import Tech
 
-Cls = Literal["strong", "mild_clean", "mild_keep"]
+Cls = languages.Cls
 Action = Literal["clean", "keep"]
 Technique = Tech  # the protocol's names
 CLASSES: tuple[Cls, ...] = ("strong", "mild_clean", "mild_keep")
@@ -161,10 +164,9 @@ STOPWORDS = frozenset(
     | {"it's", "its", "me", "my", "no", "not", "of", "oh", "on", "or", "so", "that", "the", "this", "to", "up", "we"}
     | {"what", "when", "with", "ya", "yeah", "you", "your", "you're", "la", "na", "da"}
 )
-_PATTERN = re.compile(r"[a-z']+\*?(?:\|[a-z']+\*?){0,7}")  # up to 8 spellings
+_LETTERS = "a-zàâäæçéèêëîïìíñôöòóœùûüúÿ'"  # the accented ones as French and other lyrics write them
+_PATTERN = re.compile(rf"[{_LETTERS}]+\*?(?:\|[{_LETTERS}]+\*?){{0,7}}")  # up to 8 spellings
 _LABEL = re.compile(r"[a-z0-9][a-z0-9-]{0,23}")
-_LEET = str.maketrans({"1": "i", "0": "o", "3": "e", "@": "a", "$": "s"})
-_KEEP = re.compile(r"[^\w'*]")
 
 
 class WorkerWord(TypedDict):
@@ -184,13 +186,7 @@ class WordRule:
     masked: re.Pattern[str]
 
 
-def norm(word: str) -> str:
-    """A word as it is compared: NFKC, case folded, digits that stand for letters read as letters, and only letters,
-    digits, ' and * kept (the apostrophes at either end dropped). The worker's norm is the same function."""
-    t = unicodedata.normalize("NFKC", word or "").casefold()
-    if re.search(r"[a-z]", t) and re.search(r"[103@$]", t):
-        t = t.translate(_LEET)
-    return _KEEP.sub("", t).strip("'")
+norm = languages.norm  # the worker's norm is the same function
 
 
 def mask(word: str) -> str:
@@ -221,8 +217,13 @@ def _regexes(pattern: str) -> tuple[str, str]:
     return "(?:" + "|".join(plain) + ")", r"(?=.*\*)(?:" + "|".join(masked) + ")"
 
 
-def _rule(label: str, cls: Cls, pattern: str) -> WordRule:
+def _rule(label: str, cls: Cls, pattern: str, elision: str = "") -> WordRule:
+    """A label's rule; with a language's elision, its words match with an elided article written onto them too."""
     plain, masked = _regexes(pattern)
+    if elision:
+        article = f"(?:(?:{elision})')?"
+        star = r"(?=.*\*)"
+        plain, masked = article + plain, star + article + masked.removeprefix(star)
     return WordRule(label, cls, pattern, re.compile(plain), re.compile(masked))
 
 
@@ -279,6 +280,38 @@ class Policy:
     worker_timeout_s: float
     to_delete: str
     problems: tuple[str, ...] = field(default=())
+    stopwords: frozenset[str] = STOPWORDS
+    elision: str = ""  # the song's language's elided articles (languages.Language.elision)
+    compounds: tuple[tuple[str, str], ...] = ()
+    forced: str | None = None  # a language other than English the user's rules.json names: every song's
+    user_words: tuple[tuple[str, str], ...] = ()  # the user's own patterns and classes for a language's labels
+    user_classes: tuple[tuple[str, Cls], ...] = ()
+
+    def for_language(self, code: str) -> Policy:
+        """The policy for a song in this language: its words after the English ones (the user's own words and classes
+        first and winning), its stop words, and the scan listening in it when that has been tested. The policy itself
+        for English, and for a language Pomona has no entry for."""
+        lang = languages.get(code)
+        if lang is None or code == languages.BASE:
+            return self
+        words, classes = dict(self.user_words), dict(self.user_classes)
+        rules = list(self.words)
+        for label, cls, pattern in lang.words:
+            own = languages.is_label(label)
+            # an English label (the n-word) keeps the class it has there; a language's own is the user's to set
+            as_english = None if own else self.cls_of(label)
+            rules.append(
+                _rule(label, classes.get(label) or as_english or cls, words.get(label, pattern) if own else pattern,
+                      lang.elision)
+            )  # fmt: skip
+        return replace(
+            self,
+            words=tuple(rules),
+            stopwords=self.stopwords | lang.stopwords,
+            elision=lang.elision,
+            compounds=lang.compounds,
+            language=code if lang.scan else self.language,
+        )
 
     def classify(self, word: str) -> tuple[str, Cls] | None:
         """(label, class) of a word, plain or masked, or None for a word the wordlist doesn't have."""
@@ -310,7 +343,7 @@ class Policy:
 
     def stop_keys(self, salt: str) -> set[str]:
         """The keys the stop words have in a scan with this salt (they are never hook words)."""
-        return {token_key(w, None, salt) for w in STOPWORDS}
+        return {token_key(w, None, salt) for w in self.stopwords}
 
 
 def _merge(base: JSONObject, over: Mapping[str, object]) -> JSONObject:
@@ -381,7 +414,7 @@ def _words(r: _Reader, user_classes: Mapping[str, object]) -> tuple[WordRule, ..
                     assigned[label] = cls
     out: list[WordRule] = []
     for cls in CLASSES:
-        for label in (lb for lb, c in assigned.items() if c == cls):
+        for label in (lb for lb, c in assigned.items() if c == cls and not languages.is_label(lb)):
             got = words.get(label)
             pattern = got if isinstance(got, str) else ""
             if not _PATTERN.fullmatch(pattern) or not all(one.strip("*'") for one in pattern.split("|")):
@@ -390,6 +423,29 @@ def _words(r: _Reader, user_classes: Mapping[str, object]) -> tuple[WordRule, ..
                 )
                 continue
             out.append(_rule(label, cls, pattern))
+    return tuple(out)
+
+
+def _language_words(r: _Reader) -> tuple[tuple[str, str], ...]:
+    """The user's own patterns for a language's labels, which only that language's songs are checked for."""
+    words = r.m.get("words")
+    out: list[tuple[str, str]] = []
+    for label, pattern in words.items() if isinstance(words, dict) else []:
+        if not (isinstance(label, str) and languages.is_label(label)):
+            continue
+        if isinstance(pattern, str) and _PATTERN.fullmatch(pattern):
+            out.append((label, pattern))
+        else:
+            r.problems.append(f"explicit_pipeline.words.{label} must be letters with an optional * at the end")
+    return tuple(out)
+
+
+def _language_classes(user_classes: Mapping[str, object]) -> tuple[tuple[str, Cls], ...]:
+    """The classes the user's rules put a language's labels, or an English one it shares, in."""
+    out: list[tuple[str, Cls]] = []
+    for cls in CLASSES:
+        labels = user_classes.get(cls)
+        out += [(x, cls) for x in labels if isinstance(x, str)] if isinstance(labels, list) else []
     return tuple(out)
 
 
@@ -419,8 +475,12 @@ def load(rules: Mapping[str, object] | None = None) -> Policy:
     if not isinstance(lang, str) or not re.fullmatch(r"[a-z]{2,3}", lang):
         r.problems.append("explicit_pipeline.asr.language must be a language code such as en; en is used")
         lang = "en"
+    mine = user_classes if isinstance(user_classes, Mapping) else {}
     return Policy(
-        words=_words(r, user_classes if isinstance(user_classes, Mapping) else {}),
+        forced=None if lang == languages.BASE else str(lang),
+        user_words=_language_words(r),
+        user_classes=_language_classes(mine),
+        words=_words(r, mine),
         technique_order=_techniques(r),
         mute_safe_vocal_share=r.num("mute_safe_vocal_share", 0, 1),
         substitute_default_above=r.num("substitute_default_above", 0, 1),

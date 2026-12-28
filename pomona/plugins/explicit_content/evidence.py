@@ -2,7 +2,8 @@
 albums, I should be able to see all tracks with their current status").
 
 For each song: what its published lyrics say (the lyrics screen's own cache: strong words, clean, not found,
-instrumental; "unknown" until it is looked up) and, when its MP3 is found on this PC (Host.local_album and
+instrumental, or other_language for lyrics in a language Pomona has no words for; "unknown" until it is looked up),
+the language when it isn't English, and, when its MP3 is found on this PC (Host.local_album and
 local_songs), where its scan stands (service.song). Its marker (E or C) the window has already, from the iPod.
 
 Nothing here reaches the internet while the window waits: an album opened in the window has its songs' lyrics looked
@@ -26,7 +27,7 @@ from ... import config
 from ...core.albumcheck import first_artist
 from ...core.models import JSONObject, LyricsResult
 from .. import registry
-from . import lyricscheck
+from . import languages, lyricscheck
 
 if TYPE_CHECKING:
     from ..runtime import Host
@@ -45,15 +46,24 @@ def lyrics_artist(artist: object, album_artist: object) -> str:
 
 
 def lyrics_state(r: LyricsResult | None) -> str:
-    """What the lyrics say, in one word: strong (strong words), clean (found, none), instrumental, not_found, or
-    unknown (not looked up yet, or the lookup failed: a failure isn't kept, so it is tried again)."""
+    """What the lyrics say, in one word: strong (strong words), clean (found, none), instrumental, not_found,
+    other_language (in a language Pomona has no words for, so they say nothing), or unknown (not looked up yet, or
+    the lookup failed: a failure isn't kept, so it is tried again)."""
     if r is None or r.get("error"):
         return "unknown"
     if r.get("instrumental"):
         return "instrumental"
     if not r.get("found"):
         return "not_found"
-    return "strong" if r.get("strong") else "clean"
+    if r.get("strong"):
+        return "strong"
+    return "other_language" if lyricscheck.unknown_words(r) else "clean"
+
+
+def language(*codes: object) -> dict[str, str]:
+    """{"language": its name} for the first of these codes that is known, when it isn't English; else {}."""
+    code = next((str(c) for c in codes if c), "")
+    return {"language": languages.name_of(code)} if code and code != languages.BASE else {}
 
 
 def _lyrics_of(s: Mapping[str, Any]) -> tuple[str, str, float]:
@@ -87,7 +97,8 @@ def file_lyrics(path: Path) -> JSONObject:
         return {"lyrics": "off", "labels": []}
     s = file_song(path)
     r = lyricscheck.cached(*_lyrics_of(s), config.CACHE) if s else None
-    return {"lyrics": lyrics_state(r), "labels": list(r.get("labels") or []) if r else []}
+    said = {"lyrics": lyrics_state(r), "labels": list(r.get("labels") or []) if r else []}
+    return {**said, **language(r.get("lang") if r else None)}
 
 
 def look_up_files(paths: Iterable[Path]) -> None:
@@ -126,6 +137,7 @@ def songs_evidence(host: Host, songs: list[Mapping[str, Any]], lookup: bool) -> 
                 "folder": str(folder) if folder else None,
                 "archive": folder is not None and registry.kept(folder),  # scanned there, cleaned only here
                 "file": name,
+                **language(r.get("lang") if r else None),
                 **(scan or {"scan": "no_copy" if not name else None}),
             }
     if lookup and unknown:
@@ -140,7 +152,8 @@ def _scan(service: Any, path: Path, st: Any, scanning: Any, made: Any) -> JSONOb
     except OSError as e:  # being written, or gone since it was matched
         log.debug("explicit status of %s: %s", path.name, e)
         return {"scan": "unreadable"}
-    return {"scan": got.get("status"), "sha": got.get("sha"), "pending": got.get("pending") or 0}
+    out = {"scan": got.get("status"), "sha": got.get("sha"), "pending": got.get("pending") or 0}
+    return {**out, "language": got["language"]} if "language" in got else out
 
 
 def albums_of(songs: Iterable[Mapping[str, Any]]) -> dict[tuple[str, str], list[Mapping[str, Any]]]:
