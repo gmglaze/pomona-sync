@@ -218,6 +218,7 @@ def _flagged_song(
         "p": round(float(best["p_max"]), 2) if best else None,  # the surest word's: its probability and its reads
         "reads": [best["reads_agreeing"], best["reads_run"]] if best and _counts(best) else None,
         **lyrics,
+        **({"language": now["language"]} if "language" in now else {}),  # the scan's, over the lyrics'
     }
 
 

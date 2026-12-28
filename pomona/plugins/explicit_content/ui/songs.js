@@ -3,7 +3,8 @@
    those tracks, or a full album, to request to scan").
    - An Explicit column in an album's songs and in the Songs list (app.js songInfo): where the song's scan stands, when
      it has been scanned (its MP3 found on this PC), else what its published lyrics say: strong words, clean, not found,
-     or instrumental. An album opened has its songs' lyrics looked up (in the background, a second or so each); the
+     instrumental, or not checked (lyrics in a language Pomona has no words for), with the song's language beside it
+     when that isn't English. An album opened has its songs' lyrics looked up (in the background, a second or so each); the
      Songs list shows only what is known. A click on a status opens the album's tile in Cleanup, Explicit content.
    - Scan for explicit words over an album's songs (the selected ones, or all) and over the Songs list's selection
      (app.js songAction): the songs join their album's tile in Cleanup (POST /api/plugin/explicit/ask) and a scan of
@@ -19,7 +20,7 @@ const XE_SCAN = {listen: ["to hear", "amber"], approved: ["approved", "teal"], s
   nothing: ["nothing heard", "green"], not_explicit: ["not explicit", "green"], cleaned: ["cleaned", "green"], kept: ["kept explicit", "green"],
   unreadable: ["can't be read", "red"]};
 const XE_LYR = {strong: ["lyrics: strong words", "amber"], clean: ["lyrics: clean", ""], instrumental: ["instrumental", ""],
-  not_found: ["no lyrics found", ""], checking: ["checking lyrics", ""]};
+  not_found: ["no lyrics found", ""], checking: ["checking lyrics", ""], other_language: ["not checked", ""]};
 const xeSong = s => ({id: s.id, title: s.title, artist: s.artist, album: s.album, album_artist: s.album_artist, ms: s.ms,
   track: s.track, disc: s.disc, art: s.art || null});
 const xeOffer = s => typeof xoSong !== "function" ? "" : (xoSong(s) ? xoBtn(xoSong(s)) : "") + xoSongFind(s);   // the $ (offers.js)
@@ -39,11 +40,13 @@ function xeStatus(s) {
   const n = e.scan === "listen" && e.pending ? `${e.pending} ` : "";
   const why = e.scan && XE_SCAN[e.scan] ? "Where its scan stands: open it in Cleanup, Explicit content"
     : e.lyrics === "strong" ? `The published lyrics have ${e.labels.join(", ") || "strong words"}: a scan tells if this copy has them`
-    : e.lyrics === "not_found" ? "No published lyrics were found: only a scan can tell" : "";
+    : e.lyrics === "not_found" ? "No published lyrics were found: only a scan can tell"
+    : e.lyrics === "other_language" ? `The lyrics are in ${e.language}; Pomona doesn't know ${e.language} words yet.` : "";
   const where = e.archive ? " Its MP3 is in the archive folder: scanned there, cleaned only from a copy on this PC." : "";
   const spin = e.scan === "scanning" || e.lyrics === "checking" ? '<span class="spin sm"></span>' : "";
   const open = e.folder && e.scan && XE_SCAN[e.scan] ? ` data-xe-open="${esc(e.folder)}"` : "";
-  return `<span class="chip xe ${col}"${open} title="${esc(why + where)}">${spin}${esc(n + label)}</span>`;
+  const said = e.language ? ` <small class="dim">${esc(e.language)}</small>` : "";
+  return `<span class="chip xe ${col}"${open} title="${esc(why + where)}">${spin}${esc(n + label)}</span>${said}`;
 }
 
 async function xeWant(songs, opened, force) {

@@ -11,17 +11,19 @@ A title or filename already carrying EXPLICIT or CLEAN is never flagged for Appl
 The lyrics counts per track are kept in the report (extra "lyrics"). No lyric text is ever stored, logged or shown.
 
 The songs nothing could check are kept too (extra "unchecked", unchecked.py; 26 Dec 2026). A song is checked when
-Apple's match covers it, its lyrics were found (or it is instrumental), it is marked EXPLICIT or CLEAN, its album
-policy switches the lyrics check off, or a scan found an explicit word in it and it is settled. A scan that heard
-nothing doesn't count, as the scan listens for English words only; that changes once other languages are added. A
-lookup that failed (no network) counts as not checked. Not a flag or a concern: the import goes through."""
+Apple's match covers it, its lyrics were found (or it is instrumental) in a language Pomona has words for, it is
+marked EXPLICIT or CLEAN, its album policy switches the lyrics check off, or a scan found an explicit word in it and
+it is settled. A scan that heard nothing doesn't count, in any language: it misses words, French ones in about 1 song
+of 3 (the test of 26 Dec 2026). A lookup that failed (no network) counts as not checked. Not a flag or a concern: the
+import goes through."""
 
 import re
 from pathlib import Path
+from typing import cast
 
 from ....core.albumcheck import first_artist, matched_album, nn
 from ....core.models import AlbumData, AlbumFindings, LocalTrack, LyricsResult
-from .. import lyricscheck, unchecked
+from .. import languages, lyricscheck, unchecked
 
 
 def check(album: AlbumData) -> AlbumFindings:
@@ -44,16 +46,21 @@ def _unchecked(album: AlbumData, out: AlbumFindings) -> list[dict[str, object]]:
     found = lyrics if isinstance(lyrics, dict) else {}
     songs: list[dict[str, object]] = []
     for t in album["tracks"]:
-        if (t["n"] is not None and t["n"] in covered) or (found.get(t["n"]) or {}).get("found"):
+        said_by = found.get(t["n"]) or {}
+        unknown = lyricscheck.unknown_words(cast("LyricsResult", said_by))
+        if (t["n"] is not None and t["n"] in covered) or (said_by.get("found") and not unknown):
             continue
         if unchecked.marked(t) or unchecked.settled(album["folder"] / t["file"]):
             continue
-        songs.append({"n": t["n"], "title": t["title"], "file": Path(t["file"]).name})
+        song: dict[str, object] = {"n": t["n"], "title": t["title"], "file": Path(t["file"]).name}
+        if unknown:
+            song["language"] = languages.name_of(str(said_by["lang"]))
+        songs.append(song)
     if songs:
         total = len(album["tracks"])
         said = (
             f"explicit: {len(songs)} of {total} song{'s' if total != 1 else ''} not checked "
-            "(not at Apple, no published lyrics)"
+            f"(not at Apple, no published lyrics{' Pomona can check' if any('language' in x for x in songs) else ''})"
         )
         album["log"](said)
         out["notes"].append(said)
@@ -100,6 +107,8 @@ def _lyrics_screen(album: AlbumData, out: AlbumFindings) -> dict[int | None, dic
         artist = first_artist(t["artist"]) if per_track else (album["album_artist"] or first_artist(t["artist"]))
         r = lyricscheck.check(artist, title, album_for_lyrics, t["duration"], album["cache_dir"])
         counts[t["n"]] = {k: r.get(k) for k in ("found", "instrumental", "strong", "mild", "labels", "error")}
+        if r.get("lang") not in (None, languages.BASE):
+            counts[t["n"]]["lang"] = r["lang"]
         found += bool(r.get("found"))
         strong_tracks += bool(r.get("strong"))
         if r.get("strong"):

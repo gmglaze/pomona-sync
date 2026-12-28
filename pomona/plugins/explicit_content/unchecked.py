@@ -3,10 +3,10 @@ no sign that neither Apple nor any published lyrics had been able to say anythin
 hold nothing up; the window says "Not checked", and Pomona looks again as Apple and the lyrics catch up.
 
 A song is checked when one of these holds (explicit/albumchecks.py decides at import, look() afterwards): Apple's
-match covers it; its lyrics were found, or it is instrumental; it is marked EXPLICIT or CLEAN (title, file name or
-ITUNESADVISORY); its album policy switches the lyrics check off; or a scan found an explicit word and it is settled
-(kept or cleaned). A scan that heard nothing does not count: the scan listens for English words only. That changes
-once other languages are added.
+match covers it; its lyrics were found (in a language Pomona has words for), or it is instrumental; it is marked
+EXPLICIT or CLEAN (title, file name or ITUNESADVISORY); its album policy switches the lyrics check off; or a scan
+found an explicit word and it is settled (kept or cleaned). A scan that heard nothing does not count, in any language:
+it misses words (French ones in about 1 song of 3, the test of 26 Dec 2026).
 
 Kept in <data>/explicit/unchecked.json (recordstore.py, as offers.py's), a record an album (offers.record_id): its
 folder now, the songs not checked, how many songs it has, the import and the iPod it went to, the looks, and what a
@@ -93,7 +93,10 @@ def settled(path: Path) -> bool:
 def _song(x: Mapping[str, Any]) -> JSONObject:
     n = x.get("n")
     title, name = str(x.get("title") or ""), str(x.get("file") or "")
-    return {"n": n if isinstance(n, int) else None, "title": title, "file": name}
+    out: JSONObject = {"n": n if isinstance(n, int) else None, "title": title, "file": name}
+    if x.get("language"):  # its lyrics are in a language Pomona has no words for
+        out["language"] = str(x["language"])
+    return out
 
 
 def job_ended(host: Host, job: JobEnded) -> None:
@@ -275,7 +278,7 @@ def _check(folder: Path, rec: Mapping[str, Any]) -> tuple[set[str], dict[str, JS
         by = "Apple" if e and e.get("explicit_original") else "lyrics" if r and r.get("strong") else ""
         if by:
             found[name] = {"n": t["n"], "title": t["title"], "file": name, "by": by}
-        elif e or (r and r.get("found")):
+        elif e or (r and r.get("found") and not lyricscheck.unknown_words(r)):
             cleared.add(name)
     return cleared, found, unavailable
 
@@ -397,7 +400,10 @@ def activity(host: Host) -> list[ActivityNote]:
         songs = rec.get("songs") or []
         if not songs or not rec.get("uid"):
             continue
-        if len(songs) >= int(rec.get("total") or 0):
+        if all(s.get("language") for s in songs):
+            names = " and ".join(sorted({str(s["language"]) for s in songs}))
+            line = f"{LINE}: {_songs_word(len(songs))} in {names}, which Pomona doesn't know the words of yet"
+        elif len(songs) >= int(rec.get("total") or 0):
             line = f"{LINE}: Apple doesn't list it and no lyrics are published yet"
         else:
             them = "it" if len(songs) == 1 else "them"

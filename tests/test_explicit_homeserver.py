@@ -92,23 +92,21 @@ def test_the_app_ships_every_file_the_setup_folder_takes():
 
 
 def test_it_looks_on_this_pcs_home_networks_only():
-    nets = homeserver.networks(
-        ["192.168.182.20", "100.90.1.2", "8.8.8.8", "10.0.5.9", "192.168.182.30", "x", "172.20.1.1"]
-    )
-    assert [str(n) for n in nets] == ["192.168.182.0/24", "10.0.5.0/24", "172.20.1.0/24"]
+    nets = homeserver.networks(["192.168.1.20", "100.90.1.2", "8.8.8.8", "10.0.5.9", "192.168.1.30", "x", "172.20.1.1"])
+    assert [str(n) for n in nets] == ["192.168.1.0/24", "10.0.5.0/24", "172.20.1.0/24"]
     assert len(homeserver.networks([f"10.{i}.0.1" for i in range(9)])) == homeserver.MAX_NETWORKS
 
 
 def test_the_address_settings_have_is_asked_first():
-    got = homeserver.candidates("192.168.9.9:5000, 100.90.1.2", ["192.168.182.20"])
+    got = homeserver.candidates("192.168.9.9:5000, 100.90.1.2", ["192.168.1.20"])
     assert got[:2] == [("192.168.9.9", 5000), ("100.90.1.2", 47811)]
-    assert len(got) == 2 + 254 and ("192.168.182.1", 47811) in got and ("192.168.182.254", 47811) in got
+    assert len(got) == 2 + 254 and ("192.168.1.1", 47811) in got and ("192.168.1.254", 47811) in got
     assert homeserver.candidates("not an address!", []) == []
 
 
 def test_the_meshnet_address_it_lists_is_kept_beside_the_one_that_answered():
-    hit = {"address": "192.168.182.137:47811", "addresses": ["192.168.182.137", "100.90.145.157", "10.5.0.2", "bad"]}
-    assert homeserver.suggest(hit) == "192.168.182.137:47811, 100.90.145.157:47811"
+    hit = {"address": "192.168.1.137:47811", "addresses": ["192.168.1.137", "100.64.0.7", "10.5.0.2", "bad"]}
+    assert homeserver.suggest(hit) == "192.168.1.137:47811, 100.64.0.7:47811"
     assert homeserver.suggest({"address": "192.168.1.5:47811", "addresses": []}) == "192.168.1.5:47811"
 
 
