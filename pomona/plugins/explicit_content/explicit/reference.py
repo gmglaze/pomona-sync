@@ -15,6 +15,9 @@ token has no label or class, keeps the labelled key so a transcript word heard t
 carries `name: <label>`. The record counts them as "names" (18 Dec 2026: a spoken list of names ended a Christmas
 song and the song was listed for listening).
 
+The lyrics' language (languages.language_of) picks the song's policy (the caller's `choose`), whose words the map is
+made with: in French, an elided article is taken off a word, as the worker does, so that the two still align.
+
 The text itself is never stored, logged or shown. Stanzas are the blocks between blank lines; a line that is only a
 bracketed heading ("[Chorus]") is not a lyric line."""
 
@@ -24,7 +27,7 @@ from dataclasses import dataclass, field
 from typing import NotRequired, TypedDict
 
 from ....core.models import LyricLines
-from .. import lyricscheck
+from .. import languages, lyricscheck
 from .policy import Cls, Policy, mask, norm, token_key
 from .record import LyricEntry, Lyrics, Song
 
@@ -32,6 +35,7 @@ _SPLIT = re.compile("[\\s/" + chr(0x2013) + chr(0x2014) + "-]+")  # spaces, slas
 _HEADING = re.compile(r"^\s*[\[(][^\])]*[\])]\s*$")
 
 Fetch = Callable[[str, str, str | None, float | None], LyricLines]
+Choose = Callable[[str | None], Policy]  # the song's policy, from its lyrics' language (None: they don't say)
 
 
 class LyricToken(TypedDict):
@@ -81,8 +85,11 @@ def from_lines(lines: list[str], pol: Policy, salt: str) -> Reference:
             stanza, in_stanza = stanza + 1, True
         line += 1
         before: list[str] = []  # the line's pieces so far, as written (the case is needed to tell a name)
-        for piece in _SPLIT.split(raw):
-            w = norm(piece)
+        said = raw
+        for pattern, repl in pol.compounds:
+            said = re.sub(pattern, repl, said)
+        for piece in _SPLIT.split(said):
+            w = languages.unelide(norm(piece), pol.elision)
             if not w or not any(c.isalnum() or c == "*" for c in w):
                 continue
             hit = pol.classify(w)
@@ -114,21 +121,35 @@ def from_lines(lines: list[str], pol: Policy, salt: str) -> Reference:
     return Reference(lyr, tokens)
 
 
-def check(song: Song, pol: Policy, lyrics_on: bool, salt: str, fetch: Fetch = lyricscheck.lines) -> Reference:
-    """S2 for one track: the lyrics of its original, as the masked map and the alignment tokens."""
+def check(
+    song: Song,
+    pol: Policy,
+    lyrics_on: bool,
+    salt: str,
+    fetch: Fetch = lyricscheck.lines,
+    choose: Choose | None = None,
+) -> Reference:
+    """S2 for one track: the lyrics of its original, as the masked map and the alignment tokens. choose is asked once
+    for the song's policy, told the lyrics' language (by default: the policy's for that language)."""
+    choose = choose or (lambda code: pol.for_language(pol.forced or code or languages.BASE))
+
+    def none(note: str, found: bool = False, instrumental: bool = False) -> Reference:
+        choose(None)
+        return Reference(_empty(note, found, instrumental))
+
     if not lyrics_on:
-        return Reference(_empty("the lyrics screen is switched off in Settings"))
+        return none("the lyrics screen is switched off in Settings")
     if not song["lead_artist"] or not song["title"]:
-        return Reference(_empty("no artist or title to look the lyrics up by"))
+        return none("no artist or title to look the lyrics up by")
     remix = song["is_remix"]
     got = fetch(song["lead_artist"], song["title"], None, None if remix else song["duration"] or None)
     if got.get("error"):
-        return Reference(_empty("the lyrics could not be looked up"))
+        return none("the lyrics could not be looked up")
     if not got["found"]:
-        return Reference(_empty("no published lyrics found"))
+        return none("no published lyrics found")
     if got["instrumental"]:
-        return Reference(_empty("an instrumental", found=True, instrumental=True))
-    ref = from_lines(got["lines"], pol, salt)
+        return none("an instrumental", found=True, instrumental=True)
+    ref = from_lines(got["lines"], choose(languages.language_of("\n".join(got["lines"]))), salt)
     if not ref.tokens:
         ref.lyrics["note"] = "the published lyrics have no words"
     return ref

@@ -2,6 +2,10 @@
 mild words. Only the counts and word labels are returned or cached; the lyrics themselves are never stored,
 printed or logged.
 
+A song's lyrics are counted for the English words and, when they are in another language Pomona knows words of
+(languages.language_of), that language's words (languages.py, the one place those are listed). The result says which
+language they are in (28 Dec 2026).
+
 A word that is also a common name (the d-word "Dick", the cock word "Cock" as in Cock Robin) is not counted when the
 lyrics write it as a name: capitalised, not the first word of its line, and not right after a sentence end (18 Dec
 2026: a spoken list of names at the end of a Christmas song held "Dick" and stopped a whole album's import). The same
@@ -29,6 +33,7 @@ from typing import Any, cast
 from ...core import catalog, fsutil
 from ...core.models import JSONObject, LyricLines, LyricsCounts, LyricsResult
 from ...core.pacing import Spacing
+from . import languages
 
 log = logging.getLogger(__name__)  # what went wrong, never the lyrics
 
@@ -60,10 +65,18 @@ MILD = {
 }
 NAME_LABELS = ("d-word", "cock")  # the counted labels whose words are also names
 _NAMES = {"dick", "dicks", "cock", "cocks"}  # the plain forms; "Dickhead" and the rest are never names
-RESULT_VERSION = 2  # 18 Dec 2026: names no longer counted; an entry written before that has no "v" and is a miss
+# 2, 18 Dec 2026: names no longer counted. 3, 28 Dec 2026: the lyrics' language and its words. An entry of an older
+# version is a miss
+RESULT_VERSION = 3
 _QUOTES = "\"')]}([{" + chr(0x201C) + chr(0x201D) + chr(0x2018) + chr(0x2019) + chr(0xAB) + chr(0xBB)  # either side
 _RX = {k: re.compile(r"(?<![\w])(" + v + r")", re.I) for k, v in {**STRONG, **MILD}.items()}
 _spacing = Spacing(1.0)  # a second between requests to lrclib, shared by every thread that asks it
+
+
+def unknown_words(r: LyricsResult) -> bool:
+    """Whether lyrics found say nothing: they are in a language Pomona has no words for, and nothing in them is a
+    strong English word."""
+    return bool(r.get("found")) and not r.get("strong") and languages.without_words(r.get("lang"))
 
 
 def is_name(word: str, before: str) -> bool:
@@ -91,11 +104,16 @@ def _count(label: str, rx: re.Pattern[str], text: str) -> int:
 
 def scan(text: str) -> LyricsCounts:
     counts = {k: _count(k, rx, text or "") for k, rx in _RX.items()}
-    return {
-        "strong": sum(counts[k] for k in STRONG),
-        "mild": sum(counts[k] for k in MILD),
-        "labels": sorted(k for k, n in counts.items() if n),
-    }
+    strong, mild = sum(counts[k] for k in STRONG), sum(counts[k] for k in MILD)
+    labels = {k for k, n in counts.items() if n}
+    lang = languages.language_of(text or "")
+    for label, (cls, n) in languages.count(text or "", lang or "").items():
+        labels.add(label)
+        if cls == "strong":
+            strong += n
+        else:
+            mild += n
+    return {"strong": strong, "mild": mild, "labels": sorted(labels), "lang": lang}
 
 
 def _get(url: str, timeout: float = 12) -> Any:  # lrclib's JSON: an object (/get) or a list (/search)
@@ -135,7 +153,7 @@ def _cached(f: Path) -> LyricsResult | None:
     if not cached["found"] and age >= NOT_FOUND_DAYS * 86400:
         return None
     if cached.get("v") != RESULT_VERSION:
-        log.debug("lyrics cache entry %s is from before names were left out; looking it up again", f.name)
+        log.debug("lyrics cache entry %s is from an older version of the count; looking it up again", f.name)
         return None
     return cast(LyricsResult, cached)  # a result this module wrote (checked above)
 
@@ -173,6 +191,7 @@ def check(
         "strong": 0,
         "mild": 0,
         "labels": [],
+        "lang": None,
         "match": None,
         "v": RESULT_VERSION,
     }
@@ -193,6 +212,7 @@ def check(
                     "strong": counts["strong"],
                     "mild": counts["mild"],
                     "labels": counts["labels"],
+                    "lang": counts["lang"],
                 }
             )
         fsutil.atomic_write_text(f, json.dumps(out))

@@ -72,7 +72,7 @@ def _paths(http):
     ],
 )
 def test_scan_counts_words_not_letters(text, strong, mild, labels):
-    assert lyricscheck.scan(text) == {"strong": strong, "mild": mild, "labels": labels}
+    assert lyricscheck.scan(text) == {"strong": strong, "mild": mild, "labels": labels, "lang": None}
 
 
 @pytest.mark.parametrize(
@@ -105,6 +105,7 @@ def test_found_by_get_counts_words_and_never_keeps_the_lyrics(tmp_path, lrclib):
         "strong": 2,
         "mild": 2,
         "labels": ["damn", "hell", "s-word"],
+        "lang": "en",
         "match": {"id": 9001, "track": "First Song", "album": "Album One", "duration": 200.0},
         "v": lyricscheck.RESULT_VERSION,
     }
