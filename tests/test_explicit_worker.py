@@ -59,8 +59,11 @@ def test_a_worker_script_older_than_pomona_is_refused_before_a_scan_starts(tmp_p
 
 
 def test_pomona_ships_the_worker_version_it_needs():
-    """The script the app ships and copies is never older than what the app asks of a worker."""
-    assert worker.script_version(ROOT / "tools" / "explicit_worker.py") == worker.NEEDS_WORKER
+    """The script the app ships and copies is never older than what the app asks of a worker, and tells a song's
+    language (28 Dec 2026), which the app does not require of one."""
+    have = worker.script_version(ROOT / "tools" / "explicit_worker.py")
+    assert have == worker.TELLS_LANGUAGE == "1.2" and worker.NEEDS_WORKER == "1.1"
+    assert not worker.older(have)
 
 
 @pytest.mark.parametrize(

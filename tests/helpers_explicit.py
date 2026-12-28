@@ -146,6 +146,8 @@ if mode == "wrong_op":
 if op == "ping":
     answer({"ok": True, "worker": "fake", "python": "3.12.1", "packages": {"numpy": "2.0", "torch": None},
             "ffmpeg": True, "models": {"faster-whisper-base": True}, "ready": True, "missing": []})
+elif op == "language":
+    answer({"ok": True, "languages": data.get("languages", [["en", 0.99]])})
 elif op == "asr":
     passes = req["passes"]
     reads = [r for r in data.get("reads", []) if any(r["pass"] == p["name"] for p in passes)]

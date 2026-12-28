@@ -1,6 +1,7 @@
 """Pomona's explicit-content audio worker: the heavy stages of the explicit pipeline (pomona/explicit), run in a Python
 of its own so Pomona never loads torch, faster-whisper or Demucs.
 
+  language    what language is sung: faster-whisper's detection (small model) on up to three stretches of the track
   S3 asr      faster-whisper over windows of the track (full passes, or given windows), every word as a key
   S6 locate   Demucs stems around each word: its vocal share, and its start refined to where the hiss begins; and,
               when asked, the donors for a splice: where the music around the word recurs elsewhere in the track
@@ -61,7 +62,7 @@ import sys
 import unicodedata
 from pathlib import Path
 
-WORKER = "1.1"
+WORKER = "1.2"  # 1.2: language (28 Dec 2026); a language's elided articles left out of its words
 PROTOCOL = 1
 SR = 44100  # the render rate
 ASR_SR = 16000
@@ -87,10 +88,19 @@ _KEEP = re.compile(r"[^\w'*]")
 
 
 def norm(word):
-    t = unicodedata.normalize("NFKC", word or "").casefold()
+    t = unicodedata.normalize("NFKC", word or "").casefold().replace(chr(0x2019), "'")
     if re.search(r"[a-z]", t) and re.search(r"[103@$]", t):
         t = t.translate(_LEET)
     return _KEEP.sub("", t).strip("'")
+
+
+def unelide(normed, elision):
+    if not elision:
+        return normed
+    if re.fullmatch(f"(?:{elision})", normed):
+        return ""
+    m = re.match(f"(?:{elision})'", normed)
+    return normed[m.end() :] if m else normed
 
 
 def mask(w):
@@ -643,6 +653,7 @@ def op_asr(req):
     audio = decode(req, req["file"], ASR_SR, 1)
     duration = len(audio) / ASR_SR
     words, salt = Words(req["words"]), str(req["salt"])
+    elision = str(req.get("elision") or "")  # the articles the language writes onto the next word
     reads = []
     for p in req["passes"]:
         model = whisper(req, p["model"])
@@ -661,7 +672,7 @@ def op_asr(req):
                 )
                 for s in segs:
                     for w in s.words or []:
-                        n = norm(w.word)
+                        n = unelide(norm(w.word), elision)
                         if not n:
                             continue
                         label = words.label(n)
@@ -677,6 +688,34 @@ def op_asr(req):
                         )
             reads.append({"pass": p["name"], "model": p["model"], "win": [a, b], "words": got})
     return {"duration": round(duration, 3), "reads": reads}
+
+
+STRETCH_S = 30.0  # what whisper's language detection listens to at a time
+STRETCHES = 3
+
+
+def stretches(duration):
+    """Up to STRETCHES stretches of STRETCH_S spread over a track: its start, middle and end for a long one."""
+    if duration <= STRETCH_S:
+        return [(0.0, duration)]
+    n = min(STRETCHES, int(-(-duration // STRETCH_S)))
+    step = (duration - STRETCH_S) / (n - 1)
+    return [(round(i * step, 3), round(i * step + STRETCH_S, 3)) for i in range(n)]
+
+
+def op_language(req):
+    """The languages the track is likely sung in: the small model's probabilities, averaged over the stretches."""
+    audio = decode(req, req["file"], ASR_SR, 1)
+    model = whisper(req, "small")
+    parts = stretches(len(audio) / ASR_SR)
+    total = {}
+    for i, (a, b) in enumerate(parts, 1):
+        progress(f"language: stretch {i} of {len(parts)}")
+        _, _, probs = model.detect_language(audio=audio[int(a * ASR_SR) : int(b * ASR_SR)])
+        for code, p in probs:
+            total[code] = total.get(code, 0.0) + float(p)
+    top = sorted(total.items(), key=lambda x: -x[1])[:5]
+    return {"languages": [[code, round(p / len(parts), 3)] for code, p in top]}
 
 
 def cached_features(req, x):
@@ -851,7 +890,14 @@ def op_render(req):
     }
 
 
-OPS = {"ping": op_ping, "asr": op_asr, "locate": op_locate, "probes": op_probes, "render": op_render}
+OPS = {
+    "ping": op_ping,
+    "language": op_language,
+    "asr": op_asr,
+    "locate": op_locate,
+    "probes": op_probes,
+    "render": op_render,
+}
 
 
 def answer(obj):

@@ -234,6 +234,9 @@ def local(settings: Mapping[str, object], timeout: float = 3600.0) -> tuple[Work
 
 
 NEEDS_WORKER = "1.1"  # the version of tools/explicit_worker.py this Pomona needs (its WORKER): its renders
+# The version that tells a song's language (the language op, 28 Dec 2026). Not needed: with an older one everything
+# works as before, and a song without published lyrics is listened to in English
+TELLS_LANGUAGE = "1.2"
 FIX_OLD = "press Set up audio scan, or copy tools/explicit_worker.py again"
 _VERSION_LINE = re.compile(rb'^WORKER\s*=\s*"(\d+(?:\.\d+){0,3})"', re.M)
 _seen_versions: dict[str, tuple[int, int, str | None]] = {}  # path -> (mtime_ns, size, version): read once per change
@@ -267,6 +270,22 @@ def _ver(v: str) -> tuple[int, ...]:
 def older(have: str, need: str = NEEDS_WORKER) -> bool:
     """A worker script's version (its WORKER line, as numbers) is older than this Pomona needs."""
     return _ver(have) < _ver(need)
+
+
+def version(w: Worker) -> str | None:
+    """The version of the worker script the requests go to: the home server's when Settings choose it and it answers,
+    else this PC's (script_version). None for a script of the owner's own, or when it can't be told."""
+    if w.server is not None:
+        from . import remote
+
+        try:
+            return remote.worker_version(w.server)
+        except remote.Unreachable as e:
+            log.debug("the worker's version is this PC's: %s", e)
+        except WorkerError as e:  # the server answers with an error: the step's own request will say it
+            log.debug("the home server didn't say its worker's version: %s", e)
+            return None
+    return script_version(Path(w.script)) if w.local else None
 
 
 # ---- one request ---------------------------------------------------------------------------------------------------
@@ -469,6 +488,23 @@ def _word(w: object, labels: Collection[str]) -> Word:
     if label not in labels or k != f"#{label}" or not isinstance(m, str) or not _MASK.fullmatch(m):
         raise _bad("asr", "a listed word without its label and masked form")
     return {"t0": float(w["t0"]), "t1": float(w["t1"]), "p": float(w["p"]), "k": k, "label": label, "m": m}
+
+
+_LANGUAGE = re.compile(r"[a-z]{2,3}")
+
+
+def heard_languages(ans: JSONObject) -> list[tuple[str, float]]:
+    """The languages of a language answer, each a code and a probability, the likeliest first."""
+    raw = ans.get("languages")
+    if not isinstance(raw, list):
+        raise _bad("language", "no languages")
+    out: list[tuple[str, float]] = []
+    for x in raw[:10]:
+        code, p = x if isinstance(x, list) and len(x) == 2 else (None, None)
+        if not isinstance(code, str) or not _LANGUAGE.fullmatch(code) or not _num(p) or not 0 <= p <= 1.001:
+            raise _bad("language", "not a language and its probability")
+        out.append((code, float(p)))
+    return sorted(out, key=lambda x: -x[1])
 
 
 def reads(ans: JSONObject, labels: Collection[str]) -> list[Read]:
